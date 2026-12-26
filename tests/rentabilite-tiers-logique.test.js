@@ -44,8 +44,8 @@ test('L3-C8 « Changer de mode… » vers relié : l’administrateur seul, et s
   assert.equal(peut({ possible: false }), false);
   assert.equal(peut({ lecteur: true }), false);
   assert.equal(R.blocsMode('autonome', { possible: true })[1].grise, false);
-  assert.equal(R.messageApresChangement({ reponse: { ok: true }, mode: 'relie', depuisLe: '2026-12-25', vers: 'relie' }), 'Mode relié en service.');
-  assert.equal(R.messageApresChangement({ reponse: { ok: true }, mode: 'autonome', depuisLe: '2027-01-05', vers: 'relie' }), 'Le mode relié vaudra à partir du 05/01/2027.');
+  assert.equal(R.messageApresChangement({ reponse: { ok: true }, mode: 'relie', depuisLe: '2026-12-25', vers: 'relie' }), 'Mode « Outil tiers : Suivi Chantier » en service.');
+  assert.equal(R.messageApresChangement({ reponse: { ok: true }, mode: 'autonome', depuisLe: '2027-01-05', vers: 'relie' }), 'Le mode « Outil tiers : Suivi Chantier » vaudra à partir du 05/01/2027.');
 });
 
 test('L3-C10 et C11 fiche et liste en mode relié : origine, chantier non relié, heures sans coût', () => {

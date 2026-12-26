@@ -23,7 +23,7 @@ describe('registre : déclarations', () => {
     for (const m of MODULES_DECLARES) {
       assert.match(m.id, /^[a-z]+$/);
       assert.ok(m.nom && m.libelleMenu && m.iconeMenu && m.prefixe, m.id);
-      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
+      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', 'echeances', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', 'echeances', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
       for (const e of m.ecrans) {
         assert.ok(e.route.startsWith(`${m.prefixe}/`) && e.libelle && e.icone, `${m.id} ${e.route}`);
       }
@@ -223,7 +223,9 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     ] },
     // Ajout voulu (veille vendable en module, étape 1, 2026-10-14) : le menu du CRM gagne « Veille » après Projets.
     // Ajout voulu (12/12/2026) : le module Trésorerie (tableau par mois en lecture seule), réservé à une maison qui le liste (surReglage) et à des comptes nommés.
-    { id: 'tresorerie', libelle: 'Trésorerie', icone: 'euro', prefixe: 'tresorerie', surReglage: true, seulJerome: true, entrees: [{ chemin: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { chemin: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }, { chemin: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }] },   // H1 (17/12/2026) : l'écran « Historique »   // PR 5 (12/12/2026) : Sociétés et Dépenses qui reviennent ; 16/12/2026 : « Échéancier » et la page « Solde à venir »
+    { id: 'tresorerie', libelle: 'Trésorerie', icone: 'euro', prefixe: 'tresorerie', surReglage: true, seulJerome: true, entrees: [{ chemin: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { chemin: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { chemin: 'tresorerie/repetitions', libelle: 'Dépenses récurrentes', icone: 'refresh-cw' }, { chemin: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }] },   // H1 (17/12/2026) : l'écran « Historique »   // PR 5 (12/12/2026) : Sociétés et Dépenses récurrentes ; 16/12/2026 : « Échéancier » et la page « Solde à venir »
+    // Ajout voulu (25/12/2026, E1-B) : le module Échéances, réservé au titulaire, avec sa page « Véhicules et matériel ».
+    { id: 'echeances', libelle: 'Échéances', icone: 'calendar-check', prefixe: 'echeances', surReglage: true, seulJerome: true, entrees: [{ chemin: 'echeances/liste', libelle: 'Échéances', icone: 'calendar-check' }, { chemin: 'echeances/materiel', libelle: 'Véhicules et matériel', icone: 'wrench' }] },
     { id: 'previsionnel', libelle: 'Prévisionnel', icone: 'columns-3', prefixe: 'previsionnel', surReglage: true, seulJerome: true, entrees: [{ chemin: 'previsionnel/tableau', libelle: 'Prévisionnel', icone: 'columns-3' }] },
     { id: 'veille', libelle: 'Veille', icone: 'globe', prefixe: 'veille', entrees: [
       { chemin: 'veille/contenus', libelle: 'Contenus', icone: 'file-text' },
@@ -393,7 +395,7 @@ describe('renommage « journal » -> « automatisations » : compatibilité des 
 describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux modules techniques', () => {
   const LIBELLES = (b) => b.entrees.map((e) => e.libelle);
   test('affaires et projets restent deux modules techniques, réunis dans le groupe « crm » ; les autres modules ont leur propre bloc', () => {
-    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'achats', 'comptabilite']);   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
+    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'chantier', 'achats', 'comptabilite']); // L6 (25/12/2026) : « chantier » range les Chantiers et la Rentabilité dans le MENU seulement   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
     assert.deepEqual(GROUPES_MENU[0].modules, ['affaires', 'projets']);
     assert.equal(moduleDeclare('affaires').groupe, 'crm');
     assert.equal(moduleDeclare('projets').groupe, 'crm');

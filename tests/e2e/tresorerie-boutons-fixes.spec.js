@@ -73,7 +73,7 @@ const VUES_F = ['À payer en retard', 'Sans date', 'À payer en décembre 26', '
 test('F1 boutons fixes : choisir chaque vue de la liste puis 2 onglets ne change ni la position x ni la largeur d\'AUCUN bouton de la barre (à 0,5 px près)', async ({ page }) => {
   await ouvrir(page);
   const depart = await releve(page);
-  expect(Object.keys(depart.filtres)).toEqual(['filtres', 'excel', 'ajouter', 'recherche']);
+  expect(Object.keys(depart.filtres)).toEqual(['filtres', 'excel', 'recherche']);
   await capturer(page, 'F1-barre-tout-1440-sombre', '.page-tresorerie .barre-affaires');
   for (const nom of VUES_F) {
     await choisirVue(page, nom);
@@ -114,8 +114,9 @@ for (const [largeur, hauteur] of [[1440, 900], [1280, 800]]) {
     memePlace(await releve(page), 'le mois vide');
     const centre = await page.evaluate(() => {
       const z = document.querySelector('[data-role="zone-feuille"]').getBoundingClientRect();
-      const p = document.querySelector('[data-etat="vide"] p').getBoundingClientRect();
-      return { zone: z.y + z.height / 2, texte: p.y + p.height / 2 };
+      const vide = document.querySelector('[data-etat="vide"]'); // la phrase, et le bouton d'ajout du mois vide
+      const haut = vide.firstElementChild.getBoundingClientRect().top, bas = vide.lastElementChild.getBoundingClientRect().bottom;
+      return { zone: z.y + z.height / 2, texte: (haut + bas) / 2 };
     });
     expect(Math.abs(centre.zone - centre.texte), '« Rien ici » centré dans la place vide').toBeLessThanOrEqual(2);
     if (largeur === 1440) await capturer(page, 'F2-mois-vide-1440x900-sombre');
@@ -178,7 +179,7 @@ test('F3 filtre « RÉGLÉ PAR » : la fenêtre se ferme dès « OK » (VIR gard
   await expect(pastille).toHaveCount(0);
 });
 
-test('F4 la barre commune (dessin validé « écran complet ») : plus de rangée de boutons de filtre ni de titre « Filtrer » ; les boutons ont la taille de ceux du reste de l\'application ; un seul jaune (sombre et clair)', async ({ page }) => {
+test('F4 la barre commune (dessin validé « écran complet ») : plus de rangée de boutons de filtre ni de titre « Filtrer » ; les boutons ont la taille de ceux du reste de l\'application ; aucun jaune dans la page (sombre et clair)', async ({ page }) => {
   await ouvrir(page);
   await expect(page.locator('button.tresorerie-filtre, [data-role="barre-filtrer"], .tresorerie-barre-filtrer-titre')).toHaveCount(0);
   for (const theme of ['sombre', 'clair']) {
@@ -186,14 +187,12 @@ test('F4 la barre commune (dessin validé « écran complet ») : plus de rangé
     const m = await page.evaluate(() => {
       const t = document.createElement('i'); t.style.backgroundColor = 'var(--accent)'; document.body.append(t);
       const accent = getComputedStyle(t).backgroundColor; t.remove();
-      const ajouter = document.querySelector('[data-role="ajouter"]');
       const filtres = document.querySelector('[data-action="filtres"]');
       const excel = document.querySelector('[data-role="excel"]');
-      return { jaunes: document.querySelectorAll('.page-tresorerie .bouton-principal').length, fond: getComputedStyle(ajouter).backgroundColor, accent,
-        hauteurs: [ajouter, filtres, excel].map((b) => Math.round(b.getBoundingClientRect().height)) };
+      return { jaunes: document.querySelectorAll('.page-tresorerie .bouton-principal').length, accent,
+        hauteurs: [filtres, excel].map((b) => Math.round(b.getBoundingClientRect().height)) };
     });
-    expect(m.jaunes).toBe(1);
-    expect(m.fond, '« + Ajouter ▾ » est jaune (accent)').toBe(m.accent);
+    expect(m.jaunes).toBe(0); // le jaune est « + Nouveau », à gauche
     expect(new Set(m.hauteurs).size, 'mêmes hauteurs que les boutons communs').toBe(1);
     await capturer(page, `F4-barre-1440-${theme}`, '.page-tresorerie .page-tete');
   }

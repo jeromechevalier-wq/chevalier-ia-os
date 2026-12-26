@@ -167,6 +167,10 @@ test('F2 pastille de contrôle : forme, couleur, texte et infobulle ; jamais ver
   await expect(pastille('a12')).toHaveAttribute('data-niveau', 'neutre');
   // La ligne qui ouvre l'Examiner a un nom accessible (la pastille a le sien, vérifié plus haut).
   await expect(ligne(page, 'a14')).toHaveAttribute('aria-label', /^Examiner la facture : Point Q Matériaux/);
+  // Pilotabilité : deux factures du même fournisseur se distinguent par le numéro et la date, dans la ligne comme dans son menu « … » (fermé dès l'affichage).
+  await expect(ligne(page, 'a14')).toHaveAttribute('aria-label', / n° .+ du \d{2}\/\d{2}\/\d{4}$/);
+  await expect(ligne(page, 'a14').locator('[data-action="menu-facture"]')).toHaveAttribute('aria-label', /^Actions : Point Q Matériaux n° .+ du /);
+  await expect(ligne(page, 'a14').locator('[data-action="menu-facture"]')).toHaveAttribute('aria-expanded', 'false');
   await capturer(page, info, 'F2-pastilles');
 });
 

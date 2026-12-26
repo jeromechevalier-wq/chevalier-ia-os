@@ -440,7 +440,6 @@ export function rendreBordereau(conteneur) {
   const choixTri = selecteurTri({ options: U.CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = { critere: t.critere, sens: t.sens }; choixTri.maj(U.CRITERES_TRI, tri.critere, tri.sens); rendre(); } }); // maj : la flèche suit le sens du critère choisi
   function changerTri(nouveau) { tri = { critere: nouveau.critere, sens: nouveau.sens }; choixTri.maj(U.CRITERES_TRI, tri.critere, tri.sens); rendre(); }
   const boutonPlus = h('button', { type: 'button', class: 'bouton-lien', dataset: { action: 'colonnes-rares' }, 'aria-pressed': 'false', onclick: () => { champsRares = !champsRares; rendre(); } }, 'Plus…');
-  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => ouvrirCreationArticle() }, icone('plus', { taille: 16 }), 'Article');
 
   // Retour vers les devis : la flèche « ‹ Devis » (en haut à gauche) ramène à la liste ; « Reprendre le devis en cours » rouvre le dernier devis ouvert dans l'éditeur pendant cette session (absent sinon).
   const boutonRetour = h('a', { class: 'lien-retour', href: '#/devis/liste', dataset: { action: 'retour-devis' } }, icone('chevron-left', { taille: 16 }), 'Devis'); // petite flèche en haut à gauche, comme dans la fiche d'un projet
@@ -500,7 +499,7 @@ export function rendreBordereau(conteneur) {
   }
 
   conteneur.append(h('div', { class: 'page page-liste page-devis' },
-    enteteListe({ titre, compteur, retour: boutonRetour, actions: [boutonReprise, boutonAjout] }),
+    enteteListe({ titre, compteur, retour: boutonRetour, actions: [boutonReprise] }),
     barreListe({ recherche: { placeholder: 'Rechercher un article', valeur: recherche, surSaisie: (v) => { recherche = v; rendre(); } },
       elements: { filtres: filtres.element }, tri: choixTri.element, apres: [boutonPlus] }).element,
     avis, zoneTableau));

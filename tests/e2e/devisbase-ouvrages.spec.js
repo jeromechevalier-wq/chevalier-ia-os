@@ -7,7 +7,7 @@
 // Données fictives : « Prise double » (100 € d'achat, marge 20 → 120,00 €), « Prise simple » (50 € → 60,00 €), ouvrage « Pose de prises ».
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, estTelephone, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, estTelephone, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
@@ -165,7 +165,7 @@ test('O1 créer un ouvrage : Prix d\'achat et Marge cachés, aide sous Unité ; 
   const { appels } = await simulerServeur(page, { articles: [PRISE] });
   await poserBadge(page);
   await ouvrirCatalogue(page);
-  await page.locator('.page-devisbase [data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(fiche(page).getByRole('heading', { name: 'Ajouter un article' })).toBeVisible();
   await fiche(page).locator('[data-champ="libelle"]').fill('Pose de prises');
   const famille = fiche(page).locator('#fiche-familleId');

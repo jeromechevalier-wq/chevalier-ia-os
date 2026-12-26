@@ -42,9 +42,9 @@ import { VUES_FOURNISSEURS, TYPE_LISTE_FOURNISSEURS, vueParId, criteresAjoutes, 
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
-import { RAISON_SUPABASE } from '../achatscommun/base-supabase.js';
-import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
-import { LIBELLE_PLUS, messageCree } from '../achatscommun/nouveau-fournisseur.js';
+import { RAISON_SUPABASE, noterBaseSupabase } from '../achatscommun/base-supabase.js';
+import { LIBELLE_PLUS } from '../achatscommun/nouveau-fournisseur.js';
+import { creerFournisseur, surFournisseurCree } from './nouveau-fournisseur-geste.js';
 import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
 import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
 import { fournisseursDuVolet, initiales } from '../achatscommun/fiche-fournisseur-logique.js';
@@ -78,11 +78,11 @@ import { prendreAvisListe } from '../achatscommun/negociation-evidence.js';
 export const TITRE = 'Fournisseurs';
 export const AIDE = 'Les fournisseurs de l’espace et leurs IBAN, lus dans la base.';
 export const MESSAGE_ERREUR_LECTURE = 'Impossible de charger les fournisseurs. Vérifie ta connexion, puis réessaie.';
-export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue, ou avec le bouton « + Fournisseur ».';
+export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue, ou avec « + Nouveau », à gauche.';
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque case sans valeur de la liste (les mêmes mots que la fiche du fournisseur). */
 export const BULLES_LISTE_FOURNISSEURS = Object.freeze({
   sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
-  factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.',
+  factures: 'Aucune facture lue pour ce fournisseur.',
   siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
 });
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
@@ -307,7 +307,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   const deplies = new Set(Array.isArray(poste?.etat?.deplies) ? poste.etat.deplies.filter((x) => typeof x === 'string') : []); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre, et dans l'onglet)
   let defilementRepris = false;
   let fenetreOuverte = false;
-  let creation = null; // A49 : les gestes de « + Fournisseur » (lus après l'accès) ; null = pas encore lus ou illisibles (bouton grisé)
+  let creation = null; // A49 : les gestes de la création d'un fournisseur (lus après l'accès) ; null = pas encore lus ou illisibles (bouton grisé)
   let rafraichissement = 0; // numéro de la dernière lecture : une lecture plus ancienne qui arrive après est ignorée
   // Le coût des hausses est lu À PART, juste APRÈS l'affichage de la liste : `undefined` = en lecture (« … »), sinon { lecture, lignes } (cout-hausses-liste-donnees.js).
   // Relancé seulement à l'ouverture de l'écran (pas après chaque geste sur un IBAN) et par « Réessayer ».
@@ -660,7 +660,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       return;
     }
     if (!vivant || numero !== rafraichissement) return;
-    if (!creation) { try { creation = await gestesCreation(); } catch { creation = null; } }
+    if (!creation) { try { creation = await gestesCreation(); noterBaseSupabase(creation?.supabase === true); } catch { creation = null; } }
     if (!vivant || numero !== rafraichissement) return;
     const etaitRatee = relectureRatee;
     const pareil = arrierePlan && memesDonnees(r, rLu);
@@ -672,7 +672,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       if (candidats?.etat === 'ok') lancerCandidats({ garder: true }); // relecture Fable : les poids des « À décider » aussi
       if (pareil) { if (etaitRatee) majAvis(r.message); return; }
     }
-    toutes = fournisseursDepuis(lignesIban(r.file), r.fournisseurs, r.nomsCourts ?? null);
+    toutes = fournisseursDepuis(lignesIban(r.file), r.fournisseurs, r.nomsCourts ?? null, r.comptes ?? null);
     essais = r.essais ?? null;
     if (silencieux && zone) { majAvis(r.message); dessinerZone(); return; }
     dessinerPage(r.message);
@@ -692,26 +692,26 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       n > 1 || statutsReduits() ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = criteresDeLaVue(criteres.recherche); dessinerZone(); } }, 'Tout effacer') : null);
   }
 
-  /** A49 : « + Fournisseur ». Après la création : message court, liste relue. SIREN déjà connu : « Ouvrir sa fiche » cherche sa ligne. */
+  /** A49 : « + Fournisseur » (le même geste que « + Nouveau » du menu). SIREN déjà connu : « Ouvrir sa fiche » cherche sa ligne. La liste est relue par `surFournisseurCree`. */
   async function nouveauFournisseur() {
     if (fenetreOuverte || !creation || creation.supabase) return;
     fenetreOuverte = true;
     try {
-      const r = await fenetreNouveauFournisseur({ gestes: creation, ouvrirExistant: (id) => {
-        if (poste?.ouvrirOnglet && ongletsPossibles()) { aller(id); return; } // avec les onglets : « Ouvrir sa fiche » ouvre l'onglet du fournisseur
-        const f = toutes.find((x) => x.fournisseurId === id);
-        choisirVue('tous'); // la ligne cherchée n'est pas forcément dans « Négociations »
-        criteres = criteresDeLaVue(f ? (f.siren ?? f.nom ?? '') : '');
-        if (champRecherche) champRecherche.value = criteres.recherche;
-        dessinerZone();
-      } });
-      if (!r || !vivant) return;
-      toast(messageCree(String(r.saisie?.nom ?? '').trim()));
-      await charger(true);
+      await creerFournisseur({ gestes: creation, ouvrirExistant });
     } finally { fenetreOuverte = false; }
   }
 
-  /** Le bouton jaune « + Fournisseur » ; chez Supabase, grisé avec sa raison dessous (lisible au toucher). */
+  /** « Ouvrir sa fiche » (SIREN déjà connu), depuis le bouton du milieu comme depuis « + Nouveau » quand la liste est affichée. */
+  function ouvrirExistant(id) {
+    if (poste?.ouvrirOnglet && ongletsPossibles()) { aller(id); return; } // avec les onglets : « Ouvrir sa fiche » ouvre l'onglet du fournisseur
+    const f = toutes.find((x) => x.fournisseurId === id);
+    choisirVue('tous'); // la ligne cherchée n'est pas forcément dans « Négociations »
+    criteres = criteresDeLaVue(f ? (f.siren ?? f.nom ?? '') : '');
+    if (champRecherche) champRecherche.value = criteres.recherche;
+    dessinerZone();
+  }
+
+  /** Le bouton jaune « + Fournisseur » d'une liste vide ; chez Supabase, grisé avec sa raison dessous (lisible au toucher). */
   function blocPlus() {
     const bloque = !creation || creation.supabase === true;
     const raison = creation?.supabase ? RAISON_SUPABASE : null;
@@ -850,10 +850,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
     if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
     boutonExport.hidden = toutes.length === 0;
-    if (surNegociations) boutonExport.setAttribute('aria-haspopup', 'menu'); else boutonExport.removeAttribute('aria-haspopup');
+    if (surNegociations) { boutonExport.setAttribute('aria-haspopup', 'menu'); if (!boutonExport.hasAttribute('aria-expanded')) boutonExport.setAttribute('aria-expanded', 'false'); } else { boutonExport.removeAttribute('aria-haspopup'); boutonExport.removeAttribute('aria-expanded'); }
     majBarreNegociations();
     majFiltres();
-    if (toutes.length === 0) { remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE))); return; }
+    if (toutes.length === 0) { remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE), blocPlus())); return; }
     // Kanban : jamais de colonnes partielles. En lecture : la phrase ; lecture en échec : l'avis, sans colonnes.
     if (enKanban() && !(affichees() instanceof Map)) {
       const avis = h('p', { class: 'aide', role: 'status', dataset: { role: affichees() === null ? 'avis-negociations' : 'texte-sans-resultat' } }, affichees() === null ? TEXTE_NEGOCIATIONS_ECHEC : TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES);
@@ -925,7 +925,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       ouvrirMenu(e.currentTarget, [{ libelle: TEXTE_EXPORT_LISTE, icone: 'download', action: () => { void exporterListe(); } }, { libelle: TEXTE_EXPORT_DETAIL, icone: 'download', action: () => { void exporterDetail(); } }]);
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
-    boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => ouvrirFiltres(null) });
+    boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', dataset: { action: 'filtres' }, onclick: () => ouvrirFiltres(null) });
     zonePastilles = h('div', { class: 'pastilles-actives' });
     avis = h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-lecture' }, hidden: !message }, message || '');
     choixTri = selecteurTri({ options: CRITERES_TRI_FOURNISSEURS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
@@ -939,7 +939,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     zone = h('div', { class: 'zone-affaires' });
     fermerFiche({ sansFocus: true }); // une liste redessinée en entier : la fiche se referme
     vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
-    remplir(page, entete(phrase, [boutonExport, blocPlus()]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone, vueFiche);
+    remplir(page, entete(phrase, [boutonExport]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone, vueFiche);
     dessinerZone();
     if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
     if (!depuisInstantane) {
@@ -1163,7 +1163,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   const v = instantane?.valeur ?? null;
   if (v?.r) {
     rLu = v.r; luA = instantane.quand; epoqueLecture = memoire.epoque(); creation = v.creation ?? null;
-    toutes = fournisseursDepuis(lignesIban(v.r.file), v.r.fournisseurs, v.r.nomsCourts ?? null);
+    toutes = fournisseursDepuis(lignesIban(v.r.file), v.r.fournisseurs, v.r.nomsCourts ?? null, v.r.comptes ?? null);
     essais = v.r.essais ?? null;
     couts = v.couts; completerColonnes(COLONNES, couts); facturesDepense = v.facturesDepense; negociations = v.negociations; candidats = v.candidats; details = v.details;
     if (negociations instanceof Map) detailsDe = details ? negociations : null;
@@ -1177,7 +1177,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     });
   } else demarrer(false);
   const sansFavoris = surFavoris(() => { if (vivant && zone && criteres.favoris === 'oui') dessinerZone(); }); // le filtre « Mes favoris » suit les étoiles
-  const arreter = () => { vivant = false; sansFavoris(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); libererNegociations(); };
+  const sansAjout = surFournisseurCree(() => { if (vivant) void charger(true); }, ouvrirExistant);
+  const arreter = () => { vivant = false; sansFavoris(); sansAjout(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); libererNegociations(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   arreter.requeteEcrite = () => requeteEcrite; // AM3c : ecrans.js sait si une adresse arrivée est celle que l'écran a lui-même écrite

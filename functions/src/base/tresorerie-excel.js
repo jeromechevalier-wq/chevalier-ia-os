@@ -304,14 +304,14 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
 }
 
 // ————— T1a : les cinq onglets de la sauvegarde complète (après la Prévision) —————
-export const ONGLETS_SAUVEGARDE = Object.freeze({ retirees: 'Retirées', historique: 'Historique', societes: 'Sociétés', repetitions: 'Dépenses qui reviennent', soldes: 'Soldes saisis' });
+export const ONGLETS_SAUVEGARDE = Object.freeze({ retirees: 'Retirées', historique: 'Historique', societes: 'Sociétés', repetitions: 'Dépenses récurrentes', soldes: 'Soldes saisis' });
 /** 5000 → « 5 000 » (espace insécable entre les milliers : le nombre ne se coupe jamais en fin de ligne). */
 const milliers = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
 export const TEXTES_SAUVEGARDE = Object.freeze({
-  vide: Object.freeze({ retirees: 'Aucune ligne retirée', historique: 'Aucun changement', societes: 'Aucune société', repetitions: 'Aucune dépense qui revient', soldes: 'Aucun solde saisi' }),
+  vide: Object.freeze({ retirees: 'Aucune ligne retirée', historique: 'Aucun changement', societes: 'Aucune société', repetitions: 'Aucune dépense récurrente', soldes: 'Aucun solde saisi' }),
   /** Ce que compte la phrase de borne, onglet par onglet (un mot juste, accordé). */
   quoi: Object.freeze({ retirees: 'lignes retirées les plus récentes', historique: 'changements les plus récents', societes: 'sociétés les plus récentes',
-    repetitions: 'dépenses qui reviennent les plus récentes', soldes: 'soldes saisis les plus récents' }),
+    repetitions: 'dépenses récurrentes les plus récentes', soldes: 'soldes saisis les plus récents' }),
   /** La PREMIÈRE ligne d'un onglet coupé à sa borne : « Seulement les 5 000 changements les plus récents : … » (espaces insécables) ; jamais une coupe silencieuse. */
   tronque: (cle, n) => `Seulement les ${milliers(n)}\u00a0${TEXTES_SAUVEGARDE.quoi[cle]} : le reste est dans l’application`,
   oui: 'oui', non: 'non', vide_valeur: 'vide',
@@ -327,9 +327,9 @@ export const COLONNES_SAUVEGARDE = Object.freeze({
 export const ACTIONS_EN_CLAIR = Object.freeze({
   creer_societe: 'société créée', modifier_societe: 'société modifiée', creer_ligne: 'ligne créée', corriger: 'ligne corrigée', retirer: 'ligne retirée', remettre: 'ligne remise dans le tableau',
   regler: 'marquée payée', remettre_a_payer: 'remise à payer', changer_date: 'date de paiement changée', decouper: 'payée en plusieurs fois', redecouper: 'reste redécoupé', urgent: 'marque « urgent »',
-  delegation: 'délégation (le client paie)', delegation_payee: 'payée par le client', solde: 'solde lu à la banque', repetition: 'dépense qui revient créée', arreter_repetition: 'dépense qui revient arrêtée',
+  delegation: 'délégation (le client paie)', delegation_payee: 'payée par le client', solde: 'solde lu à la banque', repetition: 'dépense récurrente créée', arreter_repetition: 'dépense récurrente arrêtée',
   defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
-  fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
+  fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense récurrente modifiée', generer_ligne: 'ligne créée à l’avance par une dépense récurrente', reprise: 'reprise du classeur',
   relier: 'reliée à la facture reçue par les Achats', pas_doublon: 'marquées : ce sont deux factures',   // T2 (migration 101)
   reporter: 'paiement reporté depuis la facture reçue en double',   // migration 200
   figer_montant: 'montant payé noté',   // 199
@@ -441,7 +441,7 @@ function ongletSauvegarde(cle, bloc, { st, aujourdhui, largeurs, cases }) {
 const collateur = new Intl.Collator('fr', { sensitivity: 'base' });
 const parNom = (cle) => (a, b) => collateur.compare(a[cle] ?? '', b[cle] ?? '');
 const blocVide = () => ({ lignes: [], tronque: false, max: 0 });
-/** Les cinq onglets, dans cet ordre : Retirées, Historique, Sociétés, Dépenses qui reviennent, Soldes saisis. */
+/** Les cinq onglets, dans cet ordre : Retirées, Historique, Sociétés, Dépenses récurrentes, Soldes saisis. */
 function ongletsSauvegarde(c, ctx) {
   const b = (cle) => (c?.[cle] && Array.isArray(c[cle].lignes) ? c[cle] : blocVide());
   const trie = (cle, tri) => { const x = b(cle); return { ...x, lignes: [...x.lignes].sort(tri) }; };

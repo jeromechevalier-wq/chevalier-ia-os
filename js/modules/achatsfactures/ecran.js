@@ -31,7 +31,7 @@ import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
 import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
-import { ouvrirAjoutFacture, surFactureAjoutee } from './ajout-facture.js';
+import { surFactureAjoutee } from './ajout-facture.js';
 import { MOTS_SUPPRESSION, demanderSuppression, direSupprime, ouvrirSupprimes } from './suppression.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
@@ -265,7 +265,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const choixTri = selecteurTri({ options: criteresTri, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonSupprimes = h('button', { type: 'button', class: 'bouton bouton-secondaire', hidden: true, dataset: { action: 'voir-supprimes' }, onclick: () => { voirSupprimes(); } }, icone('trash-2', { taille: 16 }), MOTS_SUPPRESSION.supprimes);
-  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => (occupe ? null : ouvrirAjoutFacture()) }, icone('plus', { taille: 16 }), 'Facture');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, colonnes: prefs.bouton, vues: null, pastilles: null }, tri: choixTri.element,
@@ -278,7 +277,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-affaires page-achats-factures', dataset: { module: 'achats' } },
-    enteteListe({ titre: zoneTitre, compteur, actions: [boutonSupprimes, boutonExport, boutonAjout] }),
+    enteteListe({ titre: zoneTitre, compteur, actions: [boutonSupprimes, boutonExport] }),
     avisVue, barre.element, alerteListe, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
@@ -370,8 +369,11 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const ouvrirExaminer = (f) => { purgerAdresse(); if (typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues, ordre: affichesVue }); else naviguer(`achatsfactures/examiner/${f.id}`); };
   const surOuverture = (f) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirExaminer(f); };
 
+  /** Nom lu d'une facture : deux factures du même fournisseur se distinguent par leur numéro et leur date. */
+  const nomPrecis = (f) => [nomFournisseurAffiche(f), f.numero ? `n° ${f.numero}` : null, f.date_facture ? `du ${dateFr(f.date_facture)}` : null].filter(Boolean).join(' ');
+
   function boutonMenu(f) {
-    const titre = nomFournisseurAffiche(f);
+    const titre = nomPrecis(f);
     return h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
       onclick: (e) => {
@@ -458,7 +460,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
         : pastilleDe(f)),
       pourquoi: caseDePourquoi(f, p),
     };
-    return h('tr', { class: `ligne-liste${rejetee ? ' ligne-rejetee' : ''}`, tabIndex: 0, dataset: { facture: f.id, ...(rejetee ? { rejetee: 'oui' } : {}) }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
+    return h('tr', { class: `ligne-liste${rejetee ? ' ligne-rejetee' : ''}`, tabIndex: 0, dataset: { facture: f.id, ...(rejetee ? { rejetee: 'oui' } : {}) }, 'aria-label': `Examiner la facture : ${nomPrecis(f)}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
       colonnesAffichees().map((c) => cases[c.id]),
       h('td', { class: 'col-actions' }, boutonMenu(f)));
   }
@@ -533,7 +535,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   function rendre() {
     if (!vivant) return;
     vues.surEtat?.(etatCourant());
-    boutonAjout.disabled = etatAcces !== 'connecte';
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     if (pret) synchroniserAdresse();
     barre.element.hidden = !(pret && toutes.length > 0);
@@ -652,6 +653,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   void verifier(false, !!instantane?.valeur);
   // Spec 10 (C7) : « Annuler » d'un rejet a remis une facture en place : la liste affichée se relit sans rond (la ligne revient).
   const sansRemise = surFactureRemise(() => { if (vivant && etatAcces === 'connecte') void charger(true, true); });
-  const sansAjout = surFactureAjoutee(() => { if (vivant && etatAcces === 'connecte') void charger(true); }); // « + Facture » d'ici, ou « + Nouveau » du menu
+  const sansAjout = surFactureAjoutee(() => { if (vivant && etatAcces === 'connecte') void charger(true); }); // ajoutée par « + Nouveau » du menu
   return () => { vivant = false; sansAjout(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } sansRemise(); arreterFavoris(); prefs.arreter(); };
 }

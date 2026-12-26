@@ -7,7 +7,7 @@
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
@@ -43,6 +43,9 @@ const SIRET_PP = '50000000500008';
 const AGENCE_PP = { id: 'ag1', fournisseur_id: 'fo1', siret: SIRET_PP, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null };
 const FOURNISSEURS = [{ id: 'fo1', siren: SIRET_PP.slice(0, 9), nom: 'Point Q Matériaux', statut: 'actif' }, { id: 'fo2', siren: '500000013', nom: 'Loxbel Location', statut: 'actif' }];
 const AGENCES = [AGENCE_PP, { id: 'ag2', fournisseur_id: 'fo2', siret: '50000001300002', nom_agence: 'Agence Centre', ville: 'Orvaleine', actif: true, fusionne_dans: null }];
+// F1 (26/12/2026) : une facture à traiter ne propose que les agences de SON fournisseur ; ces agences-ci donnent « une autre agence » à choisir aux tests qui en ont besoin.
+const AVEC_SECONDE_PP = [...AGENCES, { id: 'ag3', fournisseur_id: 'fo1', siret: '50000000500016', nom_agence: 'Agence Loxia', ville: 'Valmoran', actif: true, fusionne_dans: null }];
+const AVEC_AGENCE_BRICOLO = [...AGENCES, { id: 'ag4', fournisseur_id: 'fo3', siret: '50000003900015', nom_agence: 'Agence Sud', ville: 'Valmoran', actif: true, fusionne_dans: null }];
 const CHANTIERS = [{ id: 'c1', nom: 'Villa Orvaline', client: 'Client fictif', adresse: '1 rue des essais 75000 Valmoran', statut: 'en_cours', code: 'CH-1', archive: false },
   { id: 'c2', nom: 'Atelier Lorvan', client: null, adresse: null, statut: 'termine', code: 'CH-2', archive: false }];
 const COURRIEL = { id: 'm1', recu_le: '2026-11-20T08:00:00Z', date_courriel: '2026-11-20T07:59:00Z', expediteur: 'compta@pointq.example', sujet: 'Votre facture FA-2026-0412', corps_texte: 'Bonjour,\n\nVeuillez trouver ci-joint la facture du mois.\n\n<b>Cordialement</b>', pieces_jointes: [{ nom: 'facture.pdf', type: 'application/pdf', taille: 2048 }], boite: 'factures', destinataire: 'factures@espace.example', resultat: 'cree' };
@@ -315,7 +318,7 @@ test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seu
   await expect(mot).not.toContainText(/[Rr]echarge/);
   await expect(mot.locator('[data-role="rond-lecture"]')).toHaveCSS('animation-name', 'rond-lecture');
   const numero = bloc(page, 'champs').locator('[data-champ="numero"]');
-  await validerLAgence(page, /Point Q/);
+  await validerLAgence(page, /Loxbel/);
   const agence = await bloc(page, 'champs').locator('[data-role="case-agence"]').innerText();
   await photo(page, '1-lecture-en-cours');
   await bloc(page, 'champs').locator('[data-role="case-agence"]').click(); // le curseur est dans la recherche de la liste ouverte
@@ -574,7 +577,7 @@ test('E7c chantiers et agences illisibles : rejeter reste possible, choisir l\'a
 
 test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\'envoi ; un PDF part en multipart (champ « fichier ») par les actions', async ({ page }, info) => {
   await ouvrirListe(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour') });
@@ -608,7 +611,7 @@ const ID_EXISTANTE = '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab';
 const avecExistante = () => { const t = lignesTable(); const modele = t.find((f) => f.statut === 'acceptee') ?? t[0];
   return [...t, { ...modele, id: ID_EXISTANTE, statut: 'acceptee', created_at: '2026-11-26T13:32:00Z', archivee_le: null }]; };
 async function envoyerPdf(page) {
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'facture.pdf', mimeType: 'application/pdf', buffer: pdfFictif() });
   await fenetre.getByRole('button', { name: 'Envoyer' }).click();
@@ -1245,12 +1248,12 @@ test('5.4b agence : la dernière ligne de la liste est « Créer une agence » (
 
 test('5.5 la liste met la proposition en premier, avec sa marque ; le choix courant est dit ; « Créer » reste en dernier', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { agences: AVEC_SECONDE_PP });
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   const champ = cadre(page, 'agence').locator('[data-role="case-agence"]');
   await champ.click();
   const options = cadre(page, 'agence').getByRole('option');
-  await expect(options).toHaveCount(3); // la proposition, « À choisir » (vide la case, comme sur « Chantiers »), l'autre agence
+  await expect(options).toHaveCount(3); // la proposition, « À choisir » (vide la case, comme sur « Chantiers »), l'autre agence du même fournisseur (jamais celle de Loxbel)
   await expect(options.first()).toContainText('Point Q Matériaux'); // l'agence proposée d'après le SIRET
   await expect(options.nth(1)).toHaveText('À choisir');
   await expect(options.first().locator('[data-role="marque-proposee"]')).toHaveText('(lue sur la facture)');
@@ -1258,14 +1261,14 @@ test('5.5 la liste met la proposition en premier, avec sa marque ; le choix cour
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await capturerCadres(page, info, '5-5-liste-agence-clair');
   await options.last().click(); // un autre choix : il s'associe tout de suite
-  await expect(champ).toContainText(/Loxbel Location/);
+  await expect(champ).toContainText(/Agence Loxia/);
   await champ.click();
-  await expect(options.filter({ hasText: 'Loxbel Location' }).locator('[data-role="choix-actuel"]')).toHaveText('(choix actuel)');
+  await expect(options.filter({ hasText: 'Agence Loxia' }).locator('[data-role="choix-actuel"]')).toHaveText('(choix actuel)');
 });
 
 test('5.5c chercher filtre sans effacer le choix : la liste reste ouverte ; quitter sans choisir ne change rien', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { agences: AVEC_SECONDE_PP });
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   const champ = cadre(page, 'agence').locator('[data-role="case-agence"]');
   const chercher = cadre(page, 'agence').getByRole('searchbox', { name: 'Chercher une agence' });
@@ -1282,7 +1285,7 @@ test('5.5c chercher filtre sans effacer le choix : la liste reste ouverte ; quit
   await champ.click();
   await chercher.fill('Lox');
   await options.first().click();
-  await expect(champ).toContainText(/Loxbel Location/);
+  await expect(champ).toContainText(/Agence Loxia/);
 });
 
 test('5.9 options de champIntelligent sans effet par défaut (comportement) : ni case, ni « Créer » sans texte, libellé « Créer « texte » » conservé', async ({ page }) => {
@@ -1378,7 +1381,7 @@ async function rouvrirIci(page) {
 
 test('RP1 RP2 RP3 après « Rouvrir », l’agence d’avant est préremplie, avec la mention ; rien n’est enregistré', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'h1', { remplacements: H1_ACCEPTEE });
+  await ouvrirExaminer(page, 'h1', { remplacements: H1_ACCEPTEE, agences: AVEC_AGENCE_BRICOLO });
   await rouvrirIci(page);
   await expect(champAgenceDe(page)).toContainText(/Agence Centre/);
   await expect(mentionAgence(page)).toHaveText(MENTION);
@@ -1387,8 +1390,8 @@ test('RP1 RP2 RP3 après « Rouvrir », l’agence d’avant est préremplie, av
   await capturerCadres(page, info, 'RP1-repris');
   // Modifiable : un autre choix retire la mention du champ changé seulement.
   await champAgenceDe(page).click();
-  await page.getByRole('option', { name: /Agence Nord/ }).click();
-  await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
+  await page.getByRole('option', { name: /Agence Sud/ }).click();
+  await expect(champAgenceDe(page)).toContainText(/Agence Sud/);
   await expect(mentionAgence(page)).toHaveCount(0);
 });
 
@@ -1411,13 +1414,13 @@ test('RP5 facture jamais rouverte : agence proposée d’après la facture, comm
 
 test('RP6 deux réouvertures : la dernière décision est reprise', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'h1', { allume: true, remplacements: H1_ACCEPTEE });
+  await ouvrirExaminer(page, 'h1', { allume: true, remplacements: H1_ACCEPTEE, agences: AVEC_AGENCE_BRICOLO });
   await rouvrirIci(page);
   await champAgenceDe(page).click();
-  await page.getByRole('option', { name: /Agence Nord/ }).click();
+  await page.getByRole('option', { name: /Agence Sud/ }).click();
   await attendreComptee(page, 'h1');
   await rouvrirIci(page);
-  await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
+  await expect(champAgenceDe(page)).toContainText(/Agence Sud/);
   await expect(mentionAgence(page)).toHaveText(MENTION);
   await capturerCadres(page, info, 'RP6-derniere');
 });
@@ -2156,7 +2159,7 @@ async function photoDessinee(page, nom, type, couleur) {
 }
 async function ouvrirDepot(page, options) {
   await ouvrirListe(page, options);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   return page.locator('.dialogue-depot');
 }
 const choisirFichiers = (fenetre, fichiers) => fenetre.locator('[data-champ="fichier-facture"]').setInputFiles(fichiers);
@@ -2205,7 +2208,7 @@ test('DEP-3/4 un JPG seul et un HEIC d’iPhone : une facture chacun, en PDF', a
   await expect(envoyer(fenetre)).toHaveText('Envoyer');
   await envoyer(fenetre).click();
   await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée' })).toBeVisible();
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await choisirFichiers(fenetre, [await heic('IMG_2041.heic')]);
   await expect(envoyer(fenetre)).toBeEnabled({ timeout: 20000 });
   await envoyer(fenetre).click();
@@ -2264,6 +2267,15 @@ test('DEP-7 21 fichiers : 20 gardés, une phrase dit combien n’ont pas été p
   await choisirFichiers(fenetre, beaucoupDePdf(21));
   await expect(lignesDepot(fenetre)).toHaveCount(20);
   await expect(fenetre.locator('[data-role="trop-de-fichiers"]')).toHaveText('20 fichiers au plus par envoi : 1 fichier n’a pas été pris.');
+  // en orange d'attention (variable du thème), pas en gris
+  const couleurs = await fenetre.locator('[data-role="trop-de-fichiers"]').evaluate((e) => {
+    const temoin = e.appendChild(document.createElement('span'));
+    temoin.style.color = 'var(--attention)';
+    const r = [getComputedStyle(e).color, getComputedStyle(temoin).color];
+    temoin.remove();
+    return r;
+  });
+  expect(couleurs[0]).toBe(couleurs[1]);
   await capturer(page, info, 'DEP-7-vingt');
 });
 

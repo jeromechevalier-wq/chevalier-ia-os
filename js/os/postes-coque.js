@@ -4,6 +4,7 @@
 // Rien n'est écrit nulle part : tout vit en mémoire, dans le magasin créé par la coque.
 import { cleDeListe, cleDeChose, normaliserIdentifiant } from './postes.js';
 import { saisieDeRoute, routeResultats, titreOnglet } from './recherche-logique.js';
+import { modulesMontes } from './badges.js';
 
 // Deux entrées du menu qui sont deux raccourcis d'UNE MÊME liste partagent la MÊME MÉMOIRE DE PAGE (le menu ne crée plus d'onglet de chose depuis le 06/12/2026 : ce tableau ne sert plus qu'à nommer la mémoire ; la liste a son onglet principal fixe, `principaux` de FAMILLES_DE_TRAVAIL, 16/12/2026).
 export const POSTES_PARTAGES = Object.freeze({
@@ -27,6 +28,7 @@ export const POSTES_PARTAGES = Object.freeze({
 // `entreeMenu` (facultatif) : le chemin de l'entrée du menu de gauche que la chose ouverte ALLUME (décision de Jérôme du 06/12/2026) : un fournisseur, une facture ouverte dans son onglet, un chantier ou un article
 // allument l'écran de leur chose parente, pas celui d'où l'on vient. Changée le 07/12/2026 (le menu restait sur la page d'où l'on vient), puis RÉTABLIE LE 20/12/2026 par Jérôme : le menu montre toujours
 // l'écran où l'on est vraiment (`entreesAllumees` ne reçoit plus d'origine). L'origine ne sert plus qu'à l'onglet principal de la barre des onglets (`principalDOrigine`, décision du 16/12/2026, inchangée). Sans cette entrée dans le menu de l'espace (module absent), la règle ordinaire s'applique, rien ne casse.
+// `volets` (facultatif, L6) : des sous-onglets FIXES à côté de la fiche (sans croix), montés par d'autres modules : { cle, segments, titre, icone, requiert } (là seulement si les modules `requiert` sont montés).
 // Ajouter un type de liste à deux niveaux = ajouter une ligne ici ; rien d'autre dans js/os/ ne parle de facture, de fournisseur, de chantier ni d'article.
 export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
@@ -42,7 +44,13 @@ export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
     segments: Object.freeze(['achatschantiers', 'chantier']), type: 'chantier', titreProvisoire: 'Chantier', rangs: Object.freeze([1]), entreeMenu: 'achatschantiers/liste', famille: 'chantiers',
     fiche: Object.freeze({ titre: 'Fiche chantier', icone: 'folder-kanban' }),
+    volets: Object.freeze([Object.freeze({ cle: 'volet:rentabilite', segments: Object.freeze(['rentabilite', 'chantier']), titre: 'Rentabilité', icone: 'chart-column', requiert: Object.freeze(['achatschantiers', 'rentabilite']) })]),
     element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', entreeMenu: 'achatsfactures/liste', segments: Object.freeze(['achatsfactures', 'chantier']), rangs: Object.freeze([2]) }),
+  }),
+  // Une échéance (module Échéances) : sa fiche s'ouvre dans son onglet.
+  Object.freeze({
+    segments: Object.freeze(['echeances', 'fiche']), type: 'echeance', titreProvisoire: 'Échéance', rangs: Object.freeze([1]), famille: 'echeances',
+    fiche: Object.freeze({ titre: 'Fiche échéance', icone: 'file-text' }),
   }),
   // Un rapprochement d'articles vers un article interne QUI N'EXISTE PAS ENCORE (« Nouvel article », étiquette « à créer ») : un seul sous-onglet fixe, « Rapprochement » ; à l'enregistrement, l'onglet est
   // remplacé par celui de l'article (`remplacerParCelui`). Quand l'article interne existe déjà, le rapprochement est un sous-onglet de SON onglet (élément `rapprochement` de la ligne `article`, plus bas).
@@ -76,15 +84,20 @@ export const POSTES_DE_CHOSE = Object.freeze([
 // `principaux` (décision de Jérôme du 16/12/2026) : les ONGLETS PRINCIPAUX fixes de la famille, à gauche de la barre, dans cet ordre : un par liste qui ouvre des onglets de fiches.
 // `route` : la liste (chemin EXACT de son entrée du menu ; pas d'entrée au menu de l'espace = pas d'onglet) ; `prefixes` : les débuts d'adresse des pages de son module (surlignage) ;
 // `titre` : le nom par défaut quand le libellé du menu est vide. Ils ne sont pas des « postes » : ils ne se ferment pas, ne se déplacent pas, n'entrent jamais dans « ▾ N autres ».
-const principal = (id, route, prefixes, titre) => Object.freeze({ id, route, prefixes: Object.freeze(prefixes), titre });
+// `autresListes` (L6) : d'autres vues de la même liste, sans entrée de menu à elles, que l'onglet retient aussi.
+const principal = (id, route, prefixes, titre, autresListes = []) => Object.freeze({ id, route, prefixes: Object.freeze(prefixes), titre, autresListes: Object.freeze(autresListes) });
 export const FAMILLE_RECHERCHE = 'recherche';
 export const FAMILLES_DE_TRAVAIL = Object.freeze([
-  Object.freeze({ id: 'chantiers', prefixes: Object.freeze(['achatschantiers']), defaut: 'achatschantiers/liste', principaux: Object.freeze([principal('chantiers', 'achatschantiers/liste', ['achatschantiers'], 'Chantiers')]) }),
+  Object.freeze({ id: 'chantiers', prefixes: Object.freeze(['achatschantiers', 'rentabilite']), defaut: 'achatschantiers/liste', principaux: Object.freeze([principal('chantiers', 'achatschantiers/liste', ['achatschantiers', 'rentabilite'], 'Chantiers', ['rentabilite/liste'])]) }),
   Object.freeze({
     id: 'fournisseurs', prefixes: Object.freeze(['achatsfournisseurs', 'achatsfactures']), defaut: 'achatsfournisseurs/liste',
     principaux: Object.freeze([principal('factures', 'achatsfactures/liste', ['achatsfactures'], 'Factures'), principal('fournisseurs', 'achatsfournisseurs/liste', ['achatsfournisseurs'], 'Fournisseurs')]),
   }),
   Object.freeze({ id: 'articles', prefixes: Object.freeze(['achatsarticles']), defaut: 'achatsarticles/liste', principaux: Object.freeze([principal('articles', 'achatsarticles/liste', ['achatsarticles'], 'Articles')]) }),
+  Object.freeze({
+    id: 'echeances', prefixes: Object.freeze(['echeances/liste', 'echeances/fiche', 'echeances/materiel']), defaut: 'echeances/liste',
+    principaux: Object.freeze([principal('echeances', 'echeances/liste', ['echeances/liste', 'echeances/fiche'], 'Échéances'), principal('materiel', 'echeances/materiel', ['echeances/materiel'], 'Véhicules et matériel')]),
+  }),
   Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null, principaux: Object.freeze([]) }),
 ]);
 
@@ -116,7 +129,10 @@ const tousLesPrincipaux = () => FAMILLES_DE_TRAVAIL.flatMap((f) => f.principaux 
 export function listeARetenir(route, entrees = []) {
   if (typeof route !== 'string' || route === '') return null;
   if (PAGES_HORS_FAMILLE.some((p) => sousAdresse(route, p))) return null;
-  if (!entrees.some((e) => e?.chemin === route)) return null;
+  const auMenu = (chemin) => entrees.some((e) => e?.chemin === chemin);
+  const autre = tousLesPrincipaux().find((x) => x.autresListes.includes(route) && auMenu(x.route));
+  if (autre) return { id: autre.id, route };
+  if (!auMenu(route)) return null;
   // Seulement la liste de l'onglet ou une de ses sous-listes (`achatsfactures/liste/a-examiner`) : jamais une autre page du module (`achatsfactures/tableau`, `…/reglages`), même si elle entre un jour au menu.
   const p = tousLesPrincipaux().find((x) => sousAdresse(route, x.route));
   return p ? { id: p.id, route } : null;
@@ -181,10 +197,12 @@ export const pageParDefaut = (famille) => FAMILLES_DE_TRAVAIL.find((f) => f.id =
  * (même clé). Une ligne sans `element.segments` n'a qu'une famille : le comportement d'avant, à l'identique.
  */
 const elementsDe = (t) => t.elements ?? (t.element ? [t.element] : []);
+const voletsDe = (t) => (t.volets ?? []).filter((v) => modulesMontes(v.requiert ?? []));
 function famillesDe(t) {
   // La famille de la FICHE porte l'élément « sans adresse propre » (le fournisseur : achatsfactures/fournisseur/<id>/<facture>) ; chaque élément à adresse propre ouvre sa famille.
   const familles = [{ segments: t.segments, rangs: t.rangs, element: elementsDe(t).find((e) => !e.segments) ?? null }];
   for (const e of elementsDe(t)) if (e.segments) familles.push({ segments: e.segments, rangs: e.rangs ?? [2], element: e });
+  for (const v of voletsDe(t)) familles.push({ segments: v.segments, rangs: [1], element: null, volet: v });
   return familles;
 }
 
@@ -212,7 +230,11 @@ export function posteDeChose(route, lienDe) {
     if (t.fiche) {
       chose.fiche = { titre: t.fiche.titre, adresse: lienEncode([...t.segments, id]), icone: t.fiche.icone ?? null };
       chose.etiquette = t.etiquette && !sansNom ? t.etiquette : null;
-      chose.sous = morceaux.length - n === 2 && fam.element
+      const volets = voletsDe(t).map((v) => ({ cle: v.cle, titre: v.titre, adresse: lienEncode([...v.segments, id]), icone: v.icone ?? null }));
+      if (volets.length) chose.volets = volets;
+      chose.sous = fam.volet
+        ? { ...volets.find((v) => v.cle === fam.volet.cle), volet: true }
+        : morceaux.length - n === 2 && fam.element
         ? { cle: `${fam.element.type}:${morceaux[n + 1]}`, titre: fam.element.titreProvisoire, adresse: lienEncode(morceaux), icone: fam.element.icone ?? null }
         : null;
     }
@@ -225,6 +247,7 @@ export function posteDeChose(route, lienDe) {
 function poserDeuxNiveaux(magasin, chose) {
   if (!chose?.fiche || !magasin.trouver(chose.cle)) return;
   magasin.poserFiche(chose.cle, { titre: chose.fiche.titre, adresse: chose.fiche.adresse, etiquette: chose.etiquette, icone: chose.fiche.icone });
+  if (chose.volets) magasin.poserVolets(chose.cle, chose.volets);
   if (!chose.sous) magasin.activerFiche(chose.cle);
   else if (!magasin.activerSous(chose.cle, chose.sous.cle)) magasin.ouvrirSous(chose.cle, chose.sous); // déjà ouvert : on garde son vrai titre
 }
@@ -234,6 +257,7 @@ function reprendreSous(magasin, ancien, chose, route, lienDe) {
   const t = POSTES_DE_CHOSE.find((x) => x.type === chose.type);
   if (!t || elementsDe(t).length === 0 || !chose.fiche) return;
   magasin.poserFiche(chose.cle, { titre: chose.fiche.titre, adresse: chose.fiche.adresse, etiquette: chose.etiquette, icone: chose.fiche.icone });
+  if (chose.volets) magasin.poserVolets(chose.cle, chose.volets);
   const morceaux = route.split('/');
   const fam = famillesDe(t).find((f) => f.segments.every((m, i) => morceaux[i] === m)) ?? { segments: t.segments }; // la famille RECONNUE (fiche ou éléments) : leur début d'adresse peut avoir des longueurs différentes
   const idChose = morceaux[fam.segments.length]; // la route est décodée : le segment qui suit le début de l'adresse est l'identifiant
@@ -297,9 +321,10 @@ export function entreesAllumees(route, entrees, sousEntree = []) {
   const plusLongue = Math.max(0, ...entrees.filter(direct).map((e) => e.chemin.length));
   // Les pages d'un module qui n'ont pas (ou plus) d'entrée de menu allument l'entrée de leur écran principal : archives et modèles -> Projets.
   const chemin = sousEntree.find(([prefixe]) => estSousRoute(route, prefixe))?.[1];
+  // `aussi` (L6) : un second début d'adresse qu'une entrée couvre (deux vues d'une même liste sous une seule ligne de menu). Une entrée exacte l'emporte toujours.
   return entrees.map((e) => (direct(e) && e.chemin.length === plusLongue)
     || (!exacte && chemin === e.chemin)
-    || Boolean(!exacte && e.prefixe && route.startsWith(`${e.prefixe}/`)));
+    || Boolean(!exacte && ((e.prefixe && route.startsWith(`${e.prefixe}/`)) || (e.aussi && estSousRoute(route, e.aussi)))));
 }
 
 const majuscule = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);

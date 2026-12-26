@@ -10,6 +10,7 @@ import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { messageErreur, dateCourte } from './logique.js';
 import { BULLES_SOCIETES, FILTRES_SENS, MOT_SENS, ROUTE_SOCIETES, TEXTES_SOCIETES as T, filtrerSocietes } from './logique-societes.js';
 import { ouvrirFicheSociete, ouvrirReunir } from './fenetres-societes.js';
+import { creerSociete, surTresorerieAjoutee } from './creations.js';
 import { ROUTE_TABLEAU } from './logique.js';
 
 /** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
@@ -32,7 +33,7 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
   page.append(corps);
 
   const rechargerApresEcriture = () => { if (vivant) lire(); };
-  const ouvrirCreer = () => ouvrirFicheSociete({ donnees, liste: reponse?.societes ?? [], fournisseursLibres: reponse?.fournisseurs_libres ?? [], surFait: rechargerApresEcriture });
+  const sansAjout = surTresorerieAjoutee(rechargerApresEcriture);
 
   function dessinerLigne(s) {
     const ouvrir = () => ouvrirFicheSociete({ donnees, societe: s, liste: reponse.societes, fournisseursLibres: reponse.fournisseurs_libres, surFait: rechargerApresEcriture });
@@ -43,7 +44,7 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
       h('td', { dataset: { libelle: T.colonnes.fournisseur, role: 'fournisseur' } }, s.fournisseur_nom ? s.fournisseur_nom : valeurManquante(BULLES_SOCIETES.fournisseur, T.colonnes.fournisseur)),
       h('td', { class: 'tresorerie-montant', dataset: { libelle: T.colonnes.lignes, role: 'nb-lignes' } }, String(s.nb_lignes)),
       h('td', { dataset: { libelle: T.colonnes.activite, role: 'activite' } }, s.derniere_activite ? dateCourte(s.derniere_activite) : valeurManquante(BULLES_SOCIETES.activite, T.colonnes.activite)),
-      h('td', { dataset: { libelle: T.colonnes.actions, role: 'actions' } }, h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'reunir' },
+      h('td', { dataset: { libelle: T.colonnes.actions, role: 'actions' } }, h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': `${T.reunir} : ${s.nom}`, dataset: { role: 'reunir' },
         onclick: (e) => { e.stopPropagation(); ouvrirReunir({ donnees, societe: s, liste: reponse.societes, surFait: rechargerApresEcriture }); } }, T.reunir)));
   }
 
@@ -53,7 +54,6 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
     const compteur = h('span', { class: 'compteur', dataset: { role: 'compteur' } }, ` ${visibles.length}`);
     const entete = enteteListe({
       titre: h('h1', { class: 'tresorerie-titre' }, T.titre), compteur, retour,
-      actions: [h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { role: 'ajouter-societe' }, onclick: ouvrirCreer }, `+ ${T.ajouter}`)],
     });
     const pastilles = h('div', { class: 'tresorerie-actions', role: 'group', 'aria-label': 'Filtrer par sens', dataset: { role: 'filtres-sens' } }, FILTRES_SENS.map((f) => h('button', {
       type: 'button', class: `tresorerie-action${etat.sens === f.id ? ' choisie' : ''}`, 'aria-pressed': String(etat.sens === f.id), dataset: { sens: f.id },
@@ -67,7 +67,8 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
       const lignes = filtrerSocietes(reponse.societes, etat);
       compteur.textContent = ` ${lignes.length}`;
       if (!lignes.length) {
-        zone.replaceChildren(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, reponse.societes.length ? T.aucuneTrouvee : T.aucune)));
+        zone.replaceChildren(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, reponse.societes.length ? T.aucuneTrouvee : T.aucune),
+          reponse.societes.length ? null : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { role: 'ajouter-societe' }, onclick: creerSociete }, `+ ${T.ajouter}`)));
         return;
       }
       zone.replaceChildren(feuilleExcel({
@@ -105,7 +106,7 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
   }
 
   demarrer(false);
-  return () => { vivant = false; };
+  return () => { vivant = false; sansAjout(); };
 }
 
 /** Adresse de l'écran (pour les liens). */

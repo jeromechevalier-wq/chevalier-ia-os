@@ -1,5 +1,6 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). UNE ligne par fournisseur. 12/12/2026 : l'IBAN n'est plus qu'une INFORMATION lue sur les factures
 // (plus d'état, de vérification, de saisie ni d'IBAN « faux » : les virements ne se font pas avec notre outil) ; la seule alerte IBAN est celle d'une facture (achatsfactures/controles.js).
+import { idFicheDeFacture } from '../achatscommun/factures-fournisseur.js';
 import { ongletValide } from '../achatscommun/negociation-onglets.js';
 import { pastilleMesFavoris } from '../achatscommun/favoris.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
@@ -85,13 +86,28 @@ export function lignesIban(file) {
 // ------------------------------------------------------------------ une ligne par fournisseur
 
 /**
+ * F2 (26/12/2026) : TOUTES les factures de chaque fournisseur, avec ou sans IBAN, comme le bloc de sa fiche (`idDe` : la fiche d'une facture).
+ * Map identifiant de fiche → { nb, derniere }.
+ */
+export function compterFactures(factures, fiches, agences, idDe = idFicheDeFacture) {
+  const parFiche = new Map();
+  for (const f of factures ?? []) {
+    const id = idDe(f, fiches ?? [], agences ?? []);
+    if (id === null) continue;
+    const c = parFiche.get(id) ?? { nb: 0, derniere: null };
+    parFiche.set(id, { nb: c.nb + 1, derniere: plusRecente(c.derniere, f.date_facture ?? f.created_at ?? null) });
+  }
+  return parFiche;
+}
+
+/**
  * Une ligne par fournisseur : { cle, fournisseurId, nom, siren, ibans (du plus récemment vu au plus ancien ; sans ceux lus seulement sur une facture refusée),
  * montre (le plus récent), autres (nombre d'IBAN en plus), nbFactures, derniere }.
  * `fiches` (A35, 29/11/2026) : les fiches de la table des fournisseurs ({ id, siren, nom }). Un fournisseur qui n'a encore AUCUN IBAN y figure aussi :
  * ibans [], montre null (l'écran écrit « – » avec sa bulle). Il est rangé après tous les autres dans l'ordre par défaut.
  * Défaut d'affichage : ceux qui ont un IBAN d'abord, puis la dernière facture la plus récente, puis le nom.
  */
-export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null) {
+export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null, comptesFactures = null) {
   const parFournisseur = new Map();
   for (const l of lignes) {
     if (!parFournisseur.has(l.fournisseurId)) parFournisseur.set(l.fournisseurId, []);
@@ -113,6 +129,10 @@ export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null) {
       cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null, nomCourt: nomsCourts?.fournisseurs?.get(fiche.id) ?? null,
       ibans: [], montre: null, autres: 0, nbFactures: null, derniere: null,
     });
+  }
+  for (const r of resultat) {
+    const c = comptesFactures?.get(r.fournisseurId);
+    if (c) { r.nbFactures = c.nb; r.derniere = c.derniere; }
   }
   return resultat.sort((a, b) => (a.ibans.length === 0) - (b.ibans.length === 0) || instant(b.derniere) - instant(a.derniere) || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.cle).localeCompare(String(b.cle)));
 }

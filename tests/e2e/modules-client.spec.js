@@ -518,15 +518,15 @@ test.describe('R14 Devis seul (sans Affaires ni Projets) : le socle commun porte
     await expect(lignes).toHaveCount(2);
   });
 
-  test('R14-12 menu « + » : Personne, Organisation, Devis ; « Personne » crée une vraie fiche', async ({ page }) => {
+  test('R14-12 « + Nouveau » : Devis, Article, Client, Organisation ; « Client » crée une vraie fiche', async ({ page }) => {
     await ouvrir(page, 'devisseul');
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await attendreCalme(page);
     await plusDevis(page).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Devis']);
-    await page.getByRole('menuitem', { name: 'Personne' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Devis', 'Article', 'Client', 'Organisation']);
+    await page.getByRole('menuitem', { name: 'Client' }).click();
     const fenetre = page.getByRole('dialog');
-    await expect(fenetre).toContainText('Ajouter une personne');
+    await expect(fenetre).toContainText('Ajouter un client');
     await fenetre.locator('input').first().fill('Paul Test');
     await fenetre.getByRole('button', { name: 'Enregistrer' }).click();
     await expect(fenetre).toHaveCount(0);
@@ -534,7 +534,7 @@ test.describe('R14 Devis seul (sans Affaires ni Projets) : le socle commun porte
     if (!estTelephone(page)) { // la touche « n » (raccourci de « Personne ») ouvre la même fenêtre
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.press('n');
-      await expect(page.getByRole('dialog')).toContainText('Ajouter une personne');
+      await expect(page.getByRole('dialog')).toContainText('Ajouter un client');
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }

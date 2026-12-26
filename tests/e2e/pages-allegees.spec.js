@@ -58,10 +58,11 @@ test('N7 : ces quatre pages n’ont plus de surtitre, les trois autres le garden
     const tete = page.locator('.page-tete').first();
     await expect(tete.locator('h1')).toHaveText(titre);
     await expect(tete.locator('.etiquette')).toHaveCount(0);
-    // le titre commence tout en haut de l'en-tête (pas de trou laissé par le surtitre) et le bouton « + … » est toujours là
+    // le titre commence tout en haut de l'en-tête (pas de trou laissé par le surtitre) et on crée toujours, par « + Nouveau » (bouton unique)
     const boiteTitre = await tete.locator('h1').boundingBox();
     const boiteEntete = await tete.boundingBox();
-    await expect(tete.locator('.page-actions .bouton-principal')).toBeVisible();
+    await expect(tete.locator('.page-actions .bouton-principal')).toHaveCount(0);
+    await expect(page.locator('[data-role="bouton-plus"]')).toBeVisible();
     expect(boiteTitre.y - boiteEntete.y).toBeLessThan(8);
     if (titre === 'Personnes') await capturer(page, info, 'N7-personnes');
   }

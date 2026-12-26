@@ -74,7 +74,7 @@ describe('AF2.18 la porte', () => {
       assert.ok(!LECTURES_ASSISTANT.includes(nom), nom);
     }
     assert.deepEqual([...LECTURES_INTERDITES_N8N], ['factures_pdf_joints' /* 194 : le PDF joint à une saisie */, 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */, 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees' /* 198 (R9d) */, 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
-      'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus' /* 136 (AF5a) */, 'v_chantiers_lus_factures' /* 166 */, 'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes' /* 187 (rentabilité) */, 'v_chantiers_statut' /* 210 */, 'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances' /* 207 (L3) */, 'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies' /* 208 */, 'v_agences_posees' /* 175 : qui a posé l'agence */, 'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts' /* 177 : la mémoire des propositions */, 'v_liens_ia_facture' /* 178 : l'étoile de chaque texte lu */,
+      'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus' /* 136 (AF5a) */, 'v_chantiers_lus_factures' /* 166 */, 'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes' /* 187 (rentabilité) */, 'v_chantiers_statut' /* 210 */, 'v_chantiers_fiche_client' /* 213 */, 'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances' /* 207 (L3) */, 'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies' /* 208 */, 'v_agences_posees' /* 175 : qui a posé l'agence */, 'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts' /* 177 : la mémoire des propositions */, 'v_liens_ia_facture' /* 178 : l'étoile de chaque texte lu */,
       'v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants', 'comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures' /* 181 : les comptes */,
       'v_categories_facture', 'v_carnet_categories', 'carnet_categories', 'carnet_categories_verdicts' /* 190 : la mémoire des catégories */, 'v_categories_auto' /* 197 */,
       'v_noms_chantiers_lus_fournisseurs' /* 158 (L10) */,
@@ -131,11 +131,11 @@ describe('AF2.19 fiche d\'un chantier', () => {
     const r = await creerDonnees({ client: c, actions: {} }).chargerFacturesChantier('c1');
     assert.equal(c.appels.length, 1);
     assert.equal(c.appels[0].vue, 'v_td_factures_chantiers');
-    assert.deepEqual(c.appels[0].demande.colonnes, ['facture_id', 'numero', 'fournisseur_affiche', 'statut', 'montant_ht', 'date_facture', 'date_ref', 'mois']);
+    assert.deepEqual(c.appels[0].demande.colonnes, ['facture_id', 'numero', 'fournisseur_affiche', 'statut', 'montant_ht', 'date_facture', 'date_ref', 'mois', 'montant_facture_ht']); // L6 : + le total de la facture
     assert.deepEqual(c.appels[0].demande.filtres, [['chantier_id', 'eq', 'c1'], ['statut', 'in', ['a_valider', 'acceptee']]]);
     assert.deepEqual(c.appels[0].demande.tri, [{ col: 'date_ref', asc: false }, 'facture_id']);
     assert.equal(r.lignes.length, 1);
-    assert.deepEqual(COLONNES_FACTURES_CHANTIER, c.appels[0].demande.colonnes);
+    assert.deepEqual([...COLONNES_FACTURES_CHANTIER, 'montant_facture_ht'], c.appels[0].demande.colonnes);
   });
   test('AF2.19 repli : vue absente (404, relation_inconnue) ou fermée (lecture_refusee) → v_td_factures, sans erreur', async () => {
     for (const absente of [{ statut: 404 }, { codeServeur: 'relation_inconnue' }, { codeServeur: 'lecture_refusee' }]) {
@@ -143,7 +143,9 @@ describe('AF2.19 fiche d\'un chantier', () => {
       const r = await creerDonnees({ client: c, actions: {} }).chargerFacturesChantier('c1');
       assert.deepEqual(c.appels.map((a) => a.vue), ['v_td_factures_chantiers', 'v_td_factures']);
       assert.equal(REPLI_VUE_FACTURES_CHANTIER, 'v_td_factures');
-      assert.deepEqual(c.appels[1].demande, c.appels[0].demande);
+      // L6 (B-P5) : le repli ne demande pas la colonne qu'il n'a pas ; le total y est le montant.
+      assert.deepEqual(c.appels[1].demande, { ...c.appels[0].demande, colonnes: COLONNES_FACTURES_CHANTIER });
+      assert.equal(r.lignes[0].montant_facture_ht, r.lignes[0].montant_ht);
       assert.equal(r.lignes.length, 1);
     }
   });

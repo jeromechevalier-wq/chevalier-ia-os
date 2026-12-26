@@ -482,7 +482,7 @@ test('V1 vues : « Vue ▾ » propose les deux vues (et le nombre de fournisseur
   await expect(page.getByRole('searchbox', { name: 'Rechercher un fournisseur' })).toHaveValue('test');
   await expect.poll(() => entetes(page)).toEqual(COLONNES_NEG);
   await expect.poll(() => noms(page)).toEqual(['A', 'B', 'D', 'C'].map((x) => `Fournisseur de test ${x}`));
-  await expect(page.locator('[data-action="nouveau-fournisseur"]')).toBeVisible();
+  await expect(page.locator('[data-action="nouveau-fournisseur"]')).toHaveCount(0); // créer : « + Nouveau », à gauche
   await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeVisible();
   await capturer(page, 'V1-negociations');
   await choisirVue(page, 'Tous les fournisseurs');

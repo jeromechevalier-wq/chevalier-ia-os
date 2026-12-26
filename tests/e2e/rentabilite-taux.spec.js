@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, OUVRIERS, ouvrier } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, OUVRIERS, ouvrier, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom, o = {}) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled', ...o }); };
@@ -48,6 +48,7 @@ test('L2-B1 et B2 mode autonome : la carte, ses cinq colonnes ; sans taux « –
   await expect(d.locator('[data-role="taux"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(d.locator('[data-role="taux"] .bulle-info')).toHaveText(SANS_TAUX);
   await expect(d.getByRole('button', { name: 'Donner un taux' })).toBeVisible();
+  await expect(d.locator('[data-action="donner-taux"]')).toHaveAttribute('aria-label', 'Donner un taux : Ouvrier D'); // pilotabilité : un nom par ligne
   await d.locator('[data-role="taux"] .bouton-info').click();
   await carte(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(DOSSIER, '1-taux-sans-taux.png') });
@@ -59,9 +60,15 @@ test('L2-B1 mode relié : pas de carte', async ({ page }) => {
   await expect(carte(page)).toBeHidden();
 });
 
-test('L2-B3 « Changer le taux » : 40,00, depuis aujourd’hui, avant 38,00 jusqu’à la veille ; la vue est relue ; même taux : « Rien n’a changé. »', async ({ page }) => {
+test('L2-B3 le stylo du taux, « Changer le taux » : 40,00, depuis aujourd’hui, avant 38,00 jusqu’à la veille ; la vue est relue ; même taux : « Rien n’a changé. »', async ({ page }) => {
   await ouvrir(page);
-  await rangee(page, 'Ouvrier A').getByRole('button', { name: 'Changer le taux' }).click();
+  // Le stylo est dans la case du taux ; « Donner un taux » reste en bouton jaune, sans stylo.
+  await expect(rangee(page, 'Ouvrier A').locator('td.montant [data-action="changer-taux"].bouton-icone')).toBeVisible();
+  await expect(rangee(page, 'Ouvrier A').getByRole('button', { name: 'Changer le taux' })).toHaveCount(0);
+  await expect(rangee(page, 'Ouvrier D').locator('[data-action="donner-taux"]')).toHaveClass(/bouton-principal/);
+  await expect(rangee(page, 'Ouvrier D').locator('[data-action="changer-taux"]')).toHaveCount(0);
+  await capturer(page, '2-les-taux');
+  await rangee(page, 'Ouvrier A').getByRole('button', { name: 'Modifier : taux horaire de Ouvrier A' }).click();
   const fenetre = page.getByRole('dialog', { name: 'Changer le taux' });
   await expect(fenetre).toContainText('Un nouveau taux vaut pour les heures saisies ensuite');
   await fenetre.locator('[data-champ="taux"]').fill('0');
@@ -77,12 +84,12 @@ test('L2-B3 « Changer le taux » : 40,00, depuis aujourd’hui, avant 38,00 jus
   const appels = await page.evaluate(() => window.__appels);
   expect(appels.filter((a) => a.chemin === '/action/poser_taux_personne').map((a) => a.corps)).toEqual([{ personne_id: OUVRIERS()[1].personne_id, taux_ht: 40 }]);
   expect(appels.filter((a) => a.chemin === '/rest/v1/v_ouvriers')).toHaveLength(2);
-  await rangee(page, 'Ouvrier A').getByRole('button', { name: 'Changer le taux' }).click();
+  await rangee(page, 'Ouvrier A').getByRole('button', { name: 'Modifier : taux horaire de Ouvrier A' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByText('Rien n\'a changé.')).toBeVisible();
 });
 
-test('L2-B4 taux refusé par le serveur : la phrase en jaune dans la fenêtre, qui reste ouverte', ATTENDUES, async ({ page }) => {
+test('L2-B4 taux refusé par le serveur : la phrase en rouge dans la fenêtre, qui reste ouverte', ATTENDUES, async ({ page }) => {
   const message = 'Le taux horaire est un nombre plus grand que 0, au centime.';
   await ouvrir(page, { refusTaux: { statut: 400, code: 'taux_invalide', message } });
   await rangee(page, 'Ouvrier D').getByRole('button', { name: 'Donner un taux' }).click();
@@ -90,14 +97,14 @@ test('L2-B4 taux refusé par le serveur : la phrase en jaune dans la fenêtre, q
   await fenetre.locator('[data-champ="taux"]').fill('39');
   await fenetre.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fenetre.getByRole('alert')).toHaveText(message);
-  await expect(fenetre.getByRole('alert')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  await expect(fenetre.getByRole('alert')).toHaveCSS('color', await couleurTheme(page, '--retard'));
 });
 
-test('L2-B5 et B25 « + Ajouter une personne du répertoire » : elle apparaît sans taux ; doublon : la phrase et « Créer quand même »', ATTENDUES, async ({ page }) => {
+test('L2-B5 et B25 « + Ajouter une personne déjà en fiche » : elle apparaît sans taux ; doublon : la phrase et « Créer quand même »', ATTENDUES, async ({ page }) => {
   const appels = await fauxRepertoire(page, { doublon: true });
   await ouvrir(page);
   await carte(page).locator('[data-action="ajouter-personne"]').click();
-  const fenetre = page.getByRole('dialog', { name: 'Ajouter une personne du répertoire' });
+  const fenetre = page.getByRole('dialog', { name: 'Ajouter une personne déjà en fiche' });
   await fenetre.locator('[data-champ="nom"]').fill('Ouvrier E');
   await fenetre.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(fenetre.getByRole('alert')).toContainText('Une fiche porte déjà ce nom');
@@ -123,7 +130,7 @@ test('L2-B6 compte lecteur : le tableau, aucun bouton', async ({ page }) => {
 
 test('L2-B21 aucune personne : la phrase', async ({ page }) => {
   await ouvrir(page, { ouvriers: [] });
-  await expect(carte(page).locator('[data-etat="vide"]')).toHaveText('Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne du répertoire ».');
+  await expect(carte(page).locator('[data-etat="vide"]')).toHaveText('Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne déjà en fiche ».');
   await expect(carte(page).locator('[data-action="ajouter-personne"]')).toBeVisible();
   await capturer(page, '9-taux-vide');
 });

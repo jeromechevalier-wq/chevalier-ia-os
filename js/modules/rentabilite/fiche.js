@@ -9,12 +9,23 @@ import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { DUREE_MESSAGE, dateFr } from '../achatscommun/dates.js';
 import { adresseFactureDeChantier } from '../achatscommun/onglet-chantier-liens.js';
+import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
+import { lesDeuxMontes } from '../achatscommun/module-voisin.js';
+import { creerDonnees as creerDonneesChantier, avecStatutEnVigueur } from '../achatscommun/chantiers-donnees.js';
+import { noterFavori } from '../achatscommun/favoris-partages.js';
+import { creerMagasinFavoris, GENRE_CHANTIER } from '../achatscommun/favoris.js';
+import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDeChantier } from '../achatscommun/chantier-entete.js';
+import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
 import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
-/** Monte la fiche dans `conteneur` ; rend la fonction d'arrêt (une réponse tardive d'une fiche quittée est ignorée). */
-export function rendreFiche(conteneur, { chantierId }) {
+const SOUS_TITRE_VOLET = 'Rentabilité · tous les montants sont hors taxes';
+
+/** Monte la fiche dans `conteneur` ; rend la fonction d'arrêt (une réponse tardive d'une fiche quittée est ignorée).
+ *  `poste` : l'onglet du chantier donné par la coque. Avec lui et les deux modules montés, la fiche est le volet « Rentabilité » de l'onglet : en-tête commun, sans lien de retour.
+ *  Sinon (rentabilité seule, ou pas d'onglets) : la page d'avant. */
+export function rendreFiche(conteneur, { chantierId, poste = null }) {
   const id = String(chantierId ?? '');
   const titreAvant = document.title;
   let vivant = true;
@@ -30,8 +41,36 @@ export function rendreFiche(conteneur, { chantierId }) {
   const jours = new Map(); // personne dépliée -> { etat, lignes }
   let recues; // mode relié : la rangée des heures reçues (null = chantier non relié, undefined = pas lue)
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
+  const volet = Boolean(poste?.ouvrirOnglet) && lesDeuxMontes() && ongletsPossibles();
+  // Volet d'onglet : le chantier (notre nom, le statut en vigueur, les favoris) pour l'en-tête commun ; undefined = pas lu (l'en-tête d'avant reste, sans geste).
+  const chantiersDonnees = () => creerDonneesChantier({ client: clientBase(), actions: actionsBase() });
+  const favoris = creerMagasinFavoris(async (genre, cle) => noterFavori(genre, cle, await chantiersDonnees().basculerFavori(genre, cle)));
+  let chantier;
+  let chantiers = [];
+  let favorisDispo = false;
+  let boutonEtoile = null;
+  let occupe = false;
+  let nomPose = null;
+  const erreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'action' } });
+  // La phrase n'est posée dans la page que s'il y a un refus à dire (aucun élément rouge dans l'écran le reste du temps).
+  const montrerErreurAction = (m) => { erreurAction.textContent = m ?? ''; erreurAction.hidden = !m; if (m) corps.before(erreurAction); else erreurAction.remove(); };
+  if (volet) ajouterFeuillesChantier();
   const corps = h('div', { class: 'rentabilite-corps', dataset: { role: 'rentabilite-corps' } });
   conteneur.replaceChildren(h('div', { class: 'page page-rentabilite', dataset: { role: 'rentabilite-fiche' } }, corps));
+
+  /** Le chantier de l'en-tête commun : illisible = l'en-tête d'avant (sans les trois gestes). */
+  async function lireEntete() {
+    const d = chantiersDonnees();
+    const [c, st, fv] = await Promise.allSettled([d.chargerChantiers(), d.chargerStatuts(), d.chargerFavoris()]);
+    if (c.status !== 'fulfilled') { console.warn('Rentabilité : chantier non lu', c.reason?.code ?? c.reason?.message); return; }
+    chantiers = avecStatutEnVigueur(c.value.chantiers, st.status === 'fulfilled' ? st.value : null);
+    chantier = chantiers.find((x) => String(x.id) === id);
+    favorisDispo = fv.status === 'fulfilled';
+    if (favorisDispo) favoris.charger(fv.value);
+    if (!vivant || !chantier) return;
+    const n = nomDeChantier(chantier);
+    if (n !== nomPose && poste.nommer) { try { poste.nommer(n); nomPose = n; } catch (e) { console.warn('Rentabilité : titre d’onglet non changé', e?.message); } }
+  }
 
   // ------------------------------------------------------------ lectures
   const lireBloc = async (lecture, nom) => {
@@ -59,6 +98,7 @@ export function rendreFiche(conteneur, { chantierId }) {
     etatAcces = acces;
     if (acces !== 'connecte') { finir('acces'); return; }
     let lu;
+    const enTete = volet ? lireEntete() : null; // lu à côté des chiffres
     try { lu = await donnees.lireChiffres(id); } catch (e) {
       if (perimee()) return;
       if (vueAbsenteDeLaBase(e)) { finir('pas-installe'); return; }
@@ -69,6 +109,8 @@ export function rendreFiche(conteneur, { chantierId }) {
     }
     if (perimee()) return;
     ({ chiffres, vendu } = lu);
+    await enTete;
+    if (perimee()) return;
     recues = undefined;
     if (chiffres?.mode === 'relie') {
       try { recues = (await donnees.lireHeures(id))[0] ?? null; } catch (e) { console.warn('Rentabilité : heures reçues non lues', e?.code ?? e?.message); }
@@ -82,7 +124,7 @@ export function rendreFiche(conteneur, { chantierId }) {
   async function relireFactures(perimee) {
     const r = await lireBloc(donnees.lireFactures, 'factures');
     if (perimee()) return;
-    factures = r;
+    factures = r.etat === 'ok' ? { ...r, sansTotal: r.lignes.sansTotal === true } : r;
     dessiner();
   }
   async function relirePersonnes(perimee) {
@@ -125,10 +167,18 @@ export function rendreFiche(conteneur, { chantierId }) {
 
   const retour = () => h('a', { class: 'lien-retour rentabilite-retour', href: lien('rentabilite/liste'), dataset: { action: 'retour-liste' } }, icone('chevron-left', { taille: 16 }), 'Chantier');
 
+  /** L'en-tête commun aux deux volets (achatscommun/chantier-entete.js) : mêmes gestes que sur « Fiche chantier ». */
+  function enteteVolet(c) {
+    const lecteur = compteLecteur();
+    boutonEtoile = favorisDispo ? boutonFavori(favoris.est(GENRE_CHANTIER, c.id), () => favoris.basculer(GENRE_CHANTIER, c.id)) : null;
+    return enteteChantier(c, { sousTitre: SOUS_TITRE_VOLET, barre: [boutonEtoile], occupe, lecteur, surArchiver: () => { void archiver(); }, stylos });
+  }
+
   function entete(c) {
+    if (volet && chantier) return enteteVolet(chantier);
     const sous = sousTitre(c);
     return h('header', { class: 'rentabilite-tete', dataset: { role: 'entete' } },
-      retour(),
+      volet ? null : retour(),
       h('h1', { dataset: { role: 'nom-chantier' } }, nomChantier(c)),
       c.statut_fr ? h('span', { class: 'rentabilite-pastille', dataset: { role: 'statut' } }, c.statut_fr) : null,
       sous ? h('span', { class: 'rentabilite-gris', dataset: { role: 'code-client' } }, sous) : null,
@@ -137,7 +187,9 @@ export function rendreFiche(conteneur, { chantierId }) {
 
   const blocCartes = () => h('section', { class: 'rentabilite-cartes', 'aria-label': 'Chiffres du chantier', dataset: { role: 'cartes' } },
     cartes({ chiffres, vendu, factures: factures.lignes, recues, comptee: personnes.etat !== 'absent' }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
-      h('h2', { class: 'rentabilite-mot' }, k.mot),
+      h('div', { class: 'rentabilite-carte-tete' }, h('h2', { class: 'rentabilite-mot' }, k.mot),
+        // Le stylo du « Vendu HT » (K15) : la même fenêtre et la même règle que le bouton « Modifier le vendu » du bas, qui reste.
+        k.id === 'vendu' && venduModifiable() ? h('button', { occupe: false, type: 'button', class: 'bouton-icone rentabilite-stylo', 'aria-label': TEXTES.modifierVendu, title: TEXTES.modifierVendu, dataset: { action: 'stylo-vendu' }, onclick: modifierVendu }, icone('pencil', { taille: 14 })) : null),
       h('p', { class: 'rentabilite-valeur', dataset: { role: 'valeur' } }, k.manque ? valeurManquante(k.manque, k.mot) : h('span', { class: k.alerte ? 'rentabilite-surligne' : '' }, k.valeur)),
       k.detail ? h('p', { class: 'rentabilite-detail', dataset: { role: 'detail' } }, h('span', { class: k.alerte ? 'rentabilite-surligne' : '' }, k.detail)) : null,
       k.note ? h('p', { class: 'rentabilite-detail', dataset: { role: 'sans-cout' } }, k.note, ' ', iconeInfo(k.bulle, k.mot)) : null)));
@@ -161,6 +213,8 @@ export function rendreFiche(conteneur, { chantierId }) {
     return dessin(b.lignes);
   }
 
+  const pastilleEtat = (compte) => h('span', { class: 'pastille-statut', style: { '--couleur': compte ? 'var(--succes)' : 'var(--accent)' }, dataset: { role: 'etat-facture' } }, compte ? TEXTES.comptee : TEXTES.aValider);
+
   function rangeeFacture(f) {
     const ouvrir = (e) => {
       if (e.type === 'click' ? e.target.closest('a, button') : (e.key !== 'Enter' || e.target !== e.currentTarget)) return;
@@ -171,24 +225,27 @@ export function rendreFiche(conteneur, { chantierId }) {
       h('td', {}, h('span', { class: 'rentabilite-fort' }, f.fournisseur || valeurManquante(BULLES.sansFournisseur, 'Fournisseur')),
         h('span', { class: 'rentabilite-numero' }, f.numero || valeurManquante(BULLES.sansNumero, 'Numéro'))),
       h('td', { dataset: { role: 'categorie' } }, f.categories || valeurManquante(BULLES.sansCategorie, 'Catégorie')),
-      h('td', { class: 'montant', dataset: { role: 'montant' } }, f.montant || valeurManquante(BULLES.pasDisponible, 'Montant')),
-      h('td', { dataset: { role: 'remarque' } }, f.compte ? null : [TEXTES.neComptePas, ' ', iconeInfo(BULLES.neComptePas, TEXTES.neComptePas)]));
+      h('td', { class: 'montant', dataset: { role: 'montant' } }, f.montant || valeurManquante(BULLES.pasDisponible, 'Part sur ce chantier')),
+      h('td', { class: 'montant', dataset: { role: 'total-facture' } }, f.total || valeurManquante(f.totalManque, 'Total de la facture')),
+      h('td', { dataset: { role: 'remarque' } }, pastilleEtat(f.compte), f.compte ? null : [' ', iconeInfo(BULLES.neComptePas, TEXTES.aValider)]));
   }
 
   function tableauFactures(lignes) {
     const total = totalQuiCompte(chiffres);
-    return tableau('factures', [{ titre: 'Date' }, { titre: 'Fournisseur' }, { titre: 'Catégorie' }, { titre: 'Montant sur ce chantier', montant: true }, { titre: '' }],
-      lignesFactures(lignes).map(rangeeFacture), TEXTES.aucuneFacture,
+    return [tableau('factures', [{ titre: 'Date' }, { titre: 'Fournisseur' }, { titre: 'Catégorie' }, { titre: 'Part sur ce chantier', montant: true }, { titre: 'Total de la facture', montant: true }, { titre: '' }],
+      lignesFactures(lignes, { sansTotal: factures.sansTotal }).map(rangeeFacture), TEXTES.aucuneFacture,
       lignes.length ? h('tr', { dataset: { role: 'total-qui-compte' } }, h('td', { colSpan: 3 }, total.libelle),
-        h('td', { class: 'montant' }, total.montant === null ? valeurManquante(BULLES.pasDisponible, 'Total') : euros(total.montant)), h('td', {})) : null);
+        h('td', { class: 'montant' }, total.montant === null ? valeurManquante(BULLES.pasDisponible, 'Total') : euros(total.montant)), h('td', {}), h('td', {})) : null),
+      lignes.length ? h('p', { class: 'rentabilite-gris' }, TEXTES.ordreFactures) : null];
   }
 
   const tableauVendu = (lignes) => tableau('historique', [{ titre: 'Depuis le' }, { titre: 'Montant', montant: true }, { titre: 'Origine' }],
     lignesHistorique(lignes).map((l) => h('tr', { class: l.enCours ? 'rentabilite-en-cours' : 'rentabilite-gris', dataset: { ordre: l.ordre, enCours: l.enCours ? 'oui' : 'non' } },
       h('td', {}, l.date), h('td', { class: 'montant' }, l.montant), h('td', {}, l.origine))), TEXTES.aucunVendu);
 
+  const venduModifiable = () => chiffres.archive !== true && !compteLecteur() && chiffres.mode !== 'relie';
   function boutonVendu() {
-    if (chiffres.archive === true || compteLecteur() || chiffres.mode === 'relie') return null;
+    if (!venduModifiable()) return null;
     // occupe: false : le bouton ouvre une fenêtre et attend la personne (c'est la fenêtre qui travaille)
     return h('div', {}, h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'modifier-vendu' }, onclick: modifierVendu },
       icone('pencil', { taille: 16 }), nombre(chiffres.vendu_ht) === null ? TEXTES.saisirVendu : TEXTES.modifierVendu));
@@ -205,7 +262,7 @@ export function rendreFiche(conteneur, { chantierId }) {
     if (etat === 'erreur') { etatPlein('erreur', TEXTES.erreur, boutonReessayer('reessayer', () => charger())); return; }
     if (etat === 'introuvable') { etatPlein('introuvable', TEXTES.introuvable); return; }
     if (etat === 'pas-installe') { etatPlein('pas-installe', TEXTES.pasInstalle); return; }
-    document.title = titreOnglet(nomChantier(chiffres));
+    document.title = titreOnglet(volet && chantier ? nomDeChantier(chantier) : nomChantier(chiffres));
     const relie = chiffres.mode === 'relie';
     remplir(corps, entete(chiffres), blocCartes(),
       bloc('factures', TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
@@ -245,6 +302,22 @@ export function rendreFiche(conteneur, { chantierId }) {
   }
 
   // ------------------------------------------------------------ geste
+  /** Un stylo de l'en-tête (nom, statut) : seul ce champ part ; l'écran est relu après. */
+  async function enregistrerChamp(saisie) {
+    montrerErreurAction(null);
+    const { refus } = await enregistrerChampChantier(chantier, saisie, { client: clientBase, actions: actionsBase });
+    if (!vivant) return;
+    await charger(true);
+    if (vivant && refus) montrerErreurAction(refus);
+  }
+  const stylos = creerStylosEntete(enregistrerChamp);
+
+  async function archiver() {
+    if (occupe || !chantier) return;
+    await basculerArchive(chantier, { client: clientBase, actions: actionsBase, vivant: () => vivant, relire: () => charger(true), erreur: montrerErreurAction,
+      occuper: (v) => { occupe = v; if (v) dessiner(); }, redessiner: dessiner });
+  }
+
   async function modifierVendu() {
     let message = '';
     let refuse = false;
@@ -256,9 +329,15 @@ export function rendreFiche(conteneur, { chantierId }) {
     if (fait || refuse) await charger(true); // un refus veut souvent dire que le chantier a changé ailleurs : l'écran se relit aussi
   }
 
+  const arreterFavoris = favoris.abonner(() => {
+    const e = favoris.lireErreur();
+    if (e) montrerErreurAction(e.message);
+    if (boutonEtoile && chantier) majBoutonFavori(boutonEtoile, favoris.est(GENRE_CHANTIER, chantier.id));
+  });
   void charger();
   return () => {
     vivant = false;
+    arreterFavoris();
     document.title = titreOnglet(titreAvant);
   };
 }

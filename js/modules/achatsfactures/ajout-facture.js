@@ -1,4 +1,4 @@
-// « Ajouter des factures » : la fenêtre d'envoi, la marque « test » et le message de fin. Un seul chemin pour le bouton « + Facture » de la liste et le « + Nouveau » du menu (23/12/2026).
+// « Ajouter des factures » : la fenêtre d'envoi, la marque « test » et le message de fin. Un seul chemin : « + Nouveau › Facture » (PR 1545).
 import { toast } from '../../os/ui.js';
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { modeTestAllume } from '../../os/mode-test.js';

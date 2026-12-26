@@ -30,14 +30,16 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  *   entete(barre) (le nœud du haut : titre et boutons ; `barre` est la rangée « boutons de lecture + Modifier » ou « Annuler / Enregistrer », à poser en haut à droite),
  *   bandeau (nœud sous le titre, pleine largeur), gauche (nœuds sous les blocs de lignes), droite (nœuds de la colonne de droite) }.
  *   `uneColonne: true` (NG2, 17/12/2026, fiche fournisseur seulement) : une seule colonne à toute largeur : `haut` (nœuds), la rangée des blocs `groupes` (repliés au départ, côte à côte ; `resume` de chaque groupe =
- *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode.
+ *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode. `ouverts: true` : ces blocs sont ouverts au départ (fiche d'une échéance).
  *   La fiche garde son `data-role="fiche"` et son `data-mode` : c'est elle qui contient tout, boutons compris.
  * `stylos: true` (règle commune de modification des fiches, validée par Jérôme le 20/12/2026 ; fiche fournisseur) : plus de gros bouton « Modifier » en haut à droite. Chaque ligne modifiable porte
  *   un petit stylo ; le clic met CETTE ligne seule en saisie, sur place, avec « Annuler » et « Enregistrer » sous le champ (Entrée enregistre, Échap annule) ; `surEnregistrer` ne reçoit que
- *   le champ saisi. `modifierBloque` (ou `desactive` d'une ligne) : le stylo est grisé, avec la bulle qui dit pourquoi. Plusieurs champs liés entre eux = une fenêtre (fiche chantier), pas ce mode.
+ *   le champ saisi. `modifierBloque` (ou `desactive` d'une ligne) : le stylo est grisé, avec la bulle qui dit pourquoi. Des champs liés gardent chacun leur stylo et sont contrôlés ensemble par `surEnregistrer` (fiche chantier : début et fin prévue).
+ *   `surDessin` : appelé après chaque dessin (entrée et sortie de saisie comprises).
+ *   `type: 'date'` sur une ligne : la saisie est un champ de date (`saisie` au format AAAA-MM-JJ).
  * Renvoie { element, modifier(), enModification() }.
  */
-export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false }) {
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false, surDessin = null }) {
   const creation = mode === 'creation';
   let modification = creation;
   let enEdition = null; // `stylos` : la clé de la ligne en saisie (null : toute la fiche est en lecture)
@@ -49,7 +51,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   // Disposition à deux colonnes : une liste `dl` par groupe (Résumé, Détails), chacune dans son bloc repliable ; sans disposition, la liste unique d'avant.
   const groupes = disposition ? disposition.groupes.map((g, i) => {
     const liste = h('dl', { class: 'af-fiche-dl' });
-    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
+    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne || disposition.ouverts === true, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
     bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null], ...(g.resume ? { resume: g.resume } : {}) });
     return { ...g, liste, bloc };
   }) : null;
@@ -78,6 +80,12 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   };
   const montrerErreur = (message) => { erreur.textContent = message ?? ''; erreur.hidden = !message; };
 
+  /** Stylos : « Annuler » et « Enregistrer » sous le champ saisi (plus de rangée de boutons en haut à droite) ; le refus ou la panne se lit SOUS le champ (la saisie est gardée). */
+  const saisieStylo = (controle) => h('span', { class: 'af-stylo-saisie', dataset: { role: 'stylo-saisie' } }, controle, h('span', { class: 'af-stylo-boutons' },
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
+    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer)),
+    erreur);
+
   function dessiner() {
     // Texte long (règle commune du 27/11/2026) : une valeur lue qui tient sur plusieurs lignes devient, en modification, un champ sur plusieurs lignes de la MÊME hauteur
     // (la mise en page ne bouge pas) ; une valeur sur une ligne garde le champ d'une ligne. Hauteurs mesurées juste avant de passer en modification.
@@ -94,10 +102,12 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
           ci.entree.className = `af-champ-fiche champ-intelligent-saisie${l.classe ? ` ${l.classe}` : ''}`;
           ci.entree.dataset.champ = l.cle;
           ci.entree.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); void enregistrer(); } }); // Entrée sur une suggestion la choisit ; sinon elle enregistre
+          ci.entree.addEventListener('keydown', (e) => { if (stylos && e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); annuler(); } });
           champs.set(l.cle, ci.entree);
-          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+          if (!stylos) return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', {}, saisieStylo(ci.element)));
         }
-        const champ = h(long ? 'textarea' : 'input', { type: long ? null : 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
+        const champ = h(long ? 'textarea' : 'input', { type: long ? null : l.type ?? 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
           style: long ? { height: `${hauteur}px` } : null,
           onkeydown: (e) => {
             if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } // Entrée enregistre, même dans le champ sur plusieurs lignes (il ne garde aucun retour à la ligne)
@@ -123,13 +133,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
           case_ = h('span', { class: 'af-champ-groupe' }, h('span', { class: 'af-champ-avec-compteur' }, champ, compteur),
             l.aide ? h('small', { class: 'aide af-champ-aide', dataset: { role: `aide-${l.cle}` } }, l.aide) : null, avertissement);
         } else { champs.set(l.cle, champ); case_ = champ; }
-        // Stylos : « Annuler » et « Enregistrer » sous le champ saisi (plus de rangée de boutons en haut à droite).
-        if (stylos) {
-          case_ = h('span', { class: 'af-stylo-saisie', dataset: { role: 'stylo-saisie' } }, case_, h('span', { class: 'af-stylo-boutons' },
-            h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
-            h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer)),
-            erreur); // le message d'un refus ou d'une panne se lit SOUS le champ saisi (la saisie est gardée)
-        }
+        if (stylos) case_ = saisieStylo(case_);
       } else {
         // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une ligne qui ne se modifie pas ici et dont la valeur manque (`l.manque` : le texte de la bulle) montre « – ⓘ ».
         // Cas 9 tranché par Jérôme : un champ MODIFIABLE vide est un champ à remplir, pas une donnée manquante : son affichage ne change pas. La valeur de la ligne
@@ -165,6 +169,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-fiche' }, onclick: modifier }, icone('pencil', { taille: 16 }), 'Modifier')
         : null));
     }
+    surDessin?.();
   }
 
   /** Stylos : met la ligne `cle` seule en saisie (une ligne à la fois). */
@@ -199,6 +204,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
 
   async function enregistrer() {
     if (occupe || !modification || !surEnregistrer) return; // double clic : un seul envoi
+    // Une date tapée à moitié se lit comme vide : elle ne doit jamais effacer la date enregistrée.
+    if ([...champs.values()].some((c) => c.validity?.badInput)) { montrerErreur('Écris la date en entier (jour, mois, année).'); return; }
     const valeurs = Object.fromEntries([...champs].map(([cle, c]) => [cle, c.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()])); // un texte collé sur plusieurs lignes devient une seule ligne
     occupe = true; montrerErreur(null);
     const boutons = () => (stylos ? element.querySelectorAll('.af-stylo-boutons button') : bas.querySelectorAll('button'));
