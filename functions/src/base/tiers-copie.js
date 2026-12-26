@@ -49,7 +49,7 @@ const SQL_RANGER_OBJETS = 'select * from public.tiers_ranger_objets($1, $2, $3, 
 export const SQL_ADRESSE_RANGEE = "select coalesce(position('adresse' in (select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tiers_ranger_objets(uuid,text,text,jsonb,boolean)'))), 0) > 0 as oui";
 /** Les lignes de chantiers telles que la base installée les accepte. */
 export async function chantiersPourBase(cx, chantiers) {
-  if (!chantiers.some((c) => c.adresse)) return chantiers;
+  if (!chantiers.some((c) => Object.hasOwn(c, 'adresse'))) return chantiers; // '' compte : c'est la clé qu'une base sans 223 refuse
   if ((await cx.interroger(SQL_ADRESSE_RANGEE)).rows?.[0]?.oui === true) return chantiers;
   return chantiers.map(({ adresse, ...reste }) => reste);
 }

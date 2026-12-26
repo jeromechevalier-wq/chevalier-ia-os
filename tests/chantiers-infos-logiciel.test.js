@@ -24,6 +24,17 @@ test('223-7 l’adresse n’est envoyée à la base que si elle sait la ranger',
   assert.deepEqual(await chantiersPourBase({ interroger: async () => { throw new Error('aucune question sans adresse'); } }, [{ ref: 'x' }]), [{ ref: 'x' }]);
 });
 
+test('223-7 toutes les adresses vides, base sans 223 : aucune clé « adresse » envoyée', async () => {
+  const vides = () => fauxLogiciel({ chantiers: [chantierTiers('c1', { adresse: '' }), chantierTiers('c2', { adresse: '' })] });
+  const sans = service({ logiciel: vides() });
+  await sans.s.passage();
+  assert.equal(range(sans).length, 2);
+  assert.ok(range(sans).every((l) => !('adresse' in l)));
+  const avec = service({ base: fausseBase({ adresse: true }), logiciel: vides() });
+  await avec.s.passage();
+  assert.deepEqual(range(avec).map((l) => l.adresse), ['', '']);
+});
+
 test('223-8 « liste des chantiers lue en entier » est notée dans la copie, et seulement alors', async () => {
   const entiere = service({ logiciel: logiciel() });
   await entiere.s.passage();
