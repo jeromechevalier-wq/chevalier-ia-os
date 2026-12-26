@@ -19,7 +19,7 @@ import { fenetreSalarieNeuf } from './salaries-creer.js';
 export const routeSalaries = (vue) => (vue === 'tous' ? 'echeances/salaries' : `echeances/salaries/${vue}`);
 // Le tri de départ se dit « Ce qui manque » (dessin validé) ; la colonne s'appelle « Il manque ».
 const optionsTri = (colonnes) => optionsColonnes(colonnes).map((o) => (o.id === 'manque' ? { ...o, libelle: 'Ce qui manque' } : o));
-const EXPLICATION = 'Tes salariés (ceux du répertoire), avec les documents qui manquent et ceux à renouveler.';
+const EXPLICATION = 'Tes salariés (ceux de tes Personnes), avec les documents qui manquent et ceux à renouveler.';
 
 async function fenetreFiltresSalaries(filtres, { groupe = null } = {}) {
   let b = { ...FILTRES_SALARIES_VIDES, ...filtres };
