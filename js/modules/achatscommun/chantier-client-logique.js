@@ -1,6 +1,8 @@
 // Le client d'un chantier = une fiche des personnes et organisations (spec « bloc Client ») : la LOGIQUE PURE. Aucun réseau, aucun écran : ce que montre le bloc « Client » selon le cas, ce qu'il faut envoyer
 // quand on enregistre la case (rien, quand rien n'a changé), et la forme des liens. Les règles métier restent dans la base (migration 213).
 
+import { BULLE_VIDE_LOGICIEL } from './chantiers-logique.js';
+
 /** Les seules actions que les écrans d'un chantier envoient aux personnes et organisations. */
 export const ACTIONS_CLIENT = Object.freeze(['choix_avec_qui', 'lire_fiche', 'creer_personne', 'creer_organisation', 'modifier_fiche']);
 /** Le genre d'une fiche se déduit de son type (copie du serveur, base/crmsql-base.js : un test les compare). */
@@ -56,15 +58,18 @@ export function lienMail(v) {
 export function blocClient({ chantier, lecture, modifiable }) {
   const nom = pris(chantier.client);
   const ligne = (cle, libelle, x = {}) => ({ cle, libelle, texte: null, sous: null, lien: null, bulle: null, stylo: null, sansStylo: false, ...x });
+  const miroir = typeof chantier.recu?.client === 'string'; // 223 : le client vient du logiciel de chantier, même vide
+  const recu = pris(chantier.recu?.client);
+  const videLaBas = miroir && !recu ? BULLE_VIDE_LOGICIEL : null;
   const rendre = (lignes, x = {}) => ({ lignes, relier: false, retirerContact: false, phrase: null, ...x });
   if (lecture.etat === 'panne') return rendre([ligne('client', 'Client', { texte: nom })], { phrase: TEXTES_CLIENT.panne });
   const f = lecture.ligne;
   if (!f) { // pas relié : aucun client, ou un nom écrit à la main
     const manque = (cle, libelle) => ligne(cle, libelle, { bulle: nom ? BULLES_CLIENT.aRelier : BULLES_CLIENT.sansClient });
     return rendre([
-      ligne('client', 'Client', { texte: nom, stylo: modifiable ? 'case' : null, sansStylo: Boolean(nom) }),
+      ligne('client', 'Client', { texte: nom, bulle: videLaBas, stylo: modifiable && !miroir ? 'case' : null, sansStylo: Boolean(nom) || miroir }),
       manque('client-tel', 'Téléphone'), manque('client-mail', 'E-mail'), manque('contact', 'Contact'),
-    ], { relier: modifiable && Boolean(nom) });
+    ], { relier: modifiable && (Boolean(nom) || miroir) });
   }
   const ecrire = modifiable && !f.archivee;
   const coordonnee = (cle, libelle, valeur, type, stylo) => ligne(cle, libelle, {
@@ -72,7 +77,8 @@ export function blocClient({ chantier, lecture, modifiable }) {
     bulle: pris(valeur) ? null : BULLES_CLIENT[stylo ? type : `${type}SansStylo`], stylo: stylo ? 'coordonnee' : null,
   });
   const lignes = [
-    ligne('client', 'Client', { texte: pris(f.nom) ?? nom, sous: f.archivee ? `${NOM_DU_GENRE[f.genre]} · ${TEXTES_CLIENT.archivee}` : NOM_DU_GENRE[f.genre], stylo: modifiable ? 'case' : null }),
+    // Nom reçu : c'est lui qu'on montre ; s'il diffère de celui de la fiche, la fiche est nommée dessous. Le stylo ne change que la fiche reliée.
+    ligne('client', 'Client', { texte: miroir ? recu : pris(f.nom) ?? nom, bulle: videLaBas, sous: [NOM_DU_GENRE[f.genre], f.archivee ? TEXTES_CLIENT.archivee : null, miroir && pris(f.nom) && recu !== pris(f.nom) ? `fiche « ${pris(f.nom)} »` : null].filter(Boolean).join(' · '), stylo: modifiable ? 'case' : null }),
     coordonnee('client-tel', 'Téléphone', f.telephone, 'telephone', ecrire),
     coordonnee('client-mail', 'E-mail', f.email, 'email', ecrire),
   ];

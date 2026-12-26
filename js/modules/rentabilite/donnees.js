@@ -33,6 +33,7 @@ export const COLONNES_ACHATS_TIERS = ['chantier_id', 'achat_ref', 'date_validati
 /** Migration 208 (L2) : les salariés et leur taux, les heures saisies case par case, et leur somme par chantier et personne. */
 export const VUE_OUVRIERS = 'v_ouvriers';
 export const COLONNES_OUVRIERS = ['personne_id', 'nom', 'taux_ht', 'taux_depuis_le', 'taux_avant_ht', 'taux_avant_jusqu_au', 'nb_taux'];
+export const VUE_MODE_EN_COURS = 'v_rentabilite_depuis';
 export const VUE_HEURES_SAISIES = 'v_heures_saisies';
 export const COLONNES_HEURES_SAISIES = ['jour', 'chantier_id', 'personne_id', 'personne', 'heures', 'taux_ht', 'cout_ht', 'compte'];
 export const VUE_HEURES_PERSONNES = 'v_heures_saisies_personnes';
@@ -93,6 +94,17 @@ export function creerDonnees({ client, actions }) {
   /** « + Chantier » : la porte unique `creer_chantier` ; `corps` est celui de achatscommun/nouveau-chantier.js. Rend `{ chantier_id }`. */
   const creerChantier = (corps) => valeur(actions).appelerActionMetier('creer_chantier', corps);
 
+  /** 223 : la date de départ du mode en service (« AAAA-MM-JJ »), ou null (aucune ligne, base sans 223, lecture en échec). Lecture seule. */
+  async function lireDepuisLe() {
+    try {
+      const r = await valeur(client).lire(VUE_MODE_EN_COURS, { colonnes: ['mode', 'depuis_le'], tri: ['mode'] });
+      return r.lignes[0]?.depuis_le ? String(r.lignes[0].depuis_le).slice(0, 10) : null;
+    } catch (e) {
+      if (!vueAbsenteDeLaBase(e)) console.warn('Rentabilité : date du mode non lue', e?.codeServeur ?? e?.code ?? e?.message);
+      return null;
+    }
+  }
+
   async function lireMode() {
     const r = await valeur(client).appeler(FONCTION_MODE, {});
     if (r !== 'autonome' && r !== 'relie') throw new Error('Réponse inattendue : le mode n\'est pas connu.');
@@ -147,6 +159,6 @@ export function creerDonnees({ client, actions }) {
   const poserTaux = (personneId, taux) => valeur(actions).appelerActionMetier('poser_taux_personne', { personne_id: String(personneId), taux_ht: taux });
   const enregistrerSemaine = (lundi, cases) => valeur(actions).appelerActionMetier('enregistrer_heures_semaine', { lundi, cases });
 
-  return { heuresInstallees, lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
+  return { heuresInstallees, lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, lireDepuisLe, reglerMode,
     lireHeures, lireSourcesAchats, lireAchatsTiers, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
 }

@@ -45,6 +45,14 @@ const SQL_ENTRER = 'select public.tiers_entrer_copie() as qui';
 const SQL_COMMENCER = 'select public.tiers_commencer_echange($1, $2, $3, $4) as id';
 const SQL_FINIR = 'select public.tiers_finir_echange($1, $2, $3, $4, $5)';
 const SQL_RANGER_OBJETS = 'select * from public.tiers_ranger_objets($1, $2, $3, $4, $5)';
+// 223 : la base ne range l'adresse que si la fonction la connaît (une clé inconnue ferait refuser toute la liste). La fonction fait foi, pas la colonne.
+export const SQL_ADRESSE_RANGEE = "select coalesce(position('adresse' in (select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tiers_ranger_objets(uuid,text,text,jsonb,boolean)'))), 0) > 0 as oui";
+/** Les lignes de chantiers telles que la base installée les accepte. */
+export async function chantiersPourBase(cx, chantiers) {
+  if (!chantiers.some((c) => Object.hasOwn(c, 'adresse'))) return chantiers; // '' compte : c'est la clé qu'une base sans 223 refuse
+  if ((await cx.interroger(SQL_ADRESSE_RANGEE)).rows?.[0]?.oui === true) return chantiers;
+  return chantiers.map(({ adresse, ...reste }) => reste);
+}
 const SQL_RANGER_HEURES = 'select * from public.tiers_ranger_heures($1, $2, $3, $4)';
 // `fait` : l'historique a été lu en entier au moins une fois ; `a_jour` : il y a moins d'un mois (sinon la nuit le relit : une correction tardive chez eux est alors reprise).
 const COMPLET = 'from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb';
@@ -179,6 +187,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     let reussites = 0;
     let arret = null;
     let historiqueComplet = false;
+    let chantiersEntiers = false; // 223 : la liste des chantiers lue EN ENTIER et rangée (« à jour au »)
     let heuresRemises = false;
     const propre = (ligne) => Object.fromEntries(Object.entries(ligne).map(([k, v]) => [k, typeof v === 'string' ? nettoyer(v) : v]));
     const rate = (e) => {
@@ -198,7 +207,10 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       }
     };
     const ranger = async (quoi, portee, lignes, complet) => {
-      const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_OBJETS, [id, quoi, portee, JSON.stringify(lignes.map(propre)), complet])));
+      const c = comptes(await robot(config, async (cx) => {
+        const propres = lignes.map(propre);
+        return cx.interroger(SQL_RANGER_OBJETS, [id, quoi, portee, JSON.stringify(quoi === 'chantiers' ? await chantiersPourBase(cx, propres) : propres), complet]);
+      }));
       nombres.nb_ajoutes += Number(c.ajoutes) || 0;
       nombres.nb_retires += Number(c.retires) || 0;
     };
@@ -286,7 +298,8 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       if (lus.chantiers.length) {
         const inconnus = [...new Set(lus.chantiers.filter((c) => c.statut === 'inconnu').map((c) => nettoyer(c.statut_origine)))];
         if (inconnus.length) notes.push(`statut inconnu : ${inconnus.join(', ')}`.slice(0, 500));
-        await etape(() => ranger('chantiers', null, lus.chantiers, lus.complet), { quoi: 'chantiers' });
+        const ranges = await etape(() => ranger('chantiers', null, lus.chantiers, lus.complet), { quoi: 'chantiers' });
+        chantiersEntiers = ranges && lus.complet === true && !lus.erreur;
       }
       // 2. Les heures récentes, AVANT les tâches (un appel par chantier) : ce sont elles qui comptent si le temps manque.
       const aujourdhui = jourDeParis(maintenant());
@@ -384,6 +397,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     const detail = {
       appels: [...appelsRates, ...transport.repetes.map((r) => ({ appel: r.appel, parametres: r.params, essais: r.essais }))].slice(0, 50),
       notes: notes.slice(0, 20),
+      ...(chantiersEntiers ? { chantiers_lus: true } : {}),
       ...(historiqueComplet ? { historique_complet: true } : {}),
       ...(achatsComplets ? { achats_complets: true } : {}),
     };

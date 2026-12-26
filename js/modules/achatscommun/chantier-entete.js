@@ -2,7 +2,7 @@
 // « … », et les stylos du nom et du statut (CL-A, 26/12/2026 : plus de bouton « Modifier »). DOM seulement : les gestes sont donnés par l'écran (chantier-gestes.js).
 import { h, icone, iconeInfo, ouvrirMenu, remplir } from '../../os/ui.js';
 import { initiales } from './fiche-fournisseur-logique.js';
-import { actionArchivageChantier, estArchive, libelleStatutChantier, COULEUR_STATUT_CHANTIER, STATUTS_CHANTIER, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
+import { actionArchivageChantier, estArchive, libelleStatutChantier, COULEUR_STATUT_CHANTIER, STATUTS_CHANTIER, MESSAGE_ERREUR_PAR_DEFAUT, mentionAJour } from './chantiers-logique.js';
 import { crayonGrise } from './crayon.js';
 import { LIBELLE_METTRE_FAVORI, LIBELLE_RETIRER_FAVORI } from './favoris.js';
 
@@ -116,6 +116,7 @@ export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = 
     h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(nomDeChantier(c))),
     h('div', { class: 'ff-titre' },
       h2,
-      h('p', { class: 'aide' }, sousTitre, estArchive(c) ? h('span', { dataset: { role: 'mention-archive' } }, ` · ${MENTION_ARCHIVE}`) : null)),
+      h('p', { class: 'aide' }, sousTitre, estArchive(c) ? h('span', { dataset: { role: 'mention-archive' } }, ` · ${MENTION_ARCHIVE}`) : null),
+      mentionAJour(c) ? h('p', { class: 'aide', dataset: { role: 'a-jour-au' } }, mentionAJour(c)) : null),
     h('div', { class: 'ff-actions' }, barre, menu));
 }

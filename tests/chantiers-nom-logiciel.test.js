@@ -38,6 +38,7 @@ test('221-11 le refus : 409 et la phrase, par l’écran, les assistants et n8n'
 
 test('221-12 l’écran : marque les chantiers au nom reçu ; sans la vue, ou si elle ne se lit pas, comme avant', async () => {
   const donnees = (noms) => creerDonnees({ actions: {}, client: { lire: async (vue) => {
+    if (vue === 'v_chantiers_recus') throw { statut: 404 }; // base sans 223
     if (vue === VUE_NOMS_RECUS) return noms();
     return { lignes: [{ chantier_id: 'a', statut: 'termine', vient_de: 'logiciel' }] };
   } } });

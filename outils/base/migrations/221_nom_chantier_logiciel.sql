@@ -10,7 +10,8 @@
 --     c'est le nom du jour du geste ;
 --   - toute vue qui lisait le nom dans `chantiers` lit la vue en vigueur, et les fonctions qui cherchent par nom aussi (mêmes colonnes, mêmes droits).
 --
--- APRÈS TOUT REJEU d'une migration antérieure ou TOUT AJOUT DE COLONNE à `chantiers` : REJOUER 221 EN DERNIER. Retour arrière : scripts/221-revenir.sql
+-- APRÈS TOUT REJEU d'une migration antérieure ou TOUT AJOUT DE COLONNE à `chantiers` : REJOUER 221 PUIS 223 (221 rejouée seule, 223 installée, retirerait sans erreur le client, les
+-- dates et l'adresse reçus de la vue « en vigueur » ; garde dans tests/01_structure.sql). Retour arrière : scripts/221-revenir.sql
 -- (207-revenir et 210-revenir le jouent tout seuls).
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;

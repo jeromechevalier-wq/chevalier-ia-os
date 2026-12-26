@@ -113,6 +113,7 @@ export async function poserFauxRentabilite(page, options = {}) {
           return rep({ ok: true, resultat: 'relie' });
         }
       }
+      if (u.pathname === '/rest/v1/v_rentabilite_depuis') return o.depuisLe ? rep([{ mode: o.mode, depuis_le: o.depuisLe }]) : rep({ code: 'relation_inconnue', message: 'Relation inconnue.' }, 404);
       // 224 : la source des achats en vigueur et les achats reçus (sans `t.achats` : aucun, comme avant).
       if (u.pathname === '/rest/v1/v_achats_chantier_en_vigueur') return rep(t.achats?.vigueur ?? []);
       if (u.pathname === '/rest/v1/v_achats_tiers_chantier') return rep(t.achats?.lignes ?? []);

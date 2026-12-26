@@ -1,6 +1,11 @@
 -- 221 : RETOUR ARRIÈRE (pas une migration ; joué par le test 221). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), avec
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable ; ne casse rien si 221 n'est pas là. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE. Remet les vues et les fonctions sur la table
 -- `chantiers`, puis retire le refus, la reprise et les deux vues. Les noms déjà repris restent. ORDRE : AVANT 210-revenir et 207-revenir (qui le jouent tout seuls).
+-- Depuis 223 : si 223 est installée, son retour arrière est joué D'ABORD (sa vue lit celles de 221).
+select (to_regclass('public.v_chantiers_infos_recues') is not null) as revenir_223_d_abord \gset
+\if :revenir_223_d_abord
+\ir 223-revenir.sql
+\endif
 drop trigger if exists ad_chantier_nom_relie on public.chantiers;
 drop trigger if exists ac_chantier_nom_reprise on public.chantiers_correspondances;
 drop trigger if exists ac_chantier_nom_reprise on public.rentabilite_modes;
