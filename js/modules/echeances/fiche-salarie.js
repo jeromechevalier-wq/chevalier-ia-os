@@ -10,6 +10,7 @@ import { dateFr } from './logique.js';
 import { genreDossier, etatDocument, resumeFamille, partiesResume, initiales } from './salaries-logique.js';
 import { chargement, carteErreur, carteAcces, champ, toastAnnuler, direErreur } from './commun.js';
 import { fenetreEcheance } from './fenetres.js';
+import { salarie as favoriSalarie, lireFavoris } from './favoris.js';
 
 export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
   let vivant = true;
@@ -33,6 +34,7 @@ export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
     }
     if (!vivant || n !== numero) return;
     salarie = lu;
+    lireFavoris();
     onglet?.nommer?.(lu.nom);
     dessiner();
   }
@@ -122,7 +124,8 @@ export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
       { cle: 'renouveler', libelle: 'À renouveler', valeur: renouveler ? h('span', { class: `ech-pastille ech-${expire ? 'expire' : 'bientot'}` }, documents(renouveler)) : 'Rien' },
     ];
     const entete = () => h('header', { class: 'ff-tete' }, h('span', { class: 'ech-fiche-icone ech-initiales', 'aria-hidden': 'true' }, initiales(salarie.nom)),
-      h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, salarie.nom), h('p', { class: 'aide' }, 'Fiche salarié')));
+      h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, salarie.nom), h('p', { class: 'aide' }, 'Fiche salarié')),
+      h('span', { class: 'ech-tete-etoile' }, favoriSalarie.etoile({ id, nom: salarie.nom })));
     const gabarit = creerFiche({ lignes, note: '', disposition: {
       ecran: 'fiche-salarie', uneColonne: true, ouverts: true, entete, bandeau: null, groupes: [{ cle: 'resume', titre: 'Résumé', lignes: lignes.map((l) => l.cle) }],
       haut: [], gauche: [], bas: salarie.familles.length ? salarie.familles.map((f) => blocFamille(f, lecteur)) : [h('p', { class: 'aide' }, 'Aucun document attendu pour ce salarié.')],

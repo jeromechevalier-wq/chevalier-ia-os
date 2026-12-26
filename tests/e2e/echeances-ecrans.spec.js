@@ -301,7 +301,7 @@ test('B19 un véhicule créé depuis « Concerne » apparaît dans la page ; on 
   const tableau = page.locator('.tableau-materiel');
   await expect(tableau).toContainText('Utilitaire 2');
   await capturer(page, 'B19-materiel');
-  await tableau.getByRole('button', { name: 'Utilitaire 2' }).click();
+  await tableau.getByRole('button', { name: 'Utilitaire 2', exact: true }).click(); // exact : l'étoile (E6) porte aussi le nom
   await fenetre(page).getByRole('checkbox', { name: 'Actif' }).uncheck();
   await enregistrer(page).click();
   await expect(tableau).not.toContainText('Utilitaire 2');

@@ -307,7 +307,18 @@ export async function poserFauxEcheances(page, options = {}) {
         }
         return r instanceof Response ? r : rep({ ok: true, ...r });
       }
-      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
+      // Les favoris (étoiles) : en mémoire, avec la même forme de clé que la base (216). `panne: ['favoris']` = illisibles ; `favoriSans216` = base qui ne connaît pas ces genres.
+      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return o.panne.includes('favoris') ? rep({ message: 'Panne.' }, 500) : rep([...o.favoris]);
+      if (u.pathname === '/rest/v1/rpc/basculer_favori_os') {
+        const { p_genre: genre, p_cle: cle } = corps;
+        if (o.favoriSans216) return rep({ code: 'P0001', message: 'Genre de favori inconnu.', details: 'favori_genre_inconnu' }, 400);
+        const forme = genre === 'echeance' ? /^([0-9a-f]{32}){1,2}$/ : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+        if (!['echeance', 'echeance_salarie', 'echeance_objet'].includes(genre) || !forme.test(cle)) return rep({ code: 'P0001', message: 'Cette fiche n’existe pas.', details: 'favori_cle_inconnue' }, 400);
+        const i = o.favoris.findIndex((x) => x.genre === genre && x.cle === cle);
+        if (i >= 0) { o.favoris.splice(i, 1); return rep(false); }
+        o.favoris.push({ genre, cle });
+        return rep(true);
+      }
       // Les deux gestes d'un fournisseur (portes des Achats) : la case « Sous-traitant » et la création.
       if (u.pathname === '/action/modifier_fournisseur') {
         const f = o.cibles.sous_traitant.find((x) => x.id === corps.id);
@@ -327,6 +338,6 @@ export async function poserFauxEcheances(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(o.lecteur ? { lecture_seule: true } : {}) } };
-  }, { o: { fiches: FICHES(), catalogue: CATALOGUE(), cibles: CIBLES(), objets: OBJETS(), manquants: null, sansInstall: false, panne: [], refus: {}, lecteur: false, courriel: { courriel_actif: false, adresses: [], branche: true, dernier_envoi_le: null }, ...options } });
+  }, { o: { fiches: FICHES(), catalogue: CATALOGUE(), cibles: CIBLES(), objets: OBJETS(), manquants: null, sansInstall: false, panne: [], refus: {}, lecteur: false, courriel: { courriel_actif: false, adresses: [], branche: true, dernier_envoi_le: null }, favoris: [], ...options } });
 }
 export const appels = (page, action) => page.evaluate((a) => window.__appels.filter((x) => x.chemin === `/action/echeances_${a}`).map((x) => x.corps), action);
