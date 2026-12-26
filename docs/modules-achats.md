@@ -564,9 +564,17 @@ Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coû
 
 - **Appris** d'un « Pas de BL » choisi par une personne sur une ligne **sans numéro de bon lu** : fournisseur + article (son code s'il désigne un produit, sinon sa désignation). Choisir un BL sur cet article retire l'habitude. Jamais un BL précis, jamais l'écart « reste ».
 - **Facture suivante** : proposé en pointillés, à valider, ne compte pas ; « Valider les propositions (n) ». Sans habitude : « première fois ».
-- **Après 3 factures différentes validées de suite** : « Toujours automatiquement ? Oui · Non ». Le réglage se range ; **la pose seule n'est pas codée (3b) : ne pas mettre en ligne sans elle.**
+- **Après 3 factures différentes validées de suite** : « Toujours automatiquement ? Oui · Non ». Le réglage se range ; la pose seule est la PR 3b, ci-dessous.
 - **Réglages › Achats › « « Pas de BL » retenus »** : l'étoile et « Supprimer ». Écran seulement (ni n8n ni assistant). Base sans la 225 : l'écran d'avant.
 - Tests : `outils/base/tests/225_memoire_pas_de_bl.sql`, `tests/bl-pas-de-bl.test.js`, e2e `achatsfactures-bl-lignes`.
+
+## « Pas de BL » posé seul (rapprochement des BL, PR 3b, 26/12/2026, migration 227 pas installée)
+
+- **Qui** : le robot des règles (routine de lecture), sans IA, comme l'automatique des catégories (197).
+- **Où** : une ligne **sans numéro de bon lu**, sans aucune réponse, dont l'article est en automatique ; factures à valider ou acceptées **arrivées après le « Oui »** ; jamais une facture rouverte, archivée ou de test.
+- **À l'écran** : la ligne est faite, « ✨ Pas de BL » et « automatique » sous la case. La liste permet de l'enlever ; il n'est alors pas reposé, même après une relecture.
+- **Relecture** : ce choix ne la bloque pas ; il se repose au passage suivant.
+- Tests : `outils/base/tests/227_pas_de_bl_automatique.sql`, `tests/bl-pas-de-bl-auto.test.js`, e2e `achatsfactures-bl-lignes`.
 
 ## Ce qui n'est PAS fait
 

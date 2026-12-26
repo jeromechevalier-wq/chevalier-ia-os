@@ -259,6 +259,7 @@ end $$;
 
 -- 139.R : retour arrière, puis réinstallation (deux fois) : tables vides, registre réactivé, aucune autre donnée touchée.
 select pg_temp.entrer(null, 'migration');
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
 \ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
 \ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 \ir ../scripts/180-revenir.sql

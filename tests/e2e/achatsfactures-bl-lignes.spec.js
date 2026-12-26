@@ -12,6 +12,7 @@ const jeu = () => ({
   choix: {}, lies: { 8812: ID(1) }, ordre: 20, refus: null, sansVue: false,
   habitudes: null, // 225 : { position: { etat, lien_id, mode_ia, suite } } ; null : base sans 225
   retenus: null,
+  auto: false, // 227
 });
 async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achatsfactures/examiner/${facture}`) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -29,7 +30,7 @@ async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achat
       const lu = bl.lus[p] ?? null;
       const numero = k?.choix === 'pas_de_bl' ? null : k?.choix === 'bl' ? k.numero : lu;
       const origine = k?.choix === 'pas_de_bl' ? 'pas_de_bl' : k?.choix === 'bl' ? 'choisi' : lu ? 'lu' : 'a_choisir';
-      return { facture_id: fid, rangee: 'ligne', ligne_id: `${fid}-l${p}`, position: p, montant_ht: 100, bon_lu: lu, choix: k?.choix ?? null, numero, origine, ordre_vu: k?.ordre ?? null, fait: k?.choix === 'pas_de_bl' || Boolean(bl.lies[numero]) };
+      return { facture_id: fid, rangee: 'ligne', ligne_id: `${fid}-l${p}`, position: p, montant_ht: 100, bon_lu: lu, choix: k?.choix ?? null, numero, origine, ordre_vu: k?.ordre ?? null, pose_par: k ? k.par ?? 'personne' : null, fait: k?.choix === 'pas_de_bl' || Boolean(bl.lies[numero]) };
     });
     const rapprochement = () => {
       const numeros = [...new Set([...endroits('af1').map((e) => e.numero).filter(Boolean), ...Object.keys(bl.lies)])];
@@ -72,6 +73,7 @@ async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achat
         return rep(endroits(eq(u, 'facture_id')).filter((e) => !e.bon_lu && bl.habitudes[e.position]).map((e) => { const x = bl.habitudes[e.position];
           return { facture_id: e.facture_id, ligne_id: e.ligne_id, designation: `Article ${e.position}`, etat: e.choix ? null : x.etat, cle: `d:${e.position}`, lien_id: x.lien_id ?? null, mode_ia: x.mode_ia ?? null, validations_de_suite: x.suite ?? 0 }; }));
       }
+      if (nom === 'v_bl_auto') return bl.auto ? rep([{ espace_id: 'espace-essai', installee: true }]) : absente();
       if (nom === 'v_carnet_pas_de_bl') return bl.retenus ? rep(bl.retenus) : absente();
       if (nom === 'regler_mode_pas_de_bl' || nom === 'supprimer_lien_pas_de_bl') {
         window.__appels.push({ chemin: u.pathname, corps });
@@ -306,6 +308,21 @@ test('3.3 « Oui » : l’écran dit que l’automatique n’est pas encore acti
   await expect(ligne(page, 12).locator('[data-role="auto-pas-encore"]')).toHaveText('Automatique pas encore actif : tu valides encore toi-même.');
   await ligne(page, 12).scrollIntoViewIfNeeded();
   await photo(page, '3a-5-apres-oui');
+});
+
+test('3.4 et 3.10 posé par la règle (227) : ✨ et « automatique » sous la case ; la liste l’enlève ; plus de « pas encore actif »', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...sansNumero(x, { 12: { etat: null, lien_id: LIEN, mode_ia: 'auto' } }), auto: true, choix: { 12: { choix: 'pas_de_bl', numero: null, ordre: 5, par: 'regle' } } }));
+  await ouvrirEtape(page);
+  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toHaveAttribute('data-style', 'auto');
+  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toContainText('✨ Pas de BL');
+  await expect(ligne(page, 12).locator('[data-role="bl-automatique"]')).toHaveText('automatique');
+  await expect(ligne(page, 12).locator('[data-role="auto-pas-encore"]')).toHaveCount(0);
+  await ligne(page, 12).scrollIntoViewIfNeeded();
+  await photo(page, '3b-1-pose-automatique');
+  await ligne(page, 12).locator('[data-role="case-bl"]').click();
+  await page.locator('[data-role="entree-revenir"]').click();
+  await expect.poll(async () => (await gestes(page)).map(([n, c]) => [n, c.ligne_id, c.choix, c.ordre_vu])).toEqual([['choisir_bl', 'af1-l12', 'defaut', 5]]);
+  await expect(ligne(page, 12).locator('[data-role="bl-automatique"]')).toHaveCount(0);
 });
 
 test('3.8 l’étoile de la ligne : son menu, « grise » enregistrée avec le réglage vu', async ({ page }) => {

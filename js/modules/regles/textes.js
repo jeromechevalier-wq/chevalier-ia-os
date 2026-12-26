@@ -155,7 +155,8 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
 export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CATEGORIE_ARTICLE, choix: TEXTES_LIEN_IA.choix });
 
 /**
- * Le lien « cet article → Pas de BL » (26/12/2026, migration 225). La pose sans clic viendra après : « Valider automatiquement » se range seulement, la phrase le dit.
+ * Le lien « cet article → Pas de BL » (26/12/2026, migration 225). Sur une base sans la pose sans clic (227), « Valider automatiquement » se range seulement, la phrase le dit.
+ * Avec 227, les phrases communes (MOTS_LIEN_PAS_DE_BL_AUTO).
  */
 export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
   menuTitre: 'Pour cet article, « Pas de BL »…',
@@ -167,6 +168,7 @@ export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
   autreNom: () => 'Un autre choix est déjà retenu pour cet article : le tien vaut pour cette facture seulement.',
   aria: (texte, mode) => `« Pas de BL » pour « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
+export const MOTS_LIEN_PAS_DE_BL_AUTO = Object.freeze({ ...MOTS_LIEN_PAS_DE_BL, choix: TEXTES_LIEN_IA.choix });
 
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({

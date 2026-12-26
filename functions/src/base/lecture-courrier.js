@@ -25,6 +25,7 @@ import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILIS
 import { SQL_CASES_INSTALLEES, SQL_RATTRAPER_CASES, SQL_CHOIX_AUTO_INSTALLE, SQL_VALIDER_CHOIX_AUTO } from './cases-arrivee.js';
 import { passerComptesAuto } from './comptes-auto.js';
 import { passerCategoriesAuto } from './categories-auto.js';
+import { passerPasDeBlAuto } from './pas-de-bl-auto.js';
 import { creerPasseAgences } from './agence-depot.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -747,6 +748,8 @@ export function creerServiceLecture({
     await validerChoixAuto(config, debut);
     // 197 : l'étoile « automatique » des catégories, après les chantiers (ils ouvrent la catégorie) et avant les comptes (la catégorie peut changer un compte proposé).
     await passerCategoriesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
+    // 227 : « Pas de BL » posé seul (rien sans la migration, ni sans étoile automatique).
+    await passerPasDeBlAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
     // 181 : l'étoile « automatique » du carnet des comptes (rien sans la migration, ni sans étoile automatique).
     await passerComptesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
     if (!modeleChoisi()) return rien('modele_non_choisi');

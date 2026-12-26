@@ -140,6 +140,7 @@ reset role;
 
 -- ------------------------------------------------------------------ Retour arrière : les choix passent toujours, plus rien ne s'apprend ; rejeu.
 select pg_temp.devant('espace-a');
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
 \ir ../scripts/225-revenir.sql
 \ir ../scripts/225-revenir.sql
 select pg_temp.devant('espace-a');

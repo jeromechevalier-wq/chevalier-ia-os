@@ -30,6 +30,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
   let endroits = null; // 222 : une rangée par ligne ; null : base sans 222, l'étape d'avant
   let recus = null; // les BL reçus sans facture, lus à l'ouverture d'une liste
   let habitudes = null; // 225 : « Pas de BL » proposé ou « première fois » ; null : base sans 225
+  let automatique = null; // 227 : la base pose « Pas de BL » seule (null : pas encore demandé ; une fois par session, et seulement quand une étoile se dessine)
+  let automatiqueDemandee = false;
   let factureLue = null;
   let numero = 0;
   let enCours = null; // la clé du bon (ou 'groupe') qui s'enregistre
@@ -59,13 +61,26 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
       compte = r.compte; rangees = r.rangees; endroits = r.endroits ?? null; recus = null;
       habitudes = r.habitudes ?? null;
       if (habitudes) feuilleCommune(); // l'étoile et son menu
-      etoiles.mettre(liensDesPasDeBl(habitudes), { nouvelle });
+      etoiles.mettre(liensDesPasDeBl(habitudes, { automatique: automatique === true }), { nouvelle });
+      if (habitudes) demanderAutomatique();
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : bons de livraison illisibles', e?.code ?? e?.message);
       etat = 'erreur';
     }
     redessiner();
+  }
+
+  /** 227 : lu à part (comme les catégories), pour ne rien ajouter aux lectures de la page. */
+  function demanderAutomatique() {
+    const source = donnees();
+    if (automatiqueDemandee || !source?.lirePasDeBlAutomatique) return;
+    automatiqueDemandee = true;
+    void source.lirePasDeBlAutomatique().then((oui) => {
+      automatique = oui === true;
+      if (automatique) etoiles.mettre(liensDesPasDeBl(habitudes, { automatique }));
+      redessiner();
+    });
   }
 
   function groupes(d) {
@@ -331,10 +346,12 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     const commun = { role: 'case-bl', cle: x.cle, nom: MOTS_BL.caseNom, desactive: occupe(), enCours: enCours === x.cle, surOuvrir: (zone) => ouvrirBls(d, x, zone), etoile: x.retenable ? etoiles.etoile(x.cle) : null };
     const laCase = x.propose
       ? caseChoix({ ...commun, etat: 'propose', texte: MOTS_BL.pasDeBl, coche: { valeur: MOTS_BL.pasDeBl, enCours: enCours === x.cle, onclick: () => choisirLigne(d, x, 'pas_de_bl') } })
-      : caseChoix({ ...commun, style: x.choix === 'pas_de_bl' || x.numero ? 'ici' : 'afaire', texte });
-    // « Automatique » est rangé mais la pose sans clic n'existe pas encore : on le dit sous la case, après « Oui » comme après un réglage à l'étoile.
-    const pasEncore = x.automatique && (x.propose || x.choix === 'pas_de_bl') ? h('small', { class: 'aide sous-case-ia', dataset: { role: 'auto-pas-encore' } }, MOTS_LIEN_PAS_DE_BL.pasEncore) : null;
-    return x.retenable ? [laCase, pasEncore, ...etoiles.sous(x.cle, { valeurId: x.choix, deja })].filter(Boolean) : laCase;
+      // 227 : posé par la règle : ✨, bord plein (comme une catégorie), et le mot sous la case ; la liste permet de l'enlever.
+      : caseChoix({ ...commun, ...(x.posee ? { etat: 'auto' } : { style: x.choix === 'pas_de_bl' || x.numero ? 'ici' : 'afaire' }), texte });
+    const posee = x.posee ? h('small', { class: 'aide sous-case-ia', dataset: { role: 'bl-automatique' } }, MOTS_BL.automatique) : null;
+    // Base sans 227 : « automatique » est rangé mais la pose sans clic n'existe pas ; on le dit sous la case, après « Oui » comme après un réglage à l'étoile.
+    const pasEncore = automatique === false && x.automatique && (x.propose || x.choix === 'pas_de_bl') ? h('small', { class: 'aide sous-case-ia', dataset: { role: 'auto-pas-encore' } }, MOTS_LIEN_PAS_DE_BL.pasEncore) : null;
+    return x.retenable ? [laCase, posee, pasEncore, ...etoiles.sous(x.cle, { valeurId: x.choix, deja })].filter(Boolean) : posee ? [laCase, posee] : laCase;
   }
 
   /** Une ligne de la facture ; un clic (hors case) la surligne sur le PDF, comme aux autres étapes. */

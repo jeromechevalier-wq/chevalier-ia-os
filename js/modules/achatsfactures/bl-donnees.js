@@ -11,7 +11,9 @@ export const VUE_TYPES_BL = 'v_bl_types';
 const PAQUET_TYPES = 80;
 /** 222 : une rangée par ligne de la facture (numéro de bon en vigueur, « fait »). Base sans 222 : l'étape reste celle d'avant. */
 export const VUE_BL_ENDROITS = 'v_bl_endroits';
-export const COLONNES_BL_ENDROITS = ['facture_id', 'rangee', 'ligne_id', 'position', 'montant_ht', 'bon_lu', 'choix', 'numero', 'origine', 'ordre_vu', 'fait'];
+export const COLONNES_BL_ENDROITS = ['facture_id', 'rangee', 'ligne_id', 'position', 'montant_ht', 'bon_lu', 'choix', 'numero', 'origine', 'ordre_vu', 'pose_par', 'fait'];
+/** 227 : une ligne quand « Pas de BL » se pose seul. */
+export const VUE_BL_AUTO = 'v_bl_auto';
 /** 225 : « Pas de BL » d'après l'habitude (les lignes sans numéro lu) et la mémoire (Réglages). Base sans 225 : la liste sans proposition. */
 export const VUE_BL_HABITUDES = 'v_bl_habitudes_facture';
 export const VUE_PAS_DE_BL_RETENUS = 'v_carnet_pas_de_bl';
@@ -89,6 +91,13 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
       return null;
     }
   }
+  /** Vrai quand la base pose « Pas de BL » seule (227) ; sinon, ou en panne, faux. Ne lève jamais. */
+  async function lirePasDeBlAutomatique() {
+    try { return (await lireTout(VUE_BL_AUTO, { colonnes: ['espace_id', 'installee'], tri: ['espace_id'] }, clientPage))[0]?.installee === true; } catch (e) {
+      if (!vueAbsente(e)) console.warn('Facture : automatique de « Pas de BL » illisible', e?.code ?? e?.message);
+      return false;
+    }
+  }
   /** Réglages : les « Pas de BL » retenus ; null : base sans la migration. Une panne lève. */
   async function lirePasDeBlRetenus() {
     try { return await lireTout(VUE_PAS_DE_BL_RETENUS, { colonnes: COLONNES_PAS_DE_BL_RETENUS, tri: ['fournisseur_nom', 'designation', 'id'] }); } catch (e) { if (vueAbsente(e)) return null; throw e; }
@@ -129,5 +138,5 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
   };
   const supprimer = (id, corps = {}) => valeur(actions).appelerActionMetier('supprimer_bl', { bl_recu_id: id, ...corps });
   const remettre = (id) => valeur(actions).appelerActionMetier('remettre_bl', { bl_recu_id: id });
-  return { lirePasDeBlRetenus, reglerModePasDeBl: (id, mode, modeVu) => geste('regler_mode_pas_de_bl')({ id, mode, mode_vu: modeVu }), supprimerPasDeBl: (id) => geste('supprimer_lien_pas_de_bl')({ id }), lireRecusPourListe, choisir: geste('choisir_bl'), choisirBon: geste('choisir_bl_bon'), suppressionPossible, supprimer, remettre, lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
+  return { lirePasDeBlAutomatique, lirePasDeBlRetenus, reglerModePasDeBl: (id, mode, modeVu) => geste('regler_mode_pas_de_bl')({ id, mode, mode_vu: modeVu }), supprimerPasDeBl: (id) => geste('supprimer_lien_pas_de_bl')({ id }), lireRecusPourListe, choisir: geste('choisir_bl'), choisirBon: geste('choisir_bl_bon'), suppressionPossible, supprimer, remettre, lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
 }
