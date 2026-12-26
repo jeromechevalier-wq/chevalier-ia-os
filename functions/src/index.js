@@ -91,9 +91,10 @@ import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
 import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
-import { creerVisitesBase, creerVisitesOuvertes } from './base/visites-base.js';
+import { creerVisitesBase, creerVisitesOuvertes, ACTION_PDF } from './base/visites-base.js';
 import { creerAppelVisitesBase, ligneDeJournalVisites } from './visitesbase-appel.js';
 import { creerAssistantVisites } from './base/visites-assistant.js';
+import { creerVisitesPdf, creerLecteurEnteteVisites } from './base/visites-pdf.js';
 import { OUTILS_VISITES } from './mcp/outils/visites.js';
 import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
@@ -974,7 +975,7 @@ export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
 // `visitesBase` (module « Visites », PR 1) : demandes, visites et comptes rendus dans la base de la maison (migration 214). Module éteint par défaut : le service refuse tant que
 // « visites » n'est pas listé dans reglages_maison/ecran (lu à chaque appel). Les photos sont rangées dans la réserve de l'espace. Les outils MCP passent par cette même porte (décision 48, base/visites-assistant.js).
 // Absente de la plateforme annexe (pas de Cloud SQL de ce côté).
-const serviceVisitesBase = creerVisitesBase({
+const dependancesVisites = {
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
   // Module listé, et répertoire réservé au titulaire = visites réservées aussi (lu à chaque appel).
@@ -982,9 +983,15 @@ const serviceVisitesBase = creerVisitesBase({
   stockage: creerStockageGcs(),
   lireConnexion: lireConnexionBase, // le lien d'une photo rendu à l'assistant
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-  comptesEssaiABlanc: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`),
+};
+// Le seul endroit qui construit le service : l'écran, l'assistant et le PDF passent par les mêmes contrôles.
+const creerServiceVisites = (plus) => creerVisitesBase({
+  ...dependancesVisites,
+  comptesEssaiABlanc: COMPTES_BASE,
+  ...plus,
 });
+const serviceVisitesBase = creerServiceVisites();
 // Les Visites par l'assistant (outils MCP et lien des photos) : la même porte, plus la réserve au titulaire et la création d'un client par le répertoire (fonction fermée).
 const assistantVisites = creerAssistantVisites({
   service: serviceVisitesBase, repertoire: serviceCrmsqlBase, lireReglage: () => lireReglageMaisonEcran(donnees),
@@ -993,6 +1000,22 @@ const assistantVisites = creerAssistantVisites({
 export const visitesBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelVisitesBase({ service: serviceVisitesBase, journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`) })(requete);
+});
+
+// `visitesPdf` (module « Visites », PR B) : le PDF du compte rendu. Les mêmes contrôles que `visitesBase` (le même service, borné à sa lecture) et le même Chromium que le devis ;
+// mémoire et temps à part (les photos). Absente de la plateforme annexe.
+const servicePdfVisites = creerVisitesPdf({
+  service: creerServiceVisites({ actions: [ACTION_PDF] }),
+  lireConfiguration: dependancesVisites.lireConfiguration,
+  lireConnexion: lireConnexionBase,
+  stockage: dependancesVisites.stockage,
+  lireEntete: creerLecteurEnteteVisites({ donnees }),
+  convertir: (html, options) => convertirHtmlEnPdf(html, options),
+  journal: dependancesVisites.journal,
+});
+export const visitesPdf = onCallProduction({ ...OPTIONS_DEVIS, memory: '2GiB', timeoutSeconds: 300, concurrency: 1, maxInstances: 2 }, (requete) => {
+  if (!getApps().length) initializeApp();
+  return creerAppelVisitesBase({ service: servicePdfVisites, journal: dependancesVisites.journal })(requete);
 });
 
 // Module Rendez-vous (14/11/2026) : les SMS partent DIRECTEMENT par l'API de ClickSend (coeur/sms-direct.js), sans n8n. La connexion (identifiant, clé, jeton de l'adresse de réponse) est dans Secret Manager

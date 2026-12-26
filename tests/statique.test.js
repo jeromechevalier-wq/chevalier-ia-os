@@ -444,8 +444,8 @@ describe('D4 Requêtes Firestore, ancienne collection, règles', () => {
     // D2b (19/12/2026) : le répertoire des fiches (case « Bénéficiaire / Payeur » de la Trésorerie) : UNE seule fonction appelable, `crmsqlBase`, appelée d'un seul fichier, js/os/crmsql-appel.js (les modules gardent leur liste fermée d'actions).
     const crmsql = lire('js/os/crmsql-appel.js');
     assert.deepEqual([...crmsql.matchAll(/httpsCallable\(getFunctions\(app, 'europe-west9'\), '([A-Za-z]+)'\)/g)].map((m) => m[1]), ['crmsqlBase']);
-    // Visites (26/12/2026, écrans du bureau) : UNE seule fonction appelable, `visitesBase`, d'un seul fichier (liste fermée d'actions dans ce fichier).
-    assert.deepEqual([...lire('js/modules/visites/donnees.js').matchAll(/httpsCallable\(getFunctions\(app, 'europe-west9'\), '([A-Za-z]+)'\)/g)].map((m) => m[1]), ['visitesBase']);
+    // Visites (26/12/2026, écrans du bureau) : DEUX fonctions appelables d'un seul fichier, `visitesBase` (liste fermée d'actions dans ce fichier) et `visitesPdf` (le PDF d'une visite, PR B).
+    assert.deepEqual([...lire('js/modules/visites/donnees.js').matchAll(/httpsCallable\(getFunctions\(app, 'europe-west9'\), '([A-Za-z]+)'[,)]/g)].map((m) => m[1]), ['visitesBase', 'visitesPdf']);
     // Onglet « Documents » (28/10/2026) : trois fonctions seulement, jamais Cloud Storage (le navigateur n'y accède pas) ; leur nom est écrit en dur dans le fichier.
     assert.deepEqual([...lire('js/modules/crm/fichiers-donnees.js').matchAll(/appeler\('([A-Za-z]+)'/g)].map((m) => m[1]).sort(), ['documentDeposer', 'documentLien', 'documentRenommer', 'documentSupprimer']);
     const appels = [...lire('js/modules/automatisations/donnees.js').matchAll(/httpsCallable\(fonctions\(\), '([A-Za-z]+)'\)/g)].map((m) => m[1]);
