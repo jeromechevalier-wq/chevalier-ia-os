@@ -57,6 +57,10 @@ const SQL_RANGER_HEURES = 'select * from public.tiers_ranger_heures($1, $2, $3, 
 // `fait` : l'historique a été lu en entier au moins une fois ; `a_jour` : il y a moins d'un mois (sinon la nuit le relit : une correction tardive chez eux est alors reprise).
 const COMPLET = 'from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb';
 export const SQL_HISTORIQUE_FAIT = `select exists (select 1 ${COMPLET}) as fait, exists (select 1 ${COMPLET} and quand > clock_timestamp() - interval '1 month') as a_jour`;
+// Achats (migration 224) : la base sait-elle les ranger ? Sinon aucun appel, la copie reste celle d'avant.
+const SQL_ACHATS_POSSIBLES = 'select to_regprocedure(\'public.tiers_ranger_achats(uuid, date, date, jsonb)\') is not null as possibles';
+const SQL_PREMIER_ACHAT = 'select min(date_validation)::text as jour from public.achats_tiers where source_nom = $1';
+const SQL_RANGER_ACHATS = 'select * from public.tiers_ranger_achats($1, $2, $3, $4)';
 const SQL_PREMIER_JOUR = 'select min(jour)::text as jour from public.heures_tiers_jours where source_nom = $1';
 const SQL_TEST_RECENT = 'select exists (select 1 from public.tiers_echanges where genre = \'connexion\' and cree_le > clock_timestamp() - interval \'10 seconds\') as recent';
 const SQL_ETAT = 'select * from public.v_tiers_connexion';
@@ -251,6 +255,36 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       }
     };
 
+    // Les achats (dates de VALIDATION), relus EN ENTIER chaque nuit. `achatsVides` : des achats retirés par « aucun achat » ; la lecture n'est alors pas tenue pour complète.
+    let achatsComplets = false;
+    let achatsVides = false;
+    const achatsVus = new Set();
+    const rangerAchats = async (du, au) => {
+      const lu = await connecteur.lireAchats(du, au);
+      if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
+      nombres.nb_lus += lu.lignes.length;
+      let retires = 0;
+      // Le même identifiant dans deux tranches (deux dates de validation) avec la lecture en cours : contradiction, dite et jamais tenue pour complète.
+      for (const l of lu.lignes) {
+        if (achatsVus.has(l.ref)) throw new ErreurAppel('reponse_illisible', { appel: 'achats', params: { du, au } });
+        achatsVus.add(l.ref);
+      }
+      // Par paquets de jours entiers, comme les heures ; `jour` ne sert qu'au découpage.
+      const lignes = lu.lignes.map((l) => ({ ...propre(l), jour: l.date_validation }));
+      for (const p of plagesDeRangement(du, au, lignes).reverse()) {
+        const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_ACHATS, [id, p.du, p.au, JSON.stringify(p.lignes.map(({ jour, ...l }) => l))])));
+        nombres.nb_ajoutes += Number(c.ajoutes) || 0;
+        retires += Number(c.retires) || 0;
+      }
+      nombres.nb_retires += retires;
+      if (lu.aucune && retires) {
+        // La copie est « partielle » : l'alerte part, quelqu'un regarde.
+        achatsVides = true;
+        raisons.push('autre');
+        notes.push(`« aucun achat » reçu : ${retires} achats retirés, à regarder (du ${du} au ${au})`);
+      }
+    };
+
     try {
       // 1. Les chantiers.
       const lus = await connecteur.lireChantiers();
@@ -291,6 +325,32 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
             // Jamais un jour à moitié : une fenêtre en échec ne range rien.
             if (!(await etape(() => rangerHeures(du, fin), { du, au: fin }))) recentesLues = false;
           }
+        }
+      }
+      // 2 bis. Les achats, avant les tâches : la nuit TOUS, depuis le 1er janvier de l'année précédente (ou le plus ancien chantier moins un mois, ou le plus ancien achat rangé) ; à la demande,
+      // les deux derniers mois. La date du mode ne filtre rien. Du plus récent au plus ancien, jusqu'à demain.
+      if (!refusee && typeof connecteur.lireAchats === 'function') {
+        const { possibles, premierAchat } = await robot(config, async (cx) => {
+          if ((await un(cx, SQL_ACHATS_POSSIBLES, [], 'possibles')) !== true) return { possibles: false, premierAchat: null };
+          return { possibles: true, premierAchat: (await un(cx, SQL_PREMIER_ACHAT, [source], 'jour')) ?? null };
+        }, true);
+        if (possibles) {
+          let depuis = debutRecent;
+          if (mode === 'nuit') {
+            const plusAncien = lus.chantiers.flatMap((c) => [c.cree_le, c.date_debut]).filter(Boolean).sort()[0];
+            depuis = [`${Number(aujourdhui.slice(0, 4)) - 1}-01-01`, plusAncien ? ajouterMois(plusAncien, -1) : null, premierAchat].filter(Boolean).sort()[0];
+            const plancher = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
+            if (depuis < plancher) depuis = plancher;
+          }
+          let entier = true;
+          for (let au = demain; au >= depuis; au = ajouterJours(au, -connecteur.fenetreMaxJours)) {
+            const bas = ajouterJours(au, 1 - connecteur.fenetreMaxJours);
+            const du = bas > depuis ? bas : depuis;
+            // Une tranche ratée n'arrête pas les autres ; la lecture n'est alors pas complète.
+            if (!(await etape(() => rangerAchats(du, au), { du, au }))) entier = false;
+          }
+          // Aucun achat lu nulle part = pas de preuve que la lecture marche : la marge ne bascule pas sur zéro achat.
+          achatsComplets = mode === 'nuit' && entier && !achatsVides && achatsVus.size > 0 && lus.complet && lus.chantiers.length > 0;
         }
       }
       // 3. Les tâches des seuls chantiers ni terminés ni archivés (les autres gardent leur dernier état).
@@ -339,6 +399,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       notes: notes.slice(0, 20),
       ...(chantiersEntiers ? { chantiers_lus: true } : {}),
       ...(historiqueComplet ? { historique_complet: true } : {}),
+      ...(achatsComplets ? { achats_complets: true } : {}),
     };
     await finir(config, id, resultat, raison, bilan, detail);
     let phrase = raison ? PHRASES_RAISONS[raison] : null;

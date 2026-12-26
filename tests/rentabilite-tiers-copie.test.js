@@ -124,7 +124,7 @@ describe('L3-B7 et B8 jamais un secret dehors', () => {
 describe('L3-B9 à B11 le connecteur à clé', () => {
   test('B9 trois appels de lecture et un seul d’écriture ; la partie commune ne nomme aucun appel', () => {
     const source = readFileSync(new URL('../functions/src/base/connecteurs/chantier-cle.js', import.meta.url), 'utf8');
-    assert.deepEqual([...APPELS], ['get-chantiers-list', 'get-taches-by-chantier-id', 'get-lignes-heures', 'create-chantier-external']);
+    assert.deepEqual([...APPELS], ['get-chantiers-list', 'get-taches-by-chantier-id', 'get-lignes-heures', 'get-achats-affectes-list', 'create-chantier-external']);
     assert.deepEqual([...APPELS_ECRITURE], ['create-chantier-external']);
     assert.deepEqual([...new Set(source.match(/\b(get|create|update|delete|post|put|import|send)-[a-z-]+/g))].sort(), [...APPELS].sort());
     for (const f of ['tiers-copie.js', 'tiers-outils.js']) {

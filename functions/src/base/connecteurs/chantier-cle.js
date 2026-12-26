@@ -1,24 +1,25 @@
 // Connecteur « à clé » d'un logiciel de chantier, (rentabilité) : lectures pour la copie, et UNE écriture, la création d'un chantier. La partie commune (../tiers-copie.js) ne sait rien de lui : elle ne voit que son interface
-// { code, appels, fenetreMaxJours, tester(), lireChantiers(), creerChantier(demande), lireTaches(ref), lireHeures(du, au), traduireStatut(texte), traduireRefus(reponse) }.
-// Règles : TROIS appels de lecture et UN d'écriture, pas un de plus ; l'écriture part à un seul essai (un test le verrouille) ; l'adresse et la clé viennent du réglage (secret), jamais du code ; tout est en POST, la clé dans le corps ; les réponses sont
+// { code, appels, fenetreMaxJours, tester(), lireChantiers(), creerChantier(demande), lireTaches(ref), lireHeures(du, au), lireAchats(du, au), traduireStatut(texte), traduireRefus(reponse) }.
+// Règles : QUATRE appels de lecture et UN d'écriture, pas un de plus ; l'écriture part à un seul essai (un test le verrouille) ; l'adresse et la clé viennent du réglage (secret), jamais du code ; tout est en POST, la clé dans le corps ; les réponses sont
 // lues comme des données (jamais d'eval) ; une lecture ne vaut « réussie » que si la réponse a une forme connue ET porte tous les champs lus (un champ absent ou mal nommé n'est jamais lu comme 0 ou vide).
 // Formes vues en réel : les listes sont à la racine ; une période sans heures répond « refus » avec un message précis (la seule forme de refus qui vaut « aucune ligne ») ; une clé fausse répond `response: {}`.
 // L'ancienne forme (`response.success === true` et la liste dedans) reste acceptée. Le transport (nouveaux essais, délais, taille, redirection) est injecté.
 import { ErreurAppel, ajouterJours } from '../tiers-outils.js';
 
 export const CODE_CHANTIER_CLE = 'chantier_cle';
-export const APPELS = Object.freeze(['get-chantiers-list', 'get-taches-by-chantier-id', 'get-lignes-heures', 'create-chantier-external']);
+export const APPELS = Object.freeze(['get-chantiers-list', 'get-taches-by-chantier-id', 'get-lignes-heures', 'get-achats-affectes-list', 'create-chantier-external']);
 /** Les appels qui ÉCRIVENT là-bas : jamais de nouvel essai, ni sur coupure, ni sur délai, ni sur erreur 5xx. */
 export const APPELS_ECRITURE = Object.freeze(['create-chantier-external']);
 export const CHANTIERS_PAR_PAGE = 200;
 export const PAGES_MAX = 10;
-/** Une tranche d'heures : 29 jours au plus, demandée avec un jour de marge de chaque côté (31 jours au plus par appel). */
+/** Une tranche d'heures (et d'achats) : 29 jours au plus, demandée avec un jour de marge de chaque côté (31 jours au plus par appel). */
 export const FENETRE_MAX_JOURS = 29;
 /** Le SEUL message qui veut dire « aucune ligne » (mot pour mot). Tout autre refus reste un échec. */
 export const MESSAGE_AUCUNE_HEURE = 'Aucune ligne d\'heures trouvée pour cette plage de date';
 const CHAMPS_CHANTIER = ['chantier_id', 'chantier_nom', 'client_nom', 'statut', 'date_debut', 'date_fin', 'date_creation', 'montant_vendu'];
 const CHAMPS_TACHE = ['tache_id', 'tache_nom', 'statut', 'date_debut_estimee', 'date_fin_estimee', 'date_debut_reelle', 'date_fin_reelle', 'heures_estimee'];
 const CHAMPS_HEURES = ['date', 'heures', 'cout', 'ouvrier_id', 'ouvrier', 'chantier_id', 'tache_id'];
+const CHAMPS_ACHAT = ['achat_affecte_id', 'chantier_id', 'tache_id', 'date', 'date_validation', 'categorie', 'designation', 'prix_unitaire', 'quantite', 'prix_total'];
 const STATUTS = new Map([['à venir', 'en_preparation'], ['en cours', 'en_cours'], ['terminé', 'termine'], ['archivé', 'archive']]);
 const objet = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const porte = (v, champs) => objet(v) && champs.every((c) => Object.hasOwn(v, c));
@@ -51,6 +52,13 @@ export function nombre(v) {
   if (v === undefined || v === null || v === '') return undefined;
   const n = typeof v === 'number' ? v : (typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : NaN);
   return Number.isFinite(n) ? Math.round((n + Math.sign(n) * 1e-9) * 100) / 100 : null;
+}
+
+/** Comme `nombre`, mais SANS arrondi (achats : quantités et prix gardés tels qu'ils arrivent, avoirs négatifs compris). */
+export function nombreExact(v) {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : NaN);
+  return Number.isFinite(n) ? n : null;
 }
 
 export function traduireStatut(statut) {
@@ -231,5 +239,46 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
     return { lignes, du, au };
   }
 
-  return { code: CODE_CHANTIER_CLE, appels: APPELS, fenetreMaxJours: FENETRE_MAX_JOURS, tester, lireChantiers, creerChantier, lireTaches, lireHeures, traduireStatut, traduireRefus };
+  /**
+   * Les achats affectés dont la date de VALIDATION est dans [du, au] : leur filtre porte sur elle. Même marge d'un jour de chaque côté que les heures, jetée : un achat n'est pris que dans sa tranche.
+   * La liste est à la racine ; une période sans achat rend une liste vide. Un champ absent ou illisible rend la réponse illisible.
+   */
+  async function lireAchats(du, au) {
+    const params = { date_debut: ajouterJours(du, -1), date_fin: ajouterJours(au, 1) };
+    let recu = null;
+    const lus = await lire('get-achats-affectes-list', params, (corps, r) => {
+      recu = { statut: r.statut, essais: r.essais };
+      return liste('achats_affectes')(corps);
+    });
+    const lignes = [];
+    const vus = new Map();   // identifiant → ce qui a été lu : le même deux fois avec un autre contenu = on ne sait pas lequel croire
+    for (const a of lus) {
+      const illisible = () => new ErreurAppel('reponse_illisible', { appel: 'get-achats-affectes-list', params });
+      if (!porte(a, CHAMPS_ACHAT)) throw illisible();
+      const valide = dateDesHeures(a.date_validation);
+      const date = a.date === '' || a.date === null ? '' : dateDesHeures(a.date);
+      const ref = texte(a.achat_affecte_id);
+      const total = nombreExact(a.prix_total);
+      const quantite = nombreExact(a.quantite);
+      const unitaire = nombreExact(a.prix_unitaire);
+      if (!ref || !valide || date === null || total === null || total === undefined || quantite === null || unitaire === null) throw illisible();
+      const ligne = {
+        ref, chantier_ref: texte(a.chantier_id), tache_ref: texte(a.tache_id), categorie: texte(a.categorie), designation: texte(a.designation),
+        quantite: quantite ?? '', prix_unitaire: unitaire ?? '', total_ht: total, date_achat: date, date_validation: valide,
+      };
+      // Contrôlé AVANT d'écarter la marge : un identifiant reçu avec deux dates de validation est aussi une contradiction.
+      const contenu = JSON.stringify(ligne);
+      if (vus.has(ref)) {
+        if (vus.get(ref) !== contenu) throw illisible();
+        continue;
+      }
+      vus.set(ref, contenu);
+      if (valide >= du && valide <= au) lignes.push(ligne);
+    }
+    // Aucune ligne UTILE (liste vide, ou seulement des jours de marge) : dit à part, la partie commune décide si elle y croit.
+    if (!lignes.length) return { lignes, du, au, aucune: { appel: 'get-achats-affectes-list', params, message: '', ...recu } };
+    return { lignes, du, au };
+  }
+
+  return { code: CODE_CHANTIER_CLE, appels: APPELS, fenetreMaxJours: FENETRE_MAX_JOURS, tester, lireChantiers, creerChantier, lireTaches, lireHeures, lireAchats, traduireStatut, traduireRefus };
 }

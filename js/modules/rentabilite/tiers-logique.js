@@ -10,6 +10,7 @@ export const TEXTES_TIERS = Object.freeze({
   relie: NOM_MODE_TIERS,
   derniere: 'Dernière copie : ',
   contenu: ' (vendu, heures, tâches)',
+  contenuAchats: ' (vendu, heures, achats, tâches)',   // quand les achats d'au moins un chantier viennent du logiciel
   aucune: 'Aucune copie pour l\'instant.',
   retard: 'Les chiffres reçus peuvent être en retard.',
   majMaintenant: 'Mettre à jour maintenant',
