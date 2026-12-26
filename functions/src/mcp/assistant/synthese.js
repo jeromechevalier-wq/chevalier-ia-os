@@ -5,9 +5,9 @@ import { bornes, PERIODES } from './periodes.js';
 import { designer, reponseSous } from './noms.js';
 import { jourAParis } from './qui-suis-je.js';
 
-export const REGROUPEMENTS = Object.freeze(['fournisseur', 'mois', 'categorie']);
+export const REGROUPEMENTS = Object.freeze(['fournisseur', 'mois', 'categorie', 'chantier']);
 // Par mois : les mêmes modules que la case « Achats » du tableau de bord.
-const MODULES_DU_REGROUPEMENT = Object.freeze({ fournisseur: ['achatsfournisseurs'], mois: ['tableauachats', 'achatsfactures'], categorie: ['tableauachats'] });
+const MODULES_DU_REGROUPEMENT = Object.freeze({ fournisseur: ['achatsfournisseurs'], mois: ['tableauachats', 'achatsfactures'], categorie: ['tableauachats'], chantier: ['achatschantiers'] });
 const RAISONS_COUT = Object.freeze({ absente: 'Pas encore installé dans cet espace.', panne: 'Non lu pour l’instant.', trop: 'Trop long à lire : à voir à l’écran.', sans_carnet: 'Pas encore de calcul.' });
 const DIX = 10;
 
@@ -62,9 +62,9 @@ export const tableau_de_bord_achats = {
 
 export const depenses_achats = {
   nom: 'depenses_achats',
-  module: ['tableauachats', 'achatsfournisseurs'],
+  module: ['tableauachats', 'achatsfournisseurs', 'achatschantiers'],
   parametres: {
-    regrouper_par: z.enum(REGROUPEMENTS).optional().describe('fournisseur (défaut), mois (les 12 derniers mois complets) ou categorie (un mois).'),
+    regrouper_par: z.enum(REGROUPEMENTS).optional().describe('fournisseur (défaut), mois (12 derniers mois complets), categorie (un mois) ou chantier (depuis son début).'),
     periode: z.string().max(20).optional().describe(`Par fournisseur : ${PERIODES.join(', ')} ou AAAA-MM (défaut cette_annee). Par catégorie : mois_dernier ou AAAA-MM.`),
     date_du: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Par fournisseur : à partir de ce jour (AAAA-MM-JJ).'),
     date_au: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Par fournisseur : jusqu’à ce jour (AAAA-MM-JJ).'),
@@ -72,18 +72,30 @@ export const depenses_achats = {
   },
   description: [
     'Fait : additionne les dépenses d’achat, comme les écrans.',
-    'Rend : totaux HT par fournisseur sur une période, par mois, ou par catégorie pour un mois ; la période retenue.',
+    'Rend : totaux HT par fournisseur sur une période, par mois, par catégorie pour un mois, ou par chantier depuis son début (compté, en attente, budget).',
     'Avant : rien ; un fournisseur se donne par son nom.',
     'Confirmation : aucune.',
-    'Après : lire_fournisseur pour la fiche d’un fournisseur.',
-    'Ne fait pas : pas par chantier (lire_chantier le donne par mois) ; aucune modification.',
+    'Après : lire_fournisseur ou lire_chantier pour une fiche.',
+    'Ne fait pas : par chantier, pas de choix de période (lire_chantier donne les mois) ; aucune modification.',
   ].join('\n'),
   async executer({ args, email, lire, maintenant, modules }) {
     const { regrouper_par: par = 'fournisseur', periode, date_du: du, date_au: au, fournisseur } = args;
     const allumes = new Set(modules);
     if (!MODULES_DU_REGROUPEMENT[par].every((m) => allumes.has(m))) throw new ErreurAssistant('Ce regroupement n’est pas allumé pour toi dans cet espace.', 'module');
-    if (par !== 'fournisseur' && (du || au || fournisseur || (par === 'mois' && periode))) throw new ErreurAssistant('Ces réglages ne valent que pour le regroupement par fournisseur.', 'parametre');
+    if (par !== 'fournisseur' && (du || au || fournisseur || ((par === 'mois' || par === 'chantier') && periode))) throw new ErreurAssistant('Ces réglages ne valent que pour le regroupement par fournisseur.', 'parametre');
     const jour = jourAParis(maintenant);
+    // Les chiffres de la liste des Chantiers : depuis le début de chaque chantier, les archivés à part (comme l'écran), aucune somme refaite.
+    if (par === 'chantier') {
+      const { lignes, incomplet } = await lire.chantiers(email);
+      const actifs = lignes.filter((c) => !c.archive).sort((x, y) => (y.compteHt ?? -Infinity) - (x.compteHt ?? -Infinity));
+      const coupe = incomplet || actifs.length > 100;
+      return {
+        resume: 'Achats HT par chantier, depuis le début de chacun.',
+        donnees: { groupes: actifs.slice(0, 100), incomplet: coupe },
+        alertes: ['Chantiers non archivés seulement ; la période ne s’applique pas.', ...(coupe ? ['Liste coupée : voir lister_chantiers.'] : [])],
+        suite: ['lire_chantier', ...(coupe ? ['lister_chantiers'] : [])],
+      };
+    }
     if (par === 'categorie') {
       const mois = periode === 'mois_dernier' ? bornes(periode, jour).du.slice(0, 7) : periode;
       if (mois && !/^\d{4}-(0[1-9]|1[0-2])$/.test(mois)) throw new ErreurAssistant('Par catégorie, la période est un mois : AAAA-MM ou mois_dernier.', 'periode');

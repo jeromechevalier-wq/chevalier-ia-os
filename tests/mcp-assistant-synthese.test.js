@@ -6,9 +6,10 @@ import { z } from '../functions/node_modules/zod/index.js';
 import { creerServiceLectureAssistant, LECTURES_ASSISTANT_V2, HORS_LISTE_ASSISTANT } from '../functions/src/base/assistant-lecture.js';
 import { ACTIONS, actionsPermises } from '../functions/src/mcp/assistant/actions.js';
 import { reponse } from '../functions/src/mcp/assistant/reponses.js';
+import { seriesGroupe } from '../js/modules/achatscommun/courbe-prix.js';
 import { COLONNES_NEGOCIATIONS } from '../js/modules/achatscommun/negociations-donnees.js';
 import { EMAIL, INTRUS, CONFIG, id } from './_achats-essai.js';
-import { base, jeu, FA, FB, R1, R2, A4, AUTRE } from './_achats-articles-essai.js';
+import { base, jeu, FA, FB, R1, R2, A1, A4, AUTRE } from './_achats-articles-essai.js';
 
 const SITE = 'https://site.exemple.test';
 const TOUS = ['achatsfactures', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'tableauachats'];
@@ -138,7 +139,7 @@ describe('fournisseurs (A23, A24)', () => {
 });
 
 describe('fiche article (A36)', () => {
-  test('comparaison des fournisseurs d’un article interne, sans ligne d’achat ni notes', async () => {
+  test('comparaison des fournisseurs d’un article interne, sans ligne d’achat ni notes (courbe : voir plus bas)', async () => {
     const m = monter();
     const r = await m.appeler('lire_article_achat', { article: 'Sable 0/4' });
     assert.equal(r.donnees.articleInterne.id, R1);
@@ -159,6 +160,62 @@ describe('fiche article (A36)', () => {
     assert.deepEqual([rien.donnees.candidats, rien.donnees.total], [[], 0]);
     const seul = await m.appeler('lire_article_achat', { article: 'Éco-contribution' });
     assert.equal(seul.donnees.article.articleFournisseurId, A4);
+  });
+});
+
+describe('courbe de la fiche article et dépenses par chantier', () => {
+  const avecAchats = () => {
+    const d = donnees();
+    const ligne = (n, facture, quantite, montant) => ({ id: id(3900 + n), facture_id: id(facture), article_fournisseur_id: A1, quantite, montant_ht: montant });
+    d.lignes_facture = d.lignes_facture.filter((l) => l.article_fournisseur_id !== A1);
+    d.lignes_facture.push(ligne(1, 3401, 2, 20), ligne(2, 3401, 2, 28), ligne(3, 3403, 1, 9), ligne(4, 3402, 1, 500), ligne(5, 3406, 1, 700));
+    return d;
+  };
+
+  test('A36 : la courbe est celle de l’écran (un prix par jour, factures comptées, articles validés), sans quantité ni montant', async () => {
+    const m = monter({ d: avecAchats() });
+    const r = await m.appeler('lire_article_achat', { article: R1 });
+    assert.equal(r.donnees.courbe.periodeMois, 12);
+    const attendu = seriesGroupe([
+      { article_fournisseur_id: A1, date_prix: '2026-11-05', quantite: 2, montant_ht: 20 }, { article_fournisseur_id: A1, date_prix: '2026-11-05', quantite: 2, montant_ht: 28 },
+      { article_fournisseur_id: A1, date_prix: '2026-10-05', quantite: 1, montant_ht: 9 },
+    ], [{ article_fournisseur_id: A1, coefficient: 0.04 }])[0].points.map((p) => ({ date: p.date, prixHt: Math.round(p.prix * 10000) / 10000 }));
+    assert.deepEqual([r.donnees.courbe.unite, r.donnees.courbe.prix, r.donnees.raisonCourbe], ['kg', 'euros HT par kg', undefined]);
+    assert.equal(attendu[1].prixHt, 0.48);
+    assert.equal(r.donnees.courbe.series.length, 1);
+    assert.deepEqual(r.donnees.courbe.series[0].points.filter((p) => p.date >= '2026-10-05'), attendu);
+    // Ni la facture à valider (3402), ni la rejetée (3406).
+    assert.doesNotMatch(JSON.stringify(r.donnees.courbe), /quantite|montant|facture_id|prixHt":(20|28)\b/);
+    assert.ok(lectureSeule(m.b));
+    assert.ok(!m.b.tablesLues().some((t) => ['v_td_prix_lignes', 'v_td_prix_evolution'].includes(t)));
+    sansFuite(r);
+  });
+  test('A36 : article interne sans lien validé = courbe vide, avec la raison', async () => {
+    const r = await monter().appeler('lire_article_achat', { article: R2 });
+    assert.deepEqual(r.donnees.courbe.series, []);
+    assert.match(r.donnees.raisonCourbe, /Aucun article validé/);
+  });
+  test('A2 : par chantier, plus de 100 = liste coupée, et c’est dit', async () => {
+    const d = donnees();
+    d.v_td_chantiers = Array.from({ length: 101 }, (_, i) => ({ ...d.v_td_chantiers[0], chantier_id: id(8200 + i), chantier: `Chantier ${i}` }));
+    const r = await monter({ d }).appeler('depenses_achats', { regrouper_par: 'chantier' }, { modules: ['achatschantiers'] });
+    assert.deepEqual([r.donnees.groupes.length, r.donnees.incomplet], [100, true]);
+    assert.ok(r.alertes.some((a) => a.includes('lister_chantiers')) && r.suite.includes('lister_chantiers'));
+  });
+  test('A36 : sans la vue des factures, la fiche sort sans courbe', async () => {
+    const r = await monter({ d: avecAchats(), sans: ['v_td_factures'] }).appeler('lire_article_achat', { article: R1 });
+    assert.equal(r.donnees.courbe, null);
+    assert.ok(r.donnees.membres.length > 0);
+  });
+  test('A2 : par chantier, les chiffres de la liste des Chantiers, nom en texte lu, sans période', async () => {
+    const m = monter();
+    const r = await m.appeler('depenses_achats', { regrouper_par: 'chantier' }, { modules: ['achatschantiers'] });
+    assert.deepEqual(r.donnees.groupes.map((g) => [g.id, g.compteHt, g.budgetHt]), [[CH, 95, 100]]);
+    assert.ok(r.textes_lus.valeurs.some((t) => t.texte === 'Villa Essai'));
+    assert.ok(lectureSeule(m.b));
+    await assert.rejects(m.appeler('depenses_achats', { regrouper_par: 'chantier', periode: 'ce_mois' }), /regroupement par fournisseur/);
+    await assert.rejects(m.appeler('depenses_achats', { regrouper_par: 'chantier' }, { modules: ['tableauachats'] }), /pas allumé/);
+    await assert.rejects(m.appeler('depenses_achats', { regrouper_par: 'chantier' }, { email: INTRUS }));
   });
 });
 
