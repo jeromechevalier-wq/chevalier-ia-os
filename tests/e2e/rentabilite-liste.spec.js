@@ -206,6 +206,7 @@ test('RC3-E8 « + Chantier » : la grande fenêtre (L6), les seuls champs rempli
 
 test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; espace relié : le titre et la phrase, rien d’autre', async ({ page }) => {
   await ouvrir(page);
+  await expect(rangees(page)).toHaveCount(5); // la liste est montée avant de la remonter en lecteur
   await expect(page.locator('[data-action="nouveau-chantier"]')).toHaveCount(0); // liste remplie : créer par « + Nouveau »
   await page.evaluate(async () => {
     const zone = document.querySelector('.page-rentabilite').parentElement;

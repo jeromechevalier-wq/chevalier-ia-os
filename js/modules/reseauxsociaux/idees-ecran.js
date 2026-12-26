@@ -3,7 +3,6 @@
 // propriétaire et le module efface sa copie (règle dans idees-logique.js). Cette version n'écrit rien dans Buffer : l'état se change à la main.
 // Un bouton « Tirer une contrainte » propose un pilier × format × service (aléa : Math.random ici, injecté dans la fonction pure pour les tests).
 // Les textes viennent de l'utilisateur : toujours posés comme texte (la fabrique `h` crée des nœuds texte), jamais en HTML.
-import { direAjout } from '../../os/apres-creation.js';
 import { h, icone, remplir, dialogue, toast, confirmer } from '../../os/ui.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { boutonFiltres, fenetreFiltres } from '../crm/filtres.js';
@@ -218,7 +217,7 @@ function carteContrainte(c, { relancer, creer, creneau = null }) {
 /** « + Nouveau › Idée » (25/12/2026) : la fenêtre « Nouvelle idée », là où l'on est. */
 export async function creerIdeeDepuisLeMenu() {
   ajouterFeuille();
-  if (await ouvrirIdee()) direAjout('Idée ajoutée', 'reseauxsociaux/idees');
+  if (await ouvrirIdee()) (await import('../../os/apres-creation.js')).direAjout('Idée ajoutée', 'reseauxsociaux/idees');
 }
 
 // ---------------------------------------------------------------- écran

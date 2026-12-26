@@ -190,6 +190,10 @@ test('MU10 B-S3 B-H2 relié : « + Chantier » caché sur les deux vues, la phra
 
 test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
   // Le rôle vient de la coque (`ctx.compte.role`) : ici on remplace le petit fichier qui le garde, pour que chaque écran se croie chez un lecteur.
+  await page.route('**/modules/achatschantiers/index.js', async (route) => { // le même rôle, gardé à part par ce module pour « + Nouveau »
+    const reponse = await route.fetch();
+    await route.fulfill({ response: reponse, body: (await reponse.text()).replace("compte?.role === 'lecteur'", 'true') });
+  });
   await page.route('**/modules/achatscommun/compte-lecteur.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export function noterCompte() {} export const compteLecteur = () => true;' }));
   await ouvrir(page);
   await expect(visible(page, `[data-chantier="${ID}"]`).first()).toBeVisible();

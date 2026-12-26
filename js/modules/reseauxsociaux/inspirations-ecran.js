@@ -3,7 +3,6 @@
 // Un exemple = le LIEN d'un post et son ANALYSE (accroche, structure, longueur, format, pilier, service, pourquoi ça marche) et ses chiffres relevés. Jamais le texte du post (droit d'auteur).
 // Les adresses s'ouvrent dans un nouvel onglet (rel noopener) ; elles sont revalidées à l'affichage (https, et domaine linkedin.com pour un profil), jamais prises telles que lues en base.
 // Les textes viennent de l'utilisateur : toujours posés comme texte (la fabrique `h` crée des nœuds texte), jamais en HTML.
-import { direAjout } from '../../os/apres-creation.js';
 import { h, icone, remplir, dialogue, toast } from '../../os/ui.js';
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { boutonFiltres, fenetreFiltres } from '../crm/filtres.js';
@@ -243,7 +242,7 @@ function carteSource(ligne, reelles, surChangement, { filtre = false, surOuvrirP
 /** « + Nouveau › Source d'inspiration » (25/12/2026) : la fenêtre « Nouvelle source », là où l'on est. */
 export async function creerSourceDepuisLeMenu() {
   ajouterFeuille();
-  if (await ouvrirSource()) direAjout('Source ajoutée', 'reseauxsociaux/inspirations');
+  if (await ouvrirSource()) (await import('../../os/apres-creation.js')).direAjout('Source ajoutée', 'reseauxsociaux/inspirations');
 }
 
 // ---------------------------------------------------------------- écran

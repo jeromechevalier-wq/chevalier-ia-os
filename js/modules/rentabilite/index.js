@@ -2,7 +2,7 @@
 // Éteint par défaut (`surReglage`, `seulJerome`, js/os/registre.js) : monté seulement si le champ `modules` de la maison le liste. Les données vivent dans la base de l'espace.
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { noterCompte, compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { noterModeRelie, modeRelieConnu } from '../achatscommun/module-voisin.js';
+import { noterModeRelie, modeRelieConnu } from '../../os/badges.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
