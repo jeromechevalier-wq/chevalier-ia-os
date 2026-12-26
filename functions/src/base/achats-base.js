@@ -39,7 +39,7 @@ export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
-  essayerDeCompter, compterApresSaisie, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
+  essayerDeCompter, compterApresSaisie, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage, agenceRefusee,
   MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
 } from './compter-facture.js';
 import { MESSAGES_CASES } from './regles-ia-cases.js';
@@ -2104,6 +2104,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           if (!comptageInstalle(cat)) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           return compterEssai(cx, cat, { identite: await identiteAttendueEssai(controlesFacture.lireIdentite), ...(typeof controlesFacture.calculer === 'function' ? { calculer: controlesFacture.calculer } : {}) });
         }
+        // F1 (26/12/2026) : jamais l'agence d'un autre fournisseur sur une facture à traiter.
+        if (action === 'poser_agence' && await agenceRefusee(cx, cat, d.facture_id, d.agence_id)) throw new RefusComptage(409, 'agence_autre_fournisseur', MESSAGES_PAS_COMPTEE.agence_autre_fournisseur);
         // 093 : une étape `preparer(lire, d)` (lire la facture, calculer la clé du fournisseur) AVANT la fonction, dans la MÊME transaction. Fonction absente (base sans 093) : « pas encore installé »,
         // regardé dans le catalogue AVANT toute lecture (une lecture qui échoue dans une transaction ferait échouer les suivantes).
         let prepare;

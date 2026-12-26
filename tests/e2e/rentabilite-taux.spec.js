@@ -99,11 +99,11 @@ test('L2-B4 taux refusé par le serveur : la phrase en rouge dans la fenêtre, q
   await expect(fenetre.getByRole('alert')).toHaveCSS('color', await couleurTheme(page, '--retard'));
 });
 
-test('L2-B5 et B25 « + Ajouter une personne du répertoire » : elle apparaît sans taux ; doublon : la phrase et « Créer quand même »', ATTENDUES, async ({ page }) => {
+test('L2-B5 et B25 « + Ajouter une personne déjà en fiche » : elle apparaît sans taux ; doublon : la phrase et « Créer quand même »', ATTENDUES, async ({ page }) => {
   const appels = await fauxRepertoire(page, { doublon: true });
   await ouvrir(page);
   await carte(page).locator('[data-action="ajouter-personne"]').click();
-  const fenetre = page.getByRole('dialog', { name: 'Ajouter une personne du répertoire' });
+  const fenetre = page.getByRole('dialog', { name: 'Ajouter une personne déjà en fiche' });
   await fenetre.locator('[data-champ="nom"]').fill('Ouvrier E');
   await fenetre.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(fenetre.getByRole('alert')).toContainText('Une fiche porte déjà ce nom');
@@ -129,7 +129,7 @@ test('L2-B6 compte lecteur : le tableau, aucun bouton', async ({ page }) => {
 
 test('L2-B21 aucune personne : la phrase', async ({ page }) => {
   await ouvrir(page, { ouvriers: [] });
-  await expect(carte(page).locator('[data-etat="vide"]')).toHaveText('Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne du répertoire ».');
+  await expect(carte(page).locator('[data-etat="vide"]')).toHaveText('Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne déjà en fiche ».');
   await expect(carte(page).locator('[data-action="ajouter-personne"]')).toBeVisible();
   await capturer(page, '9-taux-vide');
 });

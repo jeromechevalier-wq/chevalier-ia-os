@@ -49,3 +49,11 @@ test('aide : la saisie à la main seulement si la fonction est là ; le Courrier
   assert.ok(!`${bons(sans).intro} ${phrases(sans, 'bons-de-livraison')}`.includes('Courrier'));
   assert.ok(`${bons(articlesVisibles(['achatsfactures', 'courrier'])).intro}`.includes('Courrier'));
 });
+
+test('aide : Fournisseurs, Articles et Tableau de bord suivent leur module ; la section de l’échéancier s’appelle « Comptabilité »', () => {
+  const ids = (m) => articlesVisibles(m).map((a) => a.id);
+  assert.deepEqual(ids(['tableauachats']), ['lire-le-tableau-de-bord']);
+  assert.deepEqual(ids(['achatsfournisseurs']), ['retrouver-un-fournisseur', 'lire-la-fiche-fournisseur']);
+  assert.deepEqual(ids(['achatsarticles']), ['suivre-le-prix-dun-article', 'rapprocher-des-articles']);
+  assert.equal(SECTIONS.find((s) => s.id === 'tresorerie').titre, 'Comptabilité');
+});
