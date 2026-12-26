@@ -88,11 +88,12 @@ export const depenses_achats = {
     if (par === 'chantier') {
       const { lignes, incomplet } = await lire.chantiers(email);
       const actifs = lignes.filter((c) => !c.archive).sort((x, y) => (y.compteHt ?? -Infinity) - (x.compteHt ?? -Infinity));
+      const coupe = incomplet || actifs.length > 100;
       return {
         resume: 'Achats HT par chantier, depuis le début de chacun.',
-        donnees: { groupes: actifs.slice(0, 100), incomplet: incomplet || actifs.length > 100 },
-        alertes: ['Chantiers non archivés seulement ; la période ne s’applique pas.'],
-        suite: ['lire_chantier'],
+        donnees: { groupes: actifs.slice(0, 100), incomplet: coupe },
+        alertes: ['Chantiers non archivés seulement ; la période ne s’applique pas.', ...(coupe ? ['Liste coupée : voir lister_chantiers.'] : [])],
+        suite: ['lire_chantier', ...(coupe ? ['lister_chantiers'] : [])],
       };
     }
     if (par === 'categorie') {

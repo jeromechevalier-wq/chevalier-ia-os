@@ -41,10 +41,17 @@ export const adresseArticleInterne = (baseLien, id) => `${baseLien}/#/achatsarti
 const ficheSansNotes = ({ message, avertissement, courbe, notes, raisonNotes, nbArticlesVenteRelies, raisonNbArticlesVenteRelies, articleInterne: { nom, ...article }, ...r }) => ({ articleInterne: { ...article, nomArticle: nom }, ...r });
 
 /** La courbe, chaque série nommée par son article (désignation et fournisseur sortent avec les textes lus). */
-function courbeNommee(courbe, membres) {
+function courbeNommee(courbe, membres, unite) {
   if (!courbe) return { courbe: null, raisonCourbe: 'Courbe non lue : à voir à l’écran.' };
   const de = new Map(membres.map((m) => [m.articleFournisseurId, m]));
-  return { courbe: { ...courbe, series: courbe.series.map((s) => ({ ...s, designation: de.get(s.articleFournisseurId)?.designation ?? null, fournisseur: de.get(s.articleFournisseurId)?.fournisseur ?? null })) } };
+  const series = courbe.series.map((s) => ({
+    ...s, points: s.points.map((p) => ({ date: p.date, prixHt: Math.round(p.prixHt * 10000) / 10000 })),
+    designation: de.get(s.articleFournisseurId)?.designation ?? null, fournisseur: de.get(s.articleFournisseurId)?.fournisseur ?? null,
+  }));
+  return {
+    courbe: { ...courbe, unite, prix: unite ? `euros HT par ${unite}` : 'euros HT à l’unité', series },
+    ...(series.length ? {} : { raisonCourbe: 'Aucun article validé dans cet article interne : pas de courbe tant qu’un rapprochement n’est pas validé à l’écran.' }),
+  };
 }
 
 export const lire_article_achat = {
@@ -53,7 +60,7 @@ export const lire_article_achat = {
   parametres: { article: z.string().min(2).max(80).describe('Nom de l’article (ou mots, référence), ou la référence d’un article interne rendue par une autre action.') },
   description: [
     'Fait : lit la fiche d’un article et compare ses fournisseurs.',
-    'Rend : pour chaque fournisseur, dernier prix HT et sa date, prix ramené à la même unité, écart avec le moins cher, surcoût par an, coût des hausses ; la courbe (prix HT par jour, période de l’espace, articles validés) ; adresse de la fiche.',
+    'Rend : pour chaque fournisseur, dernier prix HT et sa date, prix ramené à la même unité, écart avec le moins cher, surcoût par an, coût des hausses ; la courbe (prix HT par jour et par unité de l’article, période de l’espace, articles validés) ; adresse de la fiche.',
     'Avant : le nom ; s’il y en a plusieurs, des candidats sont rendus.',
     'Confirmation : aucune.',
     'Après : hausses_prix pour les hausses à décider.',
@@ -62,7 +69,7 @@ export const lire_article_achat = {
   async executer({ args, email, lire, baseLien }) {
     const fiche = async (id) => {
       const r = await lire.articleInterne({ email, articleInterneId: id });
-      return { resume: r.message, donnees: { ...ficheSansNotes(r), ...courbeNommee(r.courbe, r.membres), adresse_fiche: adresseArticleInterne(baseLien, id) }, suite: ['hausses_prix'] };
+      return { resume: r.message, donnees: { ...ficheSansNotes(r), ...courbeNommee(r.courbe, r.membres, r.articleInterne.unite), adresse_fiche: adresseArticleInterne(baseLien, id) }, suite: ['hausses_prix'] };
     };
     if (estReference(args.article)) return fiche(args.article);
     const saisie = saisieValable(args.article);

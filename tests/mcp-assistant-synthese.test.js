@@ -179,7 +179,9 @@ describe('courbe de la fiche article et dépenses par chantier', () => {
     const attendu = seriesGroupe([
       { article_fournisseur_id: A1, date_prix: '2026-11-05', quantite: 2, montant_ht: 20 }, { article_fournisseur_id: A1, date_prix: '2026-11-05', quantite: 2, montant_ht: 28 },
       { article_fournisseur_id: A1, date_prix: '2026-10-05', quantite: 1, montant_ht: 9 },
-    ], [{ article_fournisseur_id: A1, coefficient: 0.04 }])[0].points.map((p) => ({ date: p.date, prixHt: p.prix }));
+    ], [{ article_fournisseur_id: A1, coefficient: 0.04 }])[0].points.map((p) => ({ date: p.date, prixHt: Math.round(p.prix * 10000) / 10000 }));
+    assert.deepEqual([r.donnees.courbe.unite, r.donnees.courbe.prix, r.donnees.raisonCourbe], ['kg', 'euros HT par kg', undefined]);
+    assert.equal(attendu[1].prixHt, 0.48);
     assert.equal(r.donnees.courbe.series.length, 1);
     assert.deepEqual(r.donnees.courbe.series[0].points.filter((p) => p.date >= '2026-10-05'), attendu);
     // Ni la facture à valider (3402), ni la rejetée (3406).
@@ -187,6 +189,18 @@ describe('courbe de la fiche article et dépenses par chantier', () => {
     assert.ok(lectureSeule(m.b));
     assert.ok(!m.b.tablesLues().some((t) => ['v_td_prix_lignes', 'v_td_prix_evolution'].includes(t)));
     sansFuite(r);
+  });
+  test('A36 : article interne sans lien validé = courbe vide, avec la raison', async () => {
+    const r = await monter().appeler('lire_article_achat', { article: R2 });
+    assert.deepEqual(r.donnees.courbe.series, []);
+    assert.match(r.donnees.raisonCourbe, /Aucun article validé/);
+  });
+  test('A2 : par chantier, plus de 100 = liste coupée, et c’est dit', async () => {
+    const d = donnees();
+    d.v_td_chantiers = Array.from({ length: 101 }, (_, i) => ({ ...d.v_td_chantiers[0], chantier_id: id(8200 + i), chantier: `Chantier ${i}` }));
+    const r = await monter({ d }).appeler('depenses_achats', { regrouper_par: 'chantier' }, { modules: ['achatschantiers'] });
+    assert.deepEqual([r.donnees.groupes.length, r.donnees.incomplet], [100, true]);
+    assert.ok(r.alertes.some((a) => a.includes('lister_chantiers')) && r.suite.includes('lister_chantiers'));
   });
   test('A36 : sans la vue des factures, la fiche sort sans courbe', async () => {
     const r = await monter({ d: avecAchats(), sans: ['v_td_factures'] }).appeler('lire_article_achat', { article: R1 });
