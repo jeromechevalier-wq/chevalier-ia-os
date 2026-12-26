@@ -8,8 +8,9 @@
 //  - n8n : en-tête `X-Porte-Cle` comparé en temps constant à la clé du secret BASE_PORTE_N8N ; lit, écrit (POST/PATCH), appelle les fonctions
 //    (sauf celles de l'installation), dépose les PDF, et lance les mêmes actions que l'écran (POST /action/<nom>, qui = « n8n », par où = n8n).
 //    A1 (29/11/2026, règle de Jérôme du 28/11 « n8n = seulement le pont ») : quand la base porte la marque porte_n8n_fermee (posée par fermer_voie_n8n(),
-//    migration 023, lancée à la bascule), n8n n'appelle plus que RPC_PERMISES_N8N, n'écrit plus que TABLES_ECRITES_PAR_N8N et jamais une colonne de
-//    décision d'une facture (COLONNES_FACTURE_FERMEES_N8N). Sans la marque, l'ancienne voie marche comme avant (deux voies ouvertes jusqu'à la bascule).
+//    migration 023, lancée à la bascule), n8n n'appelle plus que RPC_PERMISES_N8N et n'écrit plus que TABLES_ECRITES_PAR_N8N.
+//    26/12/2026 (lecture des factures sans n8n) : marque ou pas, n8n ne peut plus créer NI remplir une facture, par aucune route (TABLES_JAMAIS_ECRITES_PAR_N8N,
+//    RPC_QUI_ECRIVENT_UNE_FACTURE, dépôt dans `factures`) : refus 403 avant tout SQL et avant tout fichier.
 // Route /action (règle de Jérôme du 28/11/2026 « une porte par action, commune à l'écran, au MCP et à n8n ») : la porte reconnaît la voie comme pour le reste,
 // puis appelle le service des Achats (injecté : serviceAchats) avec la personne VÉRIFIÉE ; la règle métier est dans la base, le service ne fait que la traduire.
 // Pas de plafond par minute sur cette route (la voie du ticket en avait un) : décision prise seul, ligne dans .github/A-FAIRE.md.
@@ -46,7 +47,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
 /**
  * Rôle Postgres et identité de chaque voie : écrits ici, jamais lus dans la requête.
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
- * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
+ * (lecture, plus les fonctions de RPC_ASSISTANT) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
 export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte', robot_tiers: 'robot_tiers' });
 export const UTILISATEUR_N8N = 'n8n';
@@ -364,11 +365,10 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
 // AF1 (15/12/2026, migration 100), AF3b (16/12/2026) puis AF6 (18/12/2026) : v_affectation_lignes et v_affectation_endroits sont ouvertes à l'ÉCRAN (étape « Chantiers », LECTURES_NAVIGATEUR)
 // ET à l'assistant (sous-ensemble de l'écran, règle verrouillée par base-porte.test.js). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).
 /**
- * Les seules fonctions de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (l'ajout d'une facture par le lien d'envoi), et, depuis C5-1
- * (16/12/2026), liste_unites (009, 095 : la liste fermée des unités d'un article interne, lecture seule, fonction immuable, déjà permise au rôle porte). demander_ticket_n8n
- * reste en PREMIER : assistant-achats.js lit RPC_ASSISTANT[0].
+ * Les seules fonctions de la base que l'assistant appelle (lecture seule) : liste_unites (009, 095 : la liste fermée des unités d'un article interne, fonction immuable, déjà permise au rôle porte)
+ * et le rapport des achats par catégorie.
  */
-export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n', 'liste_unites',
+export const RPC_ASSISTANT = Object.freeze(['liste_unites',
   'rapport_categories_achat']); // 195 (24/12/2026) : le même calcul que l'écran « Rapports », lecture seule
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
 // 12/12/2026 : les gestes IBAN (iban_faux, iban_change, iban_exact, saisir_iban) ne sont plus des actions : l'IBAN est une simple information. Les noms de fonctions
@@ -478,9 +478,14 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
   'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
 ]);
-export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
-export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
-/** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
+export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
+export const TABLES_ECRITES_PAR_N8N = Object.freeze(['n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
+/** Jamais écrites par n8n (marque ou pas) : toute table ou vue d'une facture, de ses lignes, de ses cases, de ses affectations ou de ses bons. */
+export const TABLES_JAMAIS_ECRITES_PAR_N8N = /factur|^affectations|^achats_bl/i;
+/** Fonctions qui écrivent une facture ou ses lignes : jamais pour n8n (marque ou pas). */
+export const RPC_QUI_ECRIVENT_UNE_FACTURE = Object.freeze(['remplacer_lignes_facture', 'relier_facture_chantier', 'rouvrir_facture', 'factures_recaler_cles', 'lier_ligne_article',
+  'rattacher_lignes_facture', 'rattacher_lignes_facture_interne', 'relier_lignes_arrivee', 'relier_lignes_arrivee_si_permis', 'ranger_repartition_facture']);
+/** Colonnes de décision d'une facture (la table `factures` n'est plus écrite du tout par n8n : la liste reste le repère de ce que seul un humain décide). */
 export const COLONNES_FACTURE_FERMEES_N8N = Object.freeze(['statut', 'decide_par', 'decide_par_id', 'date_decision', 'motif_refus', 'motif_acceptation',
   'alertes_a_la_decision', 'acceptee_malgre_alerte', 'archivee_le', 'archivee_par', 'chantier_id', 'etablissement_id', 'fournisseur_id',
   // 074 (M16) : ce que la correction à la main affiche en plus (vue v_factures_corrections_etat ; fermé ici aussi, au cas où la vue factures les porterait un jour).
@@ -492,20 +497,10 @@ export function verifierFonctionN8nFermee(catalogue, nomFonction) {
   if (!catalogue?.fonctions?.has?.(MARQUE_N8N_FERMEE)) return;
   if (!RPC_PERMISES_N8N.includes(nomFonction)) throw REFUS_FONCTION();
 }
-/** Voie n8n fermée : table de la liste, et aucune colonne de décision d'une facture (lève sinon). Sans la marque : rien de plus. */
-export function verifierEcritureN8nFermee(catalogue, nomTable, methode, corps) {
+/** Voie n8n fermée : table de la liste (lève sinon). Sans la marque : rien de plus. */
+export function verifierEcritureN8nFermee(catalogue, nomTable) {
   if (!catalogue?.fonctions?.has?.(MARQUE_N8N_FERMEE)) return;
   if (!TABLES_ECRITES_PAR_N8N.includes(nomTable)) throw REFUS_ECRITURE();
-  if (nomTable !== 'factures') return;
-  const lignes = Array.isArray(corps) ? corps : [corps];
-  for (const ligne of lignes) {
-    if (!ligne || typeof ligne !== 'object') continue; // forme refusée plus loin par sqlInsertion / sqlMiseAJour
-    for (const col of Object.keys(ligne)) {
-      if (!COLONNES_FACTURE_FERMEES_N8N.includes(col)) continue;
-      if (methode === 'POST' && col === 'statut' && ligne.statut === 'a_valider') continue;
-      throw REFUS_ECRITURE();
-    }
-  }
 }
 /** Dossiers de stockage connus : les PDF des factures, et (Courrier, PR 1) les e-mails bruts et pièces jointes déposés par le robot. `factures` reste le premier. */
 export const DOSSIERS = Object.freeze(['factures', 'courrier']);
@@ -977,6 +972,12 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       if (route.type !== 'action' || methode !== 'POST' || serviceParAction.get(route.nom)?.voies?.includes('robot_copie') !== true) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
       return;
     }
+    // 26/12/2026 : la voie n8n (et toute voie qui n'est pas l'écran) ne crée ni ne remplit une facture. Refus ICI, avant d'ouvrir la base et avant tout fichier.
+    if (appelant.voie === 'n8n') {
+      if (route.type === 'table' && (methode === 'POST' || methode === 'PATCH') && TABLES_JAMAIS_ECRITES_PAR_N8N.test(route.nom)) throw REFUS_ECRITURE();
+      if (route.type === 'rpc' && RPC_QUI_ECRIVENT_UNE_FACTURE.includes(route.nom)) throw REFUS_FONCTION();
+      if (route.type === 'deposer' && route.dossier === 'factures') throw REFUS_ECRITURE();
+    }
     // Un nom propre à un service d'écran n'est jamais lu ni écrit en direct (table ou fonction), par aucune voie : seule l'action du service y touche.
     if ((route.type === 'table' || route.type === 'rpc') && estNomEcran(route.nom)) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
     if (route.type === 'table') {
@@ -1076,7 +1077,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const paires = pairesDe(req);
     const corps = req.body;
     const lignes = await dansTransaction(config, appelant, false, async (cx, cat) => {
-      if (appelant.voie === 'n8n') verifierEcritureN8nFermee(cat, route.nom, methode, corps); // A1 : voie fermée (marque), avant tout SQL
+      if (appelant.voie === 'n8n') verifierEcritureN8nFermee(cat, route.nom); // A1 : voie fermée (marque), avant tout SQL
       const a = analyserRequete(paires, cat, route.nom);
       const selectDonne = paires.some(([k]) => k === 'select');
       const retour = prefer.retour === 'representation' || selectDonne ? a.colonnes : null;

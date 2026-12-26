@@ -29,18 +29,17 @@ const TOUS = ['functions/src', 'functions-plateforme/src', 'scripts', 'js'].flat
 describe('S1 un seul fichier fait un POST vers n8n', () => {
   test('S1 parmi tout le code (fonctions, plateforme, scripts, appli), seul n8n-sortie.js envoie un POST et parle de n8n', () => {
     const posteurs = TOUS.filter((f) => /method\s*:\s*['"`]POST['"`]|\.post\s*\(/i.test(code(lire(f))) && /n8n/i.test(code(lire(f))));
-    // 2e sortie autorisée (26/11/2026) : les écritures des achats d'une maison par l'assistant (webhooks de base_parametres/connexion, hôte EXACT de n8n_url,
-    // ticket neuf, redirect: 'error') : functions/src/base/assistant-achats.js, verrouillé par tests/mcp-achats-decision.test.js (C5, C9) et ci-dessous.
+    // La sortie des achats par l'assistant (26/11/2026) n'existe plus depuis le 26/12/2026 (ci-dessous).
     // 3e sortie autorisée (28/11/2026, brief A4) : le robot GitHub de la démo du devis vocal envoie ses 2 messages au webhook de la démo
     // (adresse lue chez Google, redirect: 'error', aucun journal), verrouillé par tests/robot-demo-vocal-*.test.js (R3, R5, R10).
-    assert.deepEqual(posteurs, [FICHIER_ACHATS, FICHIER_SORTIE, FICHIER_ROBOT_DEMO]);
+    assert.deepEqual(posteurs, [FICHIER_SORTIE, FICHIER_ROBOT_DEMO]);
     const robot = code(lire(FICHIER_ROBOT_DEMO));
     assert.match(robot, /redirect: 'error'/);
     assert.match(robot, /protocol === 'https:'/);
     assert.ok(!/process\.env|console\.|logger\./.test(robot));
+    // 26/12/2026 : les achats n'ont plus aucune sortie vers n8n.
     const achats = code(lire(FICHIER_ACHATS));
-    assert.match(achats, /redirect: 'error'/);
-    assert.match(achats, /u\.host !== reference\.host/);
+    assert.ok(!/\bfetch\s*\(|fetchImpl\s*\(|n8n_url/.test(achats));
     assert.ok(!/process\.env|console\.|logger\./.test(achats));
   });
   test('S1 ce fichier : un seul point de sortie réseau, un seul POST, aucun autre verbe, hôte (celui de la fiche de la maison) et chemin fixés, aucune variable d’environnement, rien d’écrit dans les journaux', () => {

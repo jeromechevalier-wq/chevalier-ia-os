@@ -1,6 +1,6 @@
 // Achats par l'assistant, étape D (26/11/2026) : ajouter une facture d'achat en PDF par un LIEN D'ENVOI (outil ajouter_facture_achat, puis page /depot/<lien>
-// servie par depotdocument : functions/src/coeur/depot-lien.js, genre « depot_achat »), le serveur la fait suivre au webhook « ajoutFacture » de n8n avec un ticket neuf.
-// Tout en mémoire : faux `pg`, faux réseau, données fictives (tests/_achats-essai.js) ; adresses en exemple.test.
+// servie par depotdocument : functions/src/coeur/depot-lien.js, genre « depot_achat »), le fichier est rangé par NOTRE code et lu en arrière-plan (26/12/2026 : plus jamais de n8n).
+// Tout en mémoire : faux `pg`, faux stockage, données fictives ; adresses en exemple.test.
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -9,20 +9,52 @@ import { creerGestionnaireDepot, emettreLienDepot, DUREE_DEPOT_MS } from '../fun
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { ajouter_facture_achat, PROFILS_ECRITURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
-import { MESSAGE_ACCES_REFUSE, MESSAGE_ADRESSE, MESSAGE_PAS_BRANCHEE, MESSAGE_AJOUTEE } from '../functions/src/base/assistant-achats.js';
+import { createHash } from 'node:crypto';
+import { creerAssistantAchats, MESSAGE_ACCES_REFUSE, MESSAGE_PAS_BRANCHEE, MESSAGE_AJOUTEE_A_LIRE } from '../functions/src/base/assistant-achats.js';
 import { ConfigurationAbsente } from '../functions/src/base/porte-base.js';
-import { MESSAGE_INCERTAIN } from '../js/modules/achatsfactures/upload.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
-import { service, fauxReseau, reponse, pdfEssai, EMAIL, CONNEXION, WEBHOOKS, N8N, id, F1, F2 } from './_achats-essai.js';
+import { pdfEssai, EMAIL, CONFIG, id } from './_achats-essai.js';
 
 const arrets = [];
 afterEach(async () => { while (arrets.length) await arrets.pop()(); });
 const FACTURE = id(77);
 const BASE_LIEN = 'https://site-essai.web.app/depot';
 
+/** Le service des achats avec une fausse base (les scans en mémoire) et un faux stockage. Tout appel réseau (n8n) est une erreur. */
+function service({ journal = [], comptes = [EMAIL], config = async () => CONFIG, panne = null } = {}) {
+  const fichiers = new Map();
+  const scans = [];
+  const ouvertures = { n: 0 };
+  const stockage = {
+    async ecrire(b, nom, contenu) { fichiers.set(nom, Buffer.from(contenu)); },
+    async memeEmpreinte(b, prefixe, { taille, empreinte }) { return [...fichiers].filter(([n, c]) => n.startsWith(prefixe) && c.length === taille && createHash('sha256').update(c).digest('hex') === empreinte).map(([n]) => n); },
+    async memeContenu(b, prefixe, contenu) { return [...fichiers].filter(([n, c]) => n.startsWith(prefixe) && c.equals(contenu)).map(([n]) => n); },
+  };
+  const cx = {
+    async interroger(sql, v = []) {
+      panne?.(sql);
+      if (sql.includes('count(*) filter')) return { rows: [{ heure: 0, jour: 0 }] };
+      if (sql.startsWith('insert into public.factures_scans')) {
+        const sc = { id: `s${scans.length + 1}`, facture_id: id(77 + scans.length), cree_le: '2026-11-20T10:00:00Z', source_nom: v[0], source_ref: v[1], fichier_path: v[2] };
+        scans.push(sc); return { rows: [sc] };
+      }
+      if (sql.includes('s.source_ref = $2')) return { rows: scans.filter((x) => x.source_nom === v[0] && x.source_ref === v[1]) };
+      if (sql.includes('s.fichier_path = any')) return { rows: scans.filter((x) => v[0].includes(x.fichier_path)) };
+      return { rows: [] };
+    },
+    liberer() {},
+  };
+  const s = creerAssistantAchats({
+    lireConfiguration: config, ouvrirConnexion: async () => { ouvertures.n += 1; return cx; }, stockage,
+    estCompteAutorise: async (email) => comptes.includes(email), lireConnexion: async () => null,
+    reseau: async () => { throw new Error('aucun appel réseau attendu'); }, maintenant: () => 1_800_000_000_000, journal: (e) => journal.push(e),
+  });
+  return { s, fichiers, scans, ouvertures };
+}
+
 /**
  * Le lien est demandé par l'OUTIL (comme le fait l'assistant), le fichier arrive sur un vrai serveur HTTP (comme la commande curl rendue).
- * `achats` : options du service (tests/_achats-essai.js) ; `brancher` : faux = depotdocument sans deposerAchat (plateforme des clients).
+ * `achats` : options du service ci-dessus ; `brancher` : faux = depotdocument sans deposerAchat (plateforme des clients).
  */
 async function demarrer({ achats = {}, brancher = true, journalDepot = [] } = {}) {
   const collections = structuredClone(base);
@@ -54,11 +86,10 @@ async function demarrer({ achats = {}, brancher = true, journalDepot = [] } = {}
   return { e, collections, donnees, horloge, journal, journalDepot, demanderLien, jetonDe, envoyer, racine, reservees: () => reservees, page: (j) => fetch(`${racine}/depot/${j}`) };
 }
 const liens = (s) => (s.collections.mcp_codes ?? []).filter((d) => d.genre === 'depot_achat');
-const ok200 = () => fauxReseau(() => reponse(200, { ok: true, facture_id: FACTURE, lecture: 'ok' }));
 
 describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)', () => {
   test('D1 lien d’envoi : forme, durée, usage unique', async () => {
-    const s = await demarrer({ achats: { reseau: ok200() } });
+    const s = await demarrer();
     const r = await s.demanderLien({ nom: 'facture fournisseur.pdf' });
     assert.ok(r.lien.startsWith(`${BASE_LIEN}/`));
     assert.match(s.jetonDe(r), /^[A-Za-z0-9_-]{43}$/);
@@ -74,8 +105,7 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     assert.deepEqual(Object.keys(l).filter((k) => k !== 'id').sort(), ['acteur', 'email', 'genre', 'jetonMcp', 'valideJusqua']);
     assert.equal(l.email, EMAIL);
     assert.equal(l.valideJusqua, s.horloge.t + DUREE_DEPOT_MS);
-    assert.equal(s.e.reseau.appels.length, 0);
-    assert.equal(s.e.base.tickets(), 0);
+    assert.equal(s.e.scans.length, 0);
     // la page s'affiche (PDF seulement, texte des achats) sans consommer le lien
     const page = await s.page(s.jetonDe(r));
     assert.equal(page.status, 200);
@@ -99,100 +129,37 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     assert.equal(annotationsDe(ajouter_facture_achat).readOnlyHint, false);
   });
 
-  test('D2 PDF déposé : ticket neuf, multipart, facture créée', async () => {
-    const s = await demarrer({ achats: { reseau: ok200() } });
-    const r = await s.demanderLien();
+  test('D2 PDF déposé : rangé et fiche créée par notre code, lu plus tard', async () => {
+    const s = await demarrer();
     const pdf = pdfEssai(5000);
-    const rep = await s.envoyer(s.jetonDe(r), pdf, 'Facture N°12 (copie).pdf');
+    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdf, 'Facture N°12 (copie).pdf');
     assert.equal(rep.statut, 200, JSON.stringify(rep.corps));
-    assert.deepEqual(rep.corps, { ok: true, factureId: FACTURE, lecture: 'ok', message: MESSAGE_AJOUTEE });
-    assert.equal(s.e.base.tickets(), 1, 'UN ticket');
-    const usages = s.e.base.journal.filter((j) => j.sql.includes('"demander_ticket_n8n"')).map((j) => j.valeurs[0]);
-    assert.deepEqual(usages, ['ajoutFacture']);
-    assert.equal(s.e.reseau.appels.length, 1, 'UN envoi');
-    const [appel] = s.e.reseau.appels;
-    assert.equal(appel.url, WEBHOOKS.ajoutFacture);
-    assert.equal(appel.init.redirect, 'error');
-    assert.equal(appel.init.headers.Authorization, 'Bearer ticket-1');
-    assert.equal(appel.init.headers['Content-Type'], undefined, 'multipart : la frontière est posée par fetch');
-    assert.ok(appel.init.body instanceof FormData);
-    const fichier = appel.init.body.get('fichier');
-    assert.equal(fichier.type, 'application/pdf');
-    assert.equal(fichier.name, 'Facture N12 copie.pdf');
-    assert.deepEqual(Buffer.from(await fichier.arrayBuffer()), pdf);
-    assert.equal([...appel.init.body.keys()].length, 1, 'aucun autre champ (ni e-mail ni espace)');
+    assert.deepEqual(rep.corps, { ok: true, factureId: FACTURE, lecture: 'en_attente', message: MESSAGE_AJOUTEE_A_LIRE });
+    assert.equal(s.e.scans.length, 1);
+    assert.deepEqual([...s.e.fichiers.values()], [pdf]);
     assert.equal(liens(s).length, 0, 'lien consommé');
-    // lecture à compléter : dite
-    const s2 = await demarrer({ achats: { reseau: fauxReseau(() => reponse(200, { ok: true, facture_id: FACTURE, lecture: 'a_completer' })) } });
-    assert.equal((await s2.envoyer(s2.jetonDe(await s2.demanderLien()), pdfEssai())).corps.lecture, 'a_completer');
   });
 
-  test('D3 PDF trop gros : message clair, rien n’est envoyé', async () => {
-    const s = await demarrer({ achats: { reseau: ok200() } });
+  test('D3 PDF trop gros : message clair, rien n’est rangé, le lien est rendu', async () => {
+    const s = await demarrer();
     const r = await s.demanderLien();
     const rep = await s.envoyer(s.jetonDe(r), pdfEssai(10 * 1024 * 1024 + 1));
     assert.equal(rep.statut, 413);
     assert.equal(rep.corps.erreur, 'Ce PDF est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.');
-    assert.equal(s.e.base.tickets(), 0);
-    assert.equal(s.e.reseau.appels.length, 0);
+    assert.equal(s.e.fichiers.size, 0);
     assert.equal(liens(s).length, 1, 'lien rendu');
     assert.equal((await s.envoyer(s.jetonDe(r), pdfEssai())).statut, 200, 'un nouvel essai passe');
-    // n8n dit « trop gros » : message de l'écran
-    const s2 = await demarrer({ achats: { reseau: fauxReseau(() => reponse(413, { code: 'trop_gros' })) } });
-    const rep2 = await s2.envoyer(s2.jetonDe(await s2.demanderLien()), pdfEssai());
-    assert.equal(rep2.statut, 413);
   });
 
-  test('D4 PDF en double : message clair', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(409, { ok: false, code: 'doublon', erreur: 'x' })) } });
-    const r = await s.demanderLien();
-    const rep = await s.envoyer(s.jetonDe(r), pdfEssai());
+  test('D4 PDF en double : message clair avec la fiche, une seule fiche', async () => {
+    const s = await demarrer();
+    assert.equal((await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai())).statut, 200);
+    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
     assert.equal(rep.statut, 409);
-    assert.equal(rep.corps.erreur, 'Cette facture a déjà été ajoutée. Rien n’a été créé en double.');
-    assert.equal(rep.corps.factureId, undefined, 'pas d’identifiant valable : aucun');
+    assert.match(rep.corps.erreur, /déjà été ajoutée le 20\/11\/2026/);
+    assert.equal(rep.corps.factureId, FACTURE);
+    assert.equal(s.e.scans.length, 1);
     assert.equal(liens(s).length, 0, 'consommé');
-  });
-
-  test('D4b même fichier (409) avec l’identifiant de la fiche : date relue dans la base, identifiant rendu', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(409, { ok: false, code: 'doublon', facture_id: F1 })) } });
-    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 409);
-    assert.equal(rep.corps.erreur, 'Cette facture a déjà été ajoutée le 20/11/2026 à 11:00. Rien n’a été créé en double.');
-    assert.equal(rep.corps.factureId, F1);
-  });
-
-  test('D4c réponse « ajoutée » qui désigne une fiche déjà décidée (PDF rangé dans la facture existante) : doublon, pas « Facture ajoutée »', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(200, { ok: true, facture_id: F2, lecture: 'ok', lignes_ecrites: false })) } });
-    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 409);
-    assert.equal(rep.corps.erreur, 'Une facture de ce fournisseur avec ce numéro existe déjà (ajoutée le 18/11/2026 à 11:00). Ouvre-la pour vérifier.');
-    assert.equal(rep.corps.factureId, F2);
-  });
-
-  test('5 refus 409 avec deja_connue (fournisseur et numéro) : message « existe déjà, ouvre-la »', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(409, { ok: false, code: 'doublon', deja_connue: true, facture_id: F2 })) } });
-    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 409);
-    assert.equal(rep.corps.erreur, 'Une facture de ce fournisseur avec ce numéro existe déjà (ajoutée le 18/11/2026 à 11:00). Ouvre-la pour vérifier.');
-    assert.equal(rep.corps.factureId, F2);
-  });
-
-  test('1+2 réponse « ajoutée » qui désigne une fiche « à valider » ancienne, sans signal du workflow : succès normal (aucune comparaison d’horloge, pas de 409)', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(200, { ok: true, facture_id: F1, lecture: 'ok' })) } });
-    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 200);
-    assert.equal(rep.corps.ok, true);
-    assert.equal(rep.corps.factureId, F1);
-    assert.equal(rep.corps.dejaConnue, undefined);
-    assert.equal(rep.corps.message, MESSAGE_AJOUTEE);
-  });
-
-  test('1+2 fiche « à valider » existante signalée par le workflow (deja_connue) : succès « déjà connue », pas de 409', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(200, { ok: true, facture_id: F1, lecture: 'ok', deja_connue: true })) } });
-    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 200);
-    assert.equal(rep.corps.dejaConnue, true);
-    assert.equal(rep.corps.message, 'Facture déjà connue : sa lecture a été mise à jour avec ce nouveau document.');
   });
 
   test('D5 pas un vrai PDF', async () => {
@@ -201,67 +168,50 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     const sansFin = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(4000, 0x20)]);
     const minuscule = Buffer.from('%PDF-1.7\n%%EOF');
     for (const [nom, octets] of [['image', png], ['html', html], ['sans fin', sansFin], ['trop petit', minuscule]]) {
-      const s = await demarrer({ achats: { reseau: ok200() } });
+      const s = await demarrer();
       const r = await s.demanderLien();
       const rep = await s.envoyer(s.jetonDe(r), octets, `${nom}.pdf`);
       assert.equal(rep.statut, 422, nom);
       assert.equal(rep.corps.ok, false);
-      assert.equal(s.e.base.tickets(), 0, nom);
-      assert.equal(s.e.reseau.appels.length, 0, nom);
+      assert.equal(s.e.fichiers.size, 0, nom);
       assert.equal(liens(s).length, 1, `${nom} : lien rendu`);
     }
     // cas vide : 0 octet
-    const s = await demarrer({ achats: { reseau: ok200() } });
+    const s = await demarrer();
     const vide = await s.envoyer(s.jetonDe(await s.demanderLien()), Buffer.alloc(0));
     assert.equal(vide.statut, 400);
     assert.equal(vide.corps.erreur, 'Le fichier est vide ou n\'a pas été reçu.');
   });
 
   test('D6 lien périmé ou déjà servi', async () => {
-    let lacher;
-    const attente = new Promise((ok) => { lacher = ok; });
-    const s = await demarrer({ achats: { reseau: fauxReseau(async () => { await attente; return reponse(200, { ok: true, facture_id: FACTURE }); }) } });
+    const s = await demarrer();
     const j = s.jetonDe(await s.demanderLien());
-    const deux = [s.envoyer(j, pdfEssai()), s.envoyer(j, pdfEssai())];
-    await new Promise((ok) => setTimeout(ok, 50));
-    lacher();
-    const statuts = (await Promise.all(deux)).map((r) => r.statut).sort();
+    const statuts = (await Promise.all([s.envoyer(j, pdfEssai()), s.envoyer(j, pdfEssai())])).map((r) => r.statut).sort();
     assert.deepEqual(statuts, [200, 404], 'un seul passe');
-    assert.equal(s.e.reseau.appels.length, 1);
+    assert.equal(s.e.scans.length, 1);
     assert.equal((await s.envoyer('A'.repeat(43), pdfEssai())).statut, 404, 'lien inconnu');
     assert.equal((await s.page('A'.repeat(43))).status, 404);
   });
 
-  test('D7 ticket absent ou périmé : refus', async () => {
-    const s = await demarrer({ achats: { reseau: fauxReseau(() => reponse(401, {})) } });
+  test('D7 base en panne au dépôt : rien de créé, le lien est rendu', async () => {
+    const s = await demarrer({ achats: { panne: () => { throw new Error('coupure'); } } });
     const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 502);
-    assert.equal(rep.corps.erreur, 'Le serveur a refusé l\'opération. Demande un nouveau lien.');
-    assert.equal(s.e.reseau.appels.length, 2, 'un seul nouvel essai, ticket neuf');
-    assert.equal(liens(s).length, 0);
-    const { fausseBase } = await import('./_achats-essai.js');
-    const plafond = fausseBase({ panne: (sql) => { if (sql.includes('"demander_ticket_n8n"')) throw Object.assign(new Error('trop'), { code: 'P0001', detail: 'ticket_trop_de_demandes' }); } });
-    const s2 = await demarrer({ achats: { base: plafond, reseau: ok200() } });
-    const rep2 = await s2.envoyer(s2.jetonDe(await s2.demanderLien()), pdfEssai());
-    assert.equal(rep2.statut, 503);
-    assert.ok(!rep2.corps.ok);
-    assert.equal(s2.e.reseau.appels.length, 0, 'rien n’est parti');
-    assert.equal(liens(s2).length, 1, 'lien rendu : rien n’a été envoyé');
-    const s3 = await demarrer({ achats: { reseau: fauxReseau(() => reponse(200, { ok: true })) } });
-    const rep3 = await s3.envoyer(s3.jetonDe(await s3.demanderLien()), pdfEssai());
-    assert.equal(rep3.statut, 502, 'jamais « ajoutée » sans identifiant de facture');
+    assert.equal(rep.statut, 503);
+    assert.ok(!rep.corps.ok);
+    assert.equal(s.e.scans.length, 0);
+    assert.equal(liens(s).length, 1, 'lien rendu');
   });
 
   test('D8 compte retiré : refus au dépôt', async () => {
     const comptes = [EMAIL];
-    const s = await demarrer({ achats: { comptes, reseau: ok200() } });
+    const s = await demarrer({ achats: { comptes } });
     const j = s.jetonDe(await s.demanderLien());
     comptes.length = 0; // le compte est retiré de comptes_autorises entre le lien et l'envoi
     const rep = await s.envoyer(j, pdfEssai());
     assert.equal(rep.statut, 403);
     assert.equal(rep.corps.erreur, 'Accès refusé.');
-    assert.equal(s.e.base.journal.length, 0, 'base jamais ouverte');
-    assert.equal(s.e.reseau.appels.length, 0);
+    assert.equal(s.e.ouvertures.n, 0, 'base jamais ouverte');
+    assert.equal(s.e.fichiers.size, 0);
     // la demande du lien elle-même est refusée pour un compte non autorisé ou sans e-mail
     const s2 = await demarrer({ achats: { comptes: [] } });
     await assert.rejects(s2.demanderLien(), { message: MESSAGE_ACCES_REFUSE });
@@ -270,25 +220,14 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     assert.equal(s2.reservees(), 0);
   });
 
-  test('D9 délai : message incertain, pas d’échec sec', async () => {
-    const delai = fauxReseau(() => { throw Object.assign(new Error('délai'), { name: 'TimeoutError' }); });
-    const s = await demarrer({ achats: { reseau: delai } });
-    const rep = await s.envoyer(s.jetonDe(await s.demanderLien()), pdfEssai());
-    assert.equal(rep.statut, 504);
-    assert.equal(rep.corps.erreur, MESSAGE_INCERTAIN);
-    assert.equal(liens(s).length, 0, 'consommé (le doublon par empreinte protège)');
-  });
-
   test('D10 journal propre', async () => {
     const journalDepot = [];
-    const s = await demarrer({ achats: { reseau: ok200() }, journalDepot });
+    const s = await demarrer({ journalDepot });
     const r = await s.demanderLien({ nom: 'secret-fournisseur.pdf' });
     await s.envoyer(s.jetonDe(r), pdfEssai(), 'secret-fournisseur.pdf');
-    const s2 = await demarrer({ achats: { reseau: fauxReseau(() => reponse(401, {})) } , journalDepot });
-    await s2.envoyer(s2.jetonDe(await s2.demanderLien()), pdfEssai(), 'secret-fournisseur.pdf');
-    const texte = JSON.stringify([s.journal, s2.journal, journalDepot]);
+    const texte = JSON.stringify([s.journal, journalDepot]);
     assert.ok(s.journal.length > 0 && journalDepot.length > 0);
-    for (const interdit of [s.jetonDe(r), s2.jetonDe ? 'ticket-' : '', 'secret-fournisseur', EMAIL, '%PDF', 'https://', N8N]) if (interdit) assert.ok(!texte.includes(interdit), interdit);
+    for (const interdit of [s.jetonDe(r), 'secret-fournisseur', EMAIL, '%PDF', 'https://']) assert.ok(!texte.includes(interdit), interdit);
   });
 
   test('D11 ancien dépôt inchangé', async () => {
@@ -314,13 +253,13 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     assert.equal(objets.size, 1);
     assert.equal(appelsAchat, 0);
     // sans deposerAchat (plateforme des clients) : un lien d'achat répond « plus valable », page comprise, et n'est pas consommé pour rien
-    const s = await demarrer({ brancher: false, achats: { reseau: ok200() } });
+    const s = await demarrer({ brancher: false });
     const j = s.jetonDe(await s.demanderLien());
     assert.equal((await s.page(j)).status, 404);
     const rep = await s.envoyer(j, pdfEssai());
     assert.equal(rep.statut, 404);
     assert.match(rep.corps.erreur, /n'est plus valable/);
-    assert.equal(s.e.reseau.appels.length, 0);
+    assert.equal(s.e.fichiers.size, 0);
     // genre inconnu ou lien d'achat sans compte : refusés à la création
     await assert.rejects(emettreLienDepot({ donnees, genre: 'autre', acteur: 'x', maintenant: 0 }));
     await assert.rejects(emettreLienDepot({ donnees, genre: 'depot_achat', acteur: 'x', maintenant: 0 }));
@@ -328,30 +267,10 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     await assert.rejects(s.demanderLien({}, { lienDepot: null }), /lien d'envoi n'existe pas/);
   });
 
-  test('D12 adresse contrôlée dès le lien', async () => {
-    const cas = [
-      { connexion: { ...CONNEXION, webhooks: { ...WEBHOOKS, ajoutFacture: undefined } } },
-      { connexion: { ...CONNEXION, webhooks: { ...WEBHOOKS, ajoutFacture: 'https://pirate.exemple.test/ajout' } } },
-      { connexion: { ...CONNEXION, webhooks: { ...WEBHOOKS, ajoutFacture: 'http://n8n.exemple.test/ajout' } } },
-      { n8n: '' },
-    ];
-    for (const [i, c] of cas.entries()) {
-      const s = await demarrer({ achats: c });
-      await assert.rejects(s.demanderLien(), { message: MESSAGE_ADRESSE }, `cas ${i}`);
-      assert.equal(liens(s).length, 0, `cas ${i} : aucun lien`);
-      assert.equal(s.reservees(), 0);
-    }
+  test('D12 base pas branchée : pas de lien ; aucune adresse d’automatisation n’est demandée', async () => {
     const pasBranchee = await demarrer({ achats: { config: async () => { throw new ConfigurationAbsente('absent'); } } });
     await assert.rejects(pasBranchee.demanderLien(), { message: MESSAGE_PAS_BRANCHEE });
-    // l'adresse change entre le lien et l'envoi : rien n'est envoyé, le lien est rendu
-    let connexion = CONNEXION;
-    const s = await demarrer({ achats: { connexion: () => connexion, reseau: ok200() } });
-    const j = s.jetonDe(await s.demanderLien());
-    connexion = { ...CONNEXION, webhooks: { ...WEBHOOKS, ajoutFacture: 'https://pirate.exemple.test/ajout' } };
-    const rep = await s.envoyer(j, pdfEssai());
-    assert.equal(rep.statut, 503);
-    assert.equal(rep.corps.erreur, MESSAGE_ADRESSE);
-    assert.equal(s.e.reseau.appels.length, 0);
-    assert.equal(liens(s).length, 1);
+    assert.equal(liens(pasBranchee).length, 0);
+    assert.equal(pasBranchee.reservees(), 0);
   });
 });

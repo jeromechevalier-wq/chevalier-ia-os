@@ -27,7 +27,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture, NUMERO_A_VERIFIER, RAISONS_ENTETE, NATURES_CHAMPS } from './lecture-factures/reperes.js';
 import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadresDEntete, estNatureEntete, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable, demanderNatures } from './factures-reperes.js';
-import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
+import { SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { lirePortee, lireSuite, choisirPage, refaireLot, PAGE_REFAIRE_MAX, PAGE_REFAIRE_ASSISTANT, BUDGET_REFAIRE_MS, MESSAGE_PORTEE_VIDE } from './factures-reperes-refaire-lot.js';
@@ -69,7 +69,6 @@ export const MESSAGES_REFAIRE = Object.freeze({
   attendu_obligatoire: 'Déplacer ou retirer des cadres demande les nombres de l\'essai de cette facture.',
   porte_non_branchee: 'La base n\'est pas encore branchée.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
-  moteur_n8n: 'La lecture des factures de cet espace n\'est pas faite par notre code : aucun cadre.',
   table_absente: 'Les cadres ne sont pas installés dans cet espace.',
   vide: MESSAGE_PORTEE_VIDE,
 });
@@ -470,7 +469,6 @@ export function creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, 
     const r = await refaireLot({
       suiteDepart: f.texteSuite, budgetMs, maintenant,
       choisir: async () => acces.dansTransaction(config, lecteur, true, async (cx) => {
-        if ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code') { choisie = 'moteur_n8n'; return { ids: [], suite: null, reste: 0 }; }
         if (!(await facturesReperesInstalles(cx))) { choisie = 'table_absente'; return { ids: [], suite: null, reste: 0 }; }
         return choisirPage(cx, f.portee, f.suite, taille);
       }),

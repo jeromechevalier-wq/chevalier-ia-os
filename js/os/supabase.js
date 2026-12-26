@@ -456,7 +456,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return r.corps;
   }
 
-  /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions | ajoutFacture. */
+  /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions. */
   async function demanderTicket(usage) {
     const t = await appeler('demander_ticket_n8n', { p_usage: usage });
     const ticket = typeof t === 'string' ? t : t && (t.ticket || t.demander_ticket_n8n);

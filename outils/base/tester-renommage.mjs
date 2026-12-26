@@ -349,22 +349,41 @@ function principal() {
     }
   });
 
-  // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55).
-  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
+  // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55) ; robot_tiers : 207 (tester.js).
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
+  // 182 et 146 partent d'une base SANS facture ni achat : ils se jouent sur une base d'avant restée vide, mise à jour par le même flux.
+  sql('postgres', 'create database base_vide');
+  for (let passe = 0; passe < 2; passe += 1) for (const f of anciennes) jouer('base_vide', path.join(ANCIEN, 'migrations', f));
+  exiger(psql('base_vide', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'flux sur la base vide');
   const dossierTests = path.join(ICI, 'tests');
   const dossierMigrations = path.join(ICI, 'migrations');
   fs.writeFileSync(REJEU, scriptDuRejeu(fs.readdirSync(dossierMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => path.join(dossierMigrations, f))));
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
-  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
+  // Deux listes NOMMÉES, les seuls fichiers qui ne se jouent pas sur la base remplie telle qu'installée (interrupteur de 145 éteint) :
+  //  - ceux qui posent « base neuve allumée » (182) ou comptent une facture sans l'allumer : joués sur la base remplie, APRÈS le geste du propriétaire (en-tête de 145) ;
+  //  - 146 et 182, qui comptent sur aucune facture ni achat existants : joués sur la base d'avant vide, mise à jour.
+  // Ces dix fichiers ne sont donc PAS prouvés sur une base remplie interrupteur éteint ; 146 et 182 ne le sont sur aucune base remplie.
+  const SUR_VIDE = ['146_carnets_reprise_par_espace.sql', '182_controles_passes_base_neuve.sql'];
+  const ALLUMES = ['137_carnets_hausses.sql', '189_facture_main_compte.sql', '191_facture_main_oui_comptee.sql', '193_meme_facture_hors_taxe.sql', '194_joindre_pdf_facture_main.sql',
+    '194_joindre_pdf_tresorerie.sql', '196_facture_main_controles.sql', '198_deux_factures_differentes.sql'];
+  let rang = 0;
+  const jouerTests = (nom, modele, liste) => verifier(nom, () => {
     const rates = [];
-    tests.forEach((f, i) => {
-      const nom = `essai_t${i}`;
-      copier('base_a', nom);
-      const t = psql(nom, ['-f', path.join(dossierTests, f)]);
+    for (const f of liste) {
+      if (!tests.includes(f)) { rates.push(`${f} : fichier introuvable`); continue; }
+      const copie = `essai_t${rang++}`;
+      copier(modele, copie);
+      const t = psql(copie, ['-f', path.join(dossierTests, f)]);
       if (t.status) rates.push(`${f} : ${(t.stderr || t.stdout).split('\n').find((l) => /ERROR|ERREUR/.test(l)) ?? t.stderr.slice(0, 200)}`);
-    });
+    }
     if (rates.length) throw new Error(rates.join('\n  '));
   });
+  const eteints = tests.filter((f) => !SUR_VIDE.includes(f) && !ALLUMES.includes(f));
+  verifier('A5.4 base A (qui avait des factures) : l\'interrupteur de 145 reste éteint après l\'installation', () => egal(sql('base_a', 'select public.sans_validation_actif()'), 'f', 'interrupteur'));
+  jouerTests(`A5.4 les ${eteints.length} fichiers de tests passent sur la base A installée, interrupteur éteint`, 'base_a', eteints);
+  jouerTests(`A5.4 les ${SUR_VIDE.length} fichiers qui veulent une base sans facture passent sur la base d'avant vide, mise à jour`, 'base_vide', SUR_VIDE);
+  sql('base_a', 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$');
+  jouerTests(`A5.4 les ${ALLUMES.length} fichiers qui veulent l'interrupteur allumé passent sur la base A installée`, 'base_a', ALLUMES);
   console.log(`Durée totale de l'essai : ${Math.round((Date.now() - debutTotal) / 1000)} s.`);
 }
 
