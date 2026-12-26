@@ -264,6 +264,7 @@ comment on view public.v_chantiers_fiche_client is 'La fiche du client de chaque
 select public.structure_debut();
 select public.remplir_mode_emploi();
 select public.structure_fin();
+select public.preparer_espaces();
 
 do $$
 declare v_roles text := 'public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture';
