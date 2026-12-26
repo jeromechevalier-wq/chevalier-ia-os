@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Essai « BASE D'AVANT » de la 122 (PR T1, 19/12/2026), sur un PostgreSQL 17 JETABLE, comme Cloud SQL (compte d'administration NI superutilisateur NI BYPASSRLS).
-//   1. base A = les migrations d'AVANT (origine/main : 082 D'ORIGINE, sans la 122), jouées deux fois, puis des lignes d'essai de l'ancien modèle dans DEUX espaces
+//   1. base A = les migrations d'AVANT (dernier commit d'avant la 122 : 082 D'ORIGINE, sans la 122), jouées deux fois, puis des lignes d'essai de l'ancien modèle dans DEUX espaces
 //      (une société cliente, une société fournisseur, une ligne facture des Achats, une ligne à la main « société ET facture ») ;
 //   2. T1-2  : avant la 122 la règle « société OU facture » existe, après elle n'existe plus ; la 122 se joue sur la base A sans erreur ;
 //   3. T1-9  : lecture avant / après des lignes d'avant IDENTIQUE (vue, prévision, semaines, comptes), la ligne « société ET facture » n'empêche rien ;
@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import baseJetable from './base-jetable.js';
+import { sansCorpsPropre, ecartsDeCorps } from './corps-propre.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -29,7 +30,7 @@ if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
 const ICI = path.dirname(fileURLToPath(import.meta.url));
 const RACINE_DEPOT = path.join(ICI, '..', '..');
 const iDepuis = process.argv.indexOf('--depuis');
-const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : 'origin/main';
+const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : '21f609cef';   // dernier commit AVANT la 122 (« origin/main » la contient depuis sa fusion)
 if (!/^[0-9a-zA-Z/._-]{2,80}$/.test(DEPUIS ?? '')) { console.error('--depuis attend un commit ou une référence Git.'); process.exit(2); }
 const GARDER = process.argv.includes('--garder');
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
@@ -289,9 +290,11 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
     });
   }
   verifier('T1-1 l\'empreinte du schéma de la base A rejouée est IDENTIQUE à celle d\'une base neuve (base B)', () => {
-    const a = empreinte('base_a');
-    if (a === empreinteB) return;
-    const sa = new Set(a.split('\n')); const sb = new Set(empreinteB.split('\n'));
+    egal(ecartsDeCorps(sql, 'base_a', 'f'), [], 'base A (qui avait des factures ou des données) : fonctions propres à la base');
+    egal(ecartsDeCorps(sql, 'base_b', 't'), [], 'base B neuve : fonctions propres à la base');
+    const a = sansCorpsPropre(empreinte('base_a')); const b = sansCorpsPropre(empreinteB);
+    if (a === b) return;
+    const sa = new Set(a.split('\n')); const sb = new Set(b.split('\n'));
     const seulA = [...sa].filter((l) => !sb.has(l)).slice(0, 15); const seulB = [...sb].filter((l) => !sa.has(l)).slice(0, 15);
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
   });
