@@ -121,6 +121,7 @@ export function h(tag, attrs = {}, ...enfants) {
     if (cle === 'occupe' || cle === 'delaiOccupe') continue;   // AM2 : `occupe: false` = sortie de secours ; `delaiOccupe` = durée max d'une action longue (ms) ; jamais écrits dans le DOM
     if (valeur === null || valeur === undefined || valeur === false) continue;
     if (cle === 'onclick' && tag === 'button' && typeof valeur === 'function') {
+      if (attrs['aria-haspopup'] === 'dialog') el.addEventListener('click', () => noterOuvreur(el));   // avant le gestionnaire : la fenêtre s'ouvre dedans
       el.addEventListener('click', enveloppeOccupe(el, valeur, attrs?.occupe === false, Number(attrs?.delaiOccupe) > 0 ? Number(attrs.delaiOccupe) : DELAI_OCCUPE_DEFAUT_MS));
     } else if (cle.startsWith('on') && typeof valeur === 'function') {
       el.addEventListener(cle.slice(2).toLowerCase(), valeur);
@@ -144,7 +145,16 @@ export function h(tag, attrs = {}, ...enfants) {
     }
   }
   ajouter(el, enfants);
+  // Pilotabilité : un bouton qui annonce qu'il ouvre quelque chose dit dès le premier affichage qu'il est fermé.
+  if (tag === 'button' && attrs?.['aria-haspopup'] && !el.getAttribute('aria-expanded')) el.setAttribute('aria-expanded', 'false');
   return el;
+}
+
+// Le bouton (aria-haspopup="dialog") qui vient d'être cliqué : dialogue() le dit ouvert tant que sa fenêtre l'est. Oublié juste après le clic s'il n'ouvre rien.
+let ouvreurDeFenetre = null;
+function noterOuvreur(el) {
+  ouvreurDeFenetre = el;
+  setTimeout(() => { if (ouvreurDeFenetre === el) ouvreurDeFenetre = null; }, 0);
 }
 
 // ---------------------------------------------------------------- bouton occupé (AM2, 18/12/2026, docs/consignes-ui.md « Bouton occupé »)
@@ -419,6 +429,9 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
   return new Promise((resoudre) => {
     relacherLesBoutonsOccupes();   // AM2 : le bouton qui a ouvert la fenêtre ne reste pas « occupé » pendant qu'elle est ouverte
     const precedent = document.activeElement;
+    const ouvreur = ouvreurDeFenetre;
+    ouvreurDeFenetre = null;
+    ouvreur?.setAttribute('aria-expanded', 'true');
     const voile = h('div', { class: 'voile-dialogue' });
     const fenetreRefermee = suivreFenetre(voile);
     const idTitre = `dlg-${Math.random().toString(36).slice(2, 8)}`;
@@ -463,6 +476,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       ferme = true;
       document.removeEventListener('keydown', surTouche);
       voile.remove();
+      ouvreur?.setAttribute('aria-expanded', 'false');
       if (precedent && precedent.isConnected) precedent.focus?.();
       fenetreRefermee();
       resoudre(valeur);
@@ -578,7 +592,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignem
     if (it.texte !== undefined) { menu.append(h('div', { class: 'menu-pop-texte', role: 'presentation' }, it.texte)); continue; }
     if (it.noeud) { if (!it.noeud.hasAttribute('role')) it.noeud.setAttribute('role', 'menuitem'); menu.append(it.noeud); continue; }
     menu.append(h('button', {
-      type: 'button', role: 'menuitem', class: `menu-pop-entree${it.danger ? ' danger' : ''}`, disabled: !!it.desactive, title: it.titreInfo ?? null, // titreInfo : la phrase qui dit pourquoi l'entrée est grisée
+      type: 'button', role: 'menuitem', 'aria-label': it.nomAccessible ?? null, class: `menu-pop-entree${it.danger ? ' danger' : ''}`, disabled: !!it.desactive, title: it.titreInfo ?? null, // titreInfo : la phrase qui dit pourquoi l'entrée est grisée
       onclick: () => { fermer(); it.action?.(); },
     }, it.icone ? icone(it.icone, { taille: 16 }) : null, it.libelle, it.nombre !== undefined && it.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(it.nombre)) : null));
   }

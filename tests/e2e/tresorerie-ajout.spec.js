@@ -50,6 +50,7 @@ test('D2b.1 ouverture (dessins 1 et 2) : Bénéficiaire *, Montant *, Échéance
   const f = fenetre(page);
   await expect(f.getByRole('heading', { name: 'Ajouter un décaissement' })).toBeVisible();
   await expect(f.getByRole('heading', { name: /Bénéficiaire/ })).toBeVisible();
+  await expect(caseQui(page)).toHaveAttribute('aria-label', 'Bénéficiaire'); // pilotabilité : la case a un nom
   await expect(f.getByText('Montant', { exact: false }).first()).toBeVisible();
   await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'Échéance' })).toContainText('*');
   await expect(f.locator('[data-role="obligatoire"]')).toHaveText('* obligatoire');
@@ -76,7 +77,7 @@ test('D2c.1 la liste : UNE seule liste (fournisseurs des Achats et fiches mêlé
   await expect(option(page, 'Personne Essai C').locator('[data-role="donnee-manquante"]')).toBeVisible();   // sans type : « – ⓘ », la ligne reste
   await expect(option(page, 'Personne Essai A')).toHaveAttribute('title', 'Rattachée à Organisation Essai A');
   await expect(f.getByText(/Personne de|Organisation$/)).toHaveCount(0);   // le genre n'apparaît nulle part
-  const noms = await f.locator('[data-role="option-avec-qui"] .tresorerie-avec-qui-nom').allTextContents();
+  const noms = await f.locator('[data-role="option-avec-qui"] .case-fiche-nom').allTextContents();
   expect(noms).toEqual([...noms].sort((a, b) => a.localeCompare(b, 'fr')));   // un seul classement alphabétique
   await caseQui(page).fill('Essai');
   const creer = f.locator('[data-role="creer"]');
