@@ -96,7 +96,7 @@ export async function poserFauxEcheances(page, options = {}) {
     };
     // « ! » : obligatoire.
     const FORMES = {
-      lire_liste: { retirees: 'bool' }, lire_fiche: { fiche_id: 'uuid!' }, lire_catalogue: {}, chercher_cible: { sorte: 'texte!', texte: 'texte' }, lire_objets: {}, compteur: {}, exporter: {}, lire_fichier: { fichier_id: 'uuid!' }, alerte_fournisseur: { fournisseur_id: 'uuid!' },
+      lire_liste: { retirees: 'bool' }, lire_fiche: { fiche_id: 'uuid!' }, lire_catalogue: {}, chercher_cible: { sorte: 'texte!', texte: 'texte' }, lire_objets: {}, compteur: {}, exporter: {}, lire_fichier: { fichier_id: 'uuid!' }, alerte_fournisseur: { fournisseur_id: 'uuid!', avec_fiches: 'bool' },
       ajouter: { document_id: 'uuid!', cible_id: 'uuid', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte', test: 'bool' }, modifier: { fiche_id: 'uuid!', champs: 'champs!' },
       renouveler: { fiche_id: 'uuid!', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte' }, retirer: { fiche_id: 'uuid!' }, remettre: { fiche_id: 'uuid!' },
       joindre_fichier: { fiche_id: 'uuid!', nom: 'texte!', contenu: 'contenu!' }, retirer_fichier: { fichier_id: 'uuid!' }, remettre_fichier: { fichier_id: 'uuid!' }, creer_famille: { nom: 'texte!' },
@@ -147,7 +147,7 @@ export async function poserFauxEcheances(page, options = {}) {
         return { ...ligne(x), note: x.note, fichiers: x.fichiers, historique: x.historique.map((h) => ({ id: h.id, date_fin: jour(h.jours), nb_fichiers: h.nb_fichiers, remplace_le: h.remplace_le })) };
       },
       lire_catalogue: () => ({ familles: o.catalogue }),
-      chercher_cible: (c) => ({ ...(c.sorte === 'sous_traitant' ? { archives: o.archives ?? [] } : {}), cibles: (o.cibles[c.sorte] ?? []).map((x) => ({ ...x, detail: null })) }),
+      chercher_cible: (c) => ({ ...(c.sorte === 'sous_traitant' ? { archives: propre(c.texte) ? (o.archives ?? []).filter((n) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(propre(c.texte).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())) : [] } : {}), cibles: (o.cibles[c.sorte] ?? []).map((x) => ({ ...x, detail: null })) }),
       lire_objets: () => ({ objets: o.objets.map((b) => {
         const l = o.fiches.filter((x) => x.cible === b.id && !x.retiree && !x.remplacee).map(ligne);
         const p = [...l].filter((x) => x.date_fin).sort((a, z) => a.date_fin.localeCompare(z.date_fin))[0];
@@ -158,7 +158,7 @@ export async function poserFauxEcheances(page, options = {}) {
         if (!f) return refus(404, 'fournisseur_introuvable', 'Ce fournisseur n’existe pas.');
         const expires = f.sous_traitant ? o.fiches.filter((x) => x.cible === f.id && !x.retiree && !x.remplacee).map(ligne).filter((x) => x.etat === 'expire')
           .map((x) => ({ document: x.document.nom, date_fin: x.date_fin, fiche_id: x.id, jours: x.jours })) : [];
-        return { sous_traitant: f.sous_traitant === true, expires };
+        return { sous_traitant: f.sous_traitant === true, expires, ...(c.avec_fiches ? { fiches: o.fiches.filter((x) => x.cible === f.id && !x.retiree && !x.remplacee).map(ligne) } : {}) };
       },
       compteur: () => ({ aucune_fiche: !o.fiches.length, a_traiter: o.fiches.filter((x) => !x.remplacee).map(ligne).filter((x) => x.a_traiter).length }),
       ajouter: (c) => {

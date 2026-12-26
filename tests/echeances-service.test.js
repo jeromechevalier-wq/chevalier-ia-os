@@ -213,6 +213,16 @@ describe('E1A-S6 journal et phrases (A24)', () => {
 describe('E1A-S7 la recherche avant création (A25)', () => {
   test('« sous-traitant a » trouve le fournisseur non coché, sans tenir compte des accents ni des majuscules', async () => {
     const p = monter({ repondre: (sql) => (sql.includes('archive_le is not null') ? [{ nom: 'Ancien Fournisseur' }] : sql.includes('from public.fournisseurs f') ? [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }, { id: ID, nom: 'Fournisseur B', detail: null, sous_traitant: false }] : []) });
-    assert.deepEqual(await p.service.executer(NAV, { action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'sous-traitant a' }), { archives: ['Ancien Fournisseur'], cibles: [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }] });
+    assert.deepEqual(await p.service.executer(NAV, { action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'sous-traitant a' }), { archives: [], cibles: [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }] });
+  });
+  test('archivés : seuls les noms qui correspondent au texte, pour l’écran seulement ; limite large pour l’écran seulement', async () => {
+    const lignes = Array.from({ length: 150 }, (_, i) => ({ id: ID, nom: `Fournisseur ${i}`, detail: null, sous_traitant: false }));
+    const p = monter({ repondre: (sql) => (sql.includes('archive_le is not null') ? [{ nom: 'Ancien Fournisseur' }, { nom: 'Autre Maison' }] : sql.includes('from public.fournisseurs f') ? lignes : []) });
+    const demande = (texte) => ({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte });
+    assert.deepEqual((await p.service.executer(NAV, demande('ancien'))).archives, ['Ancien Fournisseur']);
+    assert.deepEqual((await p.service.executer(NAV, demande(''))).archives, []);
+    assert.equal((await p.service.executer(NAV, demande(''))).cibles.length, 150);
+    const assistant = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, demande(''));
+    assert.deepEqual([Object.keys(assistant), assistant.cibles.length], [['cibles'], 100]);
   });
 });

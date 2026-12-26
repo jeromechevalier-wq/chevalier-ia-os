@@ -65,23 +65,18 @@ export function creerSurFiche(fo, { illisible = () => {} } = {}) {
   async function lire() {
     const n = ++numero;
     let lu;
-    try { lu = await donnees.alerteFournisseur(fo.id); } catch { if (n === numero) { bloc.hidden = true; illisible(); } return; } // base sans 211, panne : ni ligne ni bloc
+    try { lu = await donnees.alerteFournisseur(fo.id, { avecFiches: true }); } catch { if (n === numero) { bloc.hidden = true; illisible(); } return; } // base sans 211, panne : ni ligne ni bloc
     if (n !== numero) return;
     feuille();
     remplir(ligne, h('span', { dataset: { role: 'sous-traitant-valeur' } }, lu.sous_traitant ? 'Oui' : 'Non'),
       compteLecteur() ? null : h('button', { type: 'button', class: 'af-crayon', occupe: false /* sans-occupe : ouvre une fenêtre et attend l'utilisateur */, 'aria-label': 'Modifier « Sous-traitant »', title: 'Modifier', dataset: { action: 'modifier-sous-traitant' },
         onclick: async () => { if (await choisirSousTraitant(fo, lu.sous_traitant)) await lire(); } }, icone('pencil', { taille: 14 })));
     bloc.hidden = !lu.sous_traitant;
-    if (lu.sous_traitant) await lireEcheances(n);
+    if (lu.sous_traitant) montrerEcheances(lu);
   }
 
-  async function lireEcheances(n) {
-    let fiches;
-    try { fiches = fichesDuSousTraitant((await donnees.liste()).fiches, fo.id); } catch {
-      if (n === numero) repliable.mettre({ titre: 'Échéances', corps: h('p', { class: 'aide', role: 'alert' }, 'Les échéances n’ont pas pu être lues.') });
-      return;
-    }
-    if (n !== numero) return;
+  function montrerEcheances(lu) {
+    const fiches = fichesDuSousTraitant(lu.fiches ?? [], fo.id);
     const ajouter = compteLecteur() ? null : h('button', { type: 'button', class: 'ech-lien ech-lien-or', occupe: false /* sans-occupe : ouvre une fenêtre */, dataset: { action: 'ajouter-echeance' },
       onclick: async () => {
         const { fenetreEcheance } = await import('./fenetres.js');

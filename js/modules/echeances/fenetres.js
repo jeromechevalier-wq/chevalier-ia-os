@@ -216,9 +216,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
     const sorte = doc.sorte;
     const sousTraitant = sorte === 'sous_traitant';
     let cibles = [];
-    let archives = new Set(); // fournisseurs archivés : on ne propose pas de les recréer
-    const archive = (nom) => archives.has(normaliserNom(nom));
-    try { const lu = await donnees.cibles(sorte); cibles = lu.cibles; archives = new Set((lu.archives ?? []).map(normaliserNom)); } catch (e) { cCible.dire(messageRefus(e)); }
+    try { cibles = (await donnees.cibles(sorte)).cibles; } catch (e) { cCible.dire(messageRefus(e)); }
     if (doc?.sorte !== sorte) return;
     const garde = (saisie) => (c) => correspondSaisie(saisie, [c.nom, c.detail]);
     const creer = async (texte) => {
@@ -242,13 +240,29 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       if (neuf) cibles = [...cibles, { id: neuf.id, nom: neuf.libelle, detail: null }];
       return neuf;
     };
+    // Sous-traitant : le serveur dit, pour le texte tapé, si un fournisseur archivé porte ce nom (alors pas de « + Créer »). Nom → true, false, ou null tant qu'on attend.
+    const archives = new Map();
+    const archive = (saisie) => {
+      const nom = normaliserNom(saisie);
+      if (!sousTraitant || !nom) return false;
+      if (!archives.has(nom)) {
+        archives.set(nom, null);
+        const retenir = (oui) => {
+          archives.set(nom, oui);
+          const entree = champCible.element.querySelector('input');
+          if (document.activeElement === entree && normaliserNom(entree.value) === nom) entree.dispatchEvent(new Event('input')); // la liste ouverte se redessine
+        };
+        donnees.cibles(sorte, saisie.trim()).then((lu) => retenir((lu.archives ?? []).some((x) => normaliserNom(x) === nom)), () => retenir(false));
+      }
+      return archives.get(nom);
+    };
     const champCible = champIntelligent({
       etiquette: SORTES[sorte], placeholder: 'Tape son nom…', ouvrirAuFocus: true,
       fournir: (saisie) => ({
         ...(sousTraitant ? { groupes: groupesSousTraitants(cibles, garde(saisie)) } : { resultats: cibles.filter(garde(saisie)).map((c) => ({ id: c.id, libelle: c.nom, sousTitre: c.detail ?? undefined })) }),
-        creer: saisie.trim() && !archive(saisie) ? saisie.trim() : undefined, // rien de tapé, ou archivé : pas de « + Créer »
+        creer: saisie.trim() && archive(saisie) === false ? saisie.trim() : undefined, // rien de tapé, archivé ou pas encore su : pas de « + Créer »
       }),
-      surCreation: creer, messageVide: (saisie) => (archive(saisie) ? 'Ce fournisseur est archivé.' : 'Aucun pour l’instant.'),
+      surCreation: creer, messageVide: (saisie) => { const a = archive(saisie); return a ? 'Ce fournisseur est archivé.' : a === null ? 'Recherche…' : 'Aucun pour l’instant.'; },
       surChoix: (c) => { cible = c ? { ...c, sousTraitant: sousTraitant && cibles.find((x) => x.id === c.id)?.sous_traitant === true } : null; pret(); },
     });
     remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[sorte]), champCible.element);

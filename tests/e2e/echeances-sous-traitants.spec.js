@@ -136,7 +136,7 @@ async function poserAlerte(page, reponse, fiches = []) {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
       if (u.pathname.startsWith('/action/echeances_')) window.__ech.push(u.pathname.slice('/action/'.length));
-      if (u.pathname === '/action/echeances_alerte_fournisseur') return window.__alerte ? rep({ ok: true, ...window.__alerte }) : rep({ code: 'panne', message: 'Panne.' }, 500);
+      if (u.pathname === '/action/echeances_alerte_fournisseur') return window.__alerte ? rep({ ok: true, ...window.__alerte, ...(corps.avec_fiches ? { fiches: l } : {}) }) : rep({ code: 'panne', message: 'Panne.' }, 500);
       if (u.pathname === '/action/echeances_lire_catalogue') {
         const doc = (id, nom, sorte) => ({ id, nom, sorte, actif: true, rappel_jours: 30, duree_mois: 6, attendu_pour_tous: false });
         return rep({ ok: true, familles: [{ id: '00000000-0000-4000-8000-000000000802', nom: 'Sous-traitance', active: true, sans_note: false,
@@ -222,6 +222,9 @@ test('E3 fiche d’un sous-traitant : « Oui », le bloc « Échéances (2) », 
   await expect(blocST(page)).toContainText('Échéances (2)');
   await expect(blocST(page)).toContainText('⚠ Expiré depuis 25 jours');
   await capturer(page, 'E3-fiche-sous-traitant');
+  // Le bloc ne lit que les échéances de ce fournisseur : ni toute la liste, ni le catalogue (qui poserait les listes de départ).
+  expect(await page.evaluate(() => window.__ech)).not.toContain('echeances_lire_liste');
+  expect(await page.evaluate(() => window.__ech)).not.toContain('echeances_lire_catalogue');
   await blocST(page).locator('[data-action="ajouter-echeance"]').scrollIntoViewIfNeeded();
   await capturer(page, 'E3-fiche-bloc');
   await blocST(page).locator('[data-action="ajouter-echeance"]').click();

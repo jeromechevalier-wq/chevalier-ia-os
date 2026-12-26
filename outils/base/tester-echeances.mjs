@@ -100,7 +100,8 @@ try {
     assert.equal(st.sous_traitant, false);
     ids.fournisseur = st.id;
     const tous = await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: '' });
-    assert.deepEqual([tous.archives, tous.cibles.map((x) => x.nom)], [['Ancien Fournisseur'], ['Sous-traitant A']]);
+    assert.deepEqual([tous.archives, tous.cibles.map((x) => x.nom)], [[], ['Sous-traitant A']]);
+    assert.deepEqual((await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: 'ancien' })).archives, ['Ancien Fournisseur']);
   });
   await verifier('E1A-T1 sans « confirme », rien n\'est écrit ; avec, la fiche existe', async () => {
     const demande = { document_id: ids.entreprise, date_fin: jour(10), note: 'Note inventée' };
@@ -180,6 +181,8 @@ try {
     assert.equal(c.status, 0, c.stderr);
     const a = await alerte();
     assert.deepEqual([a.sous_traitant, a.expires.length], [true, 1]);
+    const bloc = await appeler('echeances_alerte_fournisseur', { fournisseur_id: ids.fournisseur, avec_fiches: true });
+    assert.deepEqual(bloc.fiches.map((x) => [x.concerne.id, x.etat]), [[ids.fournisseur, 'expire']]);
   });
   await verifier('réglage de l\'e-mail, export sans contenu ni trace d\'ouverture, assistant', async () => {
     await ecrire('echeances_regler_courriel', { actif: true, adresses: [QUI] });

@@ -11,7 +11,7 @@ export const donnees = Object.freeze({
   cibles: (sorte, texte = '') => action('chercher_cible', { sorte, texte }),
   objets: () => action('lire_objets'),
   compteur: () => action('compteur'),
-  alerteFournisseur: (fournisseur_id) => action('alerte_fournisseur', { fournisseur_id }),
+  alerteFournisseur: (fournisseur_id, { avecFiches = false } = {}) => action('alerte_fournisseur', { fournisseur_id, ...(avecFiches ? { avec_fiches: true } : {}) }),
   // La case « Sous-traitant » est une colonne du fournisseur : elle passe par la porte des fiches fournisseur, la seule exception au préfixe.
   cocherSousTraitant: (id, oui) => clientBase().action('modifier_fournisseur', { id, champs: { sous_traitant: oui === true } }),
   ajouter: (c) => ecrire('ajouter', c),
