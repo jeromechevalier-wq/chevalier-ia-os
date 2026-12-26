@@ -232,7 +232,7 @@ export const MODULES_DECLARES = geler([
     entreeMenu: 'tresorerie/tableau',
     // 16/12/2026 (PR « Trésorerie A », décision de Jérôme) : le tableau s'appelle « Échéancier » et la Prévision devient une page à elle, « Solde à venir » (adresse `tresorerie/prevision` gardée) ;
     // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `comptabilite`).
-    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
+    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses récurrentes', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // rien au catalogue commun : les 4 outils de lecture sont à part (mcp/outils/tresorerie.js), jamais chez les clients de la plateforme ; salaires regroupés sans nom
     dependances: [],
@@ -588,6 +588,18 @@ export function versionsDesModules() {
 export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
 
 /** Colonne des modules (23/12/2026, disposition « façon Gmail ») : l'ordre du dessin validé ; un module qui n'y est pas vient après, dans l'ordre du registre. */
+/**
+ * « + Nouveau » (25/12/2026, spec « bouton unique ») : par bloc de menu, l'ordre des entrées (`ordre`, identifiants des créations déclarées par les modules)
+ * et les modules d'un AUTRE bloc dont les créations s'ajoutent ici (`aussi` : « Chantier » reste proposé dans les Achats).
+ */
+export const CREATIONS_DU_MENU = geler({
+  crm: { ordre: ['personne', 'organisation', 'affaire', 'projet'] },
+  achats: { ordre: ['facture', 'bon-de-livraison', 'chantier', 'fournisseur'], aussi: ['achatschantiers'] },
+  devis: { ordre: ['devis', 'article', 'personne', 'organisation'] },
+  comptabilite: { ordre: ['decaissement', 'encaissement', 'societe', 'depense-recurrente'] },
+  reseauxsociaux: { ordre: ['idee', 'inspiration', 'relation'] },
+});
+
 export const ORDRE_COLONNE = geler(['crm', 'achats', 'chantier', 'devis', 'devisbase', 'comptabilite', 'courrier']);
 
 export const GROUPES_MENU = geler([
@@ -696,7 +708,7 @@ export const GROUPES_MENU = geler([
       ] },
       { fiche: 'Trésorerie', titre: 'Références', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' },
-        { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' },
+        { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses récurrentes', icone: 'refresh-cw' },
       ] },
       { fiche: 'Prévisionnel', titre: null, entrees: [
         { module: 'previsionnel', chemin: 'previsionnel/tableau', libelle: 'Tableau', nomPage: 'Prévisionnel', icone: 'columns-3', prefixe: 'previsionnel' },

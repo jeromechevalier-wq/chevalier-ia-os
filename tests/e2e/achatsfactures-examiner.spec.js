@@ -6,7 +6,7 @@
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
@@ -564,7 +564,7 @@ test('E7c chantiers et agences illisibles : rejeter reste possible, choisir l\'a
 
 test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\'envoi ; un PDF part en multipart (champ « fichier ») par les actions', async ({ page }, info) => {
   await ouvrirListe(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour') });
@@ -595,7 +595,7 @@ const ID_EXISTANTE = '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab';
 const avecExistante = () => { const t = lignesTable(); const modele = t.find((f) => f.statut === 'acceptee') ?? t[0];
   return [...t, { ...modele, id: ID_EXISTANTE, statut: 'acceptee', created_at: '2026-11-26T13:32:00Z', archivee_le: null }]; };
 async function envoyerPdf(page) {
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'facture.pdf', mimeType: 'application/pdf', buffer: pdfFictif() });
   await fenetre.getByRole('button', { name: 'Envoyer' }).click();

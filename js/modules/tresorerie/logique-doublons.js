@@ -31,7 +31,7 @@ export const TEXTES_DOUBLONS = Object.freeze({
   separees: 'Noté : ce sont deux factures.',
 });
 
-export const ORIGINES_DOUBLONS = Object.freeze({ achats: 'Reçue par les Achats', saisie: 'Saisie à la main', repetition: 'Dépense qui revient', reprise: 'Reprise du classeur' });
+export const ORIGINES_DOUBLONS = Object.freeze({ achats: 'Reçue par les Achats', saisie: 'Saisie à la main', repetition: 'Dépense récurrente', reprise: 'Reprise du classeur' });
 export const RAISONS_DOUBLONS = Object.freeze({ numero: 'même numéro', mois: 'même mois, montant proche' });
 
 /** « 1 doublon possible », « 3 doublons possibles », « 200 doublons possibles ou plus » ; rien (null) à zéro. */

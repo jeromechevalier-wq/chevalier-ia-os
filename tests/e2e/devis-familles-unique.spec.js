@@ -1,7 +1,7 @@
 // Module Devis : une seule « Famille » à deux niveaux (le type s'en déduit) et le menu d'unités (critères F1, F6, F7, F8). Chez Jérôme (racine).
 // Captures dans tests/e2e/captures/devis-famille-unique/ (format ordinateur seulement ; les tests tournent aussi en format téléphone).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-famille-unique/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -25,7 +25,7 @@ async function ouvrirBordereau(page) {
 
 test('F1 la fenêtre « Ajouter un article » n’a plus de champ « Type » : un seul champ « Famille », proposé sur Fournitures', { tag: '@smoke' }, async ({ page }, info) => {
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(dialogue(page)).toContainText('Ajouter un article');
   await expect(dialogue(page).locator('#article-type')).toHaveCount(0);
   await expect(dialogue(page).getByText('Type (facultatif)')).toHaveCount(0);
@@ -79,7 +79,7 @@ test('F6 un article existant (un type, pas de famille) s’affiche dans la famil
 
 test('F8 le menu d’unités montre toutes les unités même quand le champ contient « u » ; « Autre… » laisse écrire un texte libre', { tag: '@smoke' }, async ({ page }, info) => {
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   const menu = dialogue(page).locator('#article-unite');
   await expect(menu).toHaveValue('u'); // le champ contient déjà « u »
   const options = await menu.locator('option').allTextContents();
