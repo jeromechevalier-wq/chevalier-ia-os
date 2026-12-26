@@ -254,6 +254,8 @@ describe('222 la porte : le choix « BL » d\'une ligne', () => {
 
   test('1.4 1.6 chaque refus de la base a sa phrase (« Défais d\'abord le lien », « a changé »)', async () => {
     const codes = new Set([...M222.matchAll(/detail = '([a-z_]+)'/g)].map((m) => m[1]));
+    // La garde de la relecture (222, choix sur le « reste » ou la facture entière) n'est pas un refus d'un choix : sa phrase est celle de la relecture (achats-correction.js, relecture-facture.js).
+    assert.ok(codes.delete('lignes_affectees_a_la_main'));
     for (const c of codes) assert.ok(Object.hasOwn(REFUS_CHOIX_BL, c), c);
     for (const [action, d] of Object.entries(DEMANDES222)) for (const [code, [statut, message]] of Object.entries(REFUS_CHOIX_BL)) {
       const e = await refus(service(base222({ refus: code })).executer(ECRAN, d));

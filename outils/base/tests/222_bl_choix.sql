@@ -1,4 +1,4 @@
--- 222 : LE CHOIX « BL » PAR LIGNE (brief « rapprochement des BL », PR 1a). Données INVENTÉES seulement. Critères : 1.1 à 1.11 (le 1.7 côté porte et le 1.9 « base sans 222 » sont
+-- 222 : LE CHOIX « BL » PAR LIGNE (brief « rapprochement des BL », PR 1a). Données INVENTÉES seulement. Critères : 1.1 à 1.12 (le 1.7 côté porte et le 1.9 « base sans 222 » sont
 -- aussi dans tests/bl-liens-porte.test.js). Une facture de 100 € : deux lignes de 50 €.
 \ir aides.inc
 set lock_timeout = '20s';
@@ -144,8 +144,8 @@ declare v_f uuid; v_role text := current_user; v_qui text := current_setting('ap
 begin
   perform set_config('app.par_ou', '', false);
   perform pg_temp.robot('n8n');
-  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
-  values ('Fournisseur 1', p_nom, date '2032-03-10', p_ht, 0, p_ht, p_type, jsonb_build_object('numero', p_nom)) returning id into v_f;
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, fichier_path)
+  values ('Fournisseur 1', p_nom, date '2032-03-10', p_ht, 0, p_ht, p_type, jsonb_build_object('numero', p_nom), 'factures/' || p_nom || '.pdf') returning id into v_f;
   if p_lignes is not null then perform public.remplacer_lignes_facture(v_f, p_lignes, 'n8n'); end if;
   perform pg_temp.redevenir(v_role, v_qui);
   perform set_config('app.par_ou', coalesce(v_voie, ''), false);
@@ -240,14 +240,89 @@ do $$ begin
   perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('R')), false, '1.8 : un choix de la règle se repose après la relecture');
 end $$;
 
+-- ------------------------------------------------------------------ 1.12 : un choix sur le « reste » ou sur la facture entière protège la facture à la relecture, comme sur une ligne
+-- La relecture ordinaire (remplacer_lignes_facture, robot n8n) : « ok » ou le code du refus. La relecture par le code (141) : le scan relu puis le remplacement, sous le rôle de lecture.
+create or replace function pg_temp.relire_n8n(p_f text, p_ht numeric) returns text language plpgsql as $$
+declare v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true); v_d text := 'ok';
+begin
+  perform set_config('app.par_ou', '', false);
+  perform pg_temp.robot('n8n');
+  begin
+    perform public.remplacer_lignes_facture(pg_temp.id(p_f), jsonb_build_array(jsonb_build_object('designation', 'Z', 'quantite', 1, 'montant_ht', p_ht)), 'n8n');
+  exception when others then
+    get stacked diagnostics v_d = pg_exception_detail;
+    v_d := coalesce(nullif(v_d, ''), 'sqlstate:' || sqlstate);
+  end;
+  perform pg_temp.redevenir(v_role, v_qui);
+  perform set_config('app.par_ou', coalesce(v_voie, ''), false);
+  return v_d;
+end $$;
+create or replace function pg_temp.relire_code(p_f text, p_ht numeric) returns text language plpgsql as $$
+declare s record; v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true); v_d text := 'ok';
+begin
+  select * into s from public.scan_affiche_facture(pg_temp.id(p_f));
+  perform set_config('app.utilisateur', 'robot:lecture', false);
+  perform set_config('app.par_ou', 'robot:lecture', false);
+  set role robot_lecture;
+  begin
+    insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero,
+                                       date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+    values ('relecture:facture', pg_temp.id(p_f) || '/' || s.id, pg_temp.id(p_f), s.courriel_id, s.email_message_id, s.email_expediteur, s.piece_jointe, s.fichier_path, s.fournisseur,
+            s.numero, s.date_facture, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction);
+    perform public.relecture_code_remplacer_lignes(pg_temp.id(p_f), jsonb_build_array(jsonb_build_object('designation', 'Z', 'quantite', 1, 'montant_ht', p_ht)), 'robot:lecture');
+  exception when others then
+    get stacked diagnostics v_d = pg_exception_detail;
+    v_d := coalesce(nullif(v_d, ''), 'sqlstate:' || sqlstate);
+  end;
+  execute format('set role %I', v_role);
+  perform set_config('app.utilisateur', v_qui, false);
+  perform set_config('app.par_ou', coalesce(v_voie, ''), false);
+  return v_d;
+end $$;
+create or replace function pg_temp.etat_lignes(p_f text) returns text language sql as $$
+  select coalesce(string_agg(l.designation, ',' order by l."position"), '-') from public.lignes_facture_lues l where l.facture_id = pg_temp.id(p_f) and l.archive_le is null $$;
+do $$ declare f record; begin
+  for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop execute format('grant execute on function %s to public', f.sig); end loop;
+end $$;
+do $$
+declare v_cas record;
+begin
+  perform pg_temp.bl('v700', '700');
+  -- nom, endroit, choix, numéro, HT, lignes avant
+  for v_cas in select * from (values
+      ('P1', 'toute_la_facture', 'pas_de_bl', null::text, 80, null::jsonb, '-'),
+      ('P2', 'toute_la_facture', 'bl', '700', 80, null, '-'),
+      ('P3', 'reste', 'pas_de_bl', null, 100, '[{"designation":"A","quantite":1,"montant_ht":90}]'::jsonb, 'A'),
+      ('P4', 'reste', 'bl', '700', 100, '[{"designation":"A","quantite":1,"montant_ht":90}]', 'A')) as c(nom, endroit, choix, numero, ht, lignes, avant) loop
+    perform pg_temp.fm(v_cas.nom, 'facture', v_cas.ht, v_cas.lignes);
+    perform public.choisir_bl(pg_temp.id(v_cas.nom), v_cas.endroit, null, v_cas.choix, v_cas.numero, null);
+    perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id(v_cas.nom)), true, '1.12 ' || v_cas.nom || ' : le choix retient la relecture');
+    perform pg_temp.egal(pg_temp.relire_n8n(v_cas.nom, v_cas.ht), 'lignes_affectees_a_la_main', '1.12 ' || v_cas.nom || ' : relecture ordinaire refusée');
+    perform pg_temp.egal(pg_temp.relire_code(v_cas.nom, v_cas.ht), 'lignes_affectees_a_la_main', '1.12 ' || v_cas.nom || ' : relecture par le code refusée');
+    perform pg_temp.egal(pg_temp.etat_lignes(v_cas.nom), v_cas.avant, '1.12 ' || v_cas.nom || ' : rien de remplacé');
+    -- Revenu au départ : plus rien ne retient.
+    perform public.choisir_bl(pg_temp.id(v_cas.nom), v_cas.endroit, null, 'defaut', null,
+      (select e.ordre_vu from public.v_bl_endroits e where e.facture_id = pg_temp.id(v_cas.nom) and e.rangee = v_cas.endroit));
+    perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id(v_cas.nom)), false, '1.12 ' || v_cas.nom || ' : revenu au départ');
+    perform pg_temp.egal(case when v_cas.nom in ('P1', 'P3') then pg_temp.relire_code(v_cas.nom, v_cas.ht) else pg_temp.relire_n8n(v_cas.nom, v_cas.ht) end, 'ok', '1.12 ' || v_cas.nom || ' : la relecture passe');
+    perform pg_temp.egal(pg_temp.etat_lignes(v_cas.nom), 'Z', '1.12 ' || v_cas.nom || ' : lignes remplacées');
+  end loop;
+  -- Un choix posé par la règle se repose : il ne retient rien.
+  perform pg_temp.fm('P5', 'facture', 80, null);
+  perform pg_temp.hors(format('alter table public.achats_bl_choix disable trigger user; insert into public.achats_bl_choix (facture_id, endroit, choix, pose_par) values (%L, ''toute_la_facture'', ''pas_de_bl'', ''regle''); alter table public.achats_bl_choix enable trigger user', pg_temp.id('P5')));
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('P5')), false, '1.12 : un choix de la règle ne retient pas');
+  perform pg_temp.egal(pg_temp.relire_code('P5', 80), 'ok', '1.12 : la relecture par le code passe');
+end $$;
+
 -- ------------------------------------------------------------------ 1.9 : rejouée deux fois, retour arrière
 reset role;
 create or replace function pg_temp.photo222() returns text language sql as $$
   select md5(string_agg(x, '|' order by x)) from (
     select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as x from pg_proc p where p.pronamespace = 'public'::regnamespace
-       and p.proname in ('choisir_bl', 'choisir_bl_bon', 'bl_bons_en_vigueur', 'facture_a_lignes_affectees', 'ligne_lue_touchee')
+       and p.proname in ('choisir_bl', 'choisir_bl_bon', 'bl_bons_en_vigueur', 'facture_a_lignes_affectees', 'ligne_lue_touchee', 'achats_bl_choix_relecture_garde')
     union all select c.relname || pg_get_viewdef(c.oid) || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace
-       and c.relname in ('v_bons_facture', 'v_bl_facture', 'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement')) y $$;
+       and c.relname in ('v_bons_facture', 'v_bl_facture', 'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement')
+    union all select pg_get_triggerdef(g.oid) from pg_trigger g where g.tgname = 'achats_bl_choix_relecture_garde') y $$;
 create temp table photo_222 as select pg_temp.photo222() as avant, (select count(*) from public.achats_bl_choix) as n;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
@@ -257,7 +332,8 @@ do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_22
 \ir ../scripts/222-revenir.sql
 select pg_temp.devant('espace-a');   -- les lignes se comptent dans le même contexte qu'avant (sécurité par ligne, « comme Cloud SQL »)
 do $$ begin
-  perform pg_temp.egal(to_regclass('public.v_bl_endroits') is null and to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is null, true, '1.9 : retour arrière');
+  perform pg_temp.egal(to_regclass('public.v_bl_endroits') is null and to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is null
+    and to_regprocedure('public.achats_bl_choix_relecture_garde()') is null, true, '1.9 : retour arrière');
   perform pg_temp.egal((select count(*) from public.achats_bl_choix), (select n from photo_222), '1.9 : les lignes restent');
   perform pg_temp.egal(strpos(pg_get_viewdef('public.v_bons_facture'::regclass), 'bl_bons_en_vigueur') + strpos(pg_get_functiondef('public.ligne_lue_touchee(uuid)'::regprocedure), 'achats_bl_choix')
     + strpos(pg_get_functiondef('public.facture_a_lignes_affectees(uuid)'::regprocedure), 'achats_bl_choix'), 0, '1.9 : les textes d''avant');

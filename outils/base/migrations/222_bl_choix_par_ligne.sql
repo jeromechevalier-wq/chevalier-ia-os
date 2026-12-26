@@ -9,6 +9,8 @@
 --   3. v_bl_endroits (les montants et le « fait »), v_bl_lignes (avec ce que dit le rapprochement), v_bl_factures_avancement (une rangée par facture) ; v_bl_facture redéfinie.
 --   4. choisir_bl (un endroit) et choisir_bl_bon (toutes les lignes d'un bon) : une personne, écran ou assistant ; jamais n8n ni un robot.
 --   5. La relecture ne fait rien perdre : facture_a_lignes_affectees et ligne_lue_touchee (corps de 181) regardent aussi ce choix (raison « bl »).
+--   6. Un choix posé par une personne sur l'écart « reste » ou sur la facture entière protège la facture comme un choix de ligne : facture_a_lignes_affectees, et pour la
+--      relecture par le code (qui ne l'appelle pas) une garde à l'arrivée des nouvelles lignes. Même refus : lignes_affectees_a_la_main.
 -- APRÈS UN REJEU DE 007, 100, 141, 157, 179 OU 181 : REJOUER 222.
 -- Retour arrière : scripts/222-revenir.sql (aucune ligne effacée), AVANT ceux de 181, 179, 157 et 141 (ils refusent tant que 222 est là). Prouvée par le test 222_bl_choix.sql.
 
@@ -357,7 +359,26 @@ set search_path = public, pg_temp as $$
     select 1 from (select distinct on (c.ligne_id) c.ligne_id, c.choix, c.pose_par from public.achats_bl_choix c where c.facture_id = p_facture_id and c.endroit = 'ligne' order by c.ligne_id, c.ordre desc) z
       join public.lignes_facture_lues l on l.id = z.ligne_id and l.archive_le is null
      where z.choix <> 'defaut' and z.pose_par = 'personne')
+  or exists (   -- 222 : la même chose pour l'écart « reste » et pour la facture entière (endroits sans ligne)
+    select 1 from (select distinct on (c.endroit) c.choix, c.pose_par from public.achats_bl_choix c where c.facture_id = p_facture_id and c.endroit <> 'ligne' order by c.endroit, c.ordre desc) w
+     where w.choix <> 'defaut' and w.pose_par = 'personne')
 $$;
+-- La relecture par le code (141) n'appelle pas facture_a_lignes_affectees : sous sa marque, aucune ligne neuve n'entre si l'écart « reste » ou la facture entière porte un choix d'une
+-- personne. Toute la transaction est annulée (rien d'archivé). Les autres chemins (remplacer_lignes_facture, 140) passent par la fonction ci-dessus : ils ne sont pas concernés ici.
+create or replace function public.achats_bl_choix_relecture_garde() returns trigger
+language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if nullif(current_setting('app.relecture_code', true), '') = new.facture_id::text
+     and exists (select 1 from (select distinct on (c.endroit) c.choix, c.pose_par from public.achats_bl_choix c
+                                 where c.facture_id = new.facture_id and c.endroit <> 'ligne' order by c.endroit, c.ordre desc) w
+                  where w.choix <> 'defaut' and w.pose_par = 'personne') then
+    raise exception 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : ses lignes ne se remplacent plus' using errcode = 'P0001', detail = 'lignes_affectees_a_la_main';
+  end if;
+  return new;
+end $$;
+drop trigger if exists achats_bl_choix_relecture_garde on public.lignes_facture_lues;
+create trigger achats_bl_choix_relecture_garde before insert on public.lignes_facture_lues for each row execute function public.achats_bl_choix_relecture_garde();
 create or replace function public.ligne_lue_touchee(p_ligne_id uuid) returns text
 language sql stable
 set search_path = public, pg_temp as $$
@@ -420,10 +441,10 @@ begin
   execute 'grant usage on sequence ' || pg_get_serial_sequence('public.achats_bl_choix', 'ordre') || ' to porte';
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p
             where p.pronamespace = 'public'::regnamespace
-              and p.proname in ('liste_bl_choix', 'liste_bl_endroits', 'liste_bl_choix_poseurs', 'achats_bl_choix_garde', 'bl_bons_en_vigueur', 'bl_choix_entrer', 'bl_choix_numero',
+              and p.proname in ('liste_bl_choix', 'liste_bl_endroits', 'liste_bl_choix_poseurs', 'achats_bl_choix_garde', 'achats_bl_choix_relecture_garde', 'bl_bons_en_vigueur', 'bl_choix_entrer', 'bl_choix_numero',
                                 'bl_choix_lie', 'bl_choix_ecrire', 'choisir_bl', 'choisir_bl_bon') loop
     execute format('revoke all on function %s from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture', f.sig);
-    if f.proname <> 'achats_bl_choix_garde' then execute format('grant execute on function %s to porte', f.sig); end if;
+    if f.proname not in ('achats_bl_choix_garde', 'achats_bl_choix_relecture_garde') then execute format('grant execute on function %s to porte', f.sig); end if;
     if f.proname in ('liste_bl_choix', 'liste_bl_endroits', 'liste_bl_choix_poseurs') then execute format('grant execute on function %s to robot_reflets', f.sig); end if;
   end loop;
 end $$;
