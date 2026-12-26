@@ -1,5 +1,5 @@
 // Réglages « Rentabilité chantier » : la carte « D'où viennent les chiffres ». Les deux blocs sont des repères, pas des boutons ; le seul geste (changer de mode)
-// est réservé à l'administrateur de l'appli, et le serveur le contrôle à chaque appel.
+// est réservé à l'administrateur de l'appli, et le serveur le contrôle à chaque appel. Depuis le 26/12/2026 il est grisé pour tous (CHANGEMENT_DE_MODE_OUVERT, reglages-logique.js).
 import { h, icone, iconeInfo, remplir, toast } from '../../os/ui.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { estCompteTitulaire } from '../../os/comptes-maison.js';
@@ -9,7 +9,7 @@ import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { abonner, lireEtat } from './tiers.js';
 import { compterARelier, phraseARelier, TEXTES_TIERS } from './tiers-logique.js';
-import { ID_SECTION, TEXTES_MODE as T, blocsMode, messageApresChangement, peutChangerMode, phraseSousLesBlocs } from './reglages-logique.js';
+import { ID_SECTION, TEXTES_MODE as T, blocsMode, boutonDuMode, messageApresChangement } from './reglages-logique.js';
 
 /** Le jour d'aujourd'hui à Paris, « AAAA-MM-JJ ». */
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -47,12 +47,13 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
 
   function dessiner() {
     const administrateur = estCompteTitulaire(compte?.email);
-    const bouton = peutChangerMode({ mode, administrateur, possible, lecteur: lecture || compte?.role === 'lecteur' });
+    const bouton = boutonDuMode({ mode, administrateur, possible, lecteur: lecture || compte?.role === 'lecteur' });
     remplir(corps, blocsMode(mode, { possible }).map(bloc),
       mode === 'relie' && connexion?.cle !== true ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'relie-sans-connexion' } }, T.relieSansConnexion) : null,
-      h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, phraseSousLesBlocs({ mode, administrateur, possible })),
+      h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, bouton.phrase),
       // occupe: false : le bouton ouvre une fenêtre et attend la personne (c'est la fenêtre qui travaille)
-      bouton ? h('div', {}, h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'changer-mode' }, onclick: changer }, T.changer)) : null);
+      bouton.affiche ? h('div', {}, h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', disabled: bouton.actif ? null : true, 'aria-disabled': bouton.actif ? null : 'true',
+        dataset: { action: 'changer-mode' }, onclick: changer }, T.changer)) : null);
   }
 
   /** `silencieux` : relecture après le geste, la carte reste affichée jusqu'à la réponse. Renvoie le mode lu, ou null. */

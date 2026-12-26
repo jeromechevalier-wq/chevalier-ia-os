@@ -72,3 +72,12 @@ test('RC4-C14 `rentabilite_mode` : lecture ouverte à l’écran seulement, ni �
   assert.ok(RPC_INTERDITES_N8N.includes('rentabilite_mode') && !RPC_PERMISES_N8N.includes('rentabilite_mode'));
   assert.ok(!RPC_ASSISTANT.includes('rentabilite_mode'));
 });
+
+test('26/12 changement de mode fermé : bouton affiché et inactif pour tous, avec la raison ; rallumé : les règles d’avant', () => {
+  assert.equal(R.CHANGEMENT_DE_MODE_OUVERT, false);
+  for (const mode of ['autonome', 'relie']) for (const administrateur of [true, false]) for (const lecteur of [true, false]) {
+    const compte = { mode, administrateur, lecteur, possible: true };
+    assert.deepEqual(R.boutonDuMode(compte), { affiche: true, actif: false, phrase: 'Le changement de mode se fait avec Chevalier IA, pour vérifier les chiffres avant et après.' });
+    assert.deepEqual(R.boutonDuMode(compte, true), { affiche: R.peutChangerMode(compte), actif: true, phrase: R.phraseSousLesBlocs(compte) });
+  }
+});
