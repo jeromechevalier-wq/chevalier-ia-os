@@ -40,6 +40,13 @@ export const BULLES = Object.freeze({
 });
 
 export const TEXTES = Object.freeze({
+  achatsTiers: 'Achats du logiciel de chantier',
+  aucunAchat: 'Aucun achat reçu du logiciel de chantier pour ce chantier.',
+  ordreAchats: 'Le plus récemment validé en premier. Ces achats se changent dans le logiciel de chantier.',
+  achatsIncomplets: 'Liste incomplète. ',
+  nosFactures: 'Nos factures (non comptées dans la marge)',
+  sourceInconnue: 'La source des achats n\'a pas pu être lue : aucun total n\'est donné ici.',
+  listeAchatsTiers: 'Les achats des chantiers reliés viennent du logiciel de chantier : nos factures n\'y sont pas comptées.',
   chargement: 'Chargement du chantier…',
   chargementBloc: 'Chargement…',
   erreur: 'Les chiffres n\'ont pas pu être lus.',
@@ -88,6 +95,8 @@ export const heures = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigit
 export const sansCout = (n) => `${n} ligne${n > 1 ? 's' : ''} d'heures sans coût`;
 export const nbFactures = (n) => `${n} facture${n > 1 ? 's' : ''}`;
 
+export const nbAchats = (n) => `${n} achat${n > 1 ? 's' : ''} du logiciel de chantier`;
+
 const texte = (v) => (typeof v === 'string' ? v.trim() : '');
 
 /** « CH-0012 · Client 1 » ; l'un ou l'autre absent n'est pas écrit. */
@@ -101,8 +110,9 @@ export function sousTraitance(factures) {
 }
 
 /** Les quatre cartes, dans l'ordre : { id, mot, valeur, manque, detail, alerte }. `manque` = la bulle du « – ⓘ » (alors ni valeur ni détail).
+ *  `achats` : la rangée de `v_achats_chantier_en_vigueur` (achats du logiciel de chantier), null = nos factures, false = source non lue (pas de détail).
  *  Mode relié (`chiffres.mode`) : la main-d'œuvre est reçue ; `recues` = la rangée de `v_rentabilite_heures`, null si le chantier n'est pas relié, undefined si elle n'a pas pu être lue. */
-export function cartes({ chiffres, vendu, factures, recues, comptee = MAIN_OEUVRE_COMPTEE }) {
+export function cartes({ chiffres, vendu, factures, recues, achats = null, comptee = MAIN_OEUVRE_COMPTEE }) {
   const relie = chiffres.mode === 'relie';
   const nonRelie = relie && recues === null;
   const carte = (id, mot, montant, detail = '') => (montant === null
@@ -113,7 +123,8 @@ export function cartes({ chiffres, vendu, factures, recues, comptee = MAIN_OEUVR
   const sansVendu = chiffres.marge_etat === 'vendu_absent';
   const bulleVendu = nonRelie ? BULLES.nonRelie : relie ? BULLES.venduAbsentRelie : BULLES.venduAbsent;
   const depuis = vendu?.vendu_depuis_le ? `depuis le ${dateFr(vendu.vendu_depuis_le)}` : '';
-  const st = sousTraitance(factures);
+  const st = achats ? nombre(achats.sous_traitance_ht) : sousTraitance(factures);
+  const combien = achats ? nbAchats(nombre(achats.nb_achats) ?? 0) : nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0);
   const marge = nombre(chiffres.marge_ht);
   const pct = nombre(chiffres.marge_pct);
   let carteMarge;
@@ -133,7 +144,7 @@ export function cartes({ chiffres, vendu, factures, recues, comptee = MAIN_OEUVR
   return [
     sansVendu ? manquante('vendu', 'Vendu HT', bulleVendu)
       : carte('vendu', 'Vendu HT', nombre(chiffres.vendu_ht), [MOTS_ORIGINE[vendu?.vendu_origine], depuis].filter(Boolean).join(' · ')),
-    carte('achats', 'Achats', nombre(chiffres.achats_ht), [nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0), st ? `dont sous-traitance ${euros(st)}` : ''].filter(Boolean).join(' · ')),
+    carte('achats', 'Achats', nombre(chiffres.achats_ht), achats === false ? '' : [combien, st ? `dont sous-traitance ${euros(st)}` : ''].filter(Boolean).join(' · ')),
     carteMain,
     carteMarge,
   ];
@@ -161,6 +172,18 @@ export function lignesFactures(factures, { sansTotal = false } = {}) {
 
 /** La dernière rangée du tableau : les chiffres de la base (les mêmes que la carte Achats), jamais une somme des rangées. */
 export const totalQuiCompte = (chiffres) => ({ libelle: `Total qui compte · ${nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0)}`, montant: nombre(chiffres.achats_ht) });
+
+/** Les achats reçus prêts à afficher : la date est celle de VALIDATION (celle que leur logiciel filtre) ; quantités et montants tels quels, avoirs négatifs compris. */
+export const lignesAchats = (achats) => achats.map((a) => {
+  const [quantite, unitaire, total] = [a.quantite, a.prix_unitaire, a.total_ht].map(nombre);
+  return {
+    ref: String(a.achat_ref), date: a.date_validation ? dateFr(String(a.date_validation).slice(0, 10)) : '', categorie: texte(a.categorie), designation: texte(a.designation),
+    quantite: quantite === null ? '' : quantite.toLocaleString('fr-FR', { maximumFractionDigits: 4 }), unitaire: unitaire === null ? '' : euros(unitaire), total: total === null ? '' : euros(total),
+  };
+});
+
+/** Le bas du tableau des achats reçus : le montant de la base (le même que la carte Achats), jamais une somme des rangées. */
+export const totalAchats = (chiffres, achats) => ({ libelle: `Total · ${nbAchats(nombre(achats.nb_achats) ?? 0)}`, montant: nombre(chiffres.achats_ht) });
 
 export const lignesHistorique = (lignes) => lignes.map((l) => ({ ordre: String(l.ordre), date: dateFr(l.depuis_le), montant: euros(nombre(l.montant_ht) ?? 0), origine: MOTS_ORIGINE[l.origine] ?? '', enCours: l.en_cours === true }));
 

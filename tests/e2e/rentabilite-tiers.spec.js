@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, CHANTIERS, idDe, ID, couleurTheme } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, CHANTIERS, CHANTIER, FACTURES, idDe, ID, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -247,4 +247,25 @@ test('L3-C couleurs : « Échec » et clé refusée en rouge, « Partiel » et c
   await expect(role(page, 'connexion-probleme')).toHaveCSS('color', rouge);
   await expect(role(page, 'a-relier')).toHaveCSS('color', orange);
   await capturer(page, 'couleurs-reglages-connexion');
+});
+
+test('AL-9 et AL-10 achats du logiciel de chantier : la carte, leur tableau avec total, nos factures dessous non comptées ; la phrase de la liste', async ({ page }) => {
+  const achat = (n, x = {}) => ({ chantier_id: ID, achat_ref: `a${n}`, date_validation: `2026-12-${10 + n}`, categorie: 'Matériaux', designation: `Article ${n}`, quantite: '2', prix_unitaire: '150.00', total_ht: '300.00', ...x });
+  const achats = {
+    vigueur: [{ chantier_id: ID, source: 'tiers', achats_ht: '400.00', nb_achats: 3, sous_traitance_ht: '200.00' }],
+    lignes: [achat(3, { categorie: 'Sous-traitants', quantite: '1', prix_unitaire: '200.00', total_ht: '200.00', designation: 'Pose' }), achat(2), achat(1, { quantite: '-1.5', prix_unitaire: '66.6667', total_ht: '-100.00', designation: 'Avoir' })],
+  };
+  const chiffres = { mode: 'relie', vendu_ht: 1000, achats_ht: 400, nb_factures_comptees: 0, main_oeuvre_ht: 100, heures: 10, marge_ht: 500, marge_pct: 50, marge_etat: 'ok' };
+  await ouvrir(page, { ...RELIE(), chantier: { ...CHANTIER, mode: 'relie' }, chiffres, factures: FACTURES(), vendus: [], tiers: tiers({ achats, heures: [{ chantier_id: ID, heures: 10, main_oeuvre_ht: 100, heures_cout_zero: 0 }] }) }, { route: `rentabilite/chantier/${ID}` });
+  await expect(page.locator('[data-chiffre="achats"] [data-role="detail"]')).toContainText('3 achats du logiciel de chantier · dont sous-traitance');
+  await expect(role(page, 'achats-tiers').locator('tbody tr')).toHaveCount(3);
+  await expect(role(page, 'total-achats')).toContainText('Total · 3 achats du logiciel de chantier');
+  await expect(role(page, 'total-achats')).toContainText('400,00');
+  await expect(role(page, 'bloc-factures').locator('h2')).toHaveText('Nos factures (non comptées dans la marge)');
+  await expect(role(page, 'total-qui-compte')).toHaveCount(0);
+  await expect(role(page, 'etat-facture')).toHaveCount(0);
+  await capturer(page, 'al9-fiche-achats-logiciel');
+  await page.evaluate(() => { location.hash = '#/rentabilite/liste'; });
+  await expect(page.locator('p[data-role="achats-tiers"]')).toHaveText('Les achats des chantiers reliés viennent du logiciel de chantier : nos factures n\'y sont pas comptées.');
+  await capturer(page, 'al10-liste-achats-logiciel');
 });

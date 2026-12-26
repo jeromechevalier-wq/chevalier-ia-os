@@ -117,7 +117,8 @@ begin
        and r.relname not like 'previsionnel\_%'
        and r.relname not like 'echeances\_%'   -- 211 : Échéances (données du personnel), aucun journal automatique
        -- 207 (exception nommée) : les miroirs et l'historique du logiciel de chantier (ajout seul) n'ont PAS de journal automatique : des heures, des coûts et des noms s'y verraient.
-       and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
+       -- 224 (même exception) : achats_tiers, le miroir des achats du logiciel de chantier.
+       and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges', 'achats_tiers')
        -- 209 (exception nommée) : les envois (ajout seul) n'ont PAS de journal automatique : des montants et les messages reçus s'y verraient.
        and r.relname not in ('envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements')
        -- 208 (exception nommée) : les taux horaires et les heures saisies (ajout seul) n'ont PAS de journal automatique : le journal est lu par n8n, des salaires s'y verraient.
@@ -139,7 +140,7 @@ begin
       raise exception 'Règle 7 (exception 081) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
     -- Même chose, dans les DEUX sens, pour la copie du logiciel de chantier.
-    if r.relname in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
+    if r.relname in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges', 'achats_tiers')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 207) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;

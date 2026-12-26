@@ -24,6 +24,12 @@ export const COLONNES_A_RELIER = ['cote', 'chantier_ref', 'chantier_id', 'code',
 export const VUE_CHANTIERS_TIERS = 'v_chantiers_tiers';
 export const COLONNES_CHANTIERS_TIERS = ['chantier_ref', 'etat', 'nom', 'client', 'chantier_id', 'chantier_code', 'chantier_nom'];
 
+/** Migration 224 : la source des achats en vigueur d'un chantier (une rangée seulement quand ce sont ceux du logiciel de chantier) et ses achats. */
+export const VUE_ACHATS_VIGUEUR = 'v_achats_chantier_en_vigueur';
+export const COLONNES_ACHATS_VIGUEUR = ['chantier_id', 'source', 'achats_ht', 'nb_achats', 'sous_traitance_ht'];
+export const VUE_ACHATS_TIERS = 'v_achats_tiers_chantier';
+export const COLONNES_ACHATS_TIERS = ['chantier_id', 'achat_ref', 'date_validation', 'categorie', 'designation', 'quantite', 'prix_unitaire', 'total_ht'];
+
 /** Migration 208 (L2) : les salariés et leur taux, les heures saisies case par case, et leur somme par chantier et personne. */
 export const VUE_OUVRIERS = 'v_ouvriers';
 export const COLONNES_OUVRIERS = ['personne_id', 'nom', 'taux_ht', 'taux_depuis_le', 'taux_avant_ht', 'taux_avant_jusqu_au', 'nb_taux'];
@@ -101,6 +107,18 @@ export function creerDonnees({ client, actions }) {
   const lireARelier = async () => (await valeur(client).lire(VUE_A_RELIER, { colonnes: COLONNES_A_RELIER, tri: ['cote', 'nom', 'chantier_ref', 'chantier_id'] })).lignes;
   const lireChantiersTiers = async () => (await valeur(client).lire(VUE_CHANTIERS_TIERS, { colonnes: COLONNES_CHANTIERS_TIERS, tri: ['nom', 'chantier_ref'] })).lignes;
 
+  /** Les chantiers dont les achats viennent du logiciel de chantier (`id` : un seul). Base sans la migration 224 : aucun, comme avant. Une panne est levée. */
+  async function lireSourcesAchats(id = null) {
+    try {
+      return (await valeur(client).lire(VUE_ACHATS_VIGUEUR, { colonnes: COLONNES_ACHATS_VIGUEUR, ...(id === null ? {} : { filtres: unChantier(id) }), tri: ['chantier_id'] })).lignes.filter((l) => l.source === 'tiers');
+    } catch (e) {
+      if (vueAbsenteDeLaBase(e)) return [];
+      throw e;
+    }
+  }
+  /** Les achats reçus d'un chantier, le plus récemment validé d'abord : `{ lignes, tronque, message }`. */
+  const lireAchatsTiers = (id) => valeur(client).lire(VUE_ACHATS_TIERS, { colonnes: COLONNES_ACHATS_TIERS, filtres: unChantier(id), tri: [{ col: 'date_validation', asc: false }, 'achat_ref'] });
+
   // L'état et l'historique de connexion ne se lisent pas comme des tables : ce sont des actions `tiers_` (le secret ne sort jamais du serveur).
   const porte = (nom, corps = {}) => valeur(client).action(nom, corps);
   const lireEtatTiers = () => porte('tiers_etat');
@@ -130,5 +148,5 @@ export function creerDonnees({ client, actions }) {
   const enregistrerSemaine = (lundi, cases) => valeur(actions).appelerActionMetier('enregistrer_heures_semaine', { lundi, cases });
 
   return { heuresInstallees, lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
-    lireHeures, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
+    lireHeures, lireSourcesAchats, lireAchatsTiers, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
 }

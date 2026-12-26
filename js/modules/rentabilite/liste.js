@@ -70,6 +70,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
   let modeLu = false;
   let connexion = null; // l'état de la connexion (tiers.js lireEtat) ; null tant qu'il n'est pas lu
   let relies = null; // mode relié : les chantiers reliés
+  let achatsRecus = false; // au moins un chantier dont les achats viennent du logiciel de chantier (224)
   let heuresLa = true; // mode autonome : false = base sans la migration 208, la main-d'œuvre n'est pas comptée
   let refusCopie = '';
   let numeroLecture = 0;
@@ -94,9 +95,10 @@ export function rendreListe(conteneur, { poste = null } = {}) {
   const titre = h('div', { class: 'rentabilite-titre' }, lesDeuxMontes() ? titreDesVues('rentabilite') : h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
   const tete = enteteListe({ titre, actions: [boutonExport] });
   const phraseRelie = h('p', { class: 'aide', hidden: true, dataset: { role: 'chantiers-relie' } }, PHRASE_RELIE_CHANTIERS);
+  const phraseAchats = h('p', { class: 'aide', hidden: true, dataset: { role: 'achats-tiers' } }, TEXTES.listeAchatsTiers);
   const zoneCreation = h('div', { class: 'creation-zone', hidden: true });
   const actions = tete.querySelector('.page-actions');
-  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, phraseRelie, zoneCreation, zoneBandeau, zoneOnglets, barre.element, zone));
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, phraseRelie, phraseAchats, zoneCreation, zoneBandeau, zoneOnglets, barre.element, zone));
 
   // ------------------------------------------------------------ lecture
   async function charger(silencieux = false) {
@@ -127,6 +129,10 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     if (modeRecu === 'relie' || r.lignes.some((c) => c.mode === 'relie')) {
       try { reliesRecus = new Set((await donnees.lireHeures()).map((x) => String(x.chantier_id))); } catch (e) { console.warn('Rentabilité : chantiers reliés non lus', e?.code ?? e?.message); }
     }
+    let recusLus = false;
+    if (modeRecu === 'relie') {
+      try { recusLus = (await donnees.lireSourcesAchats()).length > 0; } catch (e) { console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
+    }
     const installees = modeRecu === 'autonome' ? await donnees.heuresInstallees() : true;
     if (perimee()) return;
     heuresLa = installees;
@@ -135,6 +141,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     mode = modeRecu;
     modeLu = true;
     relies = reliesRecus;
+    achatsRecus = recusLus;
     finir('ok');
     void annoncerHeures(mode, estRelie()); // la ligne de menu « Heures de la semaine » suit ce que la liste vient de lire
     await lireConnexionTiers(numero);
@@ -216,6 +223,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     barre.element.hidden = !avecChantiers;
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
     phraseRelie.hidden = !relie;
+    phraseAchats.hidden = !(relie && achatsRecus);
     if (pret) void peindreCreationTiers(zoneCreation, { relie, lecteur: compteLecteur(), client: clientBase, chantiers: () => lignes, apres: () => { void charger(true); } });
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,

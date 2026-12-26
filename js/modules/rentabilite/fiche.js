@@ -18,7 +18,7 @@ import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDe
 import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
-import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
+import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, totalAchats, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
 const SOUS_TITRE_VOLET = 'Rentabilité · tous les montants sont hors taxes';
 
@@ -39,6 +39,8 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   let numeroLecture = 0;
   let personnes = { etat: 'chargement', lignes: null }; // mode autonome : une rangée par personne
   const jours = new Map(); // personne dépliée -> { etat, lignes }
+  let source = null; // la rangée des achats du logiciel de chantier (null = nos factures, false = pas lue)
+  let achats = { etat: 'chargement', lignes: null };
   let recues; // mode relié : la rangée des heures reçues (null = chantier non relié, undefined = pas lue)
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
   const volet = Boolean(poste?.ouvrirOnglet) && lesDeuxMontes() && ongletsPossibles();
@@ -89,6 +91,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
     if (!silencieux) {
       factures = { etat: 'chargement', lignes: null };
       historique = { etat: 'chargement', lignes: null };
+      achats = { etat: 'chargement', lignes: null };
       personnes = { etat: 'chargement', lignes: null };
       finir('chargement');
     }
@@ -112,19 +115,34 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
     await enTete;
     if (perimee()) return;
     recues = undefined;
+    source = null;
     if (chiffres?.mode === 'relie') {
+      try { source = (await donnees.lireSourcesAchats(id))[0] ?? null; } catch (e) { source = false; console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
       try { recues = (await donnees.lireHeures(id))[0] ?? null; } catch (e) { console.warn('Rentabilité : heures reçues non lues', e?.code ?? e?.message); }
       if (perimee()) return;
     }
     finir(chiffres ? 'ok' : 'introuvable');
     if (!chiffres) return;
-    await Promise.all([relireFactures(perimee), relireHistorique(perimee), chiffres.mode === 'relie' ? null : relirePersonnes(perimee)]);
+    await Promise.all([relireFactures(perimee), source ? relireAchats(perimee) : null, relireHistorique(perimee), chiffres.mode === 'relie' ? null : relirePersonnes(perimee)]);
   }
 
   async function relireFactures(perimee) {
     const r = await lireBloc(donnees.lireFactures, 'factures');
     if (perimee()) return;
     factures = r.etat === 'ok' ? { ...r, sansTotal: r.lignes.sansTotal === true } : r;
+    dessiner();
+  }
+  async function relireAchats(perimee) {
+    let r;
+    try {
+      const lu = await donnees.lireAchatsTiers(id);
+      r = { etat: 'ok', lignes: lu.lignes, incomplet: lu.tronque ? lu.message : '' };
+    } catch (e) {
+      console.warn('Rentabilité : achats reçus non lus', e?.code ?? e?.message);
+      r = { etat: 'erreur', lignes: null };
+    }
+    if (perimee()) return;
+    achats = r;
     dessiner();
   }
   async function relirePersonnes(perimee) {
@@ -186,7 +204,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   }
 
   const blocCartes = () => h('section', { class: 'rentabilite-cartes', 'aria-label': 'Chiffres du chantier', dataset: { role: 'cartes' } },
-    cartes({ chiffres, vendu, factures: factures.lignes, recues, comptee: personnes.etat !== 'absent' }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
+    cartes({ chiffres, vendu, factures: factures.lignes, recues, achats: source, comptee: personnes.etat !== 'absent' }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
       h('div', { class: 'rentabilite-carte-tete' }, h('h2', { class: 'rentabilite-mot' }, k.mot),
         // Le stylo du « Vendu HT » (K15) : la même fenêtre et la même règle que le bouton « Modifier le vendu » du bas, qui reste.
         k.id === 'vendu' && venduModifiable() ? h('button', { occupe: false, type: 'button', class: 'bouton-icone rentabilite-stylo', 'aria-label': TEXTES.modifierVendu, title: TEXTES.modifierVendu, dataset: { action: 'stylo-vendu' }, onclick: modifierVendu }, icone('pencil', { taille: 14 })) : null),
@@ -227,16 +245,38 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
       h('td', { dataset: { role: 'categorie' } }, f.categories || valeurManquante(BULLES.sansCategorie, 'Catégorie')),
       h('td', { class: 'montant', dataset: { role: 'montant' } }, f.montant || valeurManquante(BULLES.pasDisponible, 'Part sur ce chantier')),
       h('td', { class: 'montant', dataset: { role: 'total-facture' } }, f.total || valeurManquante(f.totalManque, 'Total de la facture')),
-      h('td', { dataset: { role: 'remarque' } }, pastilleEtat(f.compte), f.compte ? null : [' ', iconeInfo(BULLES.neComptePas, TEXTES.aValider)]));
+      // Achats du logiciel de chantier : aucune de nos factures n'est « comptée », la colonne disparaît.
+      source ? null : h('td', { dataset: { role: 'remarque' } }, pastilleEtat(f.compte), f.compte ? null : [' ', iconeInfo(BULLES.neComptePas, TEXTES.aValider)]));
   }
 
   function tableauFactures(lignes) {
-    const total = totalQuiCompte(chiffres);
-    return [tableau('factures', [{ titre: 'Date' }, { titre: 'Fournisseur' }, { titre: 'Catégorie' }, { titre: 'Part sur ce chantier', montant: true }, { titre: 'Total de la facture', montant: true }, { titre: '' }],
+    // Un « total qui compte » seulement quand ce sont nos factures qui comptent (ni achats reçus, ni source non lue).
+    const total = source === null ? totalQuiCompte(chiffres) : null;
+    const colonnes = [{ titre: 'Date' }, { titre: 'Fournisseur' }, { titre: 'Catégorie' }, { titre: 'Part sur ce chantier', montant: true }, { titre: 'Total de la facture', montant: true }, ...(source ? [] : [{ titre: '' }])];
+    return [source === false ? h('p', { class: 'rentabilite-gris', role: 'status', dataset: { role: 'source-inconnue' } }, TEXTES.sourceInconnue) : null,
+      tableau('factures', colonnes,
       lignesFactures(lignes, { sansTotal: factures.sansTotal }).map(rangeeFacture), TEXTES.aucuneFacture,
-      lignes.length ? h('tr', { dataset: { role: 'total-qui-compte' } }, h('td', { colSpan: 3 }, total.libelle),
+      lignes.length && total ? h('tr', { dataset: { role: 'total-qui-compte' } }, h('td', { colSpan: 3 }, total.libelle),
         h('td', { class: 'montant' }, total.montant === null ? valeurManquante(BULLES.pasDisponible, 'Total') : euros(total.montant)), h('td', {}), h('td', {})) : null),
       lignes.length ? h('p', { class: 'rentabilite-gris' }, TEXTES.ordreFactures) : null];
+  }
+
+  function rangeeAchat(a) {
+    return h('tr', { dataset: { achat: a.ref } },
+      h('td', { class: 'rentabilite-date' }, a.date),
+      h('td', {}, a.categorie || valeurManquante('Catégorie non renseignée dans le logiciel de chantier.', 'Catégorie')),
+      h('td', {}, a.designation || valeurManquante('Désignation non renseignée dans le logiciel de chantier.', 'Désignation')),
+      h('td', { class: 'montant' }, a.quantite || valeurManquante('Quantité non renseignée dans le logiciel de chantier.', 'Quantité')),
+      h('td', { class: 'montant' }, a.unitaire || valeurManquante('Prix non renseigné dans le logiciel de chantier.', 'Prix unitaire')),
+      h('td', { class: 'montant', dataset: { role: 'montant' } }, a.total));
+  }
+  function tableauAchats(lignes) {
+    const total = totalAchats(chiffres, source);
+    return [achats.incomplet ? h('p', { class: 'rentabilite-avis', role: 'status' }, `${TEXTES.achatsIncomplets}${achats.incomplet}`) : null,
+      tableau('achats-tiers', [{ titre: 'Validé le' }, { titre: 'Catégorie' }, { titre: 'Désignation' }, { titre: 'Quantité', montant: true }, { titre: 'Prix unitaire', montant: true }, { titre: 'Total', montant: true }],
+        lignesAchats(lignes).map(rangeeAchat), TEXTES.aucunAchat,
+        lignes.length ? h('tr', { dataset: { role: 'total-achats' } }, h('td', { colSpan: 5 }, total.libelle), h('td', { class: 'montant' }, total.montant === null ? valeurManquante(BULLES.pasDisponible, 'Total') : euros(total.montant))) : null),
+      lignes.length ? h('p', { class: 'rentabilite-gris' }, TEXTES.ordreAchats) : null];
   }
 
   const tableauVendu = (lignes) => tableau('historique', [{ titre: 'Depuis le' }, { titre: 'Montant', montant: true }, { titre: 'Origine' }],
@@ -265,7 +305,8 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
     document.title = titreOnglet(volet && chantier ? nomDeChantier(chantier) : nomChantier(chiffres));
     const relie = chiffres.mode === 'relie';
     remplir(corps, entete(chiffres), blocCartes(),
-      bloc('factures', TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
+      source ? bloc('achats-tiers', TEXTES.achatsTiers, selonEtat(achats, relireAchats, tableauAchats)) : null,
+      bloc('factures', source ? TEXTES.nosFactures : TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
       h('div', { class: 'rentabilite-deux' },
         bloc('main-oeuvre', TEXTES.mainOeuvre, relie ? mainOeuvreRecue() : selonEtat(personnes, relirePersonnes, tableauPersonnes)),
         bloc('vendu', TEXTES.vendu, relie ? venduRecu() : [selonEtat(historique, relireHistorique, tableauVendu), boutonVendu()])));

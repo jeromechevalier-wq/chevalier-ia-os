@@ -1,5 +1,5 @@
 -- 224 : LES ACHATS AFFECTÉS DU LOGICIEL DE CHANTIER, en LECTURE : un miroir, sa fonction de rangement, deux vues, et la marge du mode « Outil tiers ».
--- TRAVAIL EN COURS : NI TESTÉE, NI RELUE, PAS INSTALLÉE. À installer APRÈS 212. Modifie des données existantes : NON.
+-- PAS INSTALLÉE. À installer APRÈS 212. Modifie des données existantes : NON. Retour arrière : scripts/224-revenir.sql.
 -- Règles : miroir écrit par le robot seul, en ajout seul ; une tranche de dates de VALIDATION lue en entier : un achat qui n'y est plus devient « retiré » ; avoirs négatifs et décimales gardés ;
 -- source « tiers » si mode « Outil tiers » ET chantier relié ET achats lus une fois en entier : LEURS achats seuls entrent dans la marge. Sinon : nos factures. La date du mode ne filtre aucun achat.
 -- APRÈS UN REJEU DE 187, 207, 208 OU 212 : rejouer 224.
@@ -28,7 +28,7 @@ create table if not exists public.achats_tiers (
   date_validation date not null,                       -- celle que leur filtre de dates lit
   lot_id uuid not null
 );
--- Exception à la règle 7 (comme 207) : pas de journal automatique. (test 01 à compléter)
+-- Exception à la règle 7 (comme 207) : pas de journal automatique (nommée dans le test 01).
 select public.poser_socle('achats_tiers', true, false);
 drop trigger if exists zz_socle_journal on public.achats_tiers;
 select public.poser_reflet('achats_tiers');
@@ -159,6 +159,7 @@ select x.chantier_id, x.code, x.chantier, x.client, x.statut, x.statut_fr, x.arc
         on s.chantier_id = t.chantier_id
       left join public.v_achats_chantier_en_vigueur a on a.chantier_id = t.chantier_id
   ) x;
+comment on view public.v_rentabilite_chantiers is 'Les quatre chiffres de chaque chantier (archivés compris) : Vendu, Achats (chantier relié dont les achats sont lus : ceux du logiciel de chantier seuls ; sinon nos factures, v_td_chantiers.accepte_ht), Main-d''œuvre (heures reçues des jours reliés, plus heures saisies ici des jours autonomes), Marge en euros et en %. marge_etat : vendu_absent, aucun_cout ou ok.';
 
 do $$
 declare t text;

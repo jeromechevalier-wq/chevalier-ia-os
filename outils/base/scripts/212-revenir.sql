@@ -5,6 +5,12 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.v_heures_saisies') is null then raise exception '212-revenir : les migrations 208 et 212 ne sont pas installées'; end if;
 end $$;
+-- Depuis 224 : si 224 est installée, son retour arrière est joué D'ABORD (ses vues lisent les liens et le mode que la suite remplace).
+select (to_regclass('public.v_achats_tiers_chantier') is not null) as revenir_224_d_abord \gset
+\if :revenir_224_d_abord
+\ir 224-revenir.sql
+do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+\endif
 create or replace view public.v_heures with (security_invoker = true) as
 select h.espace_id, h.jour, l.chantier_id, h.personne_ref, h.heures, h.cout_ht, h.lignes_cout_zero, 'tiers'::text as origine
   from (
