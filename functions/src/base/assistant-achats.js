@@ -221,9 +221,9 @@ export class ErreurAchats extends Error {
 }
 
 /** Lecteur d'UNE transaction : seulement les tables de LECTURES_ASSISTANT, colonnes nommées, tri obligatoire (les requêtes sont fabriquées par porte-requetes.js, jamais à la main). */
-export function lecteurAssistant(cx, catalogue) {
+export function lecteurAssistant(cx, catalogue, permises = LECTURES_ASSISTANT) {
   const lire = async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
-    if (!LECTURES_ASSISTANT.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
+    if (!permises.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
     if (!Array.isArray(colonnes) || !colonnes.length) throw new ErreurAchats('Colonnes obligatoires.', 'colonnes');
     if (!Array.isArray(tri) || !tri.length) throw new ErreurAchats('Tri obligatoire.', 'tri');
     const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', String(decalage)], ...filtres];
@@ -626,6 +626,8 @@ function adresseHttps(brute) {
 export function creerAssistantAchats({
   lireConfiguration, ouvrirConnexion, estCompteAutorise, lireConnexion, lireIdentite = async () => ({}), maintenant = Date.now, journal = () => {},
   delaiDecisionMs = DELAI_DECISION_MS, stockage = null, lireSecret = null, lireLimiteJour = null, lirePlafondSuggestions = null,
+  // « /assistant » (creerLecturesAchats) : LA transaction « lecture seule » de base/assistant-lecture.js, à la place de celle d'ici (le paramètre lectureSeule est alors ignoré).
+  transactionLecture = null,
 }) {
   /** L'ajout direct par notre code (07/12/2026), le seul chemin : sans `stockage`, l'ajout est refusé. */
   const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, maintenant, lireLimiteJour, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
@@ -705,6 +707,7 @@ export function creerAssistantAchats({
 
   /** Une transaction rôle `porte` ; `travail(lire, cx, catalogue, config)`. Toute erreur qui n'est pas la nôtre devient un message général (jamais le texte de `pg`). */
   async function transaction(email, lectureSeule, action, travail, options = {}) {
+    if (transactionLecture) return transactionLecture(email, action, (cx, cat, config, vues) => travail(lecteurAssistant(cx, cat, vues), cx, cat, config), options);
     const config = await configuration();
     try {
       return await acces.dansTransaction(config, { voie: 'assistant', utilisateur: email }, lectureSeule, (cx, cat) => travail(lecteurAssistant(cx, cat), cx, cat, config), null, options);
@@ -1086,12 +1089,13 @@ export function creerAssistantAchats({
     }
   }
 
-  async function listerFactures({ email, ...reglages }) {
+  /** `filtres` (2e argument, « /assistant » seulement : jamais un argument d'outil) : des filtres de base en plus, posés sur la liste. */
+  async function listerFactures({ email, ...reglages }, { filtres: enPlus = [] } = {}) {
     const p = PARAMETRES_FACTURES.valider(reglages); // refus clair avant toute lecture (I4)
     const e = await controler(email, 'lire');
     const n = p.limite;
     const decalage = (p.page - 1) * n;
-    const filtres = [];
+    const filtres = [...enPlus];
     if (p.statut) filtres.push(['statut', `eq.${p.statut}`]);
     /** Le filtre « fournisseur » a besoin de la base (comparaison commune des recherches) : posé au début de la transaction. */
     const filtresDe = async (lire) => (p.fournisseur ? [...filtres, await filtreTexte(lire, 'factures', 'fournisseur', p.fournisseur, motifContient, filtres)] : filtres);
@@ -2006,7 +2010,7 @@ export function creerAssistantAchats({
    * personne. `filtre` : a_traiter (défaut : en hausse, sans décision ou à revoir), sans_decision, acceptee, a_negocier (décision en cours,
    * déjà traitée), toutes (tout ce qui est en hausse). Colonnes nommées, tri obligatoire. Sans la migration 043 : liste vide et un message (jamais d'erreur).
    */
-  async function listerHausses({ email, filtre = 'a_traiter', limite = LIMITE_LISTE_DEFAUT }) {
+  async function listerHausses({ email, filtre = 'a_traiter', limite = LIMITE_LISTE_DEFAUT }, { fournisseurId = null } = {}) { // 2e argument : « /assistant » seulement
     const e = await controler(email, 'lire');
     const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
     if (!FILTRES_HAUSSES.includes(filtre)) throw new ErreurAchats('Filtre inconnu : a_traiter, sans_decision, acceptee, a_negocier ou toutes.', 'filtre_inconnu');
@@ -2016,6 +2020,13 @@ export function creerAssistantAchats({
       if (filtre === 'a_traiter') filtres.push(['a_traiter', 'is.true']);
       else if (filtre === 'sans_decision') filtres.push(['decision', 'is.null']);
       else if (filtre !== 'toutes') filtres.push(['decision', `eq.${filtre}`], ['a_traiter', 'is.false']);
+      let articlesCoupes = false;
+      if (fournisseurId) {
+        const siens = (await lire('articles_fournisseur', { colonnes: ['id'], filtres: [['fournisseur_id', `eq.${fournisseurId}`]], tri: ['id'], limite: LIMITE_MAX })).lignes;
+        if (!siens.length) return { hausses: [], total: 0, incomplet: false, message: '0 article(s) en hausse pour ce fournisseur.' };
+        articlesCoupes = siens.length >= LIMITE_MAX;
+        filtres.push(['article_fournisseur_id', `in.(${siens.map((a) => a.id).join(',')})`]);
+      }
       const r = await lire(VUE_HAUSSES, { colonnes: COLONNES_HAUSSES, filtres, tri: ['variation_pct.desc', 'article_fournisseur_id'], limite: n, compter: true });
       const ids = [...new Set(r.lignes.map((h) => h.article_fournisseur_id))];
       const articles = ids.length ? (await lire('articles_fournisseur', { colonnes: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
@@ -2107,7 +2118,7 @@ export function creerAssistantAchats({
         };
       });
       const total = r.total ?? hausses.length;
-      return { hausses, total, incomplet: total > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.`, avertissement: AVERTISSEMENT };
+      return { hausses, total, incomplet: articlesCoupes || total > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.`, avertissement: AVERTISSEMENT };
     });
   }
 
@@ -2866,4 +2877,18 @@ export function creerAssistantAchats({
     listerCoutHaussesFournisseurs, reglerReferenceNegociation, rapportCategories, // 195 : rapportCategories ; 137 et 156 (machine à calculer les hausses, PR 2b)
     ...lecturesArticles, // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
     ...ecrituresArticles }; // C5-2 : les onze écritures des articles (rapprocherArticlesAchat … changerUniteArticleInterneAchat)
+}
+
+/**
+ * Les LECTURES des Achats pour « /assistant » : les mêmes fonctions que ci-dessus (mêmes chiffres), et rien d'autre. Elles n'ont qu'une façon d'atteindre la base :
+ * `transactionLecture(email, action, travail, options)`. La porte d'écriture ne peut pas s'ouvrir : configuration et connexion lèvent toujours ; ni stockage, ni secret.
+ */
+export function creerLecturesAchats({ transactionLecture, estCompteAutorise, lireIdentite, maintenant, journal }) {
+  const jamais = async () => { throw new Error('lecture seule : aucune autre porte vers la base'); };
+  const s = creerAssistantAchats({
+    transactionLecture, estCompteAutorise, lireIdentite, maintenant, journal,
+    lireConfiguration: jamais, ouvrirConnexion: jamais, lireConnexion: async () => null,
+  });
+  const { listerFactures, lireFacture, lireAffectation, listerSupprimes, listerHausses, listerSurcoutFournisseurs, listerCoutHaussesFournisseurs, listerNegociations, listerContactsFournisseur, listerArticlesAchat } = s;
+  return Object.freeze({ listerFactures, lireFacture, lireAffectation, listerSupprimes, listerHausses, listerSurcoutFournisseurs, listerCoutHaussesFournisseurs, listerNegociations, listerContactsFournisseur, listerArticlesAchat });
 }

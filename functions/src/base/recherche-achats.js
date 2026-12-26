@@ -164,7 +164,7 @@ const CHERCHEURS = Object.freeze({
 // ————— Le service —————
 
 /** Dépendances : les mêmes que le service des Achats (base/achats-base.js). `executer(appelant, demande)` : appelant = { voie, email }, demande = { action, saisie, tout? }. */
-export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {}, transactionLecture = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const memoire = new Map(); // espace → Map(table → { lecture, expire })
 
@@ -228,7 +228,9 @@ export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion
       if (LECTURES_RECHERCHE.every((t) => gardees.has(t))) {
         rendu = await chercherTout(async (table) => gardees.get(table), null); // aucune connexion prise
       } else {
-        rendu = await acces.dansTransaction(config, { voie, utilisateur: qui }, true, (cx, cat) => {
+        // « /assistant » : sa transaction « lecture seule » à la place de celle d'ici.
+        const transaction = transactionLecture ? (fn) => transactionLecture(qui, ACTION_RECHERCHE, fn) : (fn) => acces.dansTransaction(config, { voie, utilisateur: qui }, true, fn);
+        rendu = await transaction((cx, cat) => {
           const lireBase = lecteur(cx, cat);
           return chercherTout(async (table, options) => {
             if (gardees.has(table)) return gardees.get(table);

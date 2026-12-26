@@ -807,6 +807,7 @@ const assistantAchats = creerAssistantAchats({
 
 // La seconde adresse « /assistant » : son service de lecture À PART (ni n8n, ni ajout, ni geste), transactions « lecture seule » seulement.
 const serviceLectureAssistant = creerServiceLectureAssistant({
+  lireIdentite: () => lireIdentiteAchats(donnees),
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),

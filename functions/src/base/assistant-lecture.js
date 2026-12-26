@@ -2,13 +2,33 @@
 // Sa seule façon d'atteindre la base est `transaction`, où « lecture seule » est écrit EN DUR (aucun paramètre ne l'enlève) : la base refuse toute écriture faite dedans.
 // Liste de vues à part (LECTURES_ASSISTANT_V2) : toute vue de plus passe par sa propre PR « porte ouverte ». Jamais les achats ligne par ligne de tous les articles.
 // Journal : action, statut, code seulement.
+// PR 2 (A4, A5, A3, A30, A35, chercher) : les fonctions de lecture des Achats et la recherche, branchées sur CETTE transaction (mêmes chiffres qu'à l'écran).
+import { creerLecturesAchats, ErreurAchats } from './assistant-achats.js';
+import { creerServiceRechercheAchats, ACTION_RECHERCHE } from './recherche-achats.js';
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
-import { analyserRequete, sqlLecture, LIMITE_MAX } from './porte-requetes.js';
+import { analyserRequete, sqlLecture, LIMITE_MAX, ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
 
-/** Les vues que « /assistant » peut lire. v_reglages_achats : la période de comparaison des prix (déjà ouverte à l'assistant d'avant). */
-export const LECTURES_ASSISTANT_V2 = Object.freeze(['v_reglages_achats']);
+/**
+ * Les vues que « /assistant » peut lire : TOUTES déjà ouvertes à l'assistant d'avant (LECTURES_ASSISTANT). Jamais les achats ligne par ligne de tous les articles.
+ * La fiche d'une facture relit aussi, comme celle de « /mcp », les points acquittés, les bons déjà facturés et la question « même facture ? » (requêtes SELECT écrites
+ * dans base/compter-facture.js), dans la même transaction « lecture seule ».
+ */
+export const LECTURES_ASSISTANT_V2 = Object.freeze([
+  // référentiel et factures
+  'factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'lignes_facture_detail', 'v_factures_test', 'factures_etat_ia', 'factures_cases_ia',
+  'factures_agence_trouvee', 'factures_rejets', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'v_factures_a_reclamer', 'v_factures_saisie_ecarts',
+  'v_factures_comptage', 'v_factures_corrections_etat', 'v_corrections_facture', 'v_ibans_reconnus', 'v_historique_facture', 'v_historique_facture_total', 'v_lignes_prix_reference',
+  'v_affectation_endroits', 'v_affectation_lignes', 'v_chantiers_lus_bons', 'v_chantiers_lus_factures', 'v_achats_supprimes',
+  // hausses et négociations
+  'v_reglages_achats', 'v_hausses_etat', 'v_hausses_passage', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
+  'v_negociations', 'v_negociations_totaux', 'v_discussions', 'v_discussions_suivi', 'v_journal_negociation', 'v_contacts_fournisseur',
+  'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_enjeux_hausses',
+  // articles
+  'articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'v_articles_nature', 'v_articles_rejetes_seulement', 'v_td_articles_poids', 'v_refus_rapprochements',
+  'v_suggestions_ia_raisons',
+]);
 /** Sans la vue (ou sans réglage), la base compare sur 12 mois (même règle que l'écran). */
 export const PERIODE_SANS_REGLAGE = 12;
 export const MESSAGE_PAS_BRANCHEE = 'La base n’est pas encore branchée dans cet espace.';
@@ -30,12 +50,13 @@ function lecteur(cx, catalogue) {
 
 /**
  * `lireConfiguration` : async → configuration de la porte (lève ConfigurationAbsente) ; `ouvrirConnexion(config)` : base/cloudsql.js ;
- * `estCompteAutorise(email)` : comptes_autorises, revérifié AVANT d'ouvrir la base (fermé par défaut).
+ * `estCompteAutorise(email)` : comptes_autorises, revérifié AVANT d'ouvrir la base (fermé par défaut) ; `lireIdentite` : l'identité attendue sur une facture (contrôles).
  */
-export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexion, estCompteAutorise, lireIdentite, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
-  async function transaction(email, action, travail) {
+  /** LA seule primitive vers la base : `travail(cx, catalogue, config, vuesPermises)` dans une transaction « lecture seule ». */
+  async function transaction(email, action, travail, options = {}) {
     const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
     let permis = false;
     try { permis = !!e && (await estCompteAutorise(e)) === true; } catch { permis = false; }
@@ -45,20 +66,44 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
       throw new ErreurAssistant(MESSAGE_PAS_BRANCHEE, err instanceof ConfigurationAbsente ? 'pas_branchee' : 'secret');
     }
     try {
-      return await acces.dansTransaction(config, { voie: 'assistant', utilisateur: e }, true, (cx, cat) => travail(lecteur(cx, cat)));
+      return await acces.dansTransaction(config, { voie: 'assistant', utilisateur: e }, true, (cx, cat) => travail(cx, cat, config, LECTURES_ASSISTANT_V2), null, options);
     } catch (err) {
-      if (err instanceof ErreurAssistant) throw err;
+      if (err instanceof ErreurAssistant || err instanceof ErreurAchats) throw err;
       journal({ action, statut: 'erreur', code: err instanceof ErreurConnexionBase ? 'base_injoignable' : (typeof err?.code === 'string' ? err.code.slice(0, 20) : 'erreur') });
       throw new ErreurAssistant(MESSAGE_SOUCI, 'base');
     }
   }
 
+  const achats = creerLecturesAchats({ transactionLecture: transaction, estCompteAutorise, lireIdentite, maintenant, journal });
+  const recherche = creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal, transactionLecture: transaction });
+
+  /** Seules NOS phrases sortent : un refus des lectures garde la sienne, le reste devient un message général. */
+  const traduire = (fonction) => async (...args) => {
+    try { return await fonction(...args); } catch (err) {
+      if (err instanceof ErreurAssistant) throw err;
+      if (err instanceof ErreurAchats || err instanceof ErreurPorte || err?.name === 'ErreurParametre') throw new ErreurAssistant(err.message, typeof err.code === 'string' ? err.code.slice(0, 40) : 'refus');
+      throw err;
+    }
+  };
+
   return Object.freeze({
     /** La période de comparaison des prix de l'espace, en mois. */
-    periodeComparaison: (email) => transaction(email, 'periode_comparaison', async (lire) => {
+    periodeComparaison: traduire((email) => transaction(email, 'periode_comparaison', async (cx, cat, config, vues) => {
+      const lire = lecteur(cx, cat);
       if (!lire.aColonne('v_reglages_achats', 'periode_mois')) return PERIODE_SANS_REGLAGE;
       const mois = Number((await lire('v_reglages_achats', { colonnes: ['periode_mois'], tri: ['periode_mois'], limite: 1 }))[0]?.periode_mois);
       return Number.isInteger(mois) && mois > 0 ? mois : PERIODE_SANS_REGLAGE;
-    }),
+    })),
+    chercher: traduire((email, saisie) => recherche.executer({ voie: 'assistant', email }, { action: ACTION_RECHERCHE, saisie, tout: true })),
+    factures: traduire((demande, enPlus) => achats.listerFactures(demande, enPlus)),
+    facture: traduire((demande) => achats.lireFacture(demande)),
+    affectation: traduire((demande) => achats.lireAffectation(demande)),
+    supprimes: traduire((demande) => achats.listerSupprimes(demande)),
+    hausses: traduire((demande, enPlus) => achats.listerHausses(demande, enPlus)),
+    surcoutFournisseurs: traduire((demande) => achats.listerSurcoutFournisseurs(demande)),
+    coutHausses: traduire((demande) => achats.listerCoutHaussesFournisseurs(demande)),
+    negociations: traduire((demande) => achats.listerNegociations(demande)),
+    contacts: traduire((demande) => achats.listerContactsFournisseur(demande)),
+    articles: traduire((demande) => achats.listerArticlesAchat(demande)),
   });
 }
