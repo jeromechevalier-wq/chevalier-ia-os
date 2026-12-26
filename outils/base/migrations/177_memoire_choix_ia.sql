@@ -60,10 +60,16 @@ alter table public.noms_chantiers_lus add column if not exists mode_ia text not 
 alter table public.noms_chantiers_lus alter column chantier_id drop not null;
 alter table public.noms_chantiers_lus drop constraint if exists noms_chantiers_lus_agence_fk;
 alter table public.noms_chantiers_lus add constraint noms_chantiers_lus_agence_fk foreign key (espace_id, agence_id) references public.etablissements_fournisseur (espace_id, id);
+-- Reprise du 26/12/2026 (rester rejouable après 220, sans rien changer à ce que 177 installe : REGLES.md) : la règle « un choix » n'est reposée que tant que les colonnes de 220 n'existent pas.
+-- Ensuite c'est 220 qui la porte. Condition de STRUCTURE, jamais de données.
+do $choix$ begin
+if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'noms_chantiers_lus' and column_name = 'personne_ref') then
 alter table public.noms_chantiers_lus drop constraint if exists noms_chantiers_lus_un_choix;
 alter table public.noms_chantiers_lus add constraint noms_chantiers_lus_un_choix check (
   (case_code = 'chantier' and chantier_id is not null and agence_id is null and cle not like 'agence:%')
   or (case_code = 'agence' and agence_id is not null and chantier_id is null and cle like 'agence:_%'));
+end if;
+end $choix$;
 select public.poser_contrainte_liste('noms_chantiers_lus', 'noms_chantiers_lus_mode_liste', 'mode_ia = any (array[''auto'', ''manuel'', ''sans_ia''])');
 create index if not exists noms_chantiers_lus_agence_idx on public.noms_chantiers_lus (espace_id, agence_id) where agence_id is not null;
 comment on table public.noms_chantiers_lus is 'La mémoire des cases où une proposition est faite d''après un texte lu : chez un fournisseur, un texte lu désigne un choix (un chantier ou une agence, selon case_code). Retenu tout seul quand une personne choisit ; jamais modifié tout seul ; supprimé (archivé) depuis Réglages › Achats.';

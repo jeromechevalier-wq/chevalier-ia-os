@@ -12,12 +12,12 @@
 -- QUI LIT : le rôle « porte » seul. La réserve (module allumé, titulaire) se contrôle AU SERVEUR : ces vues ne sont lues que par les actions gardées des Achats.
 -- Aucune heure dans l'espace (ni reçue, ni saisie) : les vues ne rendent rien.
 --
--- EN-TÊTE DE MISE EN SERVICE : rejouer 220 après tout rejeu de 136, 158, 177, 178 ou 180 (cadenas et vues redéfinis). Une fois des liens « personne » retenus, 177 ne se rejoue plus seule
--- (sa contrainte « un choix » les refuse : la transaction échoue sans rien changer). Retour arrière : scripts/220-revenir.sql.
+-- EN-TÊTE DE MISE EN SERVICE : rejouer 220 après tout rejeu de 136, 158, 177, 178 ou 180 (cadenas et vues redéfinis). Retour arrière : scripts/220-revenir.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
 do $$ begin
+  perform set_config('lock_timeout', '5s', true);
   if to_regclass('public.noms_chantiers_lus') is null or to_regclass('public.v_noms_chantiers_lus_fournisseurs') is null or to_regprocedure('public.nom_chantier_lu_facture(uuid)') is null
      or to_regclass('public.choix_ia_verdicts') is null or to_regprocedure('public.regler_mode_choix_ia(uuid, text, text)') is null or to_regclass('public.v_bl_ecritures_main') is null
      or to_regprocedure('public.nom_chantier_est_personne(text)') is null or to_regprocedure('public.rentabilite_mode_au(date)') is null or to_regclass('public.heures_tiers') is null
@@ -129,8 +129,14 @@ end $$;
 -- Heures reçues : la règle de v_heures (212) : dernière version du jour copiée avant un éventuel retour en autonome, jour en mode relié ; les chantiers non reliés sont rendus sans identifiant.
 -- Heures saisies : les cases en vigueur d'un jour en mode autonome.
 create or replace function public.personne_chantiers_du_jour(p_source text, p_ref text, p_jour date) returns table(chantier_id uuid, heures numeric)
-language sql
+language plpgsql
 set search_path = public, pg_temp as $$
+#variable_conflict use_column
+begin
+  if coalesce(public.par_ou_courant(), '') like 'n8n%' then
+    raise exception 'Cette lecture n''est pas ouverte à cette voie' using errcode = 'P0001', detail = 'voie_refusee';
+  end if;
+  return query
   select l.chantier_id, sum(e.heures)
     from public.heures_tiers e
     join (select j.jour, max(j.version) as version from public.heures_tiers_jours j
@@ -144,8 +150,8 @@ set search_path = public, pg_temp as $$
   select s.chantier_id, sum(s.heures)
     from public.v_heures_saisies s
    where p_source = 'fiche' and s.jour = p_jour and s.personne_id::text = p_ref and s.compte
-   group by s.chantier_id
-$$;
+   group by s.chantier_id;
+end $$;
 
 create or replace function public.date_de_bon(p_texte text) returns date
 language plpgsql stable
@@ -342,6 +348,9 @@ begin
   end if;
   v_cle := public.norme_nom_chantier(v_texte);
   if v_cle is null or (v_cle !~ '(^| )pris(e|es)? (par|pa|apr)( |$)' and (strpos(v_cle, ' ') > 0 or public.nom_chantier_est_depot(v_cle))) then
+    raise exception 'Ce texte ne désigne pas une personne' using errcode = 'P0001', detail = 'pas_une_personne';
+  end if;
+  if v_cle !~ '(^| )pris(e|es)? (par|pa|apr)( |$)' and not exists (select 1 from public.v_personnes_heures v where public.personne_correspond(v.nom, v_cle)) then
     raise exception 'Ce texte ne désigne pas une personne' using errcode = 'P0001', detail = 'pas_une_personne';
   end if;
   v_four := public.fournisseur_facture_ia(p_facture_id);

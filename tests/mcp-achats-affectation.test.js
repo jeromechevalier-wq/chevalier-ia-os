@@ -158,7 +158,7 @@ describe('AF6 lire_affectation_facture_achat', () => {
     const f = 1;
     const vues = ['v_personnes_lues_bons', 'v_personnes_lues_factures'];
     const colonnes = ['facture_id', 'bon_numero', 'texte_lu', 'raison', 'lien_id', 'personne_source', 'personne_ref', 'personne_nom', 'candidats', 'chantier_propose_id', 'chantiers_du_jour'];
-    const jouer = async (personnesFermees) => {
+    const jouer = async (personnesFermees, casse = false) => {
       const d = factureAvecBons();
       // La proposition par le seul nom disait Chantier A ; celle des heures dit Chantier B : c'est elle qui sort, comme à l'écran.
       d.v_chantiers_lus_bons = [{ espace_id: 'espace-essai', facture_id: fid(f), bon_numero: 'BL-1', chantier_lu: 'RIVAGE', chantier_propose_id: CH_A, source: 'nom', raison: null }];
@@ -170,6 +170,7 @@ describe('AF6 lire_affectation_facture_achat', () => {
       b.ouvrir = async (c) => {
         const cx = await vraie(c);
         return { ...cx, interroger: async (sql, valeurs) => {
+          if (casse && sql.includes('from public."v_personnes_')) throw new Error('vue en panne');
           const r = await cx.interroger(sql, valeurs);
           if (sql !== SQL_CATALOGUE_RELATIONS) return r;
           return { rows: [...r.rows, ...[...vues.flatMap((v) => colonnes.map((c2) => ({ relation: v, colonne: c2, type: c2 === 'facture_id' ? 'uuid' : 'text' }))),
@@ -179,6 +180,10 @@ describe('AF6 lire_affectation_facture_achat', () => {
       return lire_affectation_facture_achat.executer(ctx(service({ base: b, personnesFermees }).s, { factureId: fid(f) }));
     };
     const r = await jouer(async () => false);
+    const panne = await jouer(async () => false, true);
+    assert.ok(!('personneLue' in panne.bons[0]) && !JSON.stringify(panne).includes('Paul Rivage'));
+    assert.deepEqual(panne.bons[0].chantierPropose, { id: CH_A, nom: 'Chantier A' }, 'panne des vues de personnes : la facture se lit comme avant');
+    assert.match(lire_affectation_facture_achat.description, /personneLue/);
     assert.deepEqual([r.bons[0].chantierPropose, r.bons[0].personneLue.raison, r.bons[0].personneLue.personne, r.bons[0].personneLue.confirmee], [{ id: CH_B, nom: 'Chantier B' }, 'personne_un_chantier', 'Paul Rivage', true]);
     assert.deepEqual(Object.keys(r.bons[0].personneLue), ['raison', 'explication', 'personne', 'confirmee', 'chantiersDuJour']);
     assert.ok(!JSON.stringify(r).match(/heures"|7\.5/));

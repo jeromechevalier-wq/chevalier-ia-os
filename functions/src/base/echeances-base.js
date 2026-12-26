@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { creerAccesBase, jetonLien, DUREE_LIEN_MAX_S } from './porte-base.js';
 import { encoderChemin } from './porte-requetes.js';
-import { modulesActifsMaison, reservesDeLaMaison } from '../mcp/outils-maison.js';
+import { modulesActifsMaison, reservesDeLaMaison, malFormesDeLaMaison } from '../mcp/outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 import { achatsReserves } from '../../partage/maison-modules.js';
 import { refus, traduireErreurEcheances } from './echeances-erreurs.js';
@@ -137,6 +137,7 @@ export function creerGardePersonnes({ lireReglageModules, modulesActifs = module
     const r = await lireReglageModules();
     if (r?.etat === 'indisponible') throw new Error('modules_illisibles');
     if (r?.etat !== 'present' || !modulesActifs(r.brut).includes(MODULE_HEURES)) return true;
+    if (malFormesDeLaMaison(r) > 0) return true; // liste des modules réservés illisible en partie : fermé
     return modulesReserves(r).includes(MODULE_HEURES) && !(await emailDans(comptesTitulaires, qui, 'normalisee'));
   };
 }
@@ -320,5 +321,6 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
 
   const fournisseursFermes = creerGardeFournisseurs({ lireReglageModules, modulesReserves, comptesTitulaires });
 
-  return { executer, gardeRpc, fournisseursFermes, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
+  const personnesFermees = creerGardePersonnes({ lireReglageModules, modulesActifs, modulesReserves, comptesTitulaires });
+  return { executer, gardeRpc, fournisseursFermes, personnesFermees, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
 }

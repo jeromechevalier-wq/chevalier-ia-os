@@ -1727,7 +1727,13 @@ export function creerAssistantAchats({
       const luFacture = aVue(lire, VUE_CHANTIERS_LUS_FACTURES, 'facture_id')
         ? (await lire(VUE_CHANTIERS_LUS_FACTURES, { colonnes: ['chantier_lu', 'chantier_propose_id'], filtres: filtre, tri: ['facture_id'], limite: 1 })).lignes[0] ?? null
         : null;
-      const personnes = personnesOuvertes ? await lirePersonnesFacture(cx, cat, f.id) : {};
+      // Une panne des vues de personnes ne casse pas la lecture de la facture : point de reprise, puis la réponse sans personne.
+      let personnes = {};
+      if (personnesOuvertes) {
+        await cx.interroger('savepoint personnes_lues');
+        try { personnes = await lirePersonnesFacture(cx, cat, f.id); } catch { await cx.interroger('rollback to savepoint personnes_lues'); }
+        await cx.interroger('release savepoint personnes_lues');
+      }
       const ids = new Set();
       const note = (v) => { if (UUID.test(String(v ?? ''))) ids.add(String(v).toLowerCase()); };
       for (const r of [...(personnes.bons ?? []), ...(personnes.facture ? [personnes.facture] : [])]) { note(r.chantier_propose_id); for (const c of r.chantiers_du_jour) note(c); }

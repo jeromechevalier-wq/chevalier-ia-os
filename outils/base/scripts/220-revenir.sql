@@ -1,16 +1,23 @@
 -- 220 : RETOUR ARRIÈRE (pas une migration ; joué par le test 220). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1), avec une sauvegarde avant. Rejouable.
--- Les liens « personne » sont ARCHIVÉS (jamais supprimés) ; les deux colonnes et la contrainte élargie restent (les lignes archivées les portent), et 177 ne se rejoue donc plus seule : le
+-- Les liens « personne » sont ARCHIVÉS (jamais supprimés) ; les deux colonnes et la contrainte élargie restent (les lignes archivées les portent) ; le
 -- cadenas de 177 est remis ici mot pour mot. v_choix_ia_retenus reste telle quelle (elle écarte les lignes « personne », ce qui ne change rien après le retour).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
 drop trigger if exists zzzz_personne_choix_pose on public.affectations_achats;
 drop trigger if exists zzzz_personne_choix_pose on public.factures_identite;
 
-do $$ begin
+do $$
+declare v_e text; v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  perform set_config('lock_timeout', '5s', true);
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'noms_chantiers_lus' and column_name = 'personne_ref') then
-    perform set_config('app.noms_chantiers_lus_porte', '1', true);
-    update public.noms_chantiers_lus set archive_le = now(), archive_par = 'migration' where case_code = 'personne' and archive_le is null;
-    perform set_config('app.noms_chantiers_lus_porte', '', true);
+    foreach v_e in array public.espaces_connus() loop
+      perform set_config('app.espace_id', v_e, true);
+      perform set_config('app.noms_chantiers_lus_porte', '1', true);
+      update public.noms_chantiers_lus set archive_le = now(), archive_par = 'migration' where espace_id = v_e and case_code = 'personne' and archive_le is null;
+      perform set_config('app.noms_chantiers_lus_porte', '', true);
+    end loop;
+    perform set_config('app.espace_id', v_avant, true);
   end if;
 end $$;
 
