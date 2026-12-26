@@ -1054,4 +1054,17 @@ export const PRECHARGEMENT = {
     'js/modules/veille/logique.js',
     'js/os/onglets.js',
   ] },
+  visites: { modules: [
+    'js/modules/visites/index.js',
+  ], ecrans: [
+    'js/modules/visites/adresse.js',
+    'js/modules/visites/commun.js',
+    'js/modules/visites/donnees.js',
+    'js/modules/visites/ecran-liste.js',
+    'js/modules/visites/ecran-visite.js',
+    'js/modules/visites/ecrans.js',
+    'js/modules/visites/filtres.js',
+    'js/modules/visites/logique.js',
+    'js/os/etat-adresse.js',
+  ] },
 };

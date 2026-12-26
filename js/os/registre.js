@@ -189,6 +189,27 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // Visites (spec du 25/12/2026, écrans du bureau) : visites, comptes rendus, dans la base de la maison (migration 214), par la fonction `visitesBase`.
+    // S'allume SEUL (aucune dépendance) ; `seulJerome` : jamais sur la plateforme des clients (pas de Cloud SQL) ; réservé au titulaire si le module Affaires l'est (maison-modules.js).
+    id: 'visites',
+    nom: 'Visites',
+    version: '0.1.0',
+    libelleMenu: 'Visites',
+    iconeMenu: 'camera',
+    prefixe: 'visites',
+    seulJerome: true,
+    surReglage: true,
+    reglages: { sections: [], resume: 'Les visites se lisent dans la base de l’espace.' },
+    entreeMenu: 'visites/liste',
+    ecrans: [
+      { route: 'visites/liste', libelle: 'Visites', icone: 'camera' },
+      { route: 'visites/visite', libelle: 'Compte rendu', icone: 'camera' }, // visites/visite/<identifiant> : hors menu
+    ],
+    collections: [], // données dans la base de l'espace
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
     // Courrier V1 : tables et dépôt (PR 2, 03/12/2026), puis l'ÉCRAN (PR 8, 03/12/2026) : l'entrée « Courrier » du menu (`entreeMenu`) avec le nombre de PIÈCES à valider en jaune (`compteurMenu`,
     // lu par `lireCompteurMenu` du module), la liste (courrier/liste) et l'écran de tri d'une pièce (courrier/tri/<id>, hors menu). Les données vivent dans la base de l'espace ;
     // même régime que les modules Achats : `seulJerome` (jamais sur la plateforme des clients) et `surReglage` (monté seulement si le champ `modules` de la maison le liste) : sans le module
@@ -733,6 +754,18 @@ export const GROUPES_MENU = geler([
       ] },
     ],
   },
+  {
+    // « Visites » est rangé dans le bloc Devis du menu (dessin 4 : Devis, Visites, Relances, Statistiques). `siActif` : le groupe n'existe QUE si les Visites sont allumées ;
+    // sans elles, les menus du Devis et du Devis 0.2.0 sont exactement ceux d'avant.
+    id: 'devis',
+    nom: 'Devis',
+    libelleMenu: 'Devis',
+    iconeMenu: 'file-text',
+    menuSeul: true,
+    siActif: 'visites',
+    modules: ['devis', 'devisbase', 'visites'],
+    ordreMenu: ['devis/liste', 'crm/personnes', 'devisbase/catalogue', 'visites/liste', 'devis/relances', 'devis/statistiques'],
+  },
 ]);
 
 /**
@@ -908,10 +941,11 @@ export function devisSansAffaires(actifs) {
  */
 export function blocsDuMenu(actifs, { visibles = [], supplements = [], sansMenuSeul = false } = {}) {
   const blocs = [];
+  const groupes = GROUPES_MENU.filter((g) => !g.siActif || actifs.includes(g.siActif));
   for (const m of MODULES_DECLARES) {
     if (!actifs.includes(m.id)) continue;
     if (!m.ecrans.length && !m.entreeMenu) continue; // module sans écran : ni bloc ni entrée dans le menu
-    const groupe = sansMenuSeul ? groupeDuModule(m.id) : (GROUPES_MENU.find((g) => g.modules.includes(m.id)) ?? null);
+    const groupe = sansMenuSeul ? groupeDuModule(m.id) : (groupes.find((g) => g.modules.includes(m.id)) ?? null);
     const id = groupe ? groupe.id : m.id;
     let bloc = blocs.find((b) => b.id === id);
     if (!bloc) {
@@ -947,7 +981,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [], sansMenuS
     }
   }
   for (const bloc of blocs) {
-    const groupe = GROUPES_MENU.find((g) => g.id === bloc.id);
+    const groupe = groupes.find((g) => g.id === bloc.id);
     if (groupe?.ordreMenu) bloc.entrees.sort((a, b) => rangOu(groupe.ordreMenu, a.chemin) - rangOu(groupe.ordreMenu, b.chemin));
     // Blocs séparés par une ligne : ceux de sectionsMenu, puis les entrées non listées ; les écrans « horsMenu » n'y sont pas et un bloc vide n'existe pas.
     const visibles = bloc.entrees.filter((e) => !e.horsMenu);

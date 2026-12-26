@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { correspondSaisie, exact } from '../js/modules/crm/recherche-texte.js';
 import * as Echeances from '../js/modules/echeances/logique.js';
+import { filtrer as filtrerVisites, FILTRES_VIDES as FILTRES_VISITES } from '../js/modules/visites/logique.js';
 import { filtrerSalaries } from '../js/modules/echeances/salaries-logique.js';
 import * as CRM from '../js/modules/crm/logique.js';
 import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
@@ -102,6 +103,7 @@ const LISTES = [
   ['Échéances', (n, s) => Echeances.filtrer([{ document: { nom: 'Attestation' }, famille: { nom: 'Famille' }, concerne: { sorte: 'sous_traitant', nom: n }, date_fin: null, nb_fichiers: 0 }], Echeances.FILTRES_VIDES, s).length === 1],
   ['Salariés', (n, s) => filtrerSalaries([{ nom: n, poste: '', manquants: [], renouveler: [] }], {}, s).length === 1],
   ['Véhicules et matériel', (n, s) => Echeances.filtrerObjets([{ nom: n, plaque: null, type: 'engin', a_traiter: [] }], Echeances.FILTRES_MATERIEL_VIDES, s).length === 1],
+  ['Visites', (n, s) => filtrerVisites([{ client_nom: n, adresse: null, numero: 1, auteur: '', nb_photos: 0, etat: 'a_relire' }], FILTRES_VISITES, s).length === 1],
   ['Projets', (n, s) => filtrerProjets([{ id: 'p', titre: n }], { recherche: s }).length === 1],
   ['Historiques', (n, s) => filtrerEntrees([{ n }], { recherche: s }, { texteRecherche: (e) => e.n }).length === 1],
   ['Chantiers (ancienne liste)', (n, s) => Chantiers.chantiersAffiches([chantier(n)], false, s).length === 1],
@@ -299,6 +301,7 @@ const CHAMPS = {
   'js/modules/tresorerie/ecran-societes.js': 'Trésorerie, sociétés',
   'js/modules/tresorerie/ecran-tableau.js': 'Trésorerie',
   'js/modules/veille/ecran.js': 'Veille',
+  'js/modules/visites/ecran-liste.js': 'Visites',
   'js/os/feuille-excel.js': '=correspondSaisie dans le fichier',
   'js/os/historique-gabarit.js': 'Historiques',
   'js/os/journal.js': 'Journal',

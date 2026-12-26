@@ -1,0 +1,73 @@
+// Faux serveur `visitesBase` (fonction appelable) : données inventées, en mémoire. Aucune vraie base : ce que la base garantit est prouvé par outils/base/tests/214_visites.sql.
+import { deflateSync, crc32 } from 'node:zlib';
+import { JEROME } from './outils.js';
+
+const ENTETES = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+export const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** Une petite image unie (PNG fabriqué ici). */
+export function png(r, v, b, l = 40, h = 30) {
+  const bloc = (type, data) => {
+    const corps = Buffer.concat([Buffer.from(type), data]);
+    const n = Buffer.alloc(4); n.writeUInt32BE(data.length);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc32(corps) >>> 0);
+    return Buffer.concat([n, corps, c]);
+  };
+  const tete = Buffer.alloc(13); tete.writeUInt32BE(l, 0); tete.writeUInt32BE(h, 4); tete[8] = 8; tete[9] = 2;
+  const ligne = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: l }, () => [r, v, b]).flat())]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), bloc('IHDR', tete), bloc('IDAT', deflateSync(Buffer.concat(Array(h).fill(ligne)))), bloc('IEND', Buffer.alloc(0))]).toString('base64');
+}
+
+const moisEnCours = (j) => `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()).slice(0, 7)}-${String(j).padStart(2, '0')}`;
+
+export const visite = (n, x = {}) => ({
+  visite_id: uid(n), jour: moisEnCours(1), numero: 1, faite_par: JEROME, etat: 'a_relire', demande_id: uid(500 + n), demande_etat: 'en_cours',
+  client_genre: 'organisation', client_id: uid(700 + n), client_nom: `Client ${n}`, adresse: `${n} rue du Test, Ville`, nb_textes: 1, nb_photos: 3, nb_localisations: 0, ...x,
+});
+export const element = (n, genre, x = {}) => ({ element_id: uid(900 + n), genre, texte: null, latitude: null, longitude: null, le: '2026-12-25T09:00:00.000Z', auteur: JEROME, ...x });
+export const ELEMENTS = () => [
+  element(1, 'photo'), element(2, 'photo'), element(3, 'photo'), element(4, 'texte', { texte: 'Le mur nord de la cuisine est humide sur deux mètres. Prévoir un traitement avant la pose du carrelage.' }),
+  element(5, 'photo'), element(6, 'localisation', { latitude: 1, longitude: 2 }), element(7, 'photo'), element(8, 'texte', { texte: 'La fenêtre est à remplacer : mesurer avant de commander.' }),
+];
+
+const COULEURS = [[143, 138, 128], [164, 155, 143], [185, 180, 166]];
+
+/**
+ * `etat` : { visites, elements, panne: { <action>: true | { code, message, status } }, photoEnPanne: Set, retard: { <action>: ms } } (modifiable en cours de test).
+ * Rend { appels, etat }.
+ */
+export async function poserFauxVisites(page, options = {}) {
+  const etat = { visites: [], elements: ELEMENTS(), panne: {}, photoEnPanne: new Set(), ...options };
+  const appels = [];
+  await page.route('**/visitesBase', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
+    const c = route.request().postDataJSON()?.data ?? {};
+    appels.push(c);
+    const ok = (d) => route.fulfill({ status: 200, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, ...d } }) });
+    const refus = (status, http, message, code) => route.fulfill({ status: http, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ error: { status, message, ...(code ? { details: { code } } : {}) } }) });
+    const panne = etat.panne[c.action];
+    if (panne) return panne === true ? refus('INTERNAL', 500, 'panne') : refus(panne.status ?? 'FAILED_PRECONDITION', 400, panne.message, panne.code);
+    const trouve = () => etat.visites.find((v) => v.visite_id === c.visite_id);
+    switch (c.action) {
+      case 'lister_visites': {
+        const toutes = etat.visites.filter((v) => (!c.jour_debut || v.jour >= c.jour_debut) && (!c.jour_fin || v.jour <= c.jour_fin));
+        const debut = c.decalage ?? 0;
+        return ok({ visites: toutes.slice(debut, debut + (c.limite ?? 50)), total: toutes.length });
+      }
+      case 'lire_visite': return trouve() ? ok({ visite: { ...trouve() }, elements: etat.elements.map((e) => ({ ...e })) }) : refus('NOT_FOUND', 404, 'Visite introuvable.', 'visite_introuvable');
+      case 'lire_photo': {
+        if (etat.photoEnPanne.has(c.element_id)) return refus('UNAVAILABLE', 503, 'panne');
+        const n = Number(c.element_id.slice(-3));
+        return ok({ type_mime: 'image/png', photo: png(...COULEURS[n % 3]) });
+      }
+      case 'corriger_texte': { const e = etat.elements.find((x) => x.element_id === c.element_id); e.texte = c.texte; return ok({ element_id: c.element_id }); }
+      case 'marquer_relue': trouve().etat = 'relue'; return ok({ visite_id: c.visite_id });
+      case 'modifier_demande': {
+        for (const v of etat.visites.filter((x) => x.demande_id === c.demande_id)) { if (c.adresse !== undefined) v.adresse = c.adresse || null; if (c.etat) v.demande_etat = c.etat; }
+        return ok({ demande_id: c.demande_id });
+      }
+      default: return refus('INVALID_ARGUMENT', 400, 'Demande invalide.', 'demande_invalide');
+    }
+  });
+  return { appels, etat };
+}
