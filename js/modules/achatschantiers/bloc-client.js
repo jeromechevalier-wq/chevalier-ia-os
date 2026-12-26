@@ -1,5 +1,5 @@
 // Le bloc « Client » de la fiche chantier : les lignes (avec leurs stylos) et les deux boutons du pied. La logique pure est dans achatscommun/chantier-client-logique.js.
-// Une saisie n'écrit que ce qu'elle a changé ; le chantier passe par ses actions métier, la fiche par les fiches clients (achatscommun/chantier-client.js).
+// Une saisie n'écrit que ce qu'elle a changé ; le chantier passe par ses actions métier, la fiche par les personnes et organisations (achatscommun/chantier-client.js).
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { ligneDeFiche } from '../../os/case-fiche/logique.js';
 import { creerDonnees } from '../achatscommun/chantiers-donnees.js';
@@ -105,7 +105,7 @@ export function creerBlocClient({ chantier, lecture, modifiable, client, actions
       const lue = fiches.get(cle);
       const colonne = COLONNE[cle];
       const texte = String(saisi ?? '').trim();
-      if (texte === lue.valeur) { await relire(); focus(cle); return true; } // rien n'a changé : aucun appel aux fiches clients
+      if (texte === lue.valeur) { await relire(); focus(cle); return true; } // rien n'a changé : aucun appel aux personnes et organisations
       try {
         await appelerRepertoire({ action: 'modifier_fiche', genre: lue.genre, id: lue.id, champs: { [colonne]: texte || null }, modifie_le: lue.modifie_le });
       } catch (e) {

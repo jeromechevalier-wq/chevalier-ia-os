@@ -1,7 +1,7 @@
-// Le client d'un chantier = une fiche client (spec « bloc Client ») : la LOGIQUE PURE. Aucun réseau, aucun écran : ce que montre le bloc « Client » selon le cas, ce qu'il faut envoyer
+// Le client d'un chantier = une fiche des personnes et organisations (spec « bloc Client ») : la LOGIQUE PURE. Aucun réseau, aucun écran : ce que montre le bloc « Client » selon le cas, ce qu'il faut envoyer
 // quand on enregistre la case (rien, quand rien n'a changé), et la forme des liens. Les règles métier restent dans la base (migration 213).
 
-/** Les seules actions que les écrans d'un chantier envoient aux fiches clients. */
+/** Les seules actions que les écrans d'un chantier envoient aux personnes et organisations. */
 export const ACTIONS_CLIENT = Object.freeze(['choix_avec_qui', 'lire_fiche', 'creer_personne', 'creer_organisation', 'modifier_fiche']);
 /** Le genre d'une fiche se déduit de son type (copie du serveur, base/crmsql-base.js : un test les compare). */
 export const GENRE_DU_TYPE = Object.freeze({ client_particulier: 'personne', salarie: 'personne', client_entreprise: 'organisation', fournisseur: 'organisation', organisme: 'organisation' });
@@ -119,7 +119,7 @@ export function champsDuClient(decision, choix, relie) {
   return { [`${choix.genre}_id`]: choix.id };
 }
 
-/** Classe l'échec d'un appel aux fiches clients (HttpsError : `details.code`, jamais la phrase). « inconnu » : la réponse s'est perdue. */
+/** Classe l'échec d'un appel aux personnes et organisations (HttpsError : `details.code`, jamais la phrase). « inconnu » : la réponse s'est perdue. */
 export function classerEchecFiche(erreur) {
   const code = erreur?.details?.code ?? '';
   if (code === 'doublon_nom' || code === 'siren_en_double') {

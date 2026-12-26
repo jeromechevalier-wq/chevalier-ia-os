@@ -39,7 +39,7 @@ export function blocChiffres({ chiffres, disponible }) {
  * `sansChiffres` : n'affiche pas le bloc des chiffres (ils sont sur la fiche de l'onglet du chantier) ; sans coque d'onglets, la fenêtre garde son bloc comme avant (repli : rien ne se perd).
  * `vendu` (L6, rentabilité montée) : null = pas de case « Vendu HT » ; sinon { mode: 'autonome' | 'relie' | null, initial, lu }. Case grisée avec sa raison quand le vendu ne se change pas ici ;
  * `enregistrer(champs, montant)` reçoit alors `montant` null (rien à envoyer), sinon le nombre tapé (0 = non renseigné).
- * `caseClient` (preparerCaseClient, chantier-client.js) : la case « Client » reliée aux fiches clients ; `enregistrer(champs, montant, liaison)` reçoit alors `liaison` = { champs, nom } (champs vide : rien sur le client).
+ * `caseClient` (preparerCaseClient, chantier-client.js) : la case « Client » reliée aux personnes et organisations ; `enregistrer(champs, montant, liaison)` reçoit alors `liaison` = { champs, nom } (champs vide : rien sur le client).
  * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, chantiers?: object[], vendu?: object | null, enregistrer: (champs: object, montant: number | null) => Promise<void>, sansChiffres?: boolean }} p
  */
 export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], vendu = null, enregistrer, sansChiffres = false, caseClient = null }) {

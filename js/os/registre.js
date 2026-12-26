@@ -504,7 +504,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfactures',
     nom: 'Factures',
-    version: '1.2.0', // 1.2.0 (26/12/2026) : le client devient une fiche client ; 1.1.0 (26/12/2026) : « + Facture » et la lecture passent seulement par notre code (plus de n8n)
+    version: '1.2.0', // 1.2.0 (26/12/2026) : le client devient une fiche des personnes et organisations ; 1.1.0 (26/12/2026) : « + Facture » et la lecture passent seulement par notre code (plus de n8n)
     libelleMenu: 'Factures',
     iconeMenu: 'file-text',
     prefixe: 'achatsfactures',
