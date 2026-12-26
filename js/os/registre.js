@@ -448,7 +448,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatschantiers',
     nom: 'Chantier',
-    version: '1.1.0',
+    version: '1.2.0',
     libelleMenu: 'Chantiers',
     iconeMenu: 'folder-kanban',
     prefixe: 'achatschantiers',
@@ -483,7 +483,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfactures',
     nom: 'Factures',
-    version: '1.0.1',
+    version: '1.1.0',
     libelleMenu: 'Factures',
     iconeMenu: 'file-text',
     prefixe: 'achatsfactures',
@@ -524,7 +524,7 @@ export const MODULES_DECLARES = geler([
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
     nom: 'Chantier : rentabilité',
-    version: '0.6.0',
+    version: '0.7.0',
     libelleMenu: 'Chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',

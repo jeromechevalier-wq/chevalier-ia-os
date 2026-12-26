@@ -340,7 +340,7 @@ test('CLC-9 chaque cas : sans client, fiche archivée, contact parti, vue en pan
   await aller('c1');
   await expect(ligne(page, 'contact')).toContainText('–');
   await expect(page.locator('[data-action="retirer-contact"]')).toBeVisible();
-  await capture(page, 'CLC-9-contact-parti');
+  await bloc(page).screenshot({ path: `${DOSSIER}CLC-9-contact-parti.png` });
   await page.locator('[data-action="retirer-contact"]').click();
   await expect(page.locator('[data-action="retirer-contact"]')).toHaveCount(0);
   expect(m.actions.at(-1).corps.champs).toEqual({ contact_personne_id: null });
@@ -558,7 +558,7 @@ test('CLC-17 « Enregistrer » sans rien toucher n’envoie rien ; vider une cas
   await aller('c2');
   await page.locator('[data-action="relier-fiche"]').click();
   await saisie(page).fill('autre chose');
-  await saisie(page).fill('Nom écrit à la main');
+  await taper(page, 'Nom écrit à la main');
   await enregistrer(page).click();
   await expect(saisie(page)).toHaveCount(0);
   expect(m.actions).toEqual([]);
