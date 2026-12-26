@@ -241,9 +241,19 @@ do $$ declare v uuid; v_role text := current_user; begin
 end $$;
 
 -- R2-17 : les deux (un chantier s'appelle « RIVAGE » comme la personne).
+-- 221 : QUATRE est relié, son nom vient du logiciel de chantier : c'est là-bas qu'il devient « Rivage » (la copie), pas ici.
+do $$ declare v_lot uuid; begin
+  set role robot_tiers;
+  perform pg_temp.devant('espace-220', 'robot:tiers', 'robot:tiers');
+  perform public.tiers_entrer_copie();
+  v_lot := public.tiers_commencer_echange('essai', 'copie_nuit', 'nuit', null);
+  perform public.tiers_ranger_objets(v_lot, 'chantiers', null, '[{"ref":"c4","nom":"Rivage","statut":"en_cours","vendu_ht":1000}]'::jsonb, false);
+  perform public.tiers_finir_echange(v_lot, 'reussi');
+  reset role;
+end $$;
+
 do $$ declare v uuid; begin
   perform pg_temp.devant('espace-220', 'alice@exemple.test');
-  perform public.modifier_chantier(pg_temp.id('QUATRE'), '{"nom": "Rivage"}'::jsonb, 'alice@exemple.test');
   v := pg_temp.fa('F-RIVAGE', jsonb_build_array(pg_temp.bon('RIVAGE', 20), pg_temp.bon('RIVAGE', 19)));
   perform pg_temp.egal((select concat_ws('|', raison, chantier_propose_id = pg_temp.id('QUATRE'), personne_ref) from public.v_personnes_lues_bons where facture_id = v and bon_numero = 'BL-1'), 'personne_un_chantier|t|p7', 'R2-17 les deux, les heures le disent');
   perform pg_temp.egal((select concat_ws('|', raison, chantier_propose_id is null, personne_ref, cardinality(chantiers_du_jour)) from public.v_personnes_lues_bons where facture_id = v and bon_numero = 'BL-2'), 'personne_plusieurs|t|p7|1', 'R2-17 les deux, heures ailleurs : rien de choisi');
