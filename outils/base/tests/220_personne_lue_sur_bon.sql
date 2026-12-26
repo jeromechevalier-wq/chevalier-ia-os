@@ -242,14 +242,14 @@ end $$;
 
 -- R2-17 : les deux (un chantier s'appelle « RIVAGE » comme la personne).
 -- 221 : QUATRE est relié, son nom vient du logiciel de chantier : c'est là-bas qu'il devient « Rivage » (la copie), pas ici.
-do $$ declare v_lot uuid; begin
+do $$ declare v_lot uuid; v_role text := current_user; begin
   set role robot_tiers;
   perform pg_temp.devant('espace-220', 'robot:tiers', 'robot:tiers');
   perform public.tiers_entrer_copie();
   v_lot := public.tiers_commencer_echange('essai', 'copie_nuit', 'nuit', null);
   perform public.tiers_ranger_objets(v_lot, 'chantiers', null, '[{"ref":"c4","nom":"Rivage","statut":"en_cours","vendu_ht":1000}]'::jsonb, false);
   perform public.tiers_finir_echange(v_lot, 'reussi');
-  reset role;
+  perform pg_temp.redevenir(v_role, 'alice@exemple.test');
 end $$;
 
 do $$ declare v uuid; begin
