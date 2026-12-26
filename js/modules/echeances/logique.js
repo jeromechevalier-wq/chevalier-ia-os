@@ -10,7 +10,7 @@ export const COLONNES = Object.freeze([
   { id: 'echeance', libelle: 'Échéance' }, { id: 'famille', libelle: 'Famille' }, { id: 'concerne', libelle: 'Concerne' },
   { id: 'date_fin', libelle: 'Date de fin' }, { id: 'afaire', libelle: 'À faire' }, { id: 'fichiers', libelle: 'Fichiers' },
 ]);
-export const FILTRES_VIDES = Object.freeze({ echeance: '', famille: [], concerne: '', dateDe: '', dateA: '', aFaire: [], fichiers: '', tests: '' });
+export const FILTRES_VIDES = Object.freeze({ echeance: '', famille: [], concerne: '', dateDe: '', dateA: '', aFaire: [], fichiers: '', tests: '', favoris: '' });
 export const A_FAIRE = Object.freeze({ expire: 'Expiré', bientot: 'Bientôt', rien: 'Rien à faire' });
 export const TRI_DEPART = Object.freeze({ critere: 'date_fin', sens: 'asc' });
 export const RAPPELS = Object.freeze([0, 7, 15, 30, 45, 60, 90, 120, 180]);
@@ -58,7 +58,7 @@ export function colonnesFiltrees(filtres) {
   const f = { ...FILTRES_VIDES, ...filtres };
   return [f.echeance && 'echeance', f.famille.length && 'famille', f.concerne && 'concerne', (f.dateDe || f.dateA) && 'date_fin', f.aFaire.length && 'afaire', f.fichiers && 'fichiers'].filter(Boolean);
 }
-export const nombreFiltres = (filtres) => colonnesFiltrees(filtres).length + (filtres?.tests ? 1 : 0);
+export const nombreFiltres = (filtres) => colonnesFiltrees(filtres).length + (filtres?.tests ? 1 : 0) + (filtres?.favoris ? 1 : 0);
 
 const texte = (a, b) => String(a).localeCompare(String(b), 'fr', { sensitivity: 'base' });
 const URGENCE = { expire: 0, bientot: 1 };
@@ -91,7 +91,7 @@ export function lignesExport(lignes) {
 export const COLONNES_MATERIEL = Object.freeze([
   { id: 'nom', libelle: 'Nom' }, { id: 'type', libelle: 'Type' }, { id: 'plaque', libelle: 'Plaque' }, { id: 'prochaine', libelle: 'Prochaine échéance' }, { id: 'afaire', libelle: 'À faire' },
 ]);
-export const FILTRES_MATERIEL_VIDES = Object.freeze({ nom: '', type: [], plaque: '', dateDe: '', dateA: '', aFaire: [] });
+export const FILTRES_MATERIEL_VIDES = Object.freeze({ nom: '', type: [], plaque: '', dateDe: '', dateA: '', aFaire: [], favoris: '' });
 export const TRI_MATERIEL = Object.freeze({ critere: 'prochaine', sens: 'asc' });
 const genreObjet = (o) => (o.a_traiter.some((x) => x.etat === 'expire') ? 'expire' : o.a_traiter.length ? 'bientot' : 'rien');
 export const texteAFaireObjet = (o) => (o.a_traiter.length ? o.a_traiter.map((x) => `${x.etat === 'expire' ? '⚠ ' : ''}${x.document}`).join(', ') : 'Rien');
