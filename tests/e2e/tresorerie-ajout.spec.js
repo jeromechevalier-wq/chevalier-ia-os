@@ -76,7 +76,7 @@ test('D2c.1 la liste : UNE seule liste (fournisseurs des Achats et fiches mêlé
   await expect(option(page, 'Personne Essai C').locator('[data-role="donnee-manquante"]')).toBeVisible();   // sans type : « – ⓘ », la ligne reste
   await expect(option(page, 'Personne Essai A')).toHaveAttribute('title', 'Rattachée à Organisation Essai A');
   await expect(f.getByText(/Personne de|Organisation$/)).toHaveCount(0);   // le genre n'apparaît nulle part
-  const noms = await f.locator('[data-role="option-avec-qui"] .tresorerie-avec-qui-nom').allTextContents();
+  const noms = await f.locator('[data-role="option-avec-qui"] .case-fiche-nom').allTextContents();
   expect(noms).toEqual([...noms].sort((a, b) => a.localeCompare(b, 'fr')));   // un seul classement alphabétique
   await caseQui(page).fill('Essai');
   const creer = f.locator('[data-role="creer"]');

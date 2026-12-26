@@ -782,6 +782,18 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     }
   });
 
+  test('CL-B modifier_chantier : la fiche du client est un geste de personne (n8n refusé AVANT la base) ; les refus de 213 ont une phrase claire', async () => {
+    for (const champs of [{ organisation_id: CHANTIER }, { personne_id: null }, { contact_personne_id: CHANTIER }]) {
+      const p = monter({ base: baseA1() });
+      const r = await appeler(p, 'POST', '/action/modifier_chantier', { entetes: N8N, corps: { id: CHANTIER, champs } });
+      assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire'], JSON.stringify(champs));
+      assert.equal(p.base.ouvertures.n, 0, 'la base n’est pas ouverte');
+    }
+    for (const code of ['chantier_client_relie', 'chantier_contact_sans_client', 'chantier_contact_invalide', 'fiche_introuvable', 'fiche_archivee']) {
+      const e = traduireErreurAchats(erreurPg(code), 'modifier_chantier');
+      assert.deepEqual([e.statut, e.code], [409, code]);
+    }
+  });
   test('A40-5 modifier_chantier : un `code` dans les champs est refusé AVANT la base (409, phrase claire), par l’écran comme par n8n ; un refus de la base (cle_metier_figee) dit la même phrase', async () => {
     assert.equal(MESSAGE_CODE_CHANTIER_FIGE, 'Le code d’un chantier ne change jamais : il est donné à sa création.');
     for (const [entetes, champs] of [[NAV, { code: 'CH-0099' }], [NAV, { nom: 'Maison Essai 2', code: 'CH-0001' }], [NAV, { code: null }], [N8N, { code: 'CH-0099' }]]) {

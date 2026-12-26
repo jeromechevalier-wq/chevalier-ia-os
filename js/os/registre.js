@@ -238,6 +238,24 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // Échéances (25/12/2026, E1-B) : les documents à renouveler. Ouvert à tous les utilisateurs de l'espace qui l'allume ; bloc à part au menu, avec sa page « Véhicules et matériel ».
+    id: 'echeances',
+    nom: 'Échéances',
+    version: '0.1.0',
+    libelleMenu: 'Échéances',
+    iconeMenu: 'calendar-check',
+    prefixe: 'echeances',
+    seulJerome: true,
+    surReglage: true,
+    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
+    entreeMenu: 'echeances/liste',
+    compteurMenu: { cle: 'echeances.a-traiter', couleur: 'jaune', texte: 'à traiter' },
+    ecrans: [{ route: 'echeances/liste', libelle: 'Échéances', icone: 'calendar-check' }, { route: 'echeances/materiel', libelle: 'Véhicules et matériel', icone: 'wrench', auMenu: true }],
+    collections: [], // données dans la base de l'espace
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
     // Prévisionnel (PR 6, 12/12/2026) : le tableau Excel du prévisionnel d'une entreprise (une ligne par poste, une colonne par mois), affiché avec SES couleurs ; PR 7 : corriger au crayon, valider, exporter (les documents
     // en PR 8). Module d'UN SEUL client (exception à la règle « d'abord chez Jérôme » du 18/10/2026, décision de Jérôme du 10/12/2026) : ÉTEINT par défaut (jamais monté sans le champ `modules` d'une maison qui le liste).
     // Lu par les actions `previsionnel_*` de la porte (jamais n8n, jamais l'assistant : aucun outil MCP, les chiffres contiennent des salaires). Même régime que la Trésorerie : `seulJerome` (jamais sur la plateforme
