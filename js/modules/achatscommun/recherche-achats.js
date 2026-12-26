@@ -30,7 +30,7 @@ export function cheminListeUneLigne(type, id) {
 }
 
 // Mêmes mots et mêmes formats que l'écran des Factures (achatsfactures/logique.js, qu'un fichier commun n'importe pas : verrou « A5 ») ; un test les compare.
-export const STATUTS_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' });
+export const STATUTS_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Rejetée' });
 export const dateCourte = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
 export const enEuros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 

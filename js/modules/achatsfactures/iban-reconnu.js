@@ -23,7 +23,7 @@ export const BULLE_IBAN_HABITUEL = 'Aucun IBAN habituel n’a pu être lu sur le
 export const MESSAGES_REFUS = Object.freeze({
   iban_non_reconnaissable: 'Cette facture n’a pas d’IBAN complet à reconnaître.',
   fournisseur_non_identifie: 'Le fournisseur de cette facture n’est pas identifié : corrige son numéro avant de reconnaître l’IBAN.',
-  facture_refusee: 'Une facture refusée ne sert pas à reconnaître un IBAN.',
+  facture_refusee: 'Une facture rejetée ne sert pas à reconnaître un IBAN.',
   facture_de_test: 'Une facture de test ne sert pas à reconnaître un IBAN.',
   facture_avoir: 'Un avoir ne sert pas à reconnaître un IBAN.',
 });

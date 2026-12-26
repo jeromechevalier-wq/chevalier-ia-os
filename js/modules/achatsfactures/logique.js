@@ -386,9 +386,9 @@ export const dateJourFichier = (quand = new Date()) => {
 export const STATUTS = Object.freeze([
   { id: 'a_valider', titre: 'À valider', couleur: 'var(--attention)' },
   { id: 'acceptee', titre: 'Comptées', couleur: 'var(--succes)' },
-  { id: 'refusee', titre: 'Refusées', couleur: 'var(--retard)' },
+  { id: 'refusee', titre: 'Rejetées', couleur: 'var(--retard)' },
 ]);
-export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' });
+export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Rejetée' });
 
 /**
  * « Plus de validation » (PR B3, 23/12/2026), interrupteur ALLUMÉ seulement : pose sur chaque facture `comptage` ({ le } : depuis quand elle compte ; `illisible` si la vue ne se lit pas)
