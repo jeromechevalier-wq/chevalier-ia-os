@@ -576,6 +576,9 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `scripts/211-revenir.sql` | **Retour arrière de 211** (pas une migration) : retire les vues, les fonctions et les droits, remet `modifier_fournisseur` de 110. Tables, lignes, colonne et règles de sécurité restent. |
 | `tests/211_echeances.sql` | E1A-B1 à E1A-B18 : listes de départ, gestes, états, verrous, voies, deux espaces, retour arrière. `tester-echeances.mjs` joue en plus les vraies portes du serveur (lancé à part). |
 | `tests/213_chantier_client_fiche.sql` | Lien chantier → fiche : règles et refus, renommage, contact, deux espaces, droits, retour arrière. |
+| `migrations/226_surcout_plus_rapide.sql` | **PAS ENCORE INSTALLÉE** (lecture plus rapide, **mêmes résultats** ; après **047** et **100**, garde en tête). `v_hausses_cartes` et `v_hausses_surcout_lignes` réécrites (« full join » + « offset 0 » : ne pas simplifier) ; `bons_de_extraction` et `bons_de_facture` en plpgsql, arrêt immédiat quand l'analyse n'a aucun bon. |
+| `scripts/226-revenir.sql` | **Retour arrière** de 226 : remet les textes de 046, 047 et 100. Aucune ligne écrite ni effacée ; rejouable. |
+| `tests/226_surcout_plus_rapide.sql`, `tests/226_bons_plus_rapide.sql` | Preuve : mêmes lignes avant et après 226 (surcoût sur un an, bons d'une facture). |
 
 ## Les 25 règles de la base, et comment la base les tient
 

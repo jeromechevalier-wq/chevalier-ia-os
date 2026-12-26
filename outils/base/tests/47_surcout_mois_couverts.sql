@@ -19,6 +19,8 @@
 --        droits, les autres vues et fonctions intactes ; espace-b sur 12 et 24 mois : cartes identiques à 046 ; espace-a sur 24 mois : 250 € de nouveau) ;
 --        044-revenir passe ; 046-revenir refuse sans 044 ; puis 044 et 046 rejouées : tout revient (même texte qu'au départ).
 \ir aides.inc
+-- 226 (surcoût plus rapide, 26/12/2026) a refait v_hausses_cartes et v_hausses_surcout_lignes : 226-revenir d'abord (ce test prouve les textes d'avant ; 226 est prouvée par le test 226).
+\ir ../scripts/226-revenir.sql
 -- 051 (prix de référence, 02/12/2026) a refait v_hausses_etat et v_negociations : on repart de la base d'AVANT 051 (ce test prouve les migrations
 -- d'avant ; le comportement avec 051 est prouvé par le test 52). 043-revenir, 044-revenir et 048-revenir refusent tant que 051 est là.
 -- 052 (« À négocier », 03/12/2026) refait ces vues et fonctions à son tour : 052-revenir d'abord, pour repartir de la base de 051 (le comportement avec 052 est prouvé par le test 53).
