@@ -13,6 +13,7 @@ import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { peindreCreationTiers } from '../achatscommun/creation-tiers.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
+import { direResultatChantier } from '../achatscommun/chantier-gestes.js';
 import { titreDesVues } from '../achatscommun/chantiers-vues.js';
 import { lesDeuxMontes, noterModeRelie } from '../achatscommun/module-voisin.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
@@ -253,7 +254,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
   async function creer() {
     const r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantiers: lignes.map((c) => ({ id: c.chantier_id, code: c.code, nom: c.chantier, client: c.client })) });
     if (!r.ecrit || !vivant) return;
-    toast(r.message, { duree: DUREE_MESSAGE });
+    direResultatChantier(r);
     if (r.id !== null && r.id !== undefined) ouvrirChantier(r.id, null);
     else await charger();
   }

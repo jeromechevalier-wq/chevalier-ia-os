@@ -7,6 +7,7 @@
 import { h, dialogue, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { fournirClients } from './clients-chantiers.js';
 import { bulleCadenas } from './cadenas.js';
+import { champClientFige } from './chantier-client.js';
 import { PHRASE_CODE_CHANTIER, LIBELLE_CODE_CREATION } from './cles-metier.js';
 import { lireMontant, montantPourChamp, PHRASE_RELIE_VENDU, PHRASE_MODE_ILLISIBLE, PHRASE_MONTANT_INVALIDE } from './vendu-chantier.js';
 import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, libelleStatutChantier, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
@@ -38,9 +39,10 @@ export function blocChiffres({ chiffres, disponible }) {
  * `sansChiffres` : n'affiche pas le bloc des chiffres (ils sont sur la fiche de l'onglet du chantier) ; sans coque d'onglets, la fenêtre garde son bloc comme avant (repli : rien ne se perd).
  * `vendu` (L6, rentabilité montée) : null = pas de case « Vendu HT » ; sinon { mode: 'autonome' | 'relie' | null, initial, lu }. Case grisée avec sa raison quand le vendu ne se change pas ici ;
  * `enregistrer(champs, montant)` reçoit alors `montant` null (rien à envoyer), sinon le nombre tapé (0 = non renseigné).
+ * `caseClient` (preparerCaseClient, chantier-client.js) : la case « Client » reliée aux personnes et organisations ; `enregistrer(champs, montant, liaison)` reçoit alors `liaison` = { champs, nom } (champs vide : rien sur le client).
  * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, chantiers?: object[], vendu?: object | null, enregistrer: (champs: object, montant: number | null) => Promise<void>, sansChiffres?: boolean }} p
  */
-export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], vendu = null, enregistrer, sansChiffres = false }) {
+export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], vendu = null, enregistrer, sansChiffres = false, caseClient = null }) {
   const creation = chantier === null;
   const c = { ...(creation ? CHAMPS_VIDES : champsDepuis(chantier)) };
   let enCours = false;
@@ -57,6 +59,8 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
 
   // A42 : le client est un champ qui propose les clients déjà écrits sur les autres chantiers (dès 3 lettres) ; un nouveau nom se tape librement.
   const champClient = () => {
+    if (caseClient?.element) return h('div', { class: 'bloc-champ', dataset: { role: 'client-fiche' } }, h('span', { class: 'etiquette' }, 'Client'), caseClient.element);
+    if (caseClient?.fige) return champClientFige(c.client, caseClient.raison);
     const ci = champIntelligent({ etiquette: 'Client', libre: true, texteInitial: c.client, fournir: fournirClients(chantiers),
       surSaisie: (t) => { c.client = t; erreur.hidden = true; maj(); },
       surChoix: (el) => { c.client = el ? el.libelle : ci.entree.value; erreur.hidden = true; maj(); } });
@@ -129,7 +133,15 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
         avantFermeture: async () => {
           if (enCours || verifierChantier(c, creation) || venduInvalide()) return false;
           enCours = true; erreur.hidden = true; maj();
-          try { await enregistrer({ ...c }, montantSaisi()); return true; } catch (e) {
+          try {
+            let liaison = null;
+            if (caseClient?.element) {
+              liaison = await caseClient.resoudre();
+              if (!liaison) return false; // nom déjà pris : à trancher sous la case
+            }
+            await enregistrer(liaison && creation ? { ...c, client: liaison.nom ?? '' } : { ...c }, montantSaisi(), liaison);
+            return true;
+          } catch (e) {
             erreur.textContent = e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT;
             erreur.hidden = false;
             return false;

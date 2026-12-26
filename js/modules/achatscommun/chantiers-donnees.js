@@ -12,7 +12,7 @@ export const favorisDeChantiers = (reponse) => favorisDeReponse(reponse).filter(
  * AF2 : la vue des parts (migration 103) est absente ou fermée par la porte (404, `relation_inconnue`, `lecture_refusee`) : repli sans message.
  * Même règle que tableauachats et achatsarticles, recopiée ici car un module Achats n'importe pas un autre module (test A5).
  */
-function vueAbsenteDeLaBase(e) {
+export function vueAbsenteDeLaBase(e) {
   if (!e || typeof e !== 'object') return false;
   if (e.statut === 404) return true;
   return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';

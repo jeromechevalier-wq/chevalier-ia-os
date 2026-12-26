@@ -5,7 +5,7 @@ import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { texteAcces } from './etat.js';
 import { DUREE_MESSAGE } from './dates.js';
 import { creerDonnees } from './chantiers-donnees.js';
-import { ouvrirFenetreChantier } from './chantier-gestes.js';
+import { direResultatChantier, ouvrirFenetreChantier } from './chantier-gestes.js';
 import { adresseRentabiliteChantier } from './onglet-chantier-liens.js';
 import { FONCTION_MODE, PHRASE_RELIE_CHANTIERS, PHRASE_MODE_ILLISIBLE } from './vendu-chantier.js';
 import { chantiersMontes, rentabiliteMontee, noterModeRelie } from './module-voisin.js';
@@ -49,7 +49,7 @@ export async function creerDepuisLeMenu() {
     try { chantiers = (await creerDonnees({ client: clientBase(), actions: actionsBase() }).chargerChantiers()).chantiers; } catch (e) { console.warn('Chantiers non lus : pas de clients proposés', e?.code ?? e?.message); }
     const r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantiers });
     if (!r.ecrit) return;
-    toast(r.message, { duree: DUREE_MESSAGE });
+    direResultatChantier(r);
     const route = String(routeCourante() ?? '').split('?')[0];
     if ((route.startsWith('rentabilite') || r.venduRefuse || !chantiersMontes()) && r.id !== null) naviguer(adresseRentabiliteChantier(r.id));
     else if (route.startsWith('achatschantiers/liste')) window.dispatchEvent(new CustomEvent(EVENEMENT_CHANTIERS));

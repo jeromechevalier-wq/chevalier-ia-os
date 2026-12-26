@@ -5,7 +5,7 @@ export const CHAMPS = ['client', 'jeton', 'acteur', 'profil', 'role', 'methodeMc
 export const CHAMPS_MESURE = Object.freeze({ froid: 'boolean', demarrageMs: 'number', dureeAuthMs: 'number', dureeOutilMs: 'number', lectures: 'number', reservesMalFormes: 'number' });
 
 export function journaliser(entree, sortie = (ligne) => process.stdout.write(`${ligne}\n`)) {
-  const ligne = { severity: entree.statut >= 500 ? 'ERROR' : 'INFO', message: 'mcp' };
+  const ligne = { severity: entree.statut >= 500 ? 'ERROR' : 'INFO', message: entree.adresse === 'assistant' ? 'assistant' : 'mcp' }; // l'adresse servie : « /assistant », sinon « /mcp »
   for (const c of CHAMPS) {
     const v = entree[c];
     if (v === undefined || v === null) continue;

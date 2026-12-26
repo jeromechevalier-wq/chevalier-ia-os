@@ -43,6 +43,9 @@ import { creerServiceEcheances } from './base/echeances-base.js';
 import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
+import { creerServiceLectureAssistant } from './base/assistant-lecture.js';
+import { creerBranchementAssistant } from './assistant-branchement.js';
+import { avecSecondeAdresse } from './adresses.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
@@ -86,7 +89,7 @@ import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
 import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
-import { creerVisitesBase, MODULE_VISITES } from './base/visites-base.js';
+import { creerVisitesBase, creerVisitesOuvertes } from './base/visites-base.js';
 import { creerAppelVisitesBase, ligneDeJournalVisites } from './visitesbase-appel.js';
 import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
@@ -133,6 +136,8 @@ const magasin = creerMagasin({ lire: lireSecretJetons() });
 const donnees = creerAccesFirestore();
 const limiteur = creerLimiteur({ donnees });
 const oauth = creerRouteurOauth({ donnees, verifierIdToken: creerVerificateurIdentite() });
+// Seconde adresse « /assistant » (26/12/2026), lecture seule, avec sa propre autorisation. `serviceLectureAssistant` est défini plus bas : fonction paresseuse.
+const porteAssistant = creerBranchementAssistant({ donnees, verifierIdToken: creerVerificateurIdentite(), limiteur, lire: () => serviceLectureAssistant });
 
 // Sortie vers n8n (adresse et secret lus dans Secret Manager à l'appel, jamais liés au déploiement) : l'écran ET l'assistant (MCP) ne font que demander un BROUILLON d'e-mail.
 const sortieN8nDevis = creerSortieN8n({ lireSecret: creerLecteurSecrets() });
@@ -152,7 +157,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -811,6 +816,14 @@ const assistantAchats = creerAssistantAchats({
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 
+// La seconde adresse « /assistant » : son service de lecture À PART (ni n8n, ni ajout, ni geste), transactions « lecture seule » seulement.
+const serviceLectureAssistant = creerServiceLectureAssistant({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: creerOuvreurCloudSql(),
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'assistant_lecture', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
+});
+
 // Le Courrier lu par l'assistant (outils MCP lister_courrier, lire_courrier, lire_regles_courrier : lecture seule, tout texte d'e-mail entre balises). Mêmes injections que assistantAchats.
 const assistantCourrier = creerAssistantCourrier({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
@@ -940,7 +953,8 @@ export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
 const serviceVisitesBase = creerVisitesBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
-  moduleAllume: async () => { const r = await lireReglageDevisEcran(donnees); return r.etat === 'present' && Array.isArray(r.brut) && r.brut.includes(MODULE_VISITES); },
+  // Module listé, et répertoire réservé au titulaire = visites réservées aussi (lu à chaque appel).
+  moduleAllume: creerVisitesOuvertes({ lireReglageModules: () => lireReglageMaisonEcran(donnees), comptesTitulaires: comptesJeromeSeul, journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`) }),
   stockage: creerStockageGcs(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   comptesEssaiABlanc: COMPTES_BASE,

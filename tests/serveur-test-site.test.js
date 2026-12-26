@@ -312,7 +312,7 @@ describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
   test('S8.4 firebase.json (production) ne connaît NI le site de test, NI la porte de test, NI le fichier de connexion du site (verrou C8)', () => {
     const texte = JSON.stringify(prod).toLowerCase();
     for (const motif of ['baseportetest', 'base-porte', 'serveur-test', 'connexion-base', '"site"', '"target"']) assert.ok(!texte.includes(motif), `${motif} ne doit pas entrer dans firebase.json`);
-    assert.deepEqual(prod.hosting.rewrites.map((x) => x.source), ['/espace/**', '/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/**', '/porte', '/depot/**', '/tableau-de-bord']);
+    assert.deepEqual(prod.hosting.rewrites.map((x) => x.source), ['/espace/**', '/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/**', '/assistant', '/.well-known/oauth-protected-resource/assistant', '/.well-known/oauth-authorization-server/assistant', '/porte', '/depot/**', '/tableau-de-bord']);
   });
   test('S8.5b la configuration du site de test est à la racine (firebase.serveur-test.json, jamais publiée : firebase.*.json est ignoré par la production ET par le test) ; l\'exemple de connexion vit dans outils/serveur-test/ (dossier non publié) ; aucun connexion-base.json réel dans le dépôt', () => {
     assert.ok(prod.hosting.ignore.includes('firebase.*.json'));
