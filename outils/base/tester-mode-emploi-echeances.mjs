@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Migration 215 sur une base installée UNE SEULE fois (le cas des espaces qui ont 211), sur un PostgreSQL 17 JETABLE, comme Cloud SQL : jouer 215 donne exactement
-// le mode d'emploi et le schéma d'un rejeu de 211 seule, sans 215, dans le modèle et les espaces ; 215-revenir rend l'état d'avant. Ne lit pas l'historique Git.
+// le mode d'emploi d'un rejeu complet (001 à la dernière, une transaction), dans le modèle et les espaces ; 215 ne touche rien d'autre ; 215-revenir rend l'état d'avant.
+// Ne lit pas l'historique Git.
 //   node outils/base/tester-mode-emploi-echeances.mjs
 // Prudence : refuse PGHOST / PGHOSTADDR / DATABASE_URL ; prise locale seulement. Aucune vraie base, aucun réseau.
 import assert from 'node:assert/strict';
@@ -42,21 +43,23 @@ try {
   const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((f) => f.endsWith('.sql') && !f.startsWith('215_')).sort();
   for (const f of migrations) psql('une_fois', ['-f', path.join(ICI, 'migrations', f)]);   // UNE seule fois
   for (const e of ['esp-a', 'esp-b']) psql('une_fois', ['-c', `select public.preparer_espace('${e}')`]);
-  for (const b of ['par_215', 'par_211']) psql('postgres', ['-c', `create database ${b} template une_fois`]);
+  for (const b of ['par_215', 'rejouee']) psql('postgres', ['-c', `create database ${b} template une_fois`]);
   const avant = releve('une_fois');
   jouer('par_215', 'migrations', '215_mode_emploi_echeances.sql');
-  jouer('par_211', 'migrations', '211_echeances.sql');
+  const rejeu = path.join(racine, 'rejeu.sql');
+  fs.writeFileSync(rejeu, `${migrations.map((f) => `\\i ${path.join(ICI, 'migrations', f)}`).join('\n')}\n`);
+  psql('rejouee', ['-1', '-f', rejeu]);
   const par215 = releve('par_215');
-  verifier('215 corrige la phrase des champs réglables d\'une base installée une fois, dans le modèle et les espaces', () => {
-    for (const e of ESPACES) {
-      assert.ok(avant.some((l) => l.startsWith(`${e}|echeances_documents|nom|saisi|non|Rempli par la base`)), `${e} : le défaut n'est pas là au départ`);
-      assert.ok(par215.some((l) => l.startsWith(`${e}|echeances_documents|nom|saisi|non|Se change dans le module`)), `${e} : phrase non corrigée`);
+  verifier('215 corrige la phrase des champs d\'une base installée une fois, dans le modèle et les espaces', () => {
+    for (const e of ESPACES) for (const champ of ['nom', 'code']) {
+      assert.ok(avant.some((l) => l.startsWith(`${e}|echeances_documents|${champ}|saisi|non|Rempli par la base`)), `${e} ${champ} : le défaut n'est pas là au départ`);
+      assert.ok(par215.some((l) => l.startsWith(`${e}|echeances_documents|${champ}|saisi|non|Se change dans le module`)), `${e} ${champ} : phrase non corrigée`);
     }
   });
-  verifier('215 = un rejeu de 211 seule : même mode d\'emploi (modèle et espaces)', () => assert.deepEqual(par215, releve('par_211')));
-  verifier('215 = un rejeu de 211 seule : même schéma', () => {
-    const empreinte = (b) => psql(b, ['-f', path.join(ICI, 'empreinte-schema.sql')]);
-    assert.equal(empreinte('par_215'), empreinte('par_211'));
+  verifier('215 = un rejeu complet : même mode d\'emploi (modèle et espaces, tous les objets)', () => assert.deepEqual(par215, releve('rejouee')));
+  verifier('215 ne change rien d\'autre que le mode d\'emploi', () => {
+    const empreinte = (b) => psql(b, ['-f', path.join(ICI, 'empreinte-schema.sql')]).split('\n').filter((l) => !l.startsWith('mode_emploi_champ|')).join('\n');
+    assert.equal(empreinte('par_215'), empreinte('une_fois'));
   });
   verifier('215-revenir rend le mode d\'emploi d\'avant', () => { jouer('par_215', 'scripts', '215-revenir.sql'); assert.deepEqual(releve('par_215'), avant); });
 } catch (e) {
