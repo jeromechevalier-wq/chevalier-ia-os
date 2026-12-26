@@ -13,7 +13,7 @@ do $$ begin
   perform set_config('lock_timeout', '5s', true);
 end $$;
 
--- 1. Les réglages déjà posés sur « n8n » passent à « notre_code », espace par espace, avec leur trace.
+-- 1. Les réglages déjà posés sur « n8n » passent à « notre_code », espace par espace ; la trace au journal (qui = « migration ») est écrite par le déclencheur du socle.
 do $$
 declare v record;
 begin
@@ -22,8 +22,6 @@ begin
     perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
     update public.reglages_lecture_factures set lecture_factures_moteur = 'notre_code' where id = v.id;
     perform set_config('app.reglage_lecture_par_fonction', '', true);
-    perform public.journaliser_modification('reglages_lecture_factures', v.id, 'modification', 'migration', null::uuid,
-      jsonb_build_object('lecture_factures_moteur', v.lecture_factures_moteur), jsonb_build_object('lecture_factures_moteur', 'notre_code'));
   end loop;
   perform set_config('app.espace_id', '', true);
 end $$;

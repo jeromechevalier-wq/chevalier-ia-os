@@ -23,7 +23,5 @@ begin
     update public.reglages_lecture_factures set lecture_factures_moteur = 'n8n' where id = v_id;
   end if;
   perform set_config('app.reglage_lecture_par_fonction', '', true);
-  perform public.journaliser_modification('reglages_lecture_factures', v_id, case when v_avant is null then 'creation' else 'modification' end, 'migration', null::uuid,
-    case when v_avant is not null then jsonb_build_object('lecture_factures_moteur', v_avant) end, jsonb_build_object('lecture_factures_moteur', 'n8n'));
   perform set_config('app.espace_id', '', true);
 end $$;

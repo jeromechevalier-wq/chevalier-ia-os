@@ -22,6 +22,8 @@ create or replace function pg_temp.traces(p_espace text) returns int language sq
      and apres ->> 'lecture_factures_moteur' = 'notre_code'
 $$;
 
+-- L'état d'avant 217 : la liste à deux valeurs.
+create or replace function public.liste_moteurs_lecture() returns text[] language sql immutable parallel safe as $$ select array['n8n', 'notre_code']::text[] $$;
 select public.preparer_espaces();
 do $$ begin perform pg_temp.poser_ancien('espace-a'); perform pg_temp.poser_ancien('espace-b'); end $$;
 do $$ begin

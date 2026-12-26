@@ -281,6 +281,10 @@ begin
   end loop;
 end $$;
 
+-- 217 ferme la liste : rouverte pour ce bloc seulement, qui pose l'ancien réglage à la main.
+reset role;
+create or replace function public.liste_moteurs_lecture() returns text[] language sql immutable parallel safe as $$ select array['n8n','notre_code']::text[] $$;
+set role porte;
 -- ------------------------------------------------------------------ R13-B3 : chaque refus, rien d'écrit
 do $$
 declare m uuid; n uuid; a uuid; s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test'; c0 text;
@@ -332,6 +336,9 @@ begin
   perform pg_temp.egal(pg_temp.comptes(), c0, 'R13-B3 : rien d''écrit (rejetée)');
   -- « archivée » : l'archivage n'existe plus (la base refuse de l'écrire, 18/12) ; le refus « facture_archivee » reste dans la liste, par prudence, sans essai possible.
 end $$;
+reset role;
+create or replace function public.liste_moteurs_lecture() returns text[] language sql immutable parallel safe as $$ select array['notre_code']::text[] $$;
+set role porte;
 
 -- ------------------------------------------------------------------ R13-B4 : le cadenas des scans
 do $$
