@@ -134,7 +134,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   const etoilesPers = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
   const mettrePersonnes = (r, options) => { personnes = personnesDeFacture(r); etoilesPers.mettre(liensPersonnes(personnes), options); };
-  const lirePersonnes = async (id) => (lus.size || luFacture ? (await donnees()?.lirePersonnes?.(id)) ?? null : null);
+  const unTexteLu = () => Boolean(lus.size || luFacture);
+  const lirePersonnes = async (id) => (await donnees()?.lirePersonnes?.(id)) ?? null; // ne lève jamais
   let factureLue = null;
   let numero = 0;
   let etapeOuverte = null; // null | 'bons' | 'chantiers' | 'comptes' (l'étape qui remplace le tableau « Les lignes ») ; A4 : 'controles' (la carte « Nos contrôles », sans rien remplacer)
@@ -161,10 +162,11 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
     const dejaLu = silencieux && etat === 'ok';
-    let r, relues; // relues undefined : pas encore demandées
+    let r, relues, gens; // relues, gens : undefined = pas encore demandées
     try {
       // Après un geste, les suggestions sont relues avec les choix : jamais une suggestion d'avant à côté d'un choix neuf. À l'ouverture, elles arrivent après, sans faire attendre l'étape.
-      [r, relues] = await Promise.all([donnees().lireAffectation(f.id), silencieux && etat === 'ok' ? lireCategories(f.id) : undefined]);
+      // Les personnes aussi, en même temps (un texte avait été lu) : pas un aller-retour de plus après un geste.
+      [r, relues, gens] = await Promise.all([donnees().lireAffectation(f.id), dejaLu ? lireCategories(f.id) : undefined, dejaLu && unTexteLu() ? lirePersonnes(f.id) : undefined]);
       if (n !== numero) return;
       if (relues !== undefined) mettreCategories(relues);
       if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); lus = lusParBon(r.propositions); luFacture = luSurLaFacture(r.propositionFacture); etoiles.mettre(r.liens); }
@@ -173,10 +175,11 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       console.warn('Facture : affectation illisible', e?.code ?? e?.message);
       etat = 'erreur';
     }
-    // Après un geste, les personnes sont relues avant de redessiner : jamais une proposition d'avant à côté d'un choix neuf.
-    if (dejaLu && etat === 'ok') { const p = await lirePersonnes(f.id); if (n !== numero) return; mettrePersonnes(p); }
+    // Après un geste, les personnes relues sont posées avant de redessiner : jamais une proposition d'avant à côté d'un choix neuf.
+    if (etat === 'ok' && gens !== undefined) mettrePersonnes(unTexteLu() ? gens : null);
     redessiner();
-    if (!dejaLu && etat === 'ok') void lirePersonnes(f.id).then((p) => { if (n === numero && (p || personnes)) { mettrePersonnes(p); redessiner(); } });
+    // Pas encore demandées : après le dessin, et un second dessin seulement s'il y a quelque chose à montrer ou à retirer.
+    if (etat === 'ok' && gens === undefined && unTexteLu()) void lirePersonnes(f.id).then((p) => { if (n === numero && (personnesDeFacture(p) || personnes)) { mettrePersonnes(p); redessiner(); } });
     // Lue à part, après l'affectation : une panne des comptes ne touche pas les autres étapes. Une catégorie changée peut changer un compte proposé.
     if (etat === 'ok') void comptes.charger(f.id, { discret: true });
     if (etat === 'ok' && relues === undefined) void lireCategories(f.id).then((rangees) => { if (n === numero && rangees) { mettreCategories(rangees); redessiner(); } });

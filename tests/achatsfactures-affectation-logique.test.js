@@ -613,6 +613,8 @@ test('R2-2 R2-6 R2-8 personnes lues : rangées par bon, étoiles sans automatiqu
   assert.deepEqual([...lu.parBon.keys()], ['12']);
   assert.deepEqual(liensPersonnes(lu).map((l) => [l.endroit, l.mode_ia, l.sansAuto]), [['bon:12', 'sans_ia', true]]);
   assert.equal(personnesDeFacture(null), null);
+  assert.equal(personnesDeFacture({ ok: true }), null); // réponse vide : rien à montrer, pas de second dessin
+  assert.equal(personnesDeFacture({ ok: true, personnes: [p1], bons: [] }), null);
   assert.deepEqual(liensPersonnes(null), []);
   const ouverts = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   const r = duJour({ ids: ['c', 'termine', 'a'] }, ouverts);

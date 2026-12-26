@@ -12,6 +12,7 @@ const cleDe = (p) => `${p.source}:${p.ref}`;
 export function personnesDeFacture(r) {
   if (!r) return null;
   if (r.panne) return { panne: true, parBon: new Map(), facture: null, liste: [] };
+  if (!r.bons?.length && !r.facture) return null; // `{ ok: true }` : aucun texte de personne
   const parBon = new Map((r.bons ?? []).map((x) => [String(x.bon ?? '').trim(), x]));
   return { panne: false, parBon, facture: r.facture ?? null, liste: r.personnes ?? [] };
 }
