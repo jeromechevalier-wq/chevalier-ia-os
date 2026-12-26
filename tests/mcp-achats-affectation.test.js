@@ -19,7 +19,7 @@ import { OUTILS_DEVISBASE } from '../functions/src/mcp/outils/devis-base.js';
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 import { ErreurLimite } from '../functions/src/securite/limites.js';
 import {
-  AVERTISSEMENT, MESSAGE_ACCES_REFUSE, MESSAGE_INTROUVABLE, MESSAGE_SOUCI, COLONNES_AFFECTATION_ENDROITS, COLONNES_AFFECTATION_LIGNES, MESSAGES_AFFECTATION_ASSISTANT,
+  AVERTISSEMENT, lecteurAssistant, MESSAGE_ACCES_REFUSE, MESSAGE_INTROUVABLE, MESSAGE_SOUCI, COLONNES_AFFECTATION_ENDROITS, COLONNES_AFFECTATION_LIGNES, MESSAGES_AFFECTATION_ASSISTANT,
 } from '../functions/src/base/assistant-achats.js';
 import { CODES_CATEGORIES, CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE } from '../js/modules/achatsfactures/affectation-mots.js';
 import { resteAChoisir, resteACategoriser } from '../js/modules/achatsfactures/affectation-logique.js';
@@ -636,7 +636,7 @@ function donneesBl() {
     v_bl_recus: [{ bl_recu_id: BL1, ordre_vu: '6', fichier_path: 'jamais/rendu.pdf' }, { bl_recu_id: BL2, ordre_vu: null, fichier_path: 'jamais/rendu.pdf' }],
   });
 }
-function baseBl({ installe = true, refus = null } = {}) {
+function baseBl({ installe = true, refus = null, rendu = {} } = {}) {
   const appels = [];
   const fonctions = installe ? Object.entries(TYPES_BL).map(([nom, a]) => ({ nom, ensemble: false, composite: false, vide: false, noms: a.map((x) => x[0]), modes: [], types: a.map((x) => x[1]) })) : [];
   const b = fausseBase({
@@ -647,7 +647,7 @@ function baseBl({ installe = true, refus = null } = {}) {
       if (!m) return null;
       appels.push({ fonction: m[1], args: Object.fromEntries([...m[2].matchAll(/"(\w+)" => \$(\d+)/g)].map(([, k, n]) => [k, valeurs[Number(n) - 1]])) });
       if (refus) throw refusBase(refus);
-      return { rows: [{ valeur: { resultat: 'ecrit', ordre: '12', cree_par: 'jamais' } }] };
+      return { rows: [{ valeur: { resultat: 'ecrit', ordre: '12', cree_par: 'jamais', ...rendu } }] };
     },
   });
   b.appels = appels;
@@ -680,6 +680,20 @@ describe('1b le rapprochement des BL par l’assistant', () => {
       assert.deepEqual(b.appels, [{ fonction, args: attendu }]);
       assert.equal(reservees, 1, fonction);
       assert.ok(ACTIONS_ACHATSBASE.includes(fonction), fonction);
+    }
+  });
+
+  test('1b.1 « déjà sur une autre facture » : le code sort sous « alerte », la consigne commune reste dans « avertissement »', async () => {
+    const rendu = { avertissement: 'deja_lie', alerte_niveau: 'orange', alerte_texte: 'Ce bon de livraison est déjà sur une autre facture.', autre_facture_numero: 'FA-2' };
+    const r = await lien_bl_achat.executer(ctx(service({ base: baseBl({ rendu }) }).s, { geste: 'valider', factureId: fid(1), bonNumero: 'BL-1', blRecuId: BL1 }));
+    assert.deepEqual([r.alerte, r.alerte_niveau, r.alerte_texte, r.autre_facture_numero, r.avertissement], ['deja_lie', 'orange', rendu.alerte_texte, 'FA-2', AVERTISSEMENT]);
+    assert.match(lien_bl_achat.description, /alerte « deja_lie »/);
+  });
+
+  test('1b.2 garde : le lecteur refuse le chemin du fichier d’un BL reçu (demandé, filtré ou trié)', async () => {
+    const lire = lecteurAssistant({ interroger: async () => assert.fail('aucune requête') }, null);
+    for (const o of [{ colonnes: ['fichier_path'], tri: ['bl_recu_id'] }, { colonnes: ['bl_recu_id'], filtres: [['lu_par', 'eq.x']], tri: ['bl_recu_id'] }, { colonnes: ['bl_recu_id'], tri: ['fichier_path.desc'] }]) {
+      await assert.rejects(lire('v_bl_recus', o), { code: 'colonne_interdite' });
     }
   });
 

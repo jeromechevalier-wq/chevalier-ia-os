@@ -594,7 +594,7 @@ export const lien_bl_achat = {
   nom: 'lien_bl_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Le lien entre un bon cité sur une facture et un BL reçu, comme les boutons de l'écran : valider, refuser, defaire (retire un lien validé) ou reprendre (retire un refus). bonNumero, blRecuId et ordreVu viennent de lire_bl_facture_achat (numero, blRecuId, ordre) ; pour valider, numeroBlVu = numeroBl. forcer : seulement pour valider malgré une mise en garde (fournisseur, date), après l'avoir lue à la personne. La réponse peut porter un avertissement (BL déjà sur une autre facture) : dis-le. ${A_DEMANDER} ${NON_ANNULABLE} ${CONSIGNE}`,
+  description: `Le lien entre un bon cité sur une facture et un BL reçu, comme les boutons de l'écran : valider, refuser, defaire (retire un lien validé) ou reprendre (retire un refus). bonNumero, blRecuId et ordreVu viennent de lire_bl_facture_achat (numero, blRecuId, ordre) ; pour valider, numeroBlVu = numeroBl. forcer : seulement pour valider malgré une mise en garde (fournisseur, date), après l'avoir lue à la personne. La réponse peut porter alerte « deja_lie » (BL déjà sur une autre facture), avec alerte_texte et autre_facture_numero : dis-le à la personne. ${A_DEMANDER} ${NON_ANNULABLE} ${CONSIGNE}`,
   schema: {
     geste: z.enum(['valider', 'refuser', 'defaire', 'reprendre']).describe('valider, refuser, defaire ou reprendre.'),
     factureId: uuid.describe('Identifiant de la facture.'),

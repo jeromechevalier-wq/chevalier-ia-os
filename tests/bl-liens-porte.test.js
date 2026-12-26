@@ -72,7 +72,7 @@ describe('157 la porte : le rapprochement des BL', () => {
     }
   });
 
-  test('LB13 les quatre vues : lues par l\'écran, jamais par n8n ni par l\'assistant ; les tables par personne', () => {
+  test('LB13 les quatre vues : lues par l\'écran, jamais par n8n ; l\'assistant n\'en lit que deux (rapprochement, BL reçus) ; les tables par personne', () => {
     for (const v of ['v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture']) {
       assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v), v);
       assert.equal(LECTURES_ASSISTANT.includes(v), ['v_bl_rapprochement', 'v_bl_recus'].includes(v), v); // 222 : lire_bl_facture_achat

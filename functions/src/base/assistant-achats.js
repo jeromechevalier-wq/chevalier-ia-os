@@ -228,6 +228,10 @@ export function lecteurAssistant(cx, catalogue, permises = null) {
     if (!LECTURES_ASSISTANT.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
     if (permises && !permises.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
     if (!Array.isArray(colonnes) || !colonnes.length) throw new ErreurAchats('Colonnes obligatoires.', 'colonnes');
+    // 222 : d'un BL reçu, ni le chemin du fichier ni l'e-mail de qui l'a lu, demandés, filtrés ou triés.
+    if (table === 'v_bl_recus' && [...colonnes, ...filtres.map(([c]) => c), ...[tri ?? []].flat().map((t) => String(t).split('.')[0])].some((c) => c === 'fichier_path' || c === 'lu_par')) {
+      throw new ErreurAchats('Lecture refusée pour cette colonne.', 'colonne_interdite');
+    }
     if (!Array.isArray(tri) || !tri.length) throw new ErreurAchats('Tri obligatoire.', 'tri');
     const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', String(decalage)], ...filtres];
     const a = analyserRequete(paires, catalogue, table);
@@ -1952,8 +1956,9 @@ export function creerAssistantAchats({
   async function gesteBl({ email, voie = 'assistant', reserver = async () => {} }, demande) {
     const e = await controler(email, 'ecrire');
     const corps = Object.fromEntries(Object.entries(demande).filter(([, v]) => v !== undefined && v !== null && v !== false));
-    const r = await geste(e, voie, reserver, corps, corps.action);
-    return { ...r, avertissement: AVERTISSEMENT };
+    // Le code de la mise en garde de la base (« deja_lie ») sort sous « alerte » : « avertissement » est la consigne commune à toutes les réponses.
+    const { avertissement: alerte, ...r } = await geste(e, voie, reserver, corps, corps.action);
+    return { ...r, ...(alerte ? { alerte } : {}), avertissement: AVERTISSEMENT };
   }
   const choisirBl = ({ factureId, portee, ligneId, bonNumero, choix, numeroChoisi, ordreVu, ...qui }) => gesteBl(qui, portee === 'bon'
     ? { action: 'choisir_bl_bon', facture_id: factureId, bon_numero: bonNumero, choix, nouveau_numero: numeroChoisi, ordre_vu: ordreVu }
