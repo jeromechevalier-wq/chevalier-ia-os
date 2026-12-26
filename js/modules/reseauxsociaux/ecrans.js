@@ -28,6 +28,11 @@ function ajouterFeuille(nom) {
   document.head.append(l);
 }
 
+// « + Nouveau » (index.js) : les trois créations, sans ouvrir leur écran.
+export async function creerIdee() { ajouterFeuille('reseauxsociaux'); await (await import('./idees-ecran.js')).creerIdeeDepuisLeMenu(); }
+export async function creerSource() { ajouterFeuille('reseauxsociaux'); await (await import('./inspirations-ecran.js')).creerSourceDepuisLeMenu(); }
+export async function creerRelation() { ajouterFeuille('reseauxsociaux'); await (await import('./relations-ecran.js')).ajouterRelation(); }
+
 /** Réglages du module : une seule section, « Sauvegarde » (export des données). */
 export function reglages(page) {
   reglagesExportReseauxSociaux(page);

@@ -28,8 +28,8 @@ export const TEXTES_LISTE = Object.freeze({
   recherche: 'Rechercher un chantier, un client…',
   chargement: 'Chargement des chantiers…',
   erreur: 'Les chantiers n\'ont pas pu être lus.',
-  vide: 'Aucun chantier pour l\'instant. Crée le premier avec « + Chantier ».',
-  videLecteur: 'Aucun chantier pour l\'instant.', // un compte lecteur n'a pas le bouton « + Chantier »
+  vide: 'Aucun chantier pour l\'instant. Crée le premier avec « + Nouveau », à gauche.',
+  videLecteur: 'Aucun chantier pour l\'instant.', // un compte lecteur ne crée pas de chantier
   videOnglet: Object.freeze({ 'en-cours': 'Aucun chantier en cours.', termines: 'Aucun chantier terminé.' }), // sans recherche ni filtre
   aucunResultat: 'Aucun chantier ne correspond.',
   incomplete: 'Liste incomplète : ',

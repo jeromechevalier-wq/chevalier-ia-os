@@ -3,7 +3,7 @@
 // Le nom d'un test commence par le numéro du critère (E1 à E6). Exemples chiffrés : 100 €.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
+import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-menu/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
@@ -171,7 +171,8 @@ test.describe('chez un client Devis seul (sans Affaires)', () => {
     await page.locator('[data-action="filtres"]').click();
     await expect(page.getByText('Étiquettes', { exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await page.locator('[data-action="nouvelle-personne"]').click();
+    await creer(page, 'Client');
+    await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('dialog').getByText('Étiquettes', { exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.getByText('Camille Martin').first().click();

@@ -6,8 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   test, expect, connecter, allerA, allerAuxReglagesCrm, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerTacheProjet, creerActivite, lireDocument, listerDocuments, ecrireDocument,
   jour, estTelephone, valeurObjectif, JEROME, ouvrirDocuments,
-  cocherFiltre,
-} from './outils.js';
+  cocherFiltre, creer } from './outils.js';
 
 // Les scénarios de ce fichier sont indépendants (chacun repart d'une base vide) : ils se répartissent sur plusieurs workers.
 test.describe.configure({ mode: 'parallel' });
@@ -73,7 +72,7 @@ test('C29 menu « Projets » et bouton « + » : un projet se crée en ne tapant
   // le bouton « + » de la barre propose aussi « Projet »
   const plus = page.locator(estTelephone(page) ? '.bouton-plus-mobile' : '.bouton-plus:not(.bouton-plus-mobile)');
   await plus.click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Affaire', 'Projet', 'Devis', 'Rendez-vous']);
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Affaire', 'Projet']);
   await page.locator('.menu-pop').getByRole('menuitem', { name: 'Projet' }).click();
   await expect(dialogue(page)).toContainText('Ajouter un projet');
   // le titre est le seul champ obligatoire
@@ -102,7 +101,7 @@ test('C29 la création reprend la personne et l’organisation choisies, une per
   await creerPersonne('p1', { nom: 'Camille Durand', organisationId: 'o1' });
   await connecter(page);
   await allerA(page, 'Projets');
-  await page.locator('.page-actions [data-action="nouveau-projet"]').click();
+  await creer(page, 'Projet');
   await dialogue(page).getByLabel('Titre', { exact: true }).fill('Audit des Lilas');
   await dialogue(page).getByLabel('Personne', { exact: true }).fill('Camille');
   await dialogue(page).locator('ul.suggestions[aria-label="Suggestions : Personne"] .suggestion').first().click();
@@ -468,7 +467,7 @@ test('C29 aucun défilement horizontal de la page Projets, de sa liste et d’un
   await expect(page.locator('.fiche')).toBeVisible();
   await sansDebordement('fiche');
   await allerA(page, 'Projets');
-  await page.locator('[data-action="nouveau-projet"]').click();
+  await creer(page, 'Projet');
   await expect(dialogue(page)).toBeVisible();
   await sansDebordement('création');
 });
@@ -1019,7 +1018,7 @@ test('C32 « + Projet » avec un modèle : le projet reçoit ses tâches, dates 
   await connecter(page);
   await attendreModeles();
   await allerA(page, 'Projets');
-  await page.locator('.page-actions [data-action="nouveau-projet"]').click();
+  await creer(page, 'Projet');
   await expect(dialogue(page).getByLabel('Modèle')).toHaveValue('');
   await expect(dialogue(page).getByLabel('Modèle').locator('option')).toHaveText(['Aucun modèle (projet vide)', 'Audit', 'Accompagnement']);
   await dialogue(page).getByLabel('Titre', { exact: true }).fill('Audit Carrel');
@@ -1042,7 +1041,7 @@ test('C32 « + Projet » avec un modèle : le projet reçoit ses tâches, dates 
   await expect(page).toHaveURL(/#\/projets\/modeles\/audit$/);
   // sans modèle : un projet vide
   await allerA(page, 'Projets');
-  await page.locator('.page-actions [data-action="nouveau-projet"]').click();
+  await creer(page, 'Projet');
   await dialogue(page).getByLabel('Titre', { exact: true }).fill('Chantier interne');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   const v = await attendre('projets_projets', (d) => d.titre === 'Chantier interne');
@@ -1099,7 +1098,7 @@ test('C32 un modèle inactif n’est plus proposé ; supprimer un modèle ne tou
   await page.locator('[data-action="basculer-actif"]').click();
   await champDoc('projets_modeles', 'audit', 'actif', false);
   await allerA(page, 'Projets');
-  await page.locator('.page-actions [data-action="nouveau-projet"]').click();
+  await creer(page, 'Projet');
   await expect(dialogue(page).getByLabel('Modèle').locator('option')).toHaveText(['Aucun modèle (projet vide)', 'Accompagnement']);
   await dialogue(page).getByLabel('Titre', { exact: true }).fill('Accompagnement Leroy');
   await dialogue(page).getByLabel('Modèle').selectOption('accompagnement');

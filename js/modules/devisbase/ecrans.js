@@ -5,6 +5,7 @@
 // Route : devisbase/catalogue (lecture seule en 3a ; familles écrites dans Réglages en 3b-1). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien ; le direct suit l'écran.
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
+import { creerArticleCatalogue } from './creations.js';
 import { reglagesExportDevisBase } from './export.js';
 import { reglagesFamillesDevisBase } from './reglages-familles.js';
 
@@ -24,6 +25,12 @@ export function reglages(page) {
   const arret = reglagesFamillesDevisBase(page);
   reglagesExportDevisBase(page);
   return arret;
+}
+
+/** « + Nouveau › Article » (index.js) : la fiche « nouvel article », là où l'on est. */
+export function creerArticle() {
+  ajouterFeuille();
+  return creerArticleCatalogue();
 }
 
 let montee = null;

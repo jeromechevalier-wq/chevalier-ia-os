@@ -10,8 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import {
   test, expect, connecter, attendreCalme, estTelephone, ecrireDocument, lireDocument, listerDocuments, allerA, ouvrirSectionReglages,
-  JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, montrerEntree,
-} from './outils.js';
+  JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, montrerEntree, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 // Familles de départ de Devis 0.1 (fichier pur) : Playwright ne charge pas les modules du navigateur, on l'évalue sans ses « export ».
@@ -259,7 +258,7 @@ test('SC9 modifier un libellé sur place : UNE demande modifier_article (patch =
 
 /** « + Article » : la fenêtre de 0.1. */
 async function ouvrirAjout(page) {
-  await page.locator('.page-devis [data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(dialogue(page)).toContainText('Ajouter un article');
 }
 async function choisirFamille(page, recherche, chemin) {

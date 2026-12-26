@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, volet « Idées et inspirations » (12/11/2026), chez Jérôme (racine, règles du CRM). Un test par point du cahier (F1 à F13), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-idees/ (« -telephone » sur téléphone). Données fictives uniquement ; Buffer est simulé dans le navigateur (aucun serveur réel).
 // Les règles pures (passage de témoin, lien { reseau, outil, id }, tirage) : tests/reseauxsociaux-idees-logique.test.js et reseauxsociaux-inspirations-logique.test.js.
-import { test, expect, connecter, allerA, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-idees';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -39,7 +39,7 @@ const ideeUnique = async () => { const l = await idees(); expect(l).toHaveLength
 
 /** Remplit la fenêtre « Nouvelle idée » (libellés affichés) et enregistre. */
 async function creerIdee(page, { angle, pilier, format, service, sources = [], etat, texte, lien }) {
-  await page.locator('[data-action="nouvelle-idee"]').click();
+  await creer(page, 'Idée');
   const f = fenetre(page, 'Nouvelle idée');
   await expect(f).toBeVisible();
   await f.locator('[data-champ="angle"]').fill(angle);
@@ -60,12 +60,11 @@ async function creerIdee(page, { angle, pilier, format, service, sources = [], e
   await expect(f).toHaveCount(0);
 }
 
-test('F1 cas vide : aucune idée = une phrase claire et un bouton ; un seul bouton jaune « + Idée » ; l’onglet Idées est actif ; aucune colonne', async ({ page }) => {
+test('F1 cas vide : aucune idée = une phrase claire et un bouton ; plus de bouton « + Idée » en haut ; l’onglet Idées est actif ; aucune colonne', async ({ page }) => {
   await ouvrir(page, 'idees');
   await expect(page.getByText('Aucune idée pour le moment. Note ta première idée, ou tire une contrainte pour te lancer.')).toBeVisible();
   await expect(page.locator('.kanban')).toHaveCount(0);
-  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(1);
-  await expect(page.locator('[data-action="nouvelle-idee"]')).toHaveText('Idée');
+  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(0); // « + Nouveau », à gauche
   await expect(page.locator('[data-action="tirer-contrainte"]')).toHaveClass(/bouton-secondaire/);
   await expect(page.getByRole('navigation', { name: 'Écrans des réseaux sociaux' }).getByRole('link', { name: 'Idées' })).toHaveAttribute('aria-current', 'page');
   expect(await sansDebordement(page)).toBe(true);
@@ -74,7 +73,7 @@ test('F1 cas vide : aucune idée = une phrase claire et un bouton ; un seul bout
 
 test('F2 créer une idée (angle, pilier, format, service, source « Veille » + résumé) : le document est écrit, le Journal l’a noté, la carte est dans « Idée » avec ses trois étiquettes, sa source et « Pas encore écrit »', async ({ page }) => {
   await ouvrir(page, 'idees');
-  await page.locator('[data-action="nouvelle-idee"]').click();
+  await creer(page, 'Idée');
   const f = fenetre(page, 'Nouvelle idée');
   await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeDisabled(); // pas d'angle : grisé
   await expect(f.locator('[data-bloc="texte"]')).toBeHidden(); // la zone de rédaction n'apparaît qu'en « En rédaction »
@@ -247,7 +246,7 @@ test('F7 « Tirer une contrainte » : un triplet pilier × format × service (pi
   await expect(bloc.locator('[data-role="format"]')).toHaveText({ texte: 'Texte', image: 'Image', carrousel: 'Carrousel', animation: 'Animation 16:9', video: 'Vidéo 9:16' }[attendu.format]);
   await expect(bloc.locator('[data-role="service"]')).toHaveText({ administratif_rh: 'Administratif et RH', finance: 'Finance', production: 'Production', commercial: 'Commercial', direction: 'Direction' }[attendu.service]);
   await expect(bloc.locator('[data-role="raison-contrainte"]')).toContainText('matrice');
-  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(1); // un seul jaune, même avec la contrainte
+  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(0); // pas de jaune en haut, même avec la contrainte
   await capture(page, 'F7-contrainte');
   await bloc.locator('[data-action="creer-avec-contrainte"]').click();
   const f = fenetre(page, 'Nouvelle idée');
@@ -279,8 +278,7 @@ test('F8 Inspirations, cas vide : « Ajoute les profils qui t’inspirent. » ; 
   await ouvrir(page, 'inspirations');
   await expect(page.getByText('Ajoute les profils qui t’inspirent.')).toBeVisible();
   await expect(page.locator('.carte-inspiration')).toHaveCount(0);
-  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(1);
-  await expect(page.locator('[data-action="nouvelle-inspiration"]')).toHaveText('Source');
+  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(0);
   expect(await sansDebordement(page)).toBe(true);
   await capture(page, 'F8-cas-vide');
   await page.evaluate(() => { location.hash = '#/reseauxsociaux/aujourdhui'; });
@@ -293,7 +291,7 @@ test('F8 Inspirations, cas vide : « Ajoute les profils qui t’inspirent. » ; 
 
 test('F9 ajouter un profil : adresse refusée si elle n’est pas LinkedIn ; le profil est écrit ; « Ouvrir LinkedIn » s’ouvre dans un nouvel onglet (noopener) ; la carte d’Aujourd’hui a un bouton par profil', async ({ page }) => {
   await ouvrir(page, 'inspirations');
-  await page.locator('[data-action="nouvelle-inspiration"]').click();
+  await creer(page, 'Source d’inspiration');
   const f = fenetre(page, 'Nouvelle source');
   await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
   await f.locator('[data-champ="nom"]').fill('Alice Exemple');

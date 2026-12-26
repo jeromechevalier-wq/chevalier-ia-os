@@ -69,6 +69,10 @@ try {
     lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, estCompteAutorise: async (e) => e === QUI,
     lireReglageModules: async () => ({ etat: 'present', brut: ['echeances'] }), modulesActifs: (b) => b, journal: (e) => journal.push(e),
   });
+  // Le compteur du menu, par la vraie porte des compteurs et la vraie vue des états.
+  const cm = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/compteurs-menu.js')));
+  const compteurs = cm.creerServiceCompteursMenu({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, comptesTitulaires: [QUI], lireReglageModules: async () => ({ etat: 'present', brut: ['echeances'] }) });
+  const compteurMenu = async () => (await compteurs.executer({ voie: 'navigateur', email: QUI }, { action: 'compteurs_menu', cles: ['echeances.a-traiter'] })).compteurs['echeances.a-traiter'];
   const appeler = (action, demande = {}, appelant = { voie: 'navigateur', email: QUI }) => service.executer(appelant, { ...demande, action });
   const ecrire = async (action, demande = {}) => { const r = await appeler(action, { ...demande, confirme: true }); assert.equal(r.ecrit, true, `${action} : ${JSON.stringify(r)}`); return r; };
   const refuse = async (promesse, code) => { try { await promesse; } catch (e) { assert.equal(e.code, code, e.message); return; } assert.fail(`refus ${code} attendu`); };
@@ -98,6 +102,7 @@ try {
     assert.equal(st.sous_traitant, false);
     ids.fournisseur = st.id;
   });
+  await verifier('compteur du menu : aucune échéance, inconnu (jamais 0)', async () => { assert.equal(await compteurMenu(), null); });
   await verifier('E1A-T1 sans « confirme », rien n\'est écrit ; avec, la fiche existe', async () => {
     const demande = { document_id: ids.entreprise, date_fin: jour(10), note: 'Note inventée' };
     const essai = await appeler('echeances_ajouter', demande);
@@ -212,6 +217,15 @@ try {
     assert.ok(partis[0].texte.includes('Utilitaire 3'));
     assert.ok(!partis[0].texte.includes('Salarié A') && !partis[0].objet.includes('Salarié'));
     assert.equal(compter('echeances_envois'), 1);
+  });
+  await verifier('compteur du menu : le nombre des lignes « à traiter », puis 0 quand il n\'en reste aucune', async () => {
+    const aTraiter = async () => (await appeler('echeances_lire_liste')).fiches.filter((f) => f.a_traiter);
+    const lignes = await aTraiter();
+    assert.ok(lignes.length > 0);
+    assert.equal(await compteurMenu(), lignes.length);
+    for (const f of lignes) await ecrire('echeances_retirer', { fiche_id: f.id });
+    assert.equal((await aTraiter()).length, 0);
+    assert.equal(await compteurMenu(), 0);
   });
   await pool.end();
 } catch (e) {
