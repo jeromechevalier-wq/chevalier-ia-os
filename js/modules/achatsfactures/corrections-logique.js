@@ -153,7 +153,7 @@ export function lectureDeLigne(ligne, champ) {
 // ------------------------------------------------------------------ avertissements (jamais bloquants)
 const centimes = (v) => (vide(v) ? null : Math.round(Number(v) * 100));
 const TEXTES_REPONSE = Object.freeze({
-  facture_refusee_corrigee: 'Cette facture est refusée : la correction est enregistrée, la facture reste refusée.',
+  facture_refusee_corrigee: 'Cette facture est rejetée : la correction est enregistrée, la facture reste rejetée.',
   hausses_et_suivi_recalcules: 'Le prix de cette ligne a déjà été suivi (négociation) : les hausses et le suivi seront recalculés.',
   fiche_sans_cle: 'La facture n’a plus de clé fournisseur (SIREN) : les doublons ne sont plus cherchés par ce numéro.',
   fournisseur_non_recale: 'Le fournisseur rattaché à la facture n’est pas celui de ce SIREN.',

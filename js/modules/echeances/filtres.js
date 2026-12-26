@@ -1,6 +1,7 @@
 // Module Échéances : la fenêtre « Filtres » (un groupe par colonne, puis « Tests »).
 import { h, dialogue } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe } from '../../os/filtres-colonnes.js';
+import { groupeMesFavoris } from './favoris.js';
 import { FILTRES_VIDES, A_FAIRE, FILTRES_MATERIEL_VIDES, TYPES_OBJETS } from './logique.js';
 
 const cases = (cle, libelle, options, choisis, surChange) => h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: cle, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, libelle),
@@ -11,6 +12,7 @@ export async function fenetreFiltres(filtres, { familles = [], groupe = null } =
   let b = { ...FILTRES_VIDES, ...filtres, famille: [...(filtres.famille ?? [])], aFaire: [...(filtres.aFaire ?? [])] };
   const poser = (c) => { b = { ...b, ...c }; };
   const corps = h('div', { class: 'pile filtres-corps' },
+    groupeMesFavoris(b.favoris, (v) => poser({ favoris: v })),
     groupeContient({ cle: 'echeance', libelle: 'Échéance', valeur: b.echeance, surChange: (v) => poser({ echeance: v }) }),
     cases('famille', 'Famille', familles.map((f) => [f, f]), () => b.famille, (v) => poser({ famille: v })),
     groupeContient({ cle: 'concerne', libelle: 'Concerne', valeur: b.concerne, surChange: (v) => poser({ concerne: v }) }),
@@ -29,6 +31,7 @@ export async function fenetreFiltresMateriel(filtres, { groupe = null } = {}) {
   let b = { ...FILTRES_MATERIEL_VIDES, ...filtres, type: [...(filtres.type ?? [])], aFaire: [...(filtres.aFaire ?? [])] };
   const poser = (c) => { b = { ...b, ...c }; };
   const corps = h('div', { class: 'pile filtres-corps' },
+    groupeMesFavoris(b.favoris, (v) => poser({ favoris: v })),
     groupeContient({ cle: 'nom', libelle: 'Nom', valeur: b.nom, surChange: (v) => poser({ nom: v }) }),
     cases('type', 'Type', Object.entries(TYPES_OBJETS), () => b.type, (v) => poser({ type: v })),
     groupeContient({ cle: 'plaque', libelle: 'Plaque', valeur: b.plaque, surChange: (v) => poser({ plaque: v }) }),

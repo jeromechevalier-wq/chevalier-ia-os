@@ -14,6 +14,7 @@ export const SCHEMA_ECHEANCES = Object.freeze([
   { cle: 'aFaire', param: 'afaire', type: 'liste', autorises: ['expire', 'bientot', 'rien'], defaut: [] },
   { cle: 'fichiers', param: 'fichiers', type: 'choix', choix: ['oui', 'non'], defaut: '' },
   { cle: 'tests', param: 'tests', type: 'choix', choix: ['sans', 'seulement'], defaut: '' },
+  { cle: 'favoris', param: 'favoris', type: 'choix', choix: ['oui'], defaut: '' },
   { cle: 'recherche', param: 'q', type: 'texte', defaut: '' },
 ]);
 
@@ -34,6 +35,7 @@ export const SCHEMA_MATERIEL = Object.freeze([
   { cle: 'dateDe', param: 'du', type: 'date', defaut: '' },
   { cle: 'dateA', param: 'au', type: 'date', defaut: '' },
   { cle: 'aFaire', param: 'afaire', type: 'liste', autorises: ['expire', 'bientot', 'rien'], defaut: [] },
+  { cle: 'favoris', param: 'favoris', type: 'choix', choix: ['oui'], defaut: '' },
   { cle: 'recherche', param: 'q', type: 'texte', defaut: '' },
 ]);
 export const requeteDeMateriel = ({ filtres, tri, recherche }) => etatVersRequete({ ...FILTRES_MATERIEL_VIDES, ...filtres, tri: tri.critere, sens: tri.sens, recherche }, SCHEMA_MATERIEL);
@@ -51,6 +53,7 @@ export const SCHEMA_SALARIES = Object.freeze([
   { cle: 'ajour', param: 'ajour', type: 'choix', choix: ['oui', 'non'], defaut: '' },
   { cle: 'manque', param: 'manque', type: 'texte', defaut: '' },
   { cle: 'renouveler', param: 'renouveler', type: 'texte', defaut: '' },
+  { cle: 'favoris', param: 'favoris', type: 'choix', choix: ['oui'], defaut: '' },
   { cle: 'recherche', param: 'q', type: 'texte', defaut: '' },
 ]);
 export const requeteDeSalaries = ({ filtres, tri, recherche }) => etatVersRequete({ ...FILTRES_SALARIES_VIDES, ...filtres, tri: tri.critere, sens: tri.sens, recherche }, SCHEMA_SALARIES);

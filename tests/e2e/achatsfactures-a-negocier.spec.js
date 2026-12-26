@@ -807,6 +807,17 @@ test('NS10 bandeau orange : « Noter le résultat » puis « Garder la note, on 
   await expect(page.getByRole('dialog').locator('[data-champ="note"]')).toHaveValue('3 déc. email envoyé');
 });
 
+test('NS13 note relue sans rien changer : « Garder la note, on négocie encore » ferme la fenêtre, n’écrit rien et n’annonce aucun enregistrement', async ({ page }) => {
+  await ouvrir(page, { discussions: [discussion()], suivis: [SUIVI] });
+  await bandeaux(page).locator('[data-action="noter-resultat"]').click();
+  const f = page.getByRole('dialog');
+  await expect(f.locator('[data-champ="note"]')).toHaveValue('3 déc. email envoyé');
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
+  await expect(f).toBeHidden();
+  expect(await actions(page, 'noter_suivi_decision')).toEqual([]);
+  await expect(page.getByText('Note enregistrée', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Résultat enregistré', { exact: true })).toHaveCount(0);
+});
 test('NS11 la note se lit dans le bandeau orange et dans le petit bandeau d’une facture qui ne sonne plus ; jamais dès qu’un résultat existe (accord : seule la pastille)', async ({ page }, info) => {
   await ouvrir(page, { facture: facture({ statut: 'acceptee', date_decision: '2026-12-05T10:00:00Z', decide_par: MOI }), depassements: [], discussions: [discussion()], suivis: [SUIVI] });
   const p = page.locator('[data-role="bandeau-negociation"]');

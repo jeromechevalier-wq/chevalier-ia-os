@@ -15,6 +15,7 @@ import { COLONNES_SALARIES, FILTRES_SALARIES_VIDES, TRI_SALARIES, VUES_SALARIES,
 import { requeteDeSalaries, etatDeSalaries } from './adresse.js';
 import { entetesListe, optionsTri as optionsColonnes, avecInfoColonnes, chargement, carteErreur, carteAcces } from './commun.js';
 import { fenetreSalarieNeuf } from './salaries-creer.js';
+import { salarie, rangerFavoris, avisFavoris, suivreFavoris, lireFavoris, groupeMesFavoris } from './favoris.js';
 
 export const routeSalaries = (vue) => (vue === 'tous' ? 'echeances/salaries' : `echeances/salaries/${vue}`);
 // Le tri de départ se dit « Ce qui manque » (dessin validé) ; la colonne s'appelle « Il manque ».
@@ -25,7 +26,7 @@ async function fenetreFiltresSalaries(filtres, { groupe = null } = {}) {
   let b = { ...FILTRES_SALARIES_VIDES, ...filtres };
   const poser = (c) => { b = { ...b, ...c }; };
   const contient = (cle, libelle) => groupeContient({ cle, libelle, valeur: b[cle], surChange: (v) => poser({ [cle]: v }) });
-  const corps = h('div', { class: 'pile filtres-corps' }, contient('salarie', 'Salarié'), contient('poste', 'Poste'),
+  const corps = h('div', { class: 'pile filtres-corps' }, groupeMesFavoris(b.favoris, (v) => poser({ favoris: v })), contient('salarie', 'Salarié'), contient('poste', 'Poste'),
     groupeOuiNon({ cle: 'ajour', libelle: 'À jour', valeur: b.ajour, choix: [['', 'Tous'], ['oui', 'Rien ne manque'], ['non', 'Il manque']], surChange: (v) => poser({ ajour: v }) }),
     contient('manque', 'Il manque'), contient('renouveler', 'À renouveler'));
   const r = await dialogue({ titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
@@ -59,6 +60,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
     lireEtat: () => ({ typeListe: 'echeances-salaries', vue: vueCourante, filtresAjoutes: { ...filtres, salarie: '', poste: '' }, recherche: '', tri: { ...tri }, page: null }),
   });
   prefs.ecouter(() => { if (vivant) dessiner(); });
+  const finFavoris = suivreFavoris(page, () => dessiner());
 
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonPlus = () => (compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-salarie' }, onclick: async () => { if (await fenetreSalarieNeuf({ avecPoste: true })) await charger(); } }, icone('plus', { taille: 16 }), 'Salarié'));
@@ -105,7 +107,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
       surChoix: choisirVue, surEnregistrer: () => { void prefs.enregistrerNouvelle(); }, surRetirer: (id) => { void prefs.retirer(id); } }), iconeInfo(EXPLICATION, 'Salariés'));
   }
 
-  const lignes = () => trierSalaries(filtrerSalaries(deLaVueSalaries(vueCourante, toutes ?? []), filtres, recherche), tri);
+  const lignes = () => rangerFavoris(trierSalaries(filtrerSalaries(deLaVueSalaries(vueCourante, toutes ?? []), filtres, recherche), tri), filtres, salarie.est);
 
   function exporter() {
     const l = lignes();
@@ -115,7 +117,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
   }
 
   const cellules = {
-    salarie: (l) => h('a', { href: lien(`echeances/salarie/${l.id}`), class: 'cellule-nom' }, l.nom),
+    salarie: (l) => h('div', { class: 'ech-nom-etoile' }, h('a', { href: lien(`echeances/salarie/${l.id}`), class: 'cellule-nom' }, l.nom), salarie.etoile(l)),
     poste: (l) => l.poste || h('span', { class: 'aide' }, 'Aucun'),
     ajour: (l) => texteAJour(l),
     manque: (l) => (l.manquants.length ? l.manquants.map((d) => h('span', { class: 'ech-pastille ech-manque' }, d)) : h('span', { class: 'ech-pastille ech-rien' }, 'Rien')),
@@ -130,7 +132,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
         choixTri.maj(optionsTri(COLONNES_SALARIES), tri.critere, tri.sens);
         changer();
       } }))),
-      h('tbody', {}, l.map((s) => h('tr', { class: 'ligne-liste ligne-ouvrable', dataset: { id: s.id }, onclick: (e) => { if (!e.target.closest('a, button, input')) naviguer(`echeances/salarie/${s.id}`); } },
+      h('tbody', {}, l.map((s) => h('tr', { class: `ligne-liste ligne-ouvrable${s.finFavoris ? ' ech-fin-favoris' : ''}`, dataset: { id: s.id }, onclick: (e) => { if (!e.target.closest('a, button, input')) naviguer(`echeances/salarie/${s.id}`); } },
         colonnes.map((c) => h('td', { dataset: { colonne: c.id } }, cellules[c.id](s))))))));
   }
 
@@ -140,11 +142,11 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
     if (!vivant || !toutes) return;
     majTitre();
     const l = lignes();
-    filtresBouton.majCompte(colonnesFiltreesSalaries(filtres).length);
+    filtresBouton.majCompte(colonnesFiltreesSalaries(filtres).length + (filtres.favoris ? 1 : 0));
     boutonExport.disabled = !l.length;
     const n = l.length;
     const colonne = COLONNES_SALARIES.find((c) => c.id === tri.critere);
-    remplir(phrase, phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` salarié${n > 1 ? 's' : ''} · trié par ` }, { texte: tri.critere === 'manque' ? 'ce qui manque' : colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueSalariesParId(vueCourante).phrase}` }] }));
+    remplir(phrase, phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` salarié${n > 1 ? 's' : ''} · trié par ` }, { texte: tri.critere === 'manque' ? 'ce qui manque' : colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueSalariesParId(vueCourante).phrase}${avisFavoris(filtres)}` }] }));
     if (l.length) { remplir(zone, tableau(l)); return; }
     if (!toutes.length) { remplir(zone, vide('vide', h('p', {}, 'Aucun salarié pour l’instant. Ajoute le premier avec « + Salarié ».'), boutonPlus())); return; }
     if (deLaVueSalaries(vueCourante, toutes).length) {
@@ -171,6 +173,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
       const r = await donnees.salaries();
       if (!vivant || n !== numero) return;
       toutes = lignesSalaries(r.salaries, liste.fiches);
+      lireFavoris();
     } catch (e) {
       if (vivant && n === numero) { toutes = null; boutonExport.disabled = true; remplir(page, entete(), carteErreur(e, 'Les salariés n’ont pas pu être lus.', () => charger())); }
       return;
@@ -183,7 +186,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
   void charger();
   return {
     page,
-    arreter: () => { vivant = false; prefs.arreter(); },
+    arreter: () => { vivant = false; finFavoris(); prefs.arreter(); },
     recharger: () => charger(),
     requeteEcrite: () => requeteEcrite,
     regler(nouvelle, nouvelleRequete) {

@@ -12,6 +12,7 @@ import { dateFr, lireDateFr, rappelTexte, nomConcerne, fichiersTexte } from './l
 import { pastille, chargement, carteErreur, carteAcces, champ, toastAnnuler, direErreur } from './commun.js';
 import { fenetreEcheance, champDate, choixRappel, envoyerFichiers } from './fenetres.js';
 import { octetsDeBase64 } from './fichiers.js';
+import { ligneEcheance, lireFavoris } from './favoris.js';
 
 export function rendreFiche(conteneur, { id, poste = null }) {
   let vivant = true;
@@ -38,6 +39,7 @@ export function rendreFiche(conteneur, { id, poste = null }) {
     }
     if (!vivant || n !== numero) return;
     fiche = lue;
+    lireFavoris();
     const famille = catalogue?.familles.find((f) => f.id === lue.famille.id);
     sante = !famille || Boolean(famille.sans_note); // catalogue illisible : on ne sait pas si c'est de la santé, la note est cachée
     poste?.nommer?.(lue.document.nom);
@@ -134,7 +136,8 @@ export function rendreFiche(conteneur, { id, poste = null }) {
     const details = ['famille', 'concerne'];
     const entete = () => h('header', { class: 'ff-tete' }, h('span', { class: 'ech-fiche-icone', 'aria-hidden': 'true' }, icone('file-text', { taille: 24 })),
       h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fiche.document.nom), h('p', { class: 'aide' }, `Fiche échéance · ${nomConcerne(fiche.concerne)}`),
-        fiche.test ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null));
+        fiche.test ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null),
+      h('span', { class: 'ech-tete-etoile' }, ligneEcheance.etoile(fiche)));
 
     const fichiers = bloc('fichiers', `Fichiers (${presents.length})`, [
       presents.length ? h('table', { class: 'tableau' }, entetesSimples(['Fichier', 'Ajouté le', '']),

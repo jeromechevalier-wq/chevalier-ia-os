@@ -15,6 +15,7 @@ import { VUES, VUE_DEPART, vueParId, lignesDeVue } from './vues-regles.js';
 import { COLONNES, FILTRES_VIDES, TRI_DEPART, dateFr, dureeTexte, fichiersTexte, nomConcerne, moisCourant, filtrer, trier, colonnesFiltrees, nombreFiltres, lignesExport, SORTES } from './logique.js';
 import { requeteDeEtat, etatDeRequete } from './adresse.js';
 import { fenetreFiltres } from './filtres.js';
+import { ligneEcheance, rangerFavoris, avisFavoris, suivreFavoris, lireFavoris } from './favoris.js';
 import { fenetreEcheance } from './fenetres.js';
 import { entetesListe, optionsTri, avecInfoColonnes, pastille, marqueTest, chargement, carteErreur, carteAcces, toastAnnuler, direErreur } from './commun.js';
 
@@ -46,6 +47,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     lireEtat: () => ({ typeListe: 'echeances', vue: vueCourante, filtresAjoutes: { ...filtres, concerne: '' }, recherche: '', tri: { ...tri }, page: null }),
   });
   prefs.ecouter(() => { if (vivant) dessiner(); });
+  const finFavoris = suivreFavoris(page, () => dessiner());
 
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonPlus = () => (compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-echeance' }, onclick: () => ajouter() }, icone('plus', { taille: 16 }), 'Échéance'));
@@ -106,7 +108,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
   }
 
   const premierJour = () => Boolean(lu?.aucune_fiche) && vueCourante === VUE_DEPART;
-  const lignesAffichees = () => (lu ? trier(filtrer(lignesDeVue(vueCourante, lu, moisCourant()), filtres, recherche), tri) : []);
+  const lignesAffichees = () => (lu ? rangerFavoris(trier(filtrer(lignesDeVue(vueCourante, lu, moisCourant()), filtres, recherche), tri), filtres, ligneEcheance.est) : []);
 
   function exporter() {
     const lignes = lignesAffichees();
@@ -123,6 +125,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     const manquent = lu?.manquants?.length ?? 0;
     const p = phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` ${mot}${n > 1 ? 's' : ''} · trié par ` }, { texte: colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueParId(vueCourante).phrase}` }] });
     if (manquent && vueCourante !== 'manquantes') p.append(' · ', h('a', { href: lien('echeances/liste/manquantes'), class: 'ech-texte-manque', dataset: { role: 'manquent' } }, `${manquent} manque${manquent > 1 ? 'nt' : ''}`));
+    p.append(avisFavoris(filtres));
     if (lu?.tronque) p.append(' · la liste est coupée : seules les 2000 premières échéances sont là.');
     remplir(phrase, p);
   }
@@ -147,9 +150,9 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     const action = !compteLecteur() && (vueCourante === 'a-traiter' || vueCourante === 'manquantes');
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-echeances' },
       h('thead', {}, h('tr', {}, entetes(colonnes), action ? h('th', { scope: 'col', class: 'col-action' }, h('span', { class: 'sr-only' }, 'Geste')) : null)),
-      h('tbody', {}, lignes.map((l) => h('tr', { class: `ligne-liste${l.manquant ? '' : ' ligne-ouvrable'}`, dataset: { id: l.id },
+      h('tbody', {}, lignes.map((l) => h('tr', { class: `ligne-liste${l.manquant ? '' : ' ligne-ouvrable'}${l.finFavoris ? ' ech-fin-favoris' : ''}`, dataset: { id: l.id },
         onclick: (e) => { if (!l.manquant && !e.target.closest('a, button, input')) naviguer(`echeances/fiche/${l.id}`); } },
-        colonnes.map((c) => h('td', { dataset: { colonne: c.id } }, c.id === 'echeance' && !l.manquant ? h('a', { href: lien(`echeances/fiche/${l.id}`), class: 'cellule-nom' }, cellules.echeance(l)) : cellules[c.id](l))),
+        colonnes.map((c) => h('td', { dataset: { colonne: c.id } }, c.id === 'echeance' && !l.manquant ? h('div', { class: 'ech-nom-etoile' }, h('a', { href: lien(`echeances/fiche/${l.id}`), class: 'cellule-nom' }, cellules.echeance(l)), ligneEcheance.etoile(l)) : cellules[c.id](l))),
         action ? h('td', { class: 'col-action' }, h('button', { occupe: false, type: 'button', class: 'ech-lien ech-lien-or', dataset: { action: l.manquant ? 'ajouter-manquante' : 'renouveler-ligne' },
           onclick: () => (l.manquant ? ajouter({ documentId: l.document.id, cible: l.concerne.id ? { id: l.concerne.id, nom: l.concerne.nom } : null }) : renouveler(l)) }, l.manquant ? '+ Ajouter' : 'Renouveler')) : null)))));
   }
@@ -221,6 +224,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
       if (!vivant || n !== numero) return;
       lu = liste;
       catalogue = cat;
+      lireFavoris();
     } catch (e) {
       if (!vivant || n !== numero) return;
       lu = null;
@@ -239,7 +243,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
   void charger();
   return {
     page,
-    arreter: () => { vivant = false; prefs.arreter(); },
+    arreter: () => { vivant = false; finFavoris(); prefs.arreter(); },
     recharger: () => charger(),
     requeteEcrite: () => requeteEcrite,
     /** L'adresse a changé (menu, Retour, lien) : la vue et l'état suivent, sans remonter l'écran. */
