@@ -3,6 +3,7 @@
 // ce fichier range les bons en quatre groupes, compte et prépare le corps des gestes.
 import { titreBon } from './lignes-facture.js';
 import { pourcentDeSommes, centimes } from './logique.js';
+import { correspondSaisie } from '../crm/recherche-texte.js';
 
 /** Les raisons de la base qui parlent d'un BL PRÉSENT mais pas proposé (même numéro, un doute) : à regarder, jamais validées en groupe. */
 const DOUTES = Object.freeze(['fournisseur_different', 'fournisseur_non_lu', 'bl_posterieur']);
@@ -234,7 +235,7 @@ export function choixDeBons({ endroits, rangees, recus }, { noms = [], sirens = 
 }
 
 /** La recherche de la liste : sur le numéro, sans casse ni ponctuation. */
-export const numeroCorrespond = (numero, saisie) => propre(`BL ${numero}`).includes(propre(saisie));
+export const numeroCorrespond = (numero, saisie) => correspondSaisie(saisie, [`BL ${numero}`], { colle: 'tout' });
 
 // ------------------------------------------------------------------ T57 (23/12/2026, migration 180) : ce qui est écrit au stylo sur le BL
 // AUCUNE règle de chantier ici : la base dit le chantier proposé, ou pourquoi il n'y en a pas. Un indice : seule la personne choisit.
