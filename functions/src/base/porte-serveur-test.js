@@ -2,6 +2,7 @@
 // du site de test. Ce n'est PAS la porte de production avec un autre nom : un SEUL fichier la fabrique, avec ses propres secrets (noms de securite/environnements.js), son propre lecteur de secrets,
 // son propre connecteur Cloud SQL et ses propres services : rien de ce qui sert la production n'est partagé. `index.js` ne fait que la déclarer (et la brancher sur le compte de service de test).
 //  - Achats et Courrier seulement (J5) ; la lecture automatique des factures par l'IA N'EST PAS branchée (`serviceLecture: null`) : elle appellerait l'IA avec la clé de production ;
+//    « + Facture » est branché (`serviceAjout`, 26/12/2026) : le PDF est rangé et la fiche créée, sans lecture (l'écran le dit) ;
 //  - la clé n8n de test (secret propre) est lue comme celle de production ; absente ou trop courte, la voie n8n reste fermée (C5) ;
 //  - `espace_badge` (facultatif, secret de TEST seulement) : les comptes sont partagés avec la production et leur badge ne porte qu'UNE mention `espace_base`, celle de la production. La porte de
 //    test accepte alors ce badge-là et lui seul, traduit en l'espace de la base d'essai APRÈS la vérification du jeton ; les données restent celles de `espace`. On ne touche ni aux badges ni à porte-base.js ;
@@ -17,6 +18,7 @@ import { PREFIXE_TRESORERIE } from './tresorerie-base.js';
 import { PREFIXE_PREVISIONNEL } from './previsionnel-base.js';
 import { creerLecteurSecrets } from '../securite/secrets.js';
 import { nomsSecretsPorte } from '../securite/environnements.js';
+import { creerServiceAjout } from './ajout-facture.js';
 
 /** Marque obligatoire dans le nom de la base de test. */
 export const MARQUE_BASE_TEST = /essai|test/i;
@@ -76,6 +78,7 @@ export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutoris
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
     }),
     serviceLecture: null,
+    serviceAjout: creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`) }),
     // La Trésorerie n'est pas servie par la porte de test, mais ses routes directes restent refusées (voie_refusee), comme sur la porte de production : préfixe déclaré, aucune action.
     servicesEcran: [{ prefixe: PREFIXE_TRESORERIE, ecranSeulement: true, actions: [] }, { prefixe: PREFIXE_PREVISIONNEL, ecranSeulement: true, actions: [] }],
     comptesEssaiABlanc: comptesBase,

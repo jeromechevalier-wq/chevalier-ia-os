@@ -29,9 +29,9 @@ describe('un ticket NEUF par appel, jamais le badge', () => {
     await a.appelerActionMetier('archiver', { facture_id: 'f1' });
     await a.validerFacture({ facture_id: 'f1', decision: 'refuser', motif: 'Doublon' });
     await a.demanderSuggestions();
-    await a.ajouterFacture({ x: 1 });
-    assert.deepEqual(tickets, ['actions', 'validation', 'suggestions', 'ajoutFacture']);
-    assert.deepEqual(appels.map((c) => c.url), [H('a'), H('v'), H('s'), H('f')]);
+    await a.appelerWebhook('suggestions', { x: 1 });
+    assert.deepEqual(tickets, ['actions', 'validation', 'suggestions', 'suggestions']);
+    assert.deepEqual(appels.map((c) => c.url), [H('a'), H('v'), H('s'), H('s')]);
     assert.deepEqual(appels.map((c) => c.init.headers.Authorization), ['Bearer ticket-1', 'Bearer ticket-2', 'Bearer ticket-3', 'Bearer ticket-4']);
     assert.deepEqual(JSON.parse(appels[0].init.body), { facture_id: 'f1', action: 'archiver' });
     assert.equal(appels[0].init.method, 'POST');
@@ -129,9 +129,9 @@ describe('envoi d’un fichier (FormData) : multipart, sans Content-Type posé �
     const { appels, tickets, a } = monter({ repondre: () => ok });
     const corps = new FormData();
     corps.append('fichier', new Blob(['%PDF-1.7 essai %%EOF'], { type: 'application/pdf' }), 'facture.pdf');
-    await a.ajouterFacture(corps);
-    await a.ajouterFacture(corps);
-    assert.deepEqual(tickets, ['ajoutFacture', 'ajoutFacture']);
+    await a.appelerWebhook('suggestions', corps);
+    await a.appelerWebhook('suggestions', corps);
+    assert.deepEqual(tickets, ['suggestions', 'suggestions']);
     assert.equal(appels[0].init.body, corps);
     assert.equal(Object.keys(appels[0].init.headers).some((k) => k.toLowerCase() === 'content-type'), false);
     assert.deepEqual(appels.map((c) => c.init.headers.Authorization), ['Bearer ticket-1', 'Bearer ticket-2']);
@@ -140,7 +140,7 @@ describe('envoi d’un fichier (FormData) : multipart, sans Content-Type posé �
   });
   test('un corps JSON ordinaire garde son Content-Type et part en texte', async () => {
     const { appels, a } = monter({ repondre: () => ok });
-    await a.ajouterFacture({ x: 1 });
+    await a.appelerWebhook('suggestions', { x: 1 });
     assert.equal(appels[0].init.headers['Content-Type'], 'application/json');
     assert.equal(appels[0].init.body, JSON.stringify({ x: 1 }));
   });
@@ -148,7 +148,7 @@ describe('envoi d’un fichier (FormData) : multipart, sans Content-Type posé �
     const { appels, tickets, a } = monter({ repondre: (n) => (n === 1 ? { status: 401, corps: {} } : ok) });
     const corps = new FormData();
     corps.append('fichier', new Blob(['x']), 'f.pdf');
-    await a.ajouterFacture(corps);
+    await a.appelerWebhook('suggestions', corps);
     assert.equal(tickets.length, 2);
     assert.equal(appels[1].init.body, corps);
     assert.equal(Object.keys(appels[1].init.headers).some((k) => k.toLowerCase() === 'content-type'), false);
@@ -203,7 +203,6 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'decider_hausse', // + 043 (voir H-A1)
       'accepter_hausses', // + 118 (NG1)
       'regler_periode_achats', // + 044 (plan C8-2, voir C8-12)
-      'regler_lecture_factures_moteur', // 058 : le réglage de la lecture des factures
       'noter_resultat_decision', // + 048 (voir NG-A1)
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // + 051 (voir S9)
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', // + 052 + 053 (voir AN-A1)
@@ -226,6 +225,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // + 156 (machine à calculer les hausses, PR 2a ; porte seulement, écran avec la PR 3)
       'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter', // + A10 (moteur de règles « étoile IA » à l'écran ; porte seulement)
       'changer_vendu_chantier', 'regler_mode_rentabilite', // + 187 (rentabilité d'un chantier ; porte seulement, sans bouton avant l'écran)
+      'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart', // + 209 (« Envoyer les achats » ; porte seulement, écran seulement)
       'poser_taux_personne', 'enregistrer_heures_semaine', // + 208 (taux horaire et heures de la semaine ; porte seulement)
       'saisir_facture_main', // + écran « Je la saisis à la main » (facture sans PDF ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
@@ -313,15 +313,6 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
     const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
     await assert.rejects(s.a.appelerActionMetier('noter_resultat_decision', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
-  });
-
-  test('lecture des factures : /action/regler_lecture_factures_moteur derrière une base Cloud SQL (corps { moteur }) ; base Supabase : refusé sans rien envoyer', async () => {
-    const appels = [];
-    const mk = (adresseBase) => creerActions({ lireConnexion: () => ({ adresseBase }), demanderTicket: async () => 't', action: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } });
-    await mk(['https:', '', 'base.exemple.test'].join('/')).appelerActionMetier('regler_lecture_factures_moteur', { moteur: 'notre_code' });
-    assert.deepEqual(appels, [['regler_lecture_factures_moteur', { moteur: 'notre_code' }]]);
-    await assert.rejects(mk(['https:', '', 'x.supabase.co'].join('/')).appelerActionMetier('regler_lecture_factures_moteur', { moteur: 'n8n' }), (e) => e.code === 'non_disponible');
-    assert.equal(appels.length, 1);
   });
 
   test('C8-12 régler la période des Achats (044) : /action/regler_periode_achats derrière une base Cloud SQL (corps { periode_mois }, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {

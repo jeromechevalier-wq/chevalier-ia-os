@@ -238,7 +238,7 @@ export const creer_salarie = ecriture('creer_salarie', 'Crée un salarié dans l
 export const lister_sous_traitants = lecture('lister_sous_traitants', 'Liste les fournisseurs cochés « sous-traitant » et leurs échéances.',
   { recherche, ...pages },
   async ({ a, faire }) => {
-    const { cibles } = await faire({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: a.recherche ?? '' });
+    const { cibles } = await faire({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: a.recherche ?? '', tous: true });
     const { fiches } = await faire({ action: 'echeances_lire_liste' });
     return {
       sous_traitants: paginer(cibles.filter((l) => l.sous_traitant).map((l) => ({ id: l.id, nom: l.nom, siren: l.detail })), a),
@@ -251,7 +251,7 @@ export const cocher_sous_traitant = ecriture('cocher_sous_traitant', 'Coche (ou 
   async ({ a, g, qui, faire, avant }) => {
     await g.exigerFournisseurs(qui);
     const voulu = a.sous_traitant !== false;
-    const { cibles } = await faire({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: '' });
+    const { cibles } = await faire({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: '', tous: true });
     const f = cibles.find((l) => l.id === a.fournisseur_id.toLowerCase());
     if (!f) throw introuvable('Fournisseur introuvable.');
     if (a.confirme !== true) return { ecrit: false, recapitulatif: { fournisseur: f.nom, sous_traitant_avant: f.sous_traitant, sous_traitant_apres: voulu }, aFaire: A_MONTRER };

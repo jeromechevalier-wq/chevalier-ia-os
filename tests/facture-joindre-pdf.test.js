@@ -95,8 +95,8 @@ describe('R13 joindre le PDF d\'une saisie à la main (porte)', () => {
     assert.deepEqual([m.fichiers.size, m.joints.length], [0, 0]);
   });
 
-  test('R13-5 base sans 194, lecture extérieure, chaque refus de la base : une phrase, aucun code montré, rien de rangé', async () => {
-    const cas = [[{ installe: false }, 'pdf_joint_pas_installe'], [{ moteur: 'n8n' }, 'lecture_n8n'],
+  test('R13-5 base sans 194, chaque refus de la base : une phrase, aucun code montré, rien de rangé', async () => {
+    const cas = [[{ installe: false }, 'pdf_joint_pas_installe'],
       ...['voie_refusee', 'qui_obligatoire', 'lecture_n8n', 'facture_introuvable', 'saisie_decidee', 'facture_archivee', 'deja_rattachee', 'meme_facture_a_trancher'].map((code) => [{ code }, code])];
     for (const [options, code] of cas) {
       const m = monter(options);

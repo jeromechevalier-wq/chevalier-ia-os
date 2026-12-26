@@ -93,19 +93,14 @@ describe('« + Facture » : contrôles et envoi', () => {
     expect(verifierContenu(o('%PDF-1.7'), o('abc'))).toMatch(/abîmé/);
   });
   const vrai = () => new File([new TextEncoder().encode('%PDF-1.7\n'), new Uint8Array(200), new TextEncoder().encode('\n%%EOF')], 'facture.pdf', { type: 'application/pdf' });
-  test('envoi : un seul appel multipart, le fichier dans le champ « fichier », résultat lu dans la réponse', async () => {
-    const ajouterFacture = espion(async () => ({ facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true }));
-    const r = await envoyerFacture(vrai(), { actions: { ajouterFacture } });
-    expect(r).toEqual({ factureId: 'nouvelle', lectureReussie: true, lignesEcrites: true, dejaConnue: false });
-    expect(ajouterFacture).toHaveBeenCalledTimes(1);
-    const corps = ajouterFacture.appels[0][0];
-    expect(corps instanceof FormData).toBe(true);
-    expect([...corps.keys()]).toEqual(['fichier']);
-    expect(corps.get('fichier').name).toBe('facture.pdf');
-  });
-  test('lecture à compléter et lignes non écrites sont dites', async () => {
-    const r = await envoyerFacture(vrai(), { actions: { ajouterFacture: async () => ({ facture_id: 'n', lecture: 'a_completer', lignes_ecrites: false }) } });
-    expect(r).toEqual({ factureId: 'n', lectureReussie: false, lignesEcrites: false, dejaConnue: false });
+  test('envoi : la question (taille et empreinte) puis le fichier à la porte, résultat lu dans la réponse', async () => {
+    const deposerFacture = espion(async (c) => (c.contenu ? { ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' } : { ok: true, moteur: 'notre_code' }));
+    const r = await envoyerFacture(vrai(), { actions: { deposerFacture } });
+    expect(r).toEqual({ factureId: 'nouvelle', lectureReussie: true, lectureEnAttente: true, lignesEcrites: false, dejaConnue: false });
+    expect(deposerFacture).toHaveBeenCalledTimes(2);
+    expect(Object.keys(deposerFacture.appels[0][0]).sort()).toEqual(['empreinte', 'taille']);
+    expect(Object.keys(deposerFacture.appels[1][0]).sort()).toEqual(['contenu', 'nom']);
+    expect(deposerFacture.appels[1][0].nom).toBe('facture.pdf');
   });
   test('sélection : la vérification d\'un fichier plus ancien est ignorée', () => {
     const s = suivreSelection();
@@ -115,12 +110,12 @@ describe('« + Facture » : contrôles et envoi', () => {
     expect(s.estCourant(second)).toBe(true);
   });
   test('erreurs : message du serveur dit tel quel, réseau = « peut-être en cours de lecture », session expirée, doublon', async () => {
-    const echec = (code, message) => ({ ajouterFacture: async () => { throw Object.assign(new Error(message), { code }); } });
+    const echec = (code, message) => ({ deposerFacture: async () => { throw Object.assign(new Error(message), { code }); } });
     await envoyerFacture(vrai(), { actions: echec('pdf_vide', 'x') }).then(() => { throw new Error('devait échouer'); }, (e) => expect(e instanceof ErreurUpload).toBe(true));
     await envoyerFacture(vrai(), { actions: echec('reseau', 'x') }).then(() => { throw new Error('devait échouer'); }, (e) => expect(e.message).toBe(MESSAGE_INCERTAIN));
     await envoyerFacture(vrai(), { actions: echec('ticket', 'x') }).then(() => { throw new Error('devait échouer'); }, (e) => expect(e.message).toMatch(/session a expiré/));
     await envoyerFacture(vrai(), { actions: echec('doublon', 'x') }).then(() => { throw new Error('devait échouer'); }, (e) => expect(e.message).toMatch(/déjà été ajoutée/));
-    await envoyerFacture(vrai(), { actions: { ajouterFacture: async () => ({}) } }).then(() => { throw new Error('devait échouer'); }, (e) => expect(e.code).toBe('reponse_inattendue'));
+    await envoyerFacture(vrai(), { actions: { deposerFacture: async () => ({}) } }).then(() => { throw new Error('devait échouer'); }, (e) => expect(e.code).toBe('reponse_inattendue'));
   });
 });
 
