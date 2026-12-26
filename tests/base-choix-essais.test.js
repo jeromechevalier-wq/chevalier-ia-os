@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { decider } from './niveau-de-test.js';
 
-const { choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
+const { LONGS, PAR_PART, sources, choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const essais = tousLesEssais();
 const dePr = essais.filter((e) => !DE_NUIT.includes(e));
@@ -33,6 +33,21 @@ describe('choix des essais de la base', () => {
     assert.ok(lectures('tester-previsionnel-porte.mjs').fichiers.has('functions/src/previsionnel/balance.js'));
     assert.deepEqual(choisir(M('functions/src/base/porte-base.js')).essais, dePr.filter((e) => lectures(e).fichiers.has('functions/src/base/porte-base.js')));
   });
+  test('functions/partage (fabriqué) : la source concerne les essais, et GitHub la fabrique avant de les jouer', () => {
+    for (const e of dePr) for (const f of lectures(e).fichiers) if (f.startsWith('functions/partage/')) assert.ok(sources(f).length > 0, `${e} : source de ${f} inconnue (choisir-essais.js)`);
+    assert.ok(choisir(M('js/modules/crm/recherche-texte.js')).essais.includes('tester-tresorerie-ecriture.mjs'));
+    assert.ok(choisir(M('js/os/maison-modules.js')).essais.includes('tester-echeances.mjs'));
+    assert.match(lire('.github/workflows/base-essais.yml'), /npm ci --prefix functions\n[^\n]*\n[^\n]*\n        run: node scripts\/preparer-fonctions\.js\n/);
+  });
+  test('les outils du choix et des workflows : tous ; un import non relié : tous ; un test SQL : ceux qui lisent tout le dossier', () => {
+    for (const f of ['.github/workflows/tests.yml', '.github/workflows/tests-nuit.yml', 'tests/niveau-de-test.js', 'scripts/preparer-fonctions.js']) assert.deepEqual(choisir(M(f)).essais, dePr, f);
+    for (const e of dePr) assert.deepEqual(lectures(e).inconnus, [], e);
+    const options = { essais: ['tester-a.mjs', 'tester-b.mjs'], lire: (e) => ({ fichiers: new Set(), texte: '', inconnus: e === 'tester-b.mjs' ? ['x.js : ./absent.js'] : [] }) };
+    assert.equal(choisir(M('js/a.js'), options).essais.length, 2);
+    assert.equal(choisir(M('docs/x.md'), options).essais.length, 0);
+    const r = choisir(M('outils/base/tests/01_structure.sql')).essais;
+    for (const e of ['tester-espace-partout.mjs', 'tester-renommage.mjs']) assert.ok(r.includes(e), e);
+  });
   test('un fichier SQL nommé par un essai', () => {
     assert.ok(choisir(M('outils/base/tests/99b_tresorerie_doublons.sql')).essais.includes('tester-tresorerie-doublons.mjs'));
     assert.ok(choisir(M('outils/base/scripts/122-revenir.sql')).essais.includes('tester-tresorerie-rejeu.mjs'));
@@ -51,11 +66,19 @@ describe('choix des essais de la base', () => {
     for (const c of [M('outils/base/migrations/001_x.sql'), M('functions/package-lock.json'), M('.github/workflows/base-essais.yml'),
       [{ statut: 'D', fichier: 'functions/src/base/x.js' }], [{ statut: 'D', fichier: 'outils/base/tests/x.sql' }]]) assert.deepEqual(choisir(c).essais, dePr, c[0].fichier);
   });
-  test('chaque essai est dans une part exactement', () => {
+  test('chaque essai est dans une part exactement, avec des délais qui tiennent dans celui du job', () => {
     const parts = repartir(dePr);
-    assert.ok(parts.length <= PARTS_MAX);
     assert.deepEqual(parts.flatMap((p) => p.essais.split(' ')).sort(), [...dePr].sort());
+    for (const p of parts) {
+      const noms = p.essais.split(' ');
+      assert.ok(noms.length <= PAR_PART && (noms.length === 1 || !noms.some((e) => LONGS.includes(e))), p.essais);
+      assert.ok(noms.length * p.delai / 60 + 8 <= p.limite, p.essais);
+    }
+    assert.ok(parts.filter((p) => !LONGS.includes(p.essais)).length <= PARTS_MAX);
     assert.deepEqual(repartir([]), []);
+    const yml = lire('.github/workflows/base-essais.yml');
+    assert.match(yml, /timeout-minutes: \$\{\{ matrix\.limite \}\}/);
+    assert.match(yml, /timeout "\$DELAI" node/);
   });
 });
 

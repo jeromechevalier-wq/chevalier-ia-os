@@ -55,7 +55,8 @@ jobs:
     needs: choix
     if: needs.choix.outputs.matrice != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Les délais viennent de choisir-essais.js : parts courtes (5 essais de 10 minutes au plus) ou un essai long seul.
+    timeout-minutes: ${{ matrix.limite }}
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +76,9 @@ jobs:
           cache-dependency-path: functions/package-lock.json
       - name: Installer les dépendances du serveur (versions figées)
         run: npm ci --prefix functions
+      # functions/partage/ (copie des règles de l'écran) n'est pas dans le dépôt : sans elle le serveur ne se charge pas.
+      - name: Préparer les fonctions (functions/partage)
+        run: node scripts/preparer-fonctions.js
       - name: Installer PostgreSQL 17 (programmes seulement, aucun serveur démarré)
         run: |
           sudo apt-get update -qq
@@ -90,13 +94,14 @@ jobs:
       - name: Essais (part ${{ matrix.partie }})
         env:
           ESSAIS: ${{ matrix.essais }}
+          DELAI: ${{ matrix.delai }}
         run: |
           rouges=""
           for e in $ESSAIS; do
             echo "::group::$e"
             debut=$SECONDS
             code=0
-            timeout 1500 node "outils/base/$e" || code=$?
+            timeout "$DELAI" node "outils/base/$e" || code=$?
             echo "::endgroup::"
             if [ "$code" = "0" ]; then
               echo "- vert : $e ($((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"

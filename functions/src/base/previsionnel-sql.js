@@ -90,6 +90,6 @@ export const SQL = Object.freeze({
   export_documents: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode, matricule_lu, retire_le::text as retire_le, retire_par, cree_le::text as cree_le, cree_par from public.previsionnel_documents order by periode, cree_le',
   export_mois: 'select annee::int as annee, mois::int as mois, etat, valide_le::text as valide_le, valide_par, modifie_apres_validation from public.previsionnel_mois order by annee, mois',
   export_gestes: 'select annee::int as annee, mois::int as mois, geste, cree_le::text as cree_le, cree_par, par_ou from public.previsionnel_gestes_mois order by cree_le, id',
-  export_questions: 'select id::text as id, genre, objet, texte, ligne_id::text as ligne_id, mois::int as mois, etat, repondu_le::text as repondu_le, repondu_par from public.previsionnel_questions order by cree_le, id',
+  export_questions: 'select id::text as id, genre, objet, texte, ligne_id::text as ligne_id, mois::int as mois, etat, repondu_le::text as repondu_le, repondu_par, case when repondu_le is null then null else \'ecran\' end as par_ou from public.previsionnel_questions order by cree_le, id',
   export_correspondances: 'select id::text as id, genre, cle, ligne_id::text as ligne_id, annee_debut::int as annee_debut, archive_le::text as archive_le from public.previsionnel_correspondances order by cree_le, id',
 });
