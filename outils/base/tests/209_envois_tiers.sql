@@ -423,6 +423,37 @@ do $$ declare v_lot uuid; e uuid; begin
   perform pg_temp.egal((select count(*)::int from public.envois_tiers_parts where envoi_id = e and cible_id is null and cible_ref is null), 1, 'Stock : la part est rangée sans chantier');
 end $$;
 
+-- ------------------------------------------------------------------ La colonne « bon » : le numéro du bon qui couvre la ligne ; vide hors bon et pour le « reste »
+reset role;
+-- Comme pg_temp.facture, avec une lecture qui porte un bon (BL-700 : lignes 1 et 2) et un en-tête de 100 € de plus que les lignes.
+do $$
+declare v_f uuid; v_l jsonb;
+begin
+  select jsonb_agg(jsonb_build_object('reference_fournisseur', 'B' || i, 'designation', 'Article ' || i, 'quantite', 1, 'unite', 'u', 'prix_unitaire_ht', m, 'montant_ht', m, 'taux_tva', 20) order by i)
+    into v_l from unnest(array[100, 200, 300]) with ordinality x(m, i);
+  set role porte;
+  perform pg_temp.devant('espace-a', 'alice@exemple.test', '');
+  perform pg_temp.robot('n8n');
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+  values ('Fournisseur A', 'F-BON', current_date - 3, 700, 0, 700, 'facture', jsonb_build_object('numero', 'F-BON', 'fournisseur', jsonb_build_object('siren', pg_temp.siren('7200031')),
+    'lignes_lues', jsonb_build_array(100, 200, 300), 'bons', jsonb_build_array(jsonb_build_object('numero', 'BL-700', 'premiere_ligne', 1, 'derniere_ligne', 2))))
+  returning id into v_f;
+  perform public.remplacer_lignes_facture(v_f, v_l, 'n8n');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform pg_temp.devant('espace-a', 'alice@exemple.test', 'ecran');
+  update public.factures set statut = 'acceptee', etablissement_id = pg_temp.id('AG'), chantier_id = pg_temp.id('A'), decide_par = 'alice@exemple.test', decide_par_id = gen_random_uuid() where id = v_f;
+  perform public.affecter_facture(v_f, 'quoi', 'facture', null, null, null, 'categorie', null, 'materiaux', null, null, pg_temp.id('A'), 'alice@exemple.test');
+  perform pg_temp.garder('F-BON', v_f);
+end $$;
+select pg_temp.voie_personne();
+do $$ begin
+  perform pg_temp.egal((select string_agg(coalesce(bon, 'vide') || ':' || montant_ht, ',' order by rang_ligne) from public.v_envois_a_envoyer where objet_id = pg_temp.id('F-BON')),
+    'BL-700:100.00,BL-700:200.00,vide:300.00,vide:100.00', 'bon : lignes couvertes, ligne hors bon, reste');
+  perform pg_temp.egal((select count(*)::int from public.v_envois_a_envoyer where objet_id = pg_temp.id('F-BON') and ligne_id is null and bon is null), 1, 'bon : la dernière part est le « reste »');
+  perform pg_temp.egal(has_function_privilege('porte', 'public.envois_bons(uuid)', 'execute'), true, 'bon : la porte exécute envois_bons');
+  perform pg_temp.egal(has_function_privilege('robot_tiers', 'public.envois_bons(uuid)', 'execute'), false, 'bon : pas le robot');
+end $$;
+
 -- ------------------------------------------------------------------ L5-01 : jamais un avoir, une facture de test, rejetée ou sans numéro
 reset role;
 create or replace function pg_temp.autre(p_nom text, p_numero text, p_montant numeric, p_type text default 'facture') returns uuid language plpgsql as $$
