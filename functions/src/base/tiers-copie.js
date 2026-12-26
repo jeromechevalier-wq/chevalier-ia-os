@@ -336,7 +336,8 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
             // Une tranche ratée n'arrête pas les autres ; la lecture n'est alors pas complète.
             if (!(await etape(() => rangerAchats(du, au), { du, au }))) entier = false;
           }
-          achatsComplets = mode === 'nuit' && entier && !achatsVides && lus.complet && lus.chantiers.length > 0;
+          // Aucun achat lu nulle part = pas de preuve que la lecture marche : la marge ne bascule pas sur zéro achat.
+          achatsComplets = mode === 'nuit' && entier && !achatsVides && achatsVus.size > 0 && lus.complet && lus.chantiers.length > 0;
         }
       }
       // 3. Les tâches des seuls chantiers ni terminés ni archivés (les autres gardent leur dernier état).

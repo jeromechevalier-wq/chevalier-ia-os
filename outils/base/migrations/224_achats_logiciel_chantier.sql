@@ -116,7 +116,9 @@ end $$;
 
 create or replace view public.v_achats_tiers_chantier with (security_invoker = true) as
 select d.espace_id, l.chantier_id, d.achat_ref, d.date_validation, d.date_achat, d.categorie, d.designation, d.quantite, d.prix_unitaire, d.total_ht
-  from (select distinct on (a.espace_id, a.achat_ref) a.* from public.achats_tiers a order by a.espace_id, a.achat_ref, a.version desc) d
+  -- Colonnes nommées, jamais a.* : par_ou est ajoutée plus bas, la vue serait différente au second passage (essai du renommage, A2).
+  from (select distinct on (a.espace_id, a.achat_ref) a.espace_id, a.achat_ref, a.etat, a.chantier_ref, a.date_validation, a.date_achat, a.categorie, a.designation, a.quantite, a.prix_unitaire, a.total_ht
+          from public.achats_tiers a order by a.espace_id, a.achat_ref, a.version desc) d
   join public.v_chantiers_liens l on l.espace_id = d.espace_id and l.chantier_ref = d.chantier_ref
  where d.etat = 'present' and (select public.rentabilite_mode()) = 'relie'
    and exists (select 1 from public.tiers_echanges e where e.espace_id = d.espace_id and e.moment = 'fin' and e.detail @> '{"achats_complets": true}'::jsonb);

@@ -120,7 +120,7 @@ begin
   perform public.regler_mode_rentabilite('relie', pg_temp.auj(), 'alice@exemple.test');
   perform pg_temp.egal(pg_temp.renta(), '550.00|0|450.00', 'B2 relié de nouveau');
   perform public.delier_chantier_tiers('c1', 'alice@exemple.test');
-  perform pg_temp.egal((select concat_ws('|', achats_ht, nb_factures_comptees) from public.v_rentabilite_chantiers where chantier_id = pg_temp.id('UN')), '150.00|1', 'B2 délié : notre facture');
+  perform pg_temp.egal(pg_temp.renta(), '150.00|1|850.00', 'B2 délié : notre facture et sa marge');
   perform public.relier_chantier_tiers('c1', pg_temp.id('UN')::text, 'alice@exemple.test');
   -- AL-4 : écriture par le robot seul ; AL-8 isolement.
   perform pg_temp.doit_echouer('select public.tiers_ranger_achats(gen_random_uuid(), current_date, current_date, ''[]''::jsonb)', 'MESSAGE:permission denied');
@@ -149,7 +149,7 @@ do $$ begin
   -- L'espace d'abord : sans lui, la sécurité par ligne ne rend rien à un compte qui n'est pas superutilisateur (comme sur Cloud SQL).
   perform pg_temp.devant('espace-224', 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::integer > 0 from public.achats_tiers), true, 'lignes gardées');
-  perform pg_temp.egal((select concat_ws('|', achats_ht, nb_factures_comptees) from public.v_rentabilite_chantiers where chantier_id = pg_temp.id('UN')), '150.00|1', 'B2 après 224-revenir : notre facture');
+  perform pg_temp.egal(pg_temp.renta(), '150.00|1|850.00', 'B2 après 224-revenir : notre facture et sa marge');
 end $$;
 \ir ../migrations/224_achats_logiciel_chantier.sql
 

@@ -139,6 +139,15 @@ describe('AL-3 retraits sans ligne utile', () => {
   });
 });
 
+describe('AL-4 tout vide', () => {
+  test('AL-4 aucun achat lu nulle part : pas de marque « lus en entier », nos factures comptent toujours', async () => {
+    const t = service({ base: fausseBase({ avec224: true }), logiciel: fauxLogiciel({ chantiers, achats: [] }) });
+    await t.s.passage();
+    assert.equal(fin(t.base).resultat, 'reussi');
+    assert.equal(fin(t.base).detail.achats_complets, undefined);
+  });
+});
+
 describe('AL-1 le même identifiant deux fois', () => {
   const a = achatTiers({ ref: 'x', jour: '2026-06-01' });
   test('AL-1 contenu différent (y compris dans la marge) : illisible ; strictement identique : une fois', async () => {
