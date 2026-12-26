@@ -163,7 +163,7 @@ export function rendreHeures(conteneur) {
 
   function boutonAjout(texte, action, liste, raisonVide) {
     const ancre = h('span', { class: 'etape-case-zone' });
-    const bouton = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', disabled: !liste.length, title: liste.length ? null : raisonVide, dataset: { action }, onclick: () => choisirPersonne(ancre, liste) }, texte);
+    const bouton = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', disabled: !liste.length, title: liste.length ? null : raisonVide, dataset: { action }, onclick: () => choisirPersonne(ancre, liste) }, texte);
     ancre.append(bouton);
     return liste.length ? ancre : h('span', {}, ancre, ' ', iconeInfo(raisonVide, texte));
   }

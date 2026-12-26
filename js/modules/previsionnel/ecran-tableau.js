@@ -102,7 +102,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const cases = reponse?.recapitulatif?.cases ?? [];
     cadre.hidden = !cases.length;
     if (!cases.length) { cadre.replaceChildren(); return; }
-    const bouton = (c, libelle, rep) => h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: rep === 'c_est_bon' ? 'recap-ok' : 'recap-revenir', changement: c.changement_id }, disabled: occupe, onclick: () => repondre(c, rep) }, libelle);
+    const bouton = (c, libelle, rep) => h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': `${libelle} : ${phraseCaseRetouchee(c, reponse.lignes)}`, dataset: { action: rep === 'c_est_bon' ? 'recap-ok' : 'recap-revenir', changement: c.changement_id }, disabled: occupe, onclick: () => repondre(c, rep) }, libelle);
     const lignes = cases.map((c) => h('li', { class: 'previsionnel-recap-ligne', dataset: { changement: c.changement_id } },
       h('span', { class: 'previsionnel-recap-texte' }, phraseCaseRetouchee(c, reponse.lignes)),
       h('span', { class: 'previsionnel-recap-reponses' }, bouton(c, 'C’est bon', 'c_est_bon'), bouton(c, 'Revenir à l’ancien', 'revenir'))));

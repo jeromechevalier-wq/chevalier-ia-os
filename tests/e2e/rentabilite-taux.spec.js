@@ -48,6 +48,7 @@ test('L2-B1 et B2 mode autonome : la carte, ses cinq colonnes ; sans taux « –
   await expect(d.locator('[data-role="taux"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(d.locator('[data-role="taux"] .bulle-info')).toHaveText(SANS_TAUX);
   await expect(d.getByRole('button', { name: 'Donner un taux' })).toBeVisible();
+  await expect(d.locator('[data-action="donner-taux"]')).toHaveAttribute('aria-label', 'Donner un taux : Ouvrier D'); // pilotabilité : un nom par ligne
   await d.locator('[data-role="taux"] .bouton-info').click();
   await carte(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(DOSSIER, '1-taux-sans-taux.png') });
