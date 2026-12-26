@@ -90,7 +90,7 @@ export function ouvrirDocuments({ rep: initiale, relire, donnees, ouvrirDocument
         ...g.documents.map((d) => h('div', { class: 'previsionnel-document', dataset: { document: d.id, etat: d.etat } },
           nomDocument(d), h('span', { class: 'aide previsionnel-document-detail' }, `reçu le ${jourMois(d.depose_le)}${resumeDoublon(d)}`),
           h('span', { class: 'previsionnel-document-droite' },
-            h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'garder-celui-ci', document: d.id }, onclick: async () => { if (!(await assurerOuvert())) return; rep = await relire(); await faire(() => avecConfirmationMoisValide(rep.annee, (confirme) => donnees.choisirDoublon({ documentId: d.id, confirme }))); } }, TEXTES.garderCelui),
+            h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, 'aria-label': `${TEXTES.garderCelui} : ${d.nom}, reçu le ${jourMois(d.depose_le)}`, dataset: { action: 'garder-celui-ci', document: d.id }, onclick: async () => { if (!(await assurerOuvert())) return; rep = await relire(); await faire(() => avecConfirmationMoisValide(rep.annee, (confirme) => donnees.choisirDoublon({ documentId: d.id, confirme }))); } }, TEXTES.garderCelui),
             croix(d))))));
     }
     if (autresMois.length) {

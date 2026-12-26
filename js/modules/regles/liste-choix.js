@@ -120,13 +120,13 @@ export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir
     (suivant < 0 ? champ : boutons[suivant]).focus();
   };
   zone.append(menu);
-  const bouton = zone.querySelector('.etape-case, .etoile-ia-bouton');
+  const bouton = zone.querySelector('.etape-case, .etoile-ia-bouton, [aria-haspopup]');
   bouton?.setAttribute('aria-expanded', 'true');
   document.addEventListener('pointerdown', dehors, true);
   document.addEventListener('keydown', touche, true);
   ouverte = { zone, fermer: () => {
     menu.remove();
-    bouton?.removeAttribute('aria-expanded');
+    bouton?.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', dehors, true);
     document.removeEventListener('keydown', touche, true);
   } };
