@@ -706,6 +706,7 @@ export const PRECHARGEMENT = {
     'js/modules/echeances/fichiers.js',
     'js/modules/echeances/filtres.js',
     'js/modules/echeances/logique.js',
+    'js/modules/echeances/reglages-courriel.js',
     'js/modules/echeances/reglages.js',
     'js/modules/echeances/vues-regles.js',
     'js/os/bloc-repliable.js',
