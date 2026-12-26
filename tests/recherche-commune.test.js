@@ -243,6 +243,7 @@ const MOTIF_SEUL = /'[\w]+', motifContient\(/;
 const CHAMPS = {
   'js/modules/achatsarticles/ecran.js': 'Articles',
   'js/modules/achatschantiers/ecran.js': 'Chantiers',
+  'js/modules/achatscommun/creation-tiers.js': 'Clients proposés',
   'js/modules/achatscommun/fenetre-chantier.js': 'Clients proposés',
   'js/modules/achatscommun/fiche.js': 'Clients proposés',
   'js/modules/achatscommun/negociation-fournisseur-simple-vue.js': 'Négociations d’un fournisseur',

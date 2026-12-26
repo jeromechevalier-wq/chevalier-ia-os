@@ -7,6 +7,8 @@ set statement_timeout = '180s';
 \ir ../scripts/210-revenir.sql
 -- 212 change le mode autonome après un retour (vendu et heures reçus gardés) : ses règles sont prouvées par son test ; ici on prouve la base d'avant.
 \ir ../scripts/212-revenir.sql
+-- 219 (créer un chantier chez le logiciel) a son propre test : ici on prouve la base d'avant (207-revenir la retirerait sans que le rejeu la remette).
+\ir ../scripts/219-revenir.sql
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
 begin
