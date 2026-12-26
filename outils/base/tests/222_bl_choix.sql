@@ -362,6 +362,8 @@ select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
 \ir ../migrations/222_bl_choix_par_ligne.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : rejouée deux fois, aucune différence'); end $$;
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
 \ir ../scripts/222-revenir.sql
 \ir ../scripts/222-revenir.sql
 select pg_temp.devant('espace-a');   -- les lignes se comptent dans le même contexte qu'avant (sécurité par ligne, « comme Cloud SQL »)

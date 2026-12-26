@@ -4,6 +4,7 @@
 import { titreBon } from './lignes-facture.js';
 import { pourcentDeSommes, centimes } from './logique.js';
 import { correspondSaisie } from '../crm/recherche-texte.js';
+import { MOTS_LIEN_PAS_DE_BL, MOTS_LIEN_PAS_DE_BL_AUTO } from '../regles/textes.js';
 
 /** Les raisons de la base qui parlent d'un BL PRÉSENT mais pas proposé (même numéro, un doute) : à regarder, jamais validées en groupe. */
 const DOUTES = Object.freeze(['fournisseur_different', 'fournisseur_non_lu', 'bl_posterieur']);
@@ -40,7 +41,8 @@ export const MOTS_BL = Object.freeze({
   ecrit: 'Écrit à la main', ecritSurBl: 'Écrit à la main sur le BL', choisir: 'Choisir',
   revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
   // Rapprochement des BL, PR 2 (26/12/2026) : la liste « BL » de chaque ligne.
-  colLigne: 'Ligne · Total HT', colBl: 'BL', caseNom: 'BL de la ligne', pasDeBl: 'Pas de BL', aChoisir: 'À choisir', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
+  automatique: 'automatique',
+  colLigne: 'Ligne · Total HT', colBl: 'BL', caseNom: 'BL de la ligne', pasDeBl: 'Pas de BL', aChoisir: 'À choisir', premiereFois: 'première fois', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
   revenirLu: 'Revenir au numéro lu', enleverChoix: 'Enlever ce choix', recusChargement: 'Recherche des BL reçus sans facture…', recusErreur: 'Les BL reçus sans facture n’ont pas pu être lus.',
   aValider: 'à valider', aRegarder: 'à regarder', ecartTotal: 'Écart avec le total HT', aucuneLigne: 'Aucune ligne lue', sansPourcent: 'Aucun montant : le pourcentage ne peut pas être calculé.',
   montantLigneNonLu: 'Le montant de cette ligne n’a pas été lu.',
@@ -187,14 +189,26 @@ function etatDeLaLigne(e, rangees) {
   return DOUTES.includes(r.raison) && r.bl_recu_id ? { texte: MOTS_BL.aRegarder, ton: 'attention' } : { texte: MOTS_BL.pasRecu, ton: 'retard' };
 }
 
-/** Une rangée par ligne de la facture (et l'écart avec le total, ou la facture sans ligne), dans l'ordre de la facture. `lignes` : les lignes lues de la fiche (désignation). */
-export function lignesBl(endroits, rangees, lignes) {
+/** 225 : les liens que l'étoile attend (etoile-lien.js), un par ligne sans numéro lu ; `habitudes` : la vue v_bl_habitudes_facture, null : base sans 225. */
+export function liensDesPasDeBl(habitudes, { automatique = false } = {}) {
+  if (!Array.isArray(habitudes)) return null;
+  return habitudes.map((h) => ({ endroit: String(h.ligne_id), cle: `pas-de-bl:${h.cle}`, texte_lu: h.designation || 'ligne sans désignation', mots: automatique ? MOTS_LIEN_PAS_DE_BL_AUTO : MOTS_LIEN_PAS_DE_BL,
+    lien_id: h.lien_id ?? null, choix_id: h.lien_id ? 'pas_de_bl' : null, mode_ia: h.mode_ia ?? null, validations_de_suite: Number(h.validations_de_suite ?? 0), retenable: true }));
+}
+
+/** Une rangée par ligne de la facture (et l'écart avec le total, ou la facture sans ligne), dans l'ordre de la facture. `lignes` : les lignes lues de la fiche (désignation).
+ *  `habitudes` (225) : « Pas de BL » proposé (`propose`) ou « première fois » (`premiere`), seulement sur une ligne sans numéro et sans choix ; `retenable` : la ligne a son étoile. */
+export function lignesBl(endroits, rangees, lignes, habitudes = null) {
+  const parLigne = new Map((habitudes ?? []).map((h) => [String(h.ligne_id), h]));
   const parId = new Map((lignes ?? []).filter((l) => l.id).map((l) => [String(l.id), l]));
   return [...(endroits ?? [])].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)).map((e) => {
     const ligne = e.ligne_id ? parId.get(String(e.ligne_id)) ?? null : null;
     const titre = e.rangee === 'reste' ? MOTS_BL.ecartTotal : e.rangee === 'toute_la_facture' ? MOTS_BL.aucuneLigne : ligne?.designation || null;
+    const choix = e.choix && e.choix !== 'defaut' ? e.choix : null;
+    const h = e.ligne_id && !e.numero && !e.bon_lu ? parLigne.get(String(e.ligne_id)) ?? null : null;
+    const etat = choix ? null : h?.etat ?? null;
     return { cle: e.ligne_id ? String(e.ligne_id) : e.rangee, rangee: e.rangee, ligneId: e.ligne_id ?? null, ligne, titre, montant: nombreOuNul(e.montant_ht),
-      numero: e.numero ?? null, bonLu: e.bon_lu ?? null, choix: e.choix && e.choix !== 'defaut' ? e.choix : null, ordre: entier(e.ordre_vu), etat: etatDeLaLigne(e, rangees) };
+      numero: e.numero ?? null, bonLu: e.bon_lu ?? null, choix, posee: choix === 'pas_de_bl' && e.pose_par === 'regle', ordre: entier(e.ordre_vu), etat: etatDeLaLigne(e, rangees), retenable: h !== null, automatique: h?.mode_ia === 'auto', propose: etat === 'propose', premiere: etat === 'premiere_fois' };
   });
 }
 

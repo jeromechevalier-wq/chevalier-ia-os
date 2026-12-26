@@ -401,6 +401,8 @@ create temp table reste as select (select count(*) from public.affectations_acha
 select pg_temp.entrer('espace-a', 'migration');
 -- 197 installée : son retour arrière d'abord (l'ordre écrit dans REGLES.md ; 190-revenir le refuse sinon).
 \ir ../scripts/197-revenir.sql
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
 \ir ../scripts/190-revenir.sql
 \ir ../scripts/190-revenir.sql
 create temp table corps_revenu as select pg_get_functiondef(p.oid) as t from pg_proc p where p.proname = 'affecter_facture';
