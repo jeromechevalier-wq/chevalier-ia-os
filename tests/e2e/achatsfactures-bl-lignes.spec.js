@@ -51,7 +51,8 @@ async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achat
         if (!pasRejetee(u)) return rep([]);
         const { cites } = rapprochement();
         const sienne = eq(u, 'facture_id') === 'af1';
-        return rep([{ facture_id: eq(u, 'facture_id'), cites: sienne ? cites.length : 0, recus: sienne ? cites.filter((r) => r.sens === 'lie').length : 0, raison: null, raison_texte: sienne ? null : 'Cette facture ne cite aucun bon de livraison.' }]);
+        return rep([{ facture_id: eq(u, 'facture_id'), cites: sienne ? cites.length : 0, recus: sienne ? cites.filter((r) => r.sens === 'lie').length : 0, raison: bl.nonSurs ? 'bons_non_surs' : null,
+          raison_texte: bl.nonSurs ? 'La lecture des bons de cette facture n’est pas sûre : à vérifier sur la facture.' : sienne ? null : 'Cette facture ne cite aucun bon de livraison.' }]);
       }
       if (nom === 'v_factures_avancement_etape') return rep([]);
       if (nom === 'v_bl_factures_avancement') {
@@ -150,6 +151,21 @@ test('PR 2 « Pas de BL » sur un bon pas reçu : toutes ses lignes ; « BL n : 
   await expect(bloc(page).locator('tr[data-bon="8824"]')).toBeVisible();
   await expect(rondBons(page)).toContainText('23 %');
   expect((await gestes(page)).map(([n, c]) => [n, c.bon_numero, c.choix, c.ordre_vu ?? null])).toEqual([['choisir_bl_bon', '8824', 'pas_de_bl', null], ['choisir_bl_bon', '8824', 'defaut', 21]]);
+});
+
+test('PR 2 étape « Chantier » ouverte : les deux « Reste » disent de quoi ils parlent', async ({ page }) => {
+  await ouvrir(page);
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
+  await expect(ronds(page).locator('[data-role="reste-bons"]')).toContainText('BL à choisir sur 1 ligne');
+  await photo(page, '10-chantier-les-deux-reste');
+});
+
+test('PR 2 bons mal lus : la raison est écrite en orange au-dessus du tableau', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, nonSurs: true }), 'af3');
+  await ouvrirEtape(page);
+  await expect(bloc(page).locator('[data-role="bons-non-surs"]')).toHaveText('La lecture des bons de cette facture n’est pas sûre : à vérifier sur la facture.');
+  await photo(page, '11-bons-mal-lus');
 });
 
 test('PR 2 « Reste » compte les lignes à choisir ; facture sans bon cité : la liste s’ouvre à 0 %', async ({ page }) => {

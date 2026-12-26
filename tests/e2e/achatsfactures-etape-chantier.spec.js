@@ -288,14 +288,14 @@ test('EC-E10b pas de montant lu : « – ⓘ » à côté du rond ; une facture 
 test('EC-E11 « Reste : N lignes à choisir » amène à la première case à faire (chantier, sinon catégorie) ; plus de « Suite » ni de « Retour »', async ({ page }) => {
   await ouvrir(page);
   const reste = ronds(page).locator('[data-role="reste"]');
-  await expect(reste).toHaveText('Reste : 13 lignes à choisir');
+  await expect(reste).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await reste.click();
   await expect(etape(page).locator('tr.etape-surligne')).toHaveCount(1);
   await expect(rangBon(page, '8812')).toHaveClass(/etape-surligne/);
   await expect(rangBon(page, '8812').locator('.etape-surligne-case')).toHaveAttribute('data-role', 'rangee-ou');
   await expect(rangBon(page, '8812')).toBeInViewport();
   await choisir(page, caseFacture(page), 'chantier A');
-  await expect(reste).toHaveText('Reste : 13 lignes à choisir'); // il manque les catégories
+  await expect(reste).toHaveText('Reste : chantier à choisir sur 13 lignes'); // il manque les catégories
   await reste.click();
   await expect(rangBon(page, '8812').locator('.etape-surligne-case')).toHaveAttribute('data-role', 'rangee-quoi');
   await expect(ronds(page).locator('[data-role="suite"], [data-role="retour"]')).toHaveCount(0);

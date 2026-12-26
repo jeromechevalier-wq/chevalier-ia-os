@@ -340,6 +340,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     fermerListe(); // une liste restée ouverte appartient à l'ancien dessin
     zone.append(...[
       phraseErreur('groupe'),
+      // La facture cite des bons mal lus : la raison reste écrite, au-dessus du tableau.
+      compte?.raison === 'bons_non_surs' && compte.raison_texte ? h('p', { class: 'bl-etat-attention', dataset: { role: 'bons-non-surs' } }, icone('triangle-alert', { taille: 14 }), ' ', compte.raison_texte) : null,
       tableauLignes(d),
       // 222 : sans aucun bon, le tableau des groupes n'est pas dessiné.
       !endroits || GROUPES_BL.some((nom) => g[nom].length) || bonsSansBl(endroits, rangees).length
