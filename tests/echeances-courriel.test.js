@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {
   creerServiceCourrielEcheances, construireCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, nomSecretEnvoiEcheances,
 } from '../functions/src/base/echeances-courriel.js';
+import { nomSecretEnvoi } from '../functions/src/base/tresorerie-courriel.js';
+import { estCourrielTresorerie } from '../functions/src/base/courrier-releve.js';
 import { envoyerCourriel, ErreurEnvoi, PREFIXE_ID_ECHEANCES } from '../functions/src/base/tresorerie-courriel-envoi.js';
 
 const LUNDI_7H = Date.parse('2026-12-28T06:05:00Z');
@@ -119,9 +121,18 @@ describe('E4-4 : les pannes', () => {
     }
   });
   test('« branché » suit le secret de l\'espace', async () => {
-    assert.equal(nomSecretEnvoiEcheances('espa'), 'ESPA_ECHEANCES_SMTP');
+    assert.equal(nomSecretEnvoiEcheances('espa'), 'ESPA_TRESORERIE_SMTP');
+    assert.equal(nomSecretEnvoiEcheances('mca-etancheite'), nomSecretEnvoi('mca-etancheite'));   // E4-8 : la boîte de la Trésorerie
+    const lus = [];
+    await courrielEcheancesBranche({ lireSecret: async (nom) => { lus.push(nom); return SECRET; }, espace: 'espa' });
+    assert.deepEqual(lus, ['ESPA_TRESORERIE_SMTP']);
     assert.equal(await courrielEcheancesBranche({ lireSecret: async () => SECRET, espace: 'espa' }), true);
     assert.equal(await courrielEcheancesBranche({ lireSecret: async () => { throw new Error('absent'); }, espace: 'espa' }), false);
+  });
+  test('le Courrier écarte aussi une réponse sans en-têtes, à son objet', () => {
+    const { objet } = construireCourrielEcheances({ comptes: { a_traiter: 3, dont_salarie: 0 }, lignes: [], lien: 'x' });
+    for (const o of [objet, `Re: ${objet}`, `TR : RE: ${objet}`]) assert.equal(estCourrielTresorerie({ objet: o }), true, o);
+    for (const o of ['Échéances : à voir ensemble', 'Devis : 3 à traiter', `${objet} avant vendredi`]) assert.equal(estCourrielTresorerie({ objet: o }), false, o);
   });
   test('l\'identifiant du message porte la marque que le Courrier écarte', async () => {
     let message;

@@ -595,7 +595,7 @@ export const tresorerieCourrielLundi = onSchedule(
     }
   },
 );
-// Rappel des Échéances (E4) : toutes les heures, n'agit que le lundi à 7 h de Paris, module allumé ET interrupteur allumé à l'écran (éteint au départ) ET secret d'envoi `<ESPACE>_ECHEANCES_SMTP` présent.
+// Rappel des Échéances (E4) : toutes les heures, n'agit que le lundi à 7 h de Paris, module allumé ET interrupteur allumé à l'écran (éteint au départ) ET secret d'envoi de la Trésorerie `<ESPACE>_TRESORERIE_SMTP` présent (même boîte que l'e-mail du lundi).
 // Un seul e-mail par semaine et par espace (table `echeances_envois`). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
 export const echeancesCourrielHebdo = onSchedule(
   { region: 'europe-west9', schedule: '5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },

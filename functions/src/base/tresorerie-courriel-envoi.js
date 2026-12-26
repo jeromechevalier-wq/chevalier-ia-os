@@ -1,6 +1,6 @@
 // Module Trésorerie, PR 9 : LE SEUL fichier du serveur qui parle à un serveur d'envoi de courrier (verrouillé par le test « 5 » de tests/devis-garantie-email.test.js et par tests/tresorerie-courriel.test.js).
-// Il sert deux e-mails : celui du lundi (tresorerie-courriel.js) et le rappel des Échéances (echeances-courriel.js, interrupteur éteint au départ). Le premier, depuis la boîte de l'assistant de l'espace. Exception écrite à la règle « aucun e-mail ne part tout seul » (29/10/2026), pour cet e-mail seulement.
-// Le réglage d'envoi est lu à l'exécution dans le secret `<ESPACE>_TRESORERIE_SMTP` (JSON { hote, port, utilisateur, mot_de_passe, de }), jamais écrit dans le dépôt, jamais journalisé.
+// Il sert deux e-mails, depuis la MÊME boîte (celle de l'assistant de l'espace) : celui du lundi (tresorerie-courriel.js) et le rappel des Échéances (echeances-courriel.js, interrupteur éteint au départ). Exceptions écrites à la règle « aucun e-mail ne part tout seul » (29/10/2026 et 26/12/2026), pour ces deux e-mails seulement.
+// Le réglage d'envoi des deux est lu à l'exécution dans le secret `<ESPACE>_TRESORERIE_SMTP` (JSON { hote, port, utilisateur, mot_de_passe, de }), jamais écrit dans le dépôt, jamais journalisé. Couper cette boîte coupe les deux e-mails.
 // Toute panne devient une ErreurEnvoi à CODE FERMÉ : le texte de la bibliothèque (hôte, compte, réponse du serveur) n'est jamais repris. Pas de copie cachée. Une seule pièce jointe possible : le classeur Excel de la trésorerie (même fabricant que le bouton « Excel »), bornée par l'appelant.
 
 /** La marque de l'identifiant des messages de cet e-mail : le Courrier écarte toute réponse qui la porte (courrier-releve.js, `PREFIXES_ID_ECARTES`). */

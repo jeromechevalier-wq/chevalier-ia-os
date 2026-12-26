@@ -22,8 +22,8 @@ class RienParti extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-/** Le nom du secret d'envoi de l'espace. Absent = « pas branché » : rien ne part. */
-export const nomSecretEnvoiEcheances = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_ECHEANCES_SMTP`;
+/** La même boîte que l'e-mail du lundi de la Trésorerie (décision du 26/12/2026) : son secret d'envoi. Absent = « pas branché » : rien ne part. */
+export const nomSecretEnvoiEcheances = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_TRESORERIE_SMTP`;
 
 /** Vrai si le secret d'envoi existe et se lit (l'écran grise l'interrupteur sinon). */
 export async function courrielEcheancesBranche({ lireSecret, espace }) {
