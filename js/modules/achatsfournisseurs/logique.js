@@ -1,6 +1,6 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). UNE ligne par fournisseur. 12/12/2026 : l'IBAN n'est plus qu'une INFORMATION lue sur les factures
 // (plus d'état, de vérification, de saisie ni d'IBAN « faux » : les virements ne se font pas avec notre outil) ; la seule alerte IBAN est celle d'une facture (achatsfactures/controles.js).
-import { idFicheDeFacture } from '../achatscommun/factures-fournisseur.js';
+import { idFicheDeFacture } from '../achatscommun/fiche-de-facture.js';
 import { ongletValide } from '../achatscommun/negociation-onglets.js';
 import { pastilleMesFavoris } from '../achatscommun/favoris.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';

@@ -192,7 +192,7 @@ describe('garde : accès, vues, lecture seule, périodes, IBAN', () => {
     assert.ok(PORTE_PR3.every((v) => LECTURES_NAVIGATEUR.includes(v)));
     for (const interdite of ['v_hausses_surcout_lignes', 'v_td_prix_lignes', 'v_td_prix_evolution', 'v_td_prix_ponts', 'v_comptes_montants', 'v_chantiers_fiche_client', 'v_rentabilite_chantiers', 'v_chantiers_vendu', 'carnets_hausses_lignes', 'v_rentabilite_heures', 'v_ouvriers']) assert.ok(!LECTURES_ASSISTANT_V2.includes(interdite), interdite);
     const lectures = creerLecturesAchats({ transactionLecture: async () => {}, estCompteAutorise: async () => true });
-    assert.deepEqual(Object.keys(lectures), ['listerFactures', 'lireFacture', 'lireAffectation', 'listerSupprimes', 'listerHausses', 'listerSurcoutFournisseurs', 'listerCoutHaussesFournisseurs', 'listerNegociations', 'listerContactsFournisseur', 'listerArticlesAchat']);
+    assert.deepEqual(Object.keys(lectures), ['listerFactures', 'lireFacture', 'lireAffectation', 'listerSupprimes', 'listerHausses', 'listerSurcoutFournisseurs', 'listerCoutHaussesFournisseurs', 'listerNegociations', 'listerContactsFournisseur', 'listerArticlesAchat', 'lireArticleInterneAchat']);
     const m = monter();
     await m.appeler('lire_facture_achat', { facture: F1 });
     await m.appeler('lister_factures_achat');
@@ -247,7 +247,7 @@ describe('garde : accès, vues, lecture seule, périodes, IBAN', () => {
   test('lu hors de la liste : la constante à part, à l’identique ; aucune autre table ni fonction n’est appelée', async () => {
     assert.deepEqual(HORS_LISTE_ASSISTANT, {
       vues: ['v_factures_points_acquittes', 'v_bons_deja_factures'],
-      fonctions: ['sans_validation_actif', 'facture_meme_a_trancher', 'facture_meme_confirmee', 'liste_unites'],
+      fonctions: ['sans_validation_actif', 'facture_meme_a_trancher', 'facture_meme_confirmee', 'liste_unites', 'rapport_categories_achat'],
     });
     const m = monter();
     await m.appeler('lire_facture_achat', { facture: F1 });

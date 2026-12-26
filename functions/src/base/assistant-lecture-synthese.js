@@ -1,0 +1,200 @@
+// « /assistant », PR 4 (seconde partie, 26/12/2026) : tableau de bord des achats (A1), dépenses (A2), fournisseurs (A23, A24). Lecture seule : tout passe par la
+// `transaction` « lecture seule » et le `lecteur` de assistant-lecture.js (liste de vues fermée, colonnes interdites). Les CALCULS sont ceux de l'écran : les fichiers
+// de js/modules/ copiés tels quels par scripts/preparer-fonctions.js. Aucune somme ni pourcentage refait quand l'écran a la fonction.
+import { calculerAControler, calculerAchats, calculerBudgets, calculerRangement, calculerHausses } from '../../partage/modules/tableauachats/une-page-logique.js';
+import { VUE_FACTURES, VUE_CHANTIERS, VUE_FACTURES_CHANTIERS, VUE_FOURN_FICHES, VUE_FOURN_FACTURES, VUE_A_TRAITER, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_DESTINATIONS, COLONNES_A_TRAITER, enFactureTableau, enDestination } from '../../partage/modules/tableauachats/colonnes.js';
+import { filtrerFacturesParParts } from '../../partage/modules/tableauachats/filtrage.js';
+import { sansChantier } from '../../partage/modules/tableauachats/calculs.js';
+import { totauxPeriode, celluleTotal, compterFactures, STATUTS_FOURNISSEUR, articlesAuxStatuts } from '../../partage/modules/achatsfournisseurs/logique.js';
+import { lireStatutsFournisseurs } from '../../partage/modules/achatscommun/statuts-fournisseurs.js';
+import { lireNegociations } from '../../partage/modules/achatscommun/negociations-donnees.js';
+import { idFicheDeFacture } from '../../partage/modules/achatscommun/fiche-de-facture.js';
+import { ibansDuFournisseur } from '../../partage/modules/achatscommun/fiche-fournisseur-logique.js';
+import { listerRapport } from './rapport-categories-assistant.js';
+import { LIMITE_MAX } from './porte-requetes.js';
+import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
+
+export const MESSAGE_FOURNISSEUR_INTROUVABLE = 'Fournisseur introuvable.';
+export const PAGES_MAX = 20;
+const PAS_INSTALLE = 'Ce n’est pas encore installé dans cet espace.';
+
+const nombre = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/**
+ * Le client de lecture que les fichiers de l'écran attendent (`lire(vue, { colonnes, filtres, tri })` → { lignes, tronque }), posé sur le `lecteur` de « /assistant » :
+ * une requête à la fois, chacune dans son point de reprise (une lecture facultative en panne ne casse pas la transaction), pages de 1 000, 20 au plus.
+ */
+export function clientDeLecture(cx, catalogue, lecteur) {
+  const lire = lecteur(cx, catalogue);
+  let file = Promise.resolve();
+  const liste = (v) => `(${v.map((x) => `"${String(x).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')})`;
+  async function une(vue, { colonnes, filtres = [], tri = [] }) {
+    if (!catalogue?.relations?.get(vue)) throw Object.assign(new Error('Table ou vue inconnue.'), { statut: 404, codeServeur: 'relation_inconnue' });
+    const paires = filtres.map(([col, op, v]) => [col, `${op}.${op === 'in' ? liste(v) : String(v)}`]);
+    const cles = tri.map((t) => (typeof t === 'string' ? t : `${t.col}.${t.asc === false ? 'desc' : 'asc'}`));
+    await cx.interroger('savepoint synthese');
+    try {
+      const lignes = [];
+      let plein = true;
+      for (let p = 0; plein && p < PAGES_MAX; p += 1) {
+        const r = await lire(vue, { colonnes, filtres: paires, tri: cles, limite: LIMITE_MAX, decalage: p * LIMITE_MAX });
+        lignes.push(...r);
+        plein = r.length >= LIMITE_MAX;
+      }
+      await cx.interroger('release savepoint synthese');
+      return { lignes, tronque: plein };
+    } catch (e) {
+      await cx.interroger('rollback to savepoint synthese');
+      await cx.interroger('release savepoint synthese');
+      // Une vue pas ouverte à l'assistant vaut « absente » : l'écran a son repli (v_negociations à la place de la vue allégée).
+      if (e?.code === 'lecture_refusee') e.codeServeur = 'lecture_refusee';
+      throw e;
+    }
+  }
+  return {
+    lire: (vue, options) => { const p = file.then(() => une(vue, options)); file = p.catch(() => {}); return p; },
+    fonctions: catalogue?.fonctions,
+  };
+}
+
+/** La lecture principale : une vue absente est dite, une liste coupée aussi (jamais un total sur une partie). */
+async function obligatoire(c, vue, colonnes, tri) {
+  let r;
+  try { r = await c.lire(vue, { colonnes, tri }); } catch (e) {
+    if (e?.codeServeur === 'relation_inconnue') throw new ErreurAssistant(PAS_INSTALLE, 'pas_installe');
+    throw e;
+  }
+  if (r.tronque) throw new ErreurAssistant('Trop de lignes pour calculer un total juste : à voir à l’écran.', 'trop_long');
+  return r.lignes;
+}
+/** Une lecture de secours : les lignes, ou null (vue absente, panne ou liste coupée). */
+async function secours(c, vue, demande) {
+  try { const r = await c.lire(vue, demande); return r.tronque ? null : r.lignes; } catch { return null; }
+}
+
+export function creerLecturesSynthese({ transaction, lecteur, journal = () => {} }) {
+  const dans = (email, action, travail) => transaction(email, action, (cx, cat) => travail(clientDeLecture(cx, cat, lecteur), cx, cat));
+  const lireFactures = async (c) => (await obligatoire(c, VUE_FACTURES, COLONNES_FACTURES, ['date_ref.desc', 'facture_id'])).map(enFactureTableau);
+
+  /** A1 : les cases de l'écran « Tableau de bord », celles dont le module est visible. */
+  const tableau = (email, { jour, factures: avecFactures, chantiers: avecChantiers }) => dans(email, 'tableau_de_bord_achats', async (c) => {
+    const annee = Number(jour.slice(0, 4));
+    const depart = `${annee - 1}-01-01`;
+    const factures = avecFactures ? await lireFactures(c) : [];
+    const rendu = {};
+    if (avecFactures) {
+      rendu.aControler = calculerAControler(factures);
+      rendu.achats = calculerAchats(factures, jour);
+      const mois = rendu.achats.mois;
+      const avancement = await secours(c, 'v_factures_avancement', { colonnes: ['facture_id', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht'], tri: ['facture_id'] });
+      const bons = await secours(c, 'v_bl_facture', { colonnes: ['facture_id', 'cites', 'recus'], tri: ['facture_id'] });
+      rendu.rangees = calculerRangement(factures, mois, { avancement, bons });
+    }
+    if (avecChantiers) {
+      const lus = await obligatoire(c, VUE_CHANTIERS, COLONNES_CHANTIERS, ['chantier', 'chantier_id']);
+      let sans = null;
+      if (avecFactures) {
+        let destinations = [];
+        try {
+          const r = await c.lire(VUE_FACTURES_CHANTIERS, { colonnes: COLONNES_DESTINATIONS, filtres: [['affectee', 'eq', 'true']], tri: ['date_ref.desc', 'facture_id', 'ou', 'chantier_id'] });
+          destinations = r.tronque ? null : r.lignes.filter((x) => x.affectee === true).map(enDestination);
+        } catch (e) { destinations = e?.codeServeur === 'relation_inconnue' ? [] : null; }
+        if (destinations) { const x = sansChantier(filtrerFacturesParParts(factures, destinations, {}).parts); sans = { nb: x.nb, montant: x.montant_ht }; }
+      }
+      rendu.budgets = calculerBudgets(lus, sans);
+    }
+    const couts = async (vue, colonnes, tri) => {
+      try {
+        const r = await c.lire(vue, { colonnes, filtres: [['date_depart', 'eq', depart]], tri });
+        return r.tronque ? { lecture: 'trop', lignes: [] } : { lecture: 'ok', lignes: r.lignes };
+      } catch (e) { return { lecture: e?.codeServeur === 'relation_inconnue' ? 'absente' : 'panne', lignes: [] }; }
+    };
+    const parFournisseur = await couts('v_carnets_hausses_fournisseurs', ['fournisseur_id', 'date_depart', 'total_euros', 'pourcentage', 'nb_articles_sans_calcul'], ['fournisseur_id']);
+    const parMois = await couts('v_carnets_hausses_mois', ['fournisseur_id', 'date_depart', 'mois', 'total_euros'], ['fournisseur_id', 'mois']);
+    const aTraiter = await secours(c, VUE_A_TRAITER, { colonnes: COLONNES_A_TRAITER, tri: ['article_fournisseur_id'] });
+    let negociations = null;
+    try { negociations = await lireNegociations({}, c); } catch { negociations = null; }
+    const fiches = await secours(c, VUE_FOURN_FICHES, { colonnes: ['fournisseur_id', 'fournisseur'], tri: ['fournisseur_id'] });
+    const noms = new Map((fiches ?? []).map((f) => [String(f.fournisseur_id), f.fournisseur ?? '']));
+    rendu.hausses = calculerHausses({ couts: parFournisseur, parMois, aDecider: aTraiter ? aTraiter.length : null, negociations, noms, vraisNoms: noms, anneeDepart: annee - 1, anneeCourante: annee });
+    return rendu;
+  });
+
+  /** Ce que la liste et la fiche des Fournisseurs montrent, pour toutes les fiches (mêmes fonctions que l'écran). */
+  async function chargerFournisseurs(c, { maintenant, criteres, avecIban = false }) {
+    const fiches = await obligatoire(c, 'fournisseurs', ['id', 'siren', 'nom'], ['id']);
+    const factures = await obligatoire(c, 'factures', ['id', 'fournisseur_siren', 'etablissement_id', 'numero', 'date_facture', 'montant_ttc', 'statut', 'type_document', 'created_at', ...(avecIban ? ['iban_normalise'] : [])], ['id']);
+    const agences = (await secours(c, 'etablissements_fournisseur', { colonnes: ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'], tri: ['id'] }));
+    const depenses = await secours(c, VUE_FOURN_FACTURES, { colonnes: ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'], tri: ['date_ref.desc', 'facture_id'] });
+    const totaux = depenses ? totauxPeriode(depenses, criteres, maintenant) : null;
+    const annee = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric' }).format(maintenant)) - 1;
+    const couts = await secours(c, 'v_carnets_hausses_fournisseurs', { colonnes: ['fournisseur_id', 'date_depart', 'total_euros', 'pourcentage', 'nb_articles_sans_calcul'], filtres: [['date_depart', 'eq', `${annee}-01-01`]], tri: ['fournisseur_id'] });
+    const coutDe = new Map((couts ?? []).map((x) => [String(x.fournisseur_id), x]));
+    const statuts = await lireStatutsFournisseurs(c, maintenant);
+    const comptes = compterFactures(factures, fiches, agences ?? []);
+    const ligne = (f) => {
+      const compte = comptes.get(f.id);
+      const total = celluleTotal(totaux, f.id);
+      const cout = coutDe.get(String(f.id));
+      const s = statuts?.get(String(f.id));
+      return {
+        id: f.id, nom: f.nom ?? null, siren: f.siren ?? null,
+        nbFactures: compte?.nb ?? 0, derniereFacture: compte?.derniere ? String(compte.derniere).slice(0, 10) : null,
+        totalDepenseHt: total.montant,
+        coutDesHaussesHt: cout ? nombre(cout.total_euros) : null, coutDepuis: `${annee}-01-01`,
+        negociations: statuts ? Object.fromEntries(STATUTS_FOURNISSEUR.map((k) => [k, s?.statuts[k].length ?? 0])) : null,
+        joursSansNouvelles: s?.inactivite?.jours ?? null,
+        enNegociation: statuts ? articlesAuxStatuts(s, STATUTS_FOURNISSEUR) > 0 : null,
+        nonComptees: (total.sansDate ?? 0) + (total.apres ?? 0),
+      };
+    };
+    return { fiches, factures, agences, totaux, statuts, ligne };
+  }
+
+  /** A23 : une ligne par fiche fournisseur ; le tri, la vue et la page se font dans l'action. */
+  const fournisseurs = (email, options) => dans(email, 'lister_fournisseurs', async (c) => {
+    const d = await chargerFournisseurs(c, options);
+    return { lignes: d.fiches.map(d.ligne), totauxLus: d.totaux !== null, negociationsLues: d.statuts !== null };
+  });
+
+  /** A24 : la fiche d'un fournisseur. `avecFactures` : les dernières factures (module Factures). */
+  const fournisseur = (email, id, { avecFactures = false, ...options }) => dans(email, 'lire_fournisseur', async (c) => {
+    const d = await chargerFournisseurs(c, { ...options, avecIban: true });
+    const f = d.fiches.find((x) => String(x.id) === String(id));
+    if (!f) throw new ErreurAssistant(MESSAGE_FOURNISSEUR_INTROUVABLE, 'introuvable');
+    const siennes = d.factures.filter((x) => String(idFicheDeFacture(x, d.fiches, d.agences ?? [])) === String(f.id));
+    const jour = (x) => String(x.date_facture ?? x.created_at ?? '');
+    const etat = { a_valider: 'à valider', acceptee: 'comptée', refusee: 'rejetée' };
+    return {
+      fournisseur: d.ligne(f),
+      agences: d.agences ? d.agences.filter((a) => String(a.fournisseur_id) === String(f.id) && !a.fusionne_dans).map((a) => ({ nomAgence: a.nom_agence ?? null, ville: a.ville ?? null, siret: a.siret ?? null })) : null,
+      ibans: ibansDuFournisseur(siennes).map((x) => ({ iban: x.iban, vuLe: x.vuLe ? String(x.vuLe).slice(0, 10) : null })),
+      ...(avecFactures ? {
+        dernieresFactures: [...siennes].sort((a, b) => jour(b).localeCompare(jour(a))).slice(0, 10).map((x) => ({
+          id: x.id, numero: x.numero ?? null, date: x.date_facture ?? null, etat: etat[x.statut] ?? null,
+          montantTtc: nombre(x.montant_ttc) === null ? null : x.type_document === 'avoir' ? -Math.abs(Number(x.montant_ttc)) : Number(x.montant_ttc),
+        })),
+      } : {}),
+    };
+  });
+
+  /** A2 par fournisseur : la colonne « Total dépensé » de l'écran Fournisseurs, pour la période choisie. */
+  const depensesFournisseurs = (email, { maintenant, criteres }) => dans(email, 'depenses_achats', async (c) => {
+    const fiches = await obligatoire(c, 'fournisseurs', ['id', 'nom'], ['id']);
+    const factures = await obligatoire(c, VUE_FOURN_FACTURES, ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'], ['date_ref.desc', 'facture_id']);
+    const totaux = totauxPeriode(factures, criteres, maintenant);
+    const groupes = fiches.map((f) => ({ id: f.id, nom: f.nom ?? null, totalHt: celluleTotal(totaux, f.id).montant }));
+    return { groupes, nonComptees: [...totaux.sansDate.values(), ...totaux.apres.values()].reduce((s, n) => s + n, 0) };
+  });
+
+  /** A2 par mois : la courbe « Achats HT » du tableau de bord (les 12 derniers mois complets et le cumul). */
+  const depensesMois = (email, { jour }) => dans(email, 'depenses_achats', async (c) => {
+    const a = calculerAchats(await lireFactures(c), jour);
+    return { mois: a.mois, arreteAu: a.arreteAu, serie: a.serie, cumul: a.cumul, aucuneFacture: a.aucuneFacture };
+  });
+
+  /** A2 par catégorie : le rapport de l'écran « Rapports » (la fonction de la base), un mois à la fois. */
+  const depensesCategories = (email, { mois, maintenant }) => transaction(email, 'depenses_achats', (cx, cat) => listerRapport({ cx, cat, mois, maintenant: maintenant.getTime(), journal, avertissement: undefined }));
+
+  return Object.freeze({ tableau, fournisseurs, fournisseur, depensesFournisseurs, depensesMois, depensesCategories });
+}

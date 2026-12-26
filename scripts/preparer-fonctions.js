@@ -277,11 +277,14 @@ const ENTREES_PAGE_FACTURE = ['achatsfactures/lectures-page.js'];
 // 138 (statut des contrôles des factures, A1a, 21/12/2026) : le calcul du statut rangé (remplissage par le serveur, functions/src/base/controles-factures.js), copié de la même façon :
 // le serveur calcule les pastilles avec EXACTEMENT les fichiers de l'écran.
 const ENTREES_STATUT_CONTROLES = ['achatsfactures/statut-controles.js'];
+// « /assistant » PR 4 (26/12/2026) : les calculs du tableau de bord, des fournisseurs et des dépenses sont ceux de l'écran, copiés de la même façon.
+const ENTREES_ASSISTANT = ['tableauachats/une-page-logique.js', 'tableauachats/colonnes.js', 'tableauachats/filtrage.js', 'tableauachats/calculs.js', 'achatsfournisseurs/logique.js',
+  'achatscommun/fiche-de-facture.js', 'achatscommun/fiche-fournisseur-logique.js'];
 const IMPORTS_DEMANDE_PERMIS = ['../../os/acces-base.js', '../../os/badges.js'];
 const dossierModules = join(racine, 'js', 'modules');
 const destinationModules = join(destination, 'modules');
 rmSync(destinationModules, { recursive: true, force: true });
-const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE, ...ENTREES_STATUT_CONTROLES];
+const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE, ...ENTREES_STATUT_CONTROLES, ...ENTREES_ASSISTANT];
 const copies = new Set();
 while (aCopier.length) {
   const rel = aCopier.pop();

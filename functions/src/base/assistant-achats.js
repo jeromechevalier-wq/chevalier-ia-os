@@ -2891,6 +2891,6 @@ export function creerLecturesAchats({ transactionLecture, estCompteAutorise, lir
     transactionLecture, estCompteAutorise, lireIdentite, maintenant, journal,
     lireConfiguration: jamais, ouvrirConnexion: jamais, lireConnexion: async () => null,
   });
-  const { listerFactures, lireFacture, lireAffectation, listerSupprimes, listerHausses, listerSurcoutFournisseurs, listerCoutHaussesFournisseurs, listerNegociations, listerContactsFournisseur, listerArticlesAchat } = s;
-  return Object.freeze({ listerFactures, lireFacture, lireAffectation, listerSupprimes, listerHausses, listerSurcoutFournisseurs, listerCoutHaussesFournisseurs, listerNegociations, listerContactsFournisseur, listerArticlesAchat });
+  const { listerFactures, lireFacture, lireAffectation, listerSupprimes, listerHausses, listerSurcoutFournisseurs, listerCoutHaussesFournisseurs, listerNegociations, listerContactsFournisseur, listerArticlesAchat, lireArticleInterneAchat } = s;
+  return Object.freeze({ listerFactures, lireFacture, lireAffectation, listerSupprimes, listerHausses, listerSurcoutFournisseurs, listerCoutHaussesFournisseurs, listerNegociations, listerContactsFournisseur, listerArticlesAchat, lireArticleInterneAchat });
 }
