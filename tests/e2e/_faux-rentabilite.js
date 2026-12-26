@@ -102,6 +102,9 @@ export async function poserFauxRentabilite(page, options = {}) {
           return rep({ ok: true, resultat: 'relie' });
         }
       }
+      // 224 : la source des achats en vigueur et les achats reçus (sans `t.achats` : aucun, comme avant).
+      if (u.pathname === '/rest/v1/v_achats_chantier_en_vigueur') return rep(t.achats?.vigueur ?? []);
+      if (u.pathname === '/rest/v1/v_achats_tiers_chantier') return rep(t.achats?.lignes ?? []);
       if (u.pathname === '/rest/v1/v_rentabilite_heures') return rep((t.heures ?? []).filter((x) => !u.searchParams.get('chantier_id') || u.searchParams.get('chantier_id') === `eq.${x.chantier_id}`));
       if (u.pathname === '/rest/v1/v_chantiers_a_relier') return rep(t.aRelier ?? []);
       if (u.pathname === '/rest/v1/v_chantiers_tiers') return rep(t.relies ?? []);

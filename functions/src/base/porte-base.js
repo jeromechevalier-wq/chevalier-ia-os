@@ -291,6 +291,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_chantiers_fiche_client',
   // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+  // 224 : les achats du logiciel de chantier (la source en vigueur par chantier relié, et ses lignes). La table achats_tiers n'est jamais ouverte en direct.
+  'v_achats_tiers_chantier', 'v_achats_chantier_en_vigueur',
   // 208 (mode autonome) : les salariés et leur taux, les heures saisies. Ouvertes AVANT l'écran (L2-B) ; pas à l'assistant, jamais n8n. Les tables ne s'ouvrent pas.
   'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes',
   'v_bl_ecritures_main', // 180 (T57) : ce qui est écrit au stylo sur un BL, et le chantier proposé. Base sans 180 : rien n'est montré.
@@ -467,6 +469,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_chantiers_fiche_client', // 213 : coordonnées du client et du contact, jamais n8n
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
   'v_creations_tiers', 'creations_tiers', 'creations_tiers_evenements', // 219 : jamais n8n
+  'v_achats_tiers_chantier', 'v_achats_chantier_en_vigueur', 'achats_tiers', // 224 : achats du logiciel de chantier, jamais n8n
   'v_envois_tiers', 'v_envois_a_envoyer', 'envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements', 'rentabilite_reglages', // 209 (L5) : jamais n8n
   'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies', // 208 : taux, heures et coûts, jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
