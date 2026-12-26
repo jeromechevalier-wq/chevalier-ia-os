@@ -28,7 +28,7 @@ export const TEXTES_FENETRES = Object.freeze({
   question2: 'Quelle facture ? (seulement celles pas payées)',
   question3: 'Que veux-tu faire ?',
   choisirSociete: 'Choisis une société',
-  aucuneSociete: 'Aucune société : crée-la avec « + Ajouter ».',
+  aucuneSociete: 'Aucune société : crée-la avec « + Nouveau », à gauche.',
   rienAPayer: 'Rien à payer pour cette société.',
   nouvelleDate: 'Nouvelle date',
   datePaiement: 'Date du paiement',
@@ -79,7 +79,7 @@ export const TEXTES_AJOUT = Object.freeze({
   changerPayeur: 'Changer de payeur',
   avoir: 'Avoir',
   numeroDateFacture: 'N° / date de facture',
-  depenseQuiRevient: 'Dépense qui revient',
+  depenseQuiRevient: 'Dépense récurrente',
   relier: 'Relier',
   mouvementSaisi: 'mouvement saisi à la main',
 });
@@ -283,10 +283,10 @@ export function resumeHistorique(entree) {
     case 'creer_societe': return 'Société créée';
     case 'modifier_societe': return 'Société modifiée';
     case 'fusionner_societes': return 'Réunie avec une autre société (l’ancien nom est gardé dans l’historique)';
-    case 'repetition': return 'Dépense qui revient créée à partir de cette ligne';
+    case 'repetition': return 'Dépense récurrente créée à partir de cette ligne';
     case 'arreter_repetition': return 'La dépense ne revient plus';
-    case 'modifier_repetition': return 'Dépense qui revient modifiée';
-    case 'generer_ligne': return `Ligne créée à l’avance par la dépense qui revient${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
+    case 'modifier_repetition': return 'Dépense récurrente modifiée';
+    case 'generer_ligne': return `Ligne créée à l’avance par la dépense récurrente${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
     case 'date_lue': return 'Échéance lue sur la facture';
     case 'reprise': return 'Reprise du classeur';
     // T2 (migration 101) : la ligne retirée porte « reliee_a_id » ; la ligne gardée (celle des Achats) reprend le paiement de la ligne saisie.

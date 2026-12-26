@@ -1,6 +1,6 @@
 // « + Facture » : les deux choix, puis « Je la saisis à la main » (facture sans PDF). Faux réseau : _faux-reseau-factures-onglets.js, plus ici la vue « à réclamer » et la porte
 // /action/saisir_facture_main. Données INVENTÉES (dépôt public). Ordinateur seulement. Captures écrites seulement si CAPTURES_SM est donné (dossier hors du dépôt).
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, creer } from './outils.js';
 import { FICHE, https, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' };
@@ -44,11 +44,11 @@ async function ouvrir(page, o = {}) {
   await connecter(page, undefined, { route: 'achatsfactures' });
   if (o.theme === 'clair') await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   else await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await expect(page.locator('[data-action="ajouter-facture"]')).toBeVisible();
+  await expect(page.locator('[data-action="exporter-factures"]')).toBeVisible();
 }
 const aLaMain = async (page, o) => {
   await ouvrir(page, o);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await fenetre(page).locator('[data-choix="main"]').click();
   await expect(page.locator('[data-role="saisie-main"] [data-etat="chargement"]')).toHaveCount(0);
 };
@@ -71,7 +71,7 @@ const cases = (page) => page.locator('.saisie-grille > [data-bloc]:visible').eva
 
 test('SM-C1 « + Facture » : les deux choix, les mots exacts ; Échap ferme sans rien faire', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await expect(fenetre(page).locator('h2')).toHaveText('Ajouter une facture');
   await expect(fenetre(page).locator('[data-choix="pdf"]')).toHaveText('J’ai le PDFTu envoies le PDF, il est lu.');
   await expect(fenetre(page).locator('[data-choix="main"]')).toHaveText('Je la saisis à la mainTu n’as pas encore la facture.');
@@ -90,7 +90,7 @@ test('SM-C2 « + Nouveau › Facture » ouvre la même fenêtre aux deux choix',
 
 test('SM-C3 « J’ai le PDF » au clavier : la fenêtre PDF d’aujourd’hui', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await expect(fenetre(page).locator('[data-choix="pdf"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(fenetre(page).locator('[data-champ="fichier-facture"]')).toBeVisible();
@@ -100,7 +100,7 @@ test('SM-C3 « J’ai le PDF » au clavier : la fenêtre PDF d’aujourd’hui',
 for (const [nom, o] of [['base sans la saisie à la main', { vue: false }], ['base sans la 189', { sans189: 'fonction_inconnue' }], ['serveur pas encore à jour', { sans189: 'fonction_refusee' }], ['connexion Supabase', { supabase: true }]]) {
   test(`SM-C4 ${nom} : la fenêtre PDF s’ouvre directement`, async ({ page }) => {
     await ouvrir(page, o);
-    await page.locator('[data-action="ajouter-facture"]').click();
+    await creer(page, 'Facture');
     await expect(fenetre(page).locator('[data-champ="fichier-facture"]')).toBeVisible();
     await expect(page.locator('[data-choix]')).toHaveCount(0);
   });
@@ -252,7 +252,7 @@ test('SM-C16 clavier : Tab suit les cases, Entrée sur « Enregistrer » envoie,
   await page.keyboard.press('Enter');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(await appels(page)).toHaveLength(1);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
 });

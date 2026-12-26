@@ -18,6 +18,7 @@ import { reglagesCourriel } from './reglages-courriel.js';
 import { reglagesReprise } from './reglages-reprise.js';
 
 export { ajouterFeuille };
+export { ajouterMouvement, creerDepenseRecurrente, creerSociete } from './creations.js'; // « + Nouveau » (index.js)
 
 let montee = null;
 

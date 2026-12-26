@@ -197,7 +197,7 @@ test('B5 la bulle ⓘ de la dernière ligne et de la dernière colonne est enti�
   }
 });
 
-for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 1280, 'Sociétés'], ['tresorerie/repetitions', 'repetitions', 1280, 'Dépenses qui reviennent']]) {
+for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 1280, 'Sociétés'], ['tresorerie/repetitions', 'repetitions', 1280, 'Dépenses récurrentes']]) {
   test(`B6 ${titre} : le cadre défile, titres et colonne des sociétés figés`, async ({ page }) => {
     await ouvrir(page, { route, largeur });
     // La mesure dépend de la largeur de la page : l'état du menu est dit (affiché, comme au premier lancement), et la page est en place à côté de lui.
@@ -258,7 +258,7 @@ test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide 
 });
 
 
-test('Dépenses qui reviennent, 1400 px, menu affiché : la feuille tient en largeur, la colonne « État » n’est pas coupée', async ({ page }) => {
+test('Dépenses récurrentes, 1400 px, menu affiché : la feuille tient en largeur, la colonne « État » n’est pas coupée', async ({ page }) => {
   await ouvrir(page, { route: 'tresorerie/repetitions', largeur: 1400, hauteur: 900 });
   await expect(page.locator('.coquille[data-menu="elargi"]')).toHaveCount(1);
   const r = await page.locator('.feuille-excel-cadre').evaluate((c) => ({ deborde: c.scrollWidth - c.clientWidth, cadre: c.getBoundingClientRect().right, etat: [...c.querySelectorAll('thead th')].at(-1).getBoundingClientRect().right }));

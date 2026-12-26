@@ -3,7 +3,7 @@
 // Le nom d'un test commence par le numéro du critère (5 à 10 et 13 à 18 ici ; 1 à 4, 11 et 12 : tests/portail-devis.test.js). Captures dans tests/e2e/captures/portail-devis/.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, listerDocuments, connecter, ecrireDocument, estTelephone, attendreCalme, ouvrirMenuUtilisateur, choisirDansMenuUtilisateur, CHANTIER_ESSAI, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, cocherFiltre } from './outils.js';
+import { test, expect, listerDocuments, connecter, ecrireDocument, estTelephone, attendreCalme, ouvrirMenuUtilisateur, choisirDansMenuUtilisateur, CHANTIER_ESSAI, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, cocherFiltre, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-devis/', import.meta.url));
 const DOSSIER_RETOUCHES = fileURLToPath(new URL('./captures/a-traiter-retouches/', import.meta.url));
@@ -55,17 +55,17 @@ async function ouvrirPortail(page, route = 'portail-devis') {
 }
 
 test.describe('chez Jérôme', () => {
-  test('5 #/portail-devis ouvre la liste des devis dans la coque, titre inchangé, bouton jaune « + Devis »', { tag: '@smoke' }, async ({ page }, info) => {
+  test('5 #/portail-devis ouvre la liste des devis dans la coque, titre inchangé, « + Nouveau » à gauche', { tag: '@smoke' }, async ({ page }, info) => {
     await ouvrirPortail(page);
     await expect(page).toHaveURL(/#\/portail-devis\/devis\/liste$/);
     await expect(page).toHaveTitle('Chevalier IA OS');
     await expect(page.getByRole('heading', { name: 'Devis', level: 1 })).toBeVisible();
-    await expect(page.locator('[data-action="nouveau-devis"]')).toBeVisible();
-    await expect(page.locator('[data-action="nouveau-devis"]')).toHaveClass(/bouton-principal/);
+    await expect(page.locator('[data-action="nouveau-devis"]')).toHaveCount(0);
+    await expect(page.locator('[data-role="bouton-plus"]')).toBeVisible();
     await capturer(page, info, '5-ouverture');
   });
 
-  test('6 le menu du portail : Devis, Clients, Catalogue, Relances, Statistiques + Espace complet ; menu utilisateur réduit ; le « + » ne propose que Devis', async ({ page }, info) => {
+  test('6 le menu du portail : Devis, Clients, Catalogue, Relances, Statistiques + Espace complet ; menu utilisateur réduit ; « + Nouveau » ne propose que Devis et Article', async ({ page }, info) => {
     await ouvrirPortail(page);
     await ouvrirMenu(page);
     expect(await entreesMenu(page)).toEqual(['Devis', 'Clients', 'Catalogue', 'Relances', 'Statistiques']);
@@ -78,7 +78,7 @@ test.describe('chez Jérôme', () => {
     await page.keyboard.press('Escape');
     if (estTelephone(page)) { await page.keyboard.press('Escape'); await expect(page.locator('.coquille.menu-ouvert')).toHaveCount(0); }
     await page.locator('[data-role="bouton-plus"], .bouton-plus-mobile').filter({ visible: true }).first().click();
-    await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Devis']);
+    await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Devis', 'Article']);
     await page.keyboard.press('Escape');
     await ouvrirMenuUtilisateur(page);
     await page.locator('.menu-pop').getByRole('menuitem', { name: 'Voir le journal des modifications' }).click(); // le Journal s'ouvre DANS le portail
@@ -93,7 +93,7 @@ test.describe('chez Jérôme', () => {
     await expect(page).toHaveURL(/#\/portail-devis\/devis\/bordereau$/);
     await page.locator('[data-action="retour-devis"]').click();
     await expect(page).toHaveURL(/#\/portail-devis\/devis\/liste$/);
-    await page.locator('[data-action="nouveau-devis"]').click();
+    await creer(page, 'Devis');
     await expect(page).toHaveURL(/#\/portail-devis\/devis\/editeur\/[^/]+$/);
     const id = page.url().split('/').pop();
     await expect.poll(async () => { const d = (await listerDocuments('devis_devis')).find((x) => x.id === id); return d ? (d.affaireId ?? 'sans-affaire') : 'absent'; }).toBe('sans-affaire'); // brouillon enregistré, sans affaire

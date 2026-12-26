@@ -44,7 +44,7 @@ export const ARTICLES = Object.freeze([
     intro: 'Tu envoies le PDF. La facture est lue toute seule, puis tu la vérifies.',
     parties: [
       { titre: 'Envoyer le PDF', etapes: [
-        ['Dans le menu **Achats**, clique sur **Toutes**, puis sur le bouton **+ Facture**.', 'facture-bouton'],
+        ['Dans le menu **Achats**, clique sur **Toutes**, puis à gauche sur **+ Nouveau** et **Facture**.', 'facture-bouton'],
         ['Choisis **J’ai le PDF**.', 'facture-choix', avecSaisieMain],
         ['La fenêtre te demande le fichier. Il doit faire 10 Mo au plus.', 'facture-fenetre'],
         ['Choisis le fichier. Son nom et sa taille s’affichent. Clique sur **Envoyer**.', 'facture-fichier'],
@@ -62,7 +62,7 @@ export const ARTICLES = Object.freeze([
     id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', si: avecSaisieMain, titre: 'Saisir une facture à la main',
     intro: 'Pour noter une facture que tu n’as pas encore.',
     parties: [{ titre: 'La saisie', etapes: [
-      ['Clique sur **+ Facture**, puis sur **Je la saisis à la main**.', 'facture-choix'],
+      ['À gauche, clique sur **+ Nouveau**, puis **Facture**, puis **Je la saisis à la main**.', 'facture-choix'],
       ['Remplis le fournisseur, la date et le montant TTC. Avec un chantier, le montant HT est obligatoire.', 'main-remplie'],
       ['Clique sur **Enregistrer**.'],
     ], savoir: 'Tant qu’un champ obligatoire manque, **Enregistrer** reste gris.' }],
@@ -108,7 +108,7 @@ export const ARTICLES = Object.freeze([
     intro: 'Un chantier rassemble les achats et les compare à son budget.',
     parties: [
       { titre: 'Créer', etapes: [
-        ['Dans le menu **Chantier**, clique sur **Chantiers**, puis sur **+ Chantier**.', 'chantiers-liste-bouton'],
+        ['Dans le menu **Chantier**, clique sur **Chantiers**, puis à gauche sur **+ Nouveau** et **Chantier**.', 'chantiers-liste-bouton'],
         ['Donne un nom, et un budget HT si tu veux (par exemple 5 000 €). Clique sur **Créer le chantier**.', 'chantiers-nouveau'],
       ], savoir: 'Le code du chantier est facultatif : sans code, il est donné tout seul. Il ne pourra plus être changé.' },
       { titre: 'Archiver', etapes: [['Sur la carte du chantier, ouvre le menu **…**, puis **Archiver**.', 'chantiers-menu']] },
@@ -237,7 +237,7 @@ export const ARTICLES = Object.freeze([
     id: 'ajouter-un-mouvement', section: 'tresorerie', module: 'tresorerie', titre: 'Ajouter un décaissement ou un encaissement',
     intro: 'Un décaissement est une somme à payer. Un encaissement est une somme à recevoir.',
     parties: [{ titre: 'Ajouter', etapes: [
-      ['Clique sur **+ Ajouter**, puis **Un décaissement** ou **Un encaissement**.', 'ajouter-menu'],
+      ['À gauche, clique sur **+ Nouveau**, puis **Décaissement** ou **Encaissement**.', 'ajouter-menu'],
       ['Pour payer : écris le bénéficiaire, le montant et l’échéance. S’il n’existe pas, remplis **Créer une fiche**.', 'decaissement'],
       ['Pour recevoir : écris le payeur, le montant et l’échéance.', 'encaissement'],
       ['Clique sur **Enregistrer**. La ligne apparaît dans le tableau.'],
@@ -263,11 +263,11 @@ export const ARTICLES = Object.freeze([
     lies: ['echeancier'],
   },
   {
-    id: 'societes-et-depenses', section: 'tresorerie', module: 'tresorerie', titre: 'Sociétés et dépenses qui reviennent',
+    id: 'societes-et-depenses', section: 'tresorerie', module: 'tresorerie', titre: 'Sociétés et dépenses récurrentes',
     intro: 'Les fiches des payeurs et des bénéficiaires, et les dépenses régulières comme un loyer.',
     parties: [{ titre: 'Les ouvrir', etapes: [
-      ['**Sociétés** liste les fiches. **+ Société** en crée une.'],
-      ['**Dépenses qui reviennent** : clique sur **+ Dépense qui revient**.', 'repetitions'],
+      ['**Sociétés** liste les fiches. À gauche, **+ Nouveau** puis **Société** en crée une.'],
+      ['**Dépenses récurrentes** : à gauche, clique sur **+ Nouveau**, puis **Dépense récurrente**.', 'repetitions'],
     ] }],
     lies: ['ajouter-un-mouvement'],
   },

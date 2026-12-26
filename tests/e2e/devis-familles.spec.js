@@ -1,7 +1,7 @@
 // Module Devis, familles d'articles et ligne de texte dans le Bordereau (critère F9). Chez Jérôme (racine).
 // Capture dans tests/e2e/captures/devis-familles/ (format ordinateur seulement ; le test tourne aussi en format téléphone).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, lireDocument, listerDocuments } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, lireDocument, listerDocuments, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-familles/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -73,7 +73,7 @@ test('F9 une famille désactivée n’est plus proposée par le champ, mais l’
 
 test('F9 créer un article de type texte sans prix, avec référence et marque derrière « Plus… »', async ({ page }, info) => {
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).getByRole('textbox', { name: 'Libellé' }).fill('Travaux préparatoires');
   await expect(dialogue(page).locator('#article-type')).toHaveCount(0);
   await dialogue(page).locator('#article-familleId').fill('textes');

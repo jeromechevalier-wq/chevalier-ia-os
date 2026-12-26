@@ -9,6 +9,7 @@ import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS }
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { memoireFournisseurs } from './memoire.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
+export { creerFournisseur } from './nouveau-fournisseur-geste.js'; // « + Nouveau › Fournisseur » (index.js)
 import { sectionFournisseursTest } from '../achatscommun/fournisseurs-test-reglage.js';
 import { donneesFiche } from './donnees.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';

@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, écran Inspirations en liste dense (13/11/2026), chez Jérôme (racine, règles du CRM). Un test par point du brief (G1 à G6), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-inspirations-dense/ (« -telephone » sur téléphone ; jamais commitée). Données fictives uniquement ; Buffer est simulé (aucun serveur réel).
 // Les anciens parcours de l'écran (profils, exemples, rangement) restent dans reseauxsociaux-idees.spec.js (F8 à F13).
-import { test, expect, connecter, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
+import { test, expect, connecter, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-inspirations-dense';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -32,9 +32,9 @@ const CHAMPS_PISTE = ['accroche', 'ancre', 'angle', 'auteur', 'brouillon', 'etat
 
 test('G1 de bout en bout : ajouter une source, copier le prompt, coller une réponse, aperçu avec un doublon décoché, créer, retenir une piste, compteurs ; idée « Dans Buffer » = postée', async ({ page }) => {
   await ouvrir(page);
-  // 1. « + Source » (site) : un seul bouton jaune, un type à choisir
-  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(1);
-  await page.locator('[data-action="nouvelle-inspiration"]').click();
+  // 1. « + Nouveau › Source d’inspiration » (site) : un type à choisir
+  await expect(page.locator('.page-tete .bouton-principal')).toHaveCount(0);
+  await creer(page, 'Source d’inspiration');
   const nouvelle = fenetre(page, 'Nouvelle source');
   await nouvelle.locator('[data-champ="type"]').selectOption({ label: 'Site' });
   await expect(nouvelle.locator('[data-bloc="resume"]')).toBeHidden();

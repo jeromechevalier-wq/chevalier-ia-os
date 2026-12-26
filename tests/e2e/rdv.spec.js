@@ -1,7 +1,7 @@
 // Module Rendez-vous, PR 2 (14/11/2026) : liste (Kanban | Liste | Archives), création, réglages, export, chez Jérôme (racine). Un test par consigne de Jérôme, nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/rdv/ (« -telephone » sur téléphone). Données fictives uniquement. Aucun SMS ne part : l'envoi n'est pas encore branché.
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, ouvrirSectionReglages, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, creerPersonne } from './outils.js';
+import { test, expect, connecter, allerA, ouvrirSectionReglages, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, creerPersonne, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/rdv';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -37,12 +37,11 @@ test('menu : « Rendez-vous » est dans le menu, un seul écran, route nue vers 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'pas de défilement horizontal').toBe(true);
 });
 
-test('vide : aucun rendez-vous, une phrase simple et UN seul bouton jaune (celui de l’en-tête)', async ({ page }) => {
+test('vide : aucun rendez-vous, une phrase simple et plus de bouton jaune en haut', async ({ page }) => {
   await connecter(page);
   await ouvrirListe(page);
   await expect(page.locator('[data-role="vide-rdv"]')).toContainText('Aucun rendez-vous pour l’instant. Crée le premier pour proposer des créneaux par SMS.');
-  await expect(page.locator('.page-rdv .bouton-principal')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Rendez-vous', exact: true })).toHaveClass(/bouton-principal/);
+  await expect(page.locator('.page-rdv .bouton-principal')).toHaveCount(0); // le jaune est « + Nouveau », à gauche
   await expect(page.locator('.page-rdv [data-action="creer-premier-rdv"]')).toHaveClass(/bouton-secondaire/);
   await capture(page, 'vide');
 });
@@ -103,7 +102,7 @@ test('4 « Adresse du rendez-vous » est un champ multiligne ; la commune est d�
   await creerPersonne('pers1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
   await connecter(page);
   await ouvrirListe(page);
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click();
+  await creer(page, 'Rendez-vous');
   await expect(page).toHaveURL(/#\/rdv\/nouveau$/);
   await expect(page.getByRole('heading', { name: 'Nouveau rendez-vous', level: 1 })).toBeVisible();
   const adresse = page.getByLabel('Adresse du rendez-vous');
@@ -445,7 +444,7 @@ test('création : changer de contact change le numéro pré-rempli (pas de numé
   await creerPersonne('p2', { nom: 'Mme Petit', telephones: [{ valeur: '07 00 00 00 02', type: 'perso' }] });
   await connecter(page);
   await ouvrirListe(page);
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click(); // par la liste : les fiches sont chargées quand on tape
+  await creer(page, 'Rendez-vous'); // par la liste : les fiches sont chargées quand on tape
   const ligne = page.locator('[data-role="participant"]').first();
   const nom = ligne.getByPlaceholder('Nom (contact existant ou nouveau)');
   await nom.fill('M. Dur');
