@@ -216,6 +216,14 @@ export function noterModeRelie(v) {
   annoncerVisibiliteMenu('chantier-relie', relie); // la coque refait la liste de « + Nouveau »
 }
 export const modeRelieConnu = () => relie;
+// Espace relié OÙ l'on peut créer un chantier chez le logiciel (dit par le serveur) : « + Nouveau » → « Chantier » revient.
+let creationTiers = false;
+export function noterCreationTiers(v) {
+  if (creationTiers === (v === true)) return;
+  creationTiers = v === true;
+  annoncerVisibiliteMenu('chantier-relie', relie);
+}
+export const creationTiersConnue = () => creationTiers;
 
 // Les modules montés par la coque (L6, 25/12/2026) : une seule réponse à « le module voisin est-il là ? », pour les écrans (achatscommun/module-voisin.js) et pour les onglets
 // (postes-coque.js). La coque l'écrit à son montage. Tant qu'elle n'a rien écrit (tests de logique), tout est considéré monté.

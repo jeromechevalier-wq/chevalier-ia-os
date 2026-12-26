@@ -60,9 +60,9 @@ test('RC4-C12 textes : aucun nom d’outil, pas « CRM »', () => {
   assert.doesNotMatch(Object.values(R.TEXTES_MODE).join(' ').replaceAll('Outil tiers : Suivi Chantier', ''), /suivi ?chantier|\bCRM\b/i);
 });
 
-test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.6.0, aucun outil d’assistant', () => {
+test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.7.0, aucun outil d’assistant', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.version, m.seulJerome, m.surReglage, m.outilsMcp], ['0.6.0', true, true, []]);
+  assert.deepEqual([m.version, m.seulJerome, m.surReglage, m.outilsMcp], ['0.7.0', true, true, []]);
   assert.deepEqual(m.reglages, { sections: [{ id: R.ID_SECTION, libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-taux', libelle: 'Personnes et taux horaires' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
     { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] });
 });

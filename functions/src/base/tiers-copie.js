@@ -86,7 +86,9 @@ export function lireReglageTiers(texte, connecteurs = CONNECTEURS) {
   let u;
   try { u = new URL(r.adresse); } catch { return null; }
   if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) return null;
-  return { connecteur: r.connecteur, adresse: r.adresse, cle: r.cle };
+  // `nom` (facultatif) : le nom du logiciel, pour le bouton de création (aucun nom de logiciel dans le dépôt).
+  const nom = typeof r.nom === 'string' && r.nom.trim() && r.nom.length <= 40 && !/[\x00-\x1f\x7f]/.test(r.nom) ? r.nom.trim() : null;
+  return { connecteur: r.connecteur, adresse: r.adresse, cle: r.cle, ...(nom ? { nom } : {}) };
 }
 
 const secretAbsent = (e) => e?.code === 5 || /NOT_FOUND/.test(String(e?.message ?? ''));
@@ -162,6 +164,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
   /** La copie, à partir d'un échange ouvert. `mode` : 'nuit' ou 'mise_a_jour'. Rend { resultat, raison, phrase, nombres }. */
   async function copier(config, reglage, id, mode, debut) {
     const nettoyer = creerNettoyeur(reglage);
+    const nettoyerMessage = creerNettoyeur(reglage, [reglage.nom]);
     const transport = creerTransport({ fetch, maintenant, ...(attendre ? { attendre } : {}), echeance: debut + (mode === 'nuit' ? BUDGET_NUIT_MS : BUDGET_MISE_A_JOUR_MS) });
     const connecteur = connecteurs[reglage.connecteur]({ adresse: reglage.adresse, cle: reglage.cle, appeler: transport.appeler });
     const source = `logiciel_chantier:${connecteur.code}`;
@@ -176,7 +179,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     const propre = (ligne) => Object.fromEntries(Object.entries(ligne).map(([k, v]) => [k, typeof v === 'string' ? nettoyer(v) : v]));
     const rate = (e) => {
       raisons.push(e.raison);
-      appelsRates.push({ appel: e.appel, parametres: e.params, code: e.statut, message: nettoyer(e.recu), essais: e.essais });
+      appelsRates.push({ appel: e.appel, parametres: e.params, code: e.statut, message: nettoyerMessage(e.recu), essais: e.essais });
     };
     /** Une étape : un appel raté n'arrête pas les autres. Rend vrai si elle a réussi. */
     const etape = async (travail, quoi = {}) => {

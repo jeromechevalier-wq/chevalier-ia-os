@@ -37,7 +37,13 @@ export async function creerDepuisLeMenu() {
       const mode = await lireMode();
       if (mode === null) { toast(PHRASE_MODE_ILLISIBLE, { type: 'erreur' }); return; }
       noterModeRelie(mode === 'relie');
-      if (mode === 'relie') { toast(PHRASE_RELIE_CHANTIERS, { duree: DUREE_MESSAGE }); return; }
+      if (mode === 'relie') {
+        const { lireEtatCreation, ouvrirCreationTiers } = await import('./creation-tiers.js');
+        const etat = await lireEtatCreation(clientBase());
+        if (!etat?.possible) { toast(PHRASE_RELIE_CHANTIERS, { duree: DUREE_MESSAGE }); return; }
+        await ouvrirCreationTiers({ client: clientBase(), etat, apres: () => window.dispatchEvent(new CustomEvent(EVENEMENT_CHANTIERS)) });
+        return;
+      }
     }
     let chantiers = [];
     try { chantiers = (await creerDonnees({ client: clientBase(), actions: actionsBase() }).chargerChantiers()).chantiers; } catch (e) { console.warn('Chantiers non lus : pas de clients proposés', e?.code ?? e?.message); }
