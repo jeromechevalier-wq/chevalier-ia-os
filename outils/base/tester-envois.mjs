@@ -203,6 +203,10 @@ try {
     assert.deepEqual(etats, ['envoye_verifie', 'non_parti']);
     avance = 0;
   });
+  await essai('L5-32 un échange par envoi et par relecture, avec la personne ; aucun montant ni nom dans le détail', async () => {
+    assert.equal(sql("select count(*) from public.v_tiers_echanges where genre in ('envoi', 'verification') and (lance_par <> 'personne' or qui <> 'alice@exemple.test' or resultat = 'en_cours')"), '0');
+    assert.equal(sql("select count(*) from public.v_tiers_echanges where detail::text ~ '(Fournisseur|Chantier|montant)'"), '0');
+  });
   await essai('panne après « appel lancé » : le lot continue, la facture touchée reste « à vérifier » ou est relue, rien n’est écrit deux fois', async () => {
     jeu = {};
     let casse = true;
@@ -218,10 +222,6 @@ try {
     const { lot_id } = await envoyer(parts, panne);
     assert.equal(factice.ecritures.length, avant + 2);
     assert.deepEqual((await appeler('envois_etat', { lot_id })).envois.map((e) => e.etat), ['envoye_verifie', 'envoye_verifie']);
-  });
-  await essai('L5-32 un échange par envoi et par relecture, avec la personne ; aucun montant ni nom dans le détail', async () => {
-    assert.equal(sql("select count(*) from public.v_tiers_echanges where genre in ('envoi', 'verification') and (lance_par <> 'personne' or qui <> 'alice@exemple.test' or resultat = 'en_cours')"), '0');
-    assert.equal(sql("select count(*) from public.v_tiers_echanges where detail::text ~ '(Fournisseur|Chantier|montant)'"), '0');
   });
   await pool.end();
 } finally {
