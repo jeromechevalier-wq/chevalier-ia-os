@@ -11,7 +11,7 @@ const limite = z.number().int().min(1).max(100).optional().describe('Lignes au p
 const fournisseur = z.string().min(2).max(80).optional().describe('Nom du fournisseur.');
 
 /** Le fournisseur désigné, ou la réponse « précise lequel ». */
-const leFournisseur = async (lire, email, nom) => (nom ? designer(lire, email, 'fournisseurs', nom) : {});
+const leFournisseur = async (lire, email, nom, modules) => (nom ? designer(lire, email, 'fournisseurs', nom, modules) : {});
 
 export const hausses_prix = {
   nom: 'hausses_prix',
@@ -30,10 +30,10 @@ export const hausses_prix = {
     'Après : lister_negociations pour ce qui est déjà en discussion.',
     'Ne fait pas : pas de choix de période ni de filtre par chantier ou par mot (à l’écran) ; aucune décision n’est prise.',
   ].join('\n'),
-  async executer({ args, email, lire }) {
+  async executer({ args, email, lire, modules }) {
     const { vue = 'liste', filtre, limite: n } = args;
     if (filtre && vue !== 'liste') throw new ErreurAssistant('« filtre » ne vaut que pour la vue « liste ».', 'parametre');
-    const f = await leFournisseur(lire, email, args.fournisseur);
+    const f = await leFournisseur(lire, email, args.fournisseur, modules);
     if (f.reponse) return f.reponse;
     const demande = { email, ...(n ? { limite: n } : {}) };
     let r;
@@ -55,21 +55,21 @@ export const lister_negociations = {
   },
   description: [
     'Fait : liste les négociations de prix avec les fournisseurs.',
-    'Rend : état, article, prix HT, ce qui est en jeu sur un an, note de suivi, totaux ; avec un fournisseur, ses contacts.',
+    'Rend : état, article, prix HT, ce qui est en jeu sur un an, note de suivi, totaux ; avec un fournisseur, ses contacts (si le module Fournisseurs est allumé).',
     'Avant : rien ; un fournisseur se donne par son nom.',
     'Confirmation : aucune.',
     'Après : les hausses encore à décider sont dans hausses_prix.',
     'Ne fait pas : n’écrit à personne et ne note rien.',
   ].join('\n'),
-  async executer({ args, email, lire }) {
-    const f = await leFournisseur(lire, email, args.fournisseur);
+  async executer({ args, email, lire, modules }) {
+    const f = await leFournisseur(lire, email, args.fournisseur, modules);
     // Plusieurs fiches à ce nom : on demande laquelle. Aucune : le texte est cherché tel quel.
     if (f.reponse?.donnees.total > 1) return f.reponse;
     const { message, avertissement, ...donnees } = await lire.negociations({
       email, ...(args.filtre ? { filtre: args.filtre } : {}), ...(args.limite ? { limite: args.limite } : {}),
       ...(args.fournisseur ? { fournisseur: f.trouve?.nom ?? args.fournisseur } : {}),
     });
-    if (f.trouve) {
+    if (f.trouve && modules.includes('achatsfournisseurs')) {
       try { donnees.contacts = (await lire.contacts({ email, fournisseurId: f.trouve.id })).contacts ?? []; } catch (e) {
         if (!(e instanceof ErreurAssistant)) throw e;
         donnees.contacts = null;

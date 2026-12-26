@@ -43,7 +43,7 @@ export const lister_factures_achat = {
     'Après : lire_facture_achat pour le détail d’une facture.',
     'Ne fait pas : les filtres « En cours », contrôles, bons et compte à choisir sont à l’écran ; aucune modification.',
   ].join('\n'),
-  async executer({ args, email, lire, maintenant, baseLien }) {
+  async executer({ args, email, lire, maintenant, baseLien, modules }) {
     const { vue = 'toutes', fournisseur, numero, chantier, periode, ...reste } = args;
     if (vue === 'supprimees') {
       if (Object.keys(args).some((k) => k !== 'vue')) throw new ErreurAssistant('La vue « supprimees » ne se filtre pas : retire les autres paramètres.', 'parametre');
@@ -56,13 +56,13 @@ export const lister_factures_achat = {
     if (periode) { const b = bornes(periode, jourAParis(maintenant)); demande.date_du = b.du; demande.date_au = b.au; }
     if (vue !== 'toutes') demande.statut = STATUT_DE_LA_VUE[vue];
     if (chantier) {
-      const c = await designer(lire, email, 'chantiers', chantier);
+      const c = await designer(lire, email, 'chantiers', chantier, modules);
       if (c.reponse) return c.reponse;
       demande.chantierId = c.trouve.id;
     }
     let nomFournisseur = null;
     if (fournisseur) {
-      const f = await designer(lire, email, 'fournisseurs', fournisseur);
+      const f = await designer(lire, email, 'fournisseurs', fournisseur, modules);
       // Aucune fiche à ce nom : le texte est cherché tel quel dans le nom lu sur la facture.
       if (f.reponse?.donnees.total > 1) return f.reponse;
       nomFournisseur = f.trouve?.nom ?? fournisseur;

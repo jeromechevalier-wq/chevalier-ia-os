@@ -12,8 +12,7 @@ import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
 
 /**
  * Les vues que « /assistant » peut lire : TOUTES déjà ouvertes à l'assistant d'avant (LECTURES_ASSISTANT). Jamais les achats ligne par ligne de tous les articles.
- * La fiche d'une facture relit aussi, comme celle de « /mcp », les points acquittés, les bons déjà facturés et la question « même facture ? » (requêtes SELECT écrites
- * dans base/compter-facture.js), dans la même transaction « lecture seule ».
+ * Ce qui est lu en dehors de cette liste, dans la même transaction « lecture seule » : HORS_LISTE_ASSISTANT, plus bas.
  */
 export const LECTURES_ASSISTANT_V2 = Object.freeze([
   // référentiel et factures
@@ -29,6 +28,14 @@ export const LECTURES_ASSISTANT_V2 = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'v_articles_nature', 'v_articles_rejetes_seulement', 'v_td_articles_poids', 'v_refus_rapprochements',
   'v_suggestions_ia_raisons',
 ]);
+/**
+ * Ce que la fiche et les listes lisent EN DEHORS de la liste ci-dessus, par les requêtes SELECT écrites dans les lectures partagées avec « /mcp » :
+ * les points acquittés, les bons déjà facturés, l'interrupteur de validation, la question « même facture ? » et les unités des articles.
+ */
+export const HORS_LISTE_ASSISTANT = Object.freeze({
+  vues: Object.freeze(['v_factures_points_acquittes', 'v_bons_deja_factures']),
+  fonctions: Object.freeze(['sans_validation_actif', 'facture_meme_a_trancher', 'facture_meme_confirmee', 'liste_unites']),
+});
 /** Sans la vue (ou sans réglage), la base compare sur 12 mois (même règle que l'écran). */
 export const PERIODE_SANS_REGLAGE = 12;
 export const MESSAGE_PAS_BRANCHEE = 'La base n’est pas encore branchée dans cet espace.';

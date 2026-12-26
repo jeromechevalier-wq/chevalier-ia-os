@@ -23,7 +23,10 @@ export const chercher = {
     const alertes = [];
     for (const [type, module] of Object.entries(MODULE_DU_TYPE)) {
       if (!modules.includes(module)) continue;
-      donnees[type] = { total: r[type].total, resultats: r[type].resultats.slice(0, PAR_TYPE) };
+      let resultats = r[type].resultats.slice(0, PAR_TYPE);
+      // Le nom d'un article vient d'un document : sous « designation », il est rendu avec les textes lus.
+      if (type === 'articles') resultats = resultats.map(({ nom, ...reste }) => ({ ...reste, designation: nom }));
+      donnees[type] = { total: r[type].total, resultats };
       if (r.erreurs.includes(type)) alertes.push(`La recherche des ${type} n’a pas abouti.`);
       if (r.partiels.includes(type)) alertes.push(`Liste des ${type} trop longue : recherche incomplète.`);
     }

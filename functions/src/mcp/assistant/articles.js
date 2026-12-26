@@ -22,11 +22,11 @@ export const lister_articles_achat = {
     'Après : répondre avec les prix rendus, sans les recalculer.',
     'Ne fait pas : pas le détail des achats ligne par ligne (à l’écran) ; aucune modification.',
   ].join('\n'),
-  async executer({ args, email, lire }) {
+  async executer({ args, email, lire, modules }) {
     const { fournisseur, ...reste } = args;
     const demande = { ...reste, email };
     if (fournisseur) {
-      const f = await designer(lire, email, 'fournisseurs', fournisseur);
+      const f = await designer(lire, email, 'fournisseurs', fournisseur, modules);
       if (f.reponse?.donnees.total > 1) return f.reponse;
       demande.fournisseur = f.trouve?.nom ?? fournisseur;
     }

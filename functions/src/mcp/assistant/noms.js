@@ -26,8 +26,15 @@ export const hesitation = (type, trouves, total, voisins) => (trouves.length
   ? { resume: `Plusieurs ${LIBELLES[type]}s correspondent (${total}) : précise lequel.`, donnees: { candidats: trouves.slice(0, CANDIDATS_MAX), total } }
   : { resume: `Aucun résultat pour ce ${LIBELLES[type]}.${voisins.length ? ' Voici ce qui y ressemble.' : ''}`, donnees: { candidats_proches: voisins, total: 0 } });
 
-/** `type` : fournisseurs ou chantiers. Rend { trouve } ou { reponse }. */
-export async function designer(lire, email, type, brut) {
+// Dans les candidats : ce qui appartient à un module éteint pour la personne ne sort pas.
+const CHAMP_DU_MODULE = Object.freeze({ fournisseurs: ['achatsfournisseurs', 'siren'], chantiers: ['achatschantiers', 'client'] });
+const sansChampEteint = (liste, type, modules) => {
+  const [module, champ] = CHAMP_DU_MODULE[type];
+  return modules.includes(module) ? liste : liste.map(({ [champ]: _, ...reste }) => reste);
+};
+
+/** `type` : fournisseurs ou chantiers. Rend { trouve } ou { reponse }. `modules` : les modules visibles par la personne. */
+export async function designer(lire, email, type, brut, modules = []) {
   const saisie = saisieValable(brut);
   const r = await lire.chercher(email, saisie);
   if (r.erreurs?.includes(type)) throw new ErreurAssistant('La recherche n’a pas abouti : réessaie dans un instant.', 'recherche');
@@ -35,7 +42,8 @@ export async function designer(lire, email, type, brut) {
   const exacts = resultats.filter((x) => [x.nom, x.nomCourt, x.code].some((n) => n && compacter(n) === compacter(saisie)));
   if (exacts.length === 1) return { trouve: exacts[0] };
   if (total === 1) return { trouve: resultats[0] };
-  return { reponse: hesitation(type, resultats, total, total ? [] : await proches(lire, email, saisie, type)) };
+  const voisins = total ? [] : await proches(lire, email, saisie, type);
+  return { reponse: hesitation(type, sansChampEteint(resultats, type, modules), total, sansChampEteint(voisins, type, modules)) };
 }
 
 /** Les factures dont le NUMÉRO correspond (un même numéro exact passe devant), éventuellement d'un seul fournisseur. */
