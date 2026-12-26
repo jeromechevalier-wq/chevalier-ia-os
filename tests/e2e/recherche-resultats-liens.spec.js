@@ -7,8 +7,7 @@
 // 5 le rôle ARIA reste valide (liste, options) et le lien garde l'aspect d'une ligne (couleur héritée, pas de soulignement, 44 px au toucher) ;
 // 6 cas vide : aucun résultat, aucune liste, aucun lien ; 7 cas d'erreur : un module qui échoue ne coupe pas la recherche des autres.
 import {
-  test, expect, connecter, ecrireDocument, creerPersonne, creerOrganisation, creerAffaire, creerProjet, estTelephone, JEROME,
-} from './outils.js';
+  test, expect, connecter, ecrireDocument, creerPersonne, creerOrganisation, creerAffaire, creerProjet, estTelephone, JEROME, creer as creerParNouveau } from './outils.js';
 
 const CAPTURES = 'e2e/captures/recherche-resultats-liens';
 const capture = (page, nom, cible) => cible.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -110,7 +109,7 @@ test('4 l’option « Créer … » d’un autre champ reste un bouton, pas un l
   await semer();
   await connecter(page);
   await page.evaluate(() => { location.hash = '#/crm/personnes'; });
-  await page.locator('[data-action="nouvelle-personne"]').first().click();
+  await creerParNouveau(page, 'Personne');
   const dialogue = page.getByRole('dialog');
   const champOrg = dialogue.getByRole('combobox', { name: 'Organisation' });
   await champOrg.fill('Nouvelle Coop');

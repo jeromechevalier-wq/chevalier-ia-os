@@ -335,8 +335,7 @@ export function rendreAffaires(conteneur) {
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-affaires' }, h('thead', {}, entete), h('tbody', {}, corps))));
   }
 
-  const entete = enteteListe({ titre: 'Affaires', compteur, actions: [
-    h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-affaire', onclick: () => ouvrirCreationAffaire() }, icone('plus', { taille: 16 }), 'Affaire')] });
+  const entete = enteteListe({ titre: 'Affaires', compteur });
   conteneur.append(h('div', { class: 'page page-affaires' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, groupeChoixEtTri(filtres.choixFiltre, choixTri.element)), zone));
 
   const planifie = planifier(() => { if (enDeplacement) return; rendre(); filtres.rafraichir(); });

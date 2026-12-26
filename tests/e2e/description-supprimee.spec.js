@@ -3,8 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import {
-  test, expect, attendreCalme, connecter, allerA, creerAffaire, creerProjet, ecrireDocument, lireDocument, listerDocuments, estTelephone, JEROME, FIRESTORE, PROJET,
-} from './outils.js';
+  test, expect, attendreCalme, connecter, allerA, creerAffaire, creerProjet, ecrireDocument, lireDocument, listerDocuments, estTelephone, JEROME, FIRESTORE, PROJET, creer } from './outils.js';
 
 const DOSSIER_CAPTURES = fileURLToPath(new URL('./captures/description-supprimee/', import.meta.url));
 mkdirSync(DOSSIER_CAPTURES, { recursive: true });
@@ -30,7 +29,7 @@ const noteVide = (id, liens) => ecrireDocument(`crm_notes/${id}`, { texte: '', e
 test('I5 affaire créée à l’écran : une note épinglée vide, texte d’invitation grisé qui disparaît au clic ; plus de champ description ; rien dans l’historique tant qu’elle est vide', async ({ page }) => {
   await connecter(page);
   await allerA(page, 'Affaires');
-  await page.locator('.page-actions [data-action="nouvelle-affaire"]').click();
+  await creer(page, 'Affaire');
   await dialogue(page).getByLabel('Titre', { exact: true }).fill('Boulangerie Martin');
   await dialogue(page).getByRole('button', { name: /^(Enregistrer|Créer quand même)$/ }).click();
   await expect(dialogue(page)).toHaveCount(0);
@@ -67,7 +66,7 @@ test('I5 affaire créée à l’écran : une note épinglée vide, texte d’inv
 test('I5 projet créé à l’écran : une note épinglée vide « Ce projet concerne… »', async ({ page }) => {
   await connecter(page);
   await allerA(page, 'Projets');
-  await page.locator('.page-actions [data-action="nouveau-projet"]').click();
+  await creer(page, 'Projet');
   await dialogue(page).getByLabel('Titre', { exact: true }).fill('Refonte du site');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(dialogue(page)).toHaveCount(0);

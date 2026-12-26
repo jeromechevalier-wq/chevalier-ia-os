@@ -229,7 +229,7 @@ export function rendreHeures(conteneur) {
         h('th', { scope: 'col', class: 'montant' }, T.total), h('th', { scope: 'col', class: 'montant' }, T.cout))),
       corps,
       h('tfoot', {}, h('tr', {}, h('td', { colSpan: 2 }, T.totalSemaine), totauxJour, totalHeures, totalCout))));
-    const erreurSaisie = h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'saisie-invalide' } }, T.saisieInvalide);
+    const erreurSaisie = h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert', dataset: { role: 'saisie-invalide' } }, T.saisieInvalide);
 
     majChiffres = () => {
       const t = totaux(lignes, jours, tauxDe);
@@ -308,7 +308,7 @@ export function rendreHeures(conteneur) {
       boutonAjout(T.ajouterPersonne, 'ajouter-personne', tous.filter((o) => !dansLaGrille.has(o.id)), T.rienAAjouter));
     remplir(zone,
       barre.element,
-      refus ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'refus' } }, refus) : null,
+      refus ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert', dataset: { role: 'refus' } }, refus) : null,
       note ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'non-recopiees' } }, note) : null,
       ...grille(barre),
       aDesHeures(lignes, jours) ? null : h('p', { class: 'aide', role: 'status', dataset: { role: 'semaine-vide' } }, T.semaineVide),

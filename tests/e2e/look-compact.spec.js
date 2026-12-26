@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, allerA, estTelephone, ouvrirMenuUtilisateur, basculerThemeParMenu, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerTacheProjet, creerActivite, jour, FIRESTORE } from './outils.js';
+import { test, expect, connecter, attendreCalme, allerA, estTelephone, ouvrirMenuUtilisateur, basculerThemeParMenu, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerTacheProjet, creerActivite, jour, FIRESTORE, creer } from './outils.js';
 
 const LOOK = process.env.LOOK === 'avant' ? 'avant' : 'apres';
 const DOSSIER = join(homedir(), 'chantiers-crm', 'captures-look-compact', LOOK);
@@ -44,7 +44,7 @@ async function parcours(page, theme) {
   await aller(page, '#/projets/projets/pr1'); await expect(page.locator('main')).toContainText('Réunion de cadrage'); await attendreCalme(page); await capture(page, '06-fiche-projet', theme);
   await allerA(page, 'Réglages'); await expect(page.locator('.reglages-menu')).toBeVisible(); await attendreCalme(page); await capture(page, '07-reglages', theme);
   await ouvrirMenuUtilisateur(page); await capture(page, '08-menu-utilisateur', theme); await page.keyboard.press('Escape');
-  await allerA(page, 'Personnes'); await page.locator('.page-actions [data-action="nouvelle-personne"]').click();
+  await allerA(page, 'Personnes'); await creer(page, 'Personne');
   await expect(page.getByRole('dialog')).toBeVisible(); await capture(page, '09-dialogue', theme); await page.keyboard.press('Escape');
 }
 
@@ -147,7 +147,7 @@ async function verifierTactile(page) {
     const m = await lire();
     m.petitsChamps.forEach((c) => echecs.petitsChamps.add(`${hash} ${c}`)); m.zonesTrop.forEach((c) => echecs.zonesTrop.add(`${hash} ${c}`));
   }
-  await aller(page, '#/crm/personnes'); await page.locator('.page-actions [data-action="nouvelle-personne"]').click();
+  await aller(page, '#/crm/personnes'); await creer(page, 'Personne');
   await expect(page.getByRole('dialog')).toBeVisible();
   const d = await lire('[role=dialog]');
   d.petitsChamps.forEach((c) => echecs.petitsChamps.add(`dialogue ${c}`)); d.zonesTrop.forEach((c) => echecs.zonesTrop.add(`dialogue ${c}`));
@@ -194,7 +194,7 @@ test('6 cas vide, erreur et chargement des écrans touchés', async ({ page, con
   await capture(page, '6-vide-affaires', 'sombre');
   // erreur : on enregistre une personne sans nom
   await allerA(page, 'Personnes');
-  await page.locator('.page-actions [data-action="nouvelle-personne"]').click();
+  await creer(page, 'Personne');
   await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByRole('dialog').locator('.erreur:not(:empty)').first()).toBeVisible();
   await capture(page, '6-erreur-dialogue', 'sombre');

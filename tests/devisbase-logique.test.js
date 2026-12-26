@@ -265,11 +265,11 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
       assert.doesNotMatch(t, /supprimer_|delete_/, f);
     }
   });
-  test('E1 un seul bouton plein sur l\'écran Catalogue : « + Article », passé par enteteListe (PR 3b-2)', () => {
+  test('E1 un seul bouton plein sur l\'écran Catalogue : « + Article » au milieu d’un catalogue vide, aucun en haut (25/12/2026)', () => {
     const e = lire('js/modules/devisbase/ecran.js');
     assert.equal((e.match(/bouton-principal/g) ?? []).length, 1);
-    assert.match(e, /class: 'bouton bouton-principal', dataset: \{ action: 'nouvel-article' \}[^\n]*icone\('plus', \{ taille: 16 \}\), 'Article'\)/);
-    assert.match(e, /enteteListe\(\{ titre: TITRE, compteur, actions: \[boutonAjout\] \}\)/);
+    assert.match(e, /class: 'bouton bouton-principal', dataset: \{ action: 'nouvel-article' \}[^\n]*icone\('plus', \{ taille: 16 \}\), 'Article'\)/); // au milieu d'un catalogue vide ; sinon on crée avec « + Nouveau »
+    assert.match(e, /enteteListe\(\{ titre: TITRE, compteur \}\)/);
   });
   test('C11 imports : seulement les fichiers purs de Devis 0.1.0 (familles.js, ouvrages.js, articles.js, menu-taux.js), rien des Achats ; jamais champ-famille, menu-unite, reglages-familles, bordereau, donnees', () => {
     const PERMIS = ['../devis/familles.js', '../devis/ouvrages.js', '../devis/articles.js', '../devis/menu-taux.js'];

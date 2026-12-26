@@ -6,8 +6,10 @@ import { carteMode } from './reglages.js';
 import { cartesTiers } from './reglages-tiers.js';
 import { carteTaux } from './taux.js';
 import { rendreHeures } from './heures.js';
+import { annoncerHeures } from './visibilite-heures.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
+import { MODE_EMULATEURS } from '../../os/firebase.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -30,8 +32,8 @@ export function afficher(conteneur, segs, ctx = {}) {
   quitter();
   ajouterFeuille();
   noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni le bouton du vendu
-  if (segs[0] === 'chantier' && segs.length === 2 && segs[1]) montee = rendreFiche(conteneur, { chantierId: segs[1] });
-  else if (segs[0] === 'liste' && segs.length === 1) montee = rendreListe(conteneur);
+  if (segs[0] === 'chantier' && segs.length === 2 && segs[1]) montee = rendreFiche(conteneur, { chantierId: segs[1], poste: MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null) });
+  else if (segs[0] === 'liste' && segs.length === 1) montee = rendreListe(conteneur, { poste: MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null) });
   else if (segs[0] === 'heures' && segs.length === 1) montee = rendreHeures(conteneur);
   else {
     // Au tour suivant : le routeur finit d'abord d'afficher l'adresse demandée. Rien si la personne est partie entre-temps.
@@ -47,7 +49,7 @@ export function afficher(conteneur, segs, ctx = {}) {
 export function reglages(page, ctx = {}) {
   ajouterFeuille();
   let taux = null;
-  const arretMode = carteMode(page, ctx, { surMode: (mode) => taux?.surMode(mode) });
+  const arretMode = carteMode(page, ctx, { surMode: (mode) => { taux?.surMode(mode); void annoncerHeures(mode); } });
   taux = carteTaux(page, ctx);
   const arretTiers = cartesTiers(page, ctx);
   return () => { arretMode(); taux.arreter(); arretTiers(); };

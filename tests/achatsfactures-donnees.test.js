@@ -222,9 +222,10 @@ describe('verrous du module', () => {
   test('l’export CSV ne contient jamais de coordonnées bancaires', () => {
     expect(/iban/i.test(sansCommentaires(code['export-csv.js']))).toBe(false)
   })
-  test('« Examiner » ouvre la page de la facture (étape 8b) et « + Facture » est dans la barre', () => {
+  test('« Examiner » ouvre la page de la facture (étape 8b) et la création d’une facture est dans « + Nouveau », pas dans la barre', () => {
     expect(code['ecran.js']).toContain('achatsfactures/examiner/')
-    expect(code['ecran.js']).toContain('ajouter-facture')
+    expect(code['ecran.js']).not.toContain('ajouter-facture')
+    expect(code['index.js']).toContain('ouvrirAjoutFacture')
     expect(sansCommentaires(code['ecran.js'])).not.toContain('Examiner (bientôt disponible)')
   })
 })

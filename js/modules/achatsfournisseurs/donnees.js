@@ -4,8 +4,8 @@
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
-import { creerDonneesFiche, lecturesFiche, COLONNES_FACTURES_FICHE } from '../achatscommun/fiche-fournisseur-donnees.js';
-import { ibansLusSurLesFactures } from './logique.js';
+import { creerDonneesFiche, lecturesFiche, COLONNES_FACTURES_FICHE, TABLE_AGENCES_FICHE } from '../achatscommun/fiche-fournisseur-donnees.js';
+import { compterFactures, ibansLusSurLesFactures } from './logique.js';
 import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
@@ -29,16 +29,19 @@ export const COLONNES_FOURNISSEUR = ['id', 'siren', 'nom']; // A35 : le SIREN se
 export async function lireFournisseurs() {
   await connexionPrete();
   const base = clientBase();
-  const [facturesLues, noms, essais, nomsCourts] = await Promise.all([
-    base.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES_FICHE.filter((c) => c !== 'etablissement_id'), tri: [{ col: 'created_at', asc: false }, 'id'] }),
+  const [facturesLues, noms, essais, nomsCourts, agences] = await Promise.all([
+    base.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES_FICHE, tri: [{ col: 'created_at', asc: false }, 'id'] }),
     base.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEUR, tri: ['id'] }),
     lireEssais(base), // A41 : jamais en échec (null = aucun fournisseur d'essai connu)
     attendreNomsCourts(base), // 062 : le dictionnaire des noms courts (lu en parallèle ; jamais d'exception ; vrais noms après un délai court)
+    // F2 : les agences rattachent à sa fiche une facture sans SIREN ; illisibles : le SIREN seul.
+    base.lire(TABLE_AGENCES_FICHE, { colonnes: ['id', 'siret', 'fournisseur_id'], tri: ['id'] }).then((r) => r.lignes, () => []),
   ]);
   const file = { lignes: ibansLusSurLesFactures(facturesLues.lignes, noms.lignes), message: facturesLues.message };
   return {
     file: file.lignes,
     fournisseurs: noms.lignes,
+    comptes: compterFactures(facturesLues.lignes, noms.lignes, agences),
     essais,
     nomsCourts,
     message: [...new Set([file, noms].map((r) => r.message).filter(Boolean))].join(' '),

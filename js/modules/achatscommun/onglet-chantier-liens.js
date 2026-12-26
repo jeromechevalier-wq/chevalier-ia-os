@@ -13,6 +13,9 @@ const vide = (v) => v === null || v === undefined || v === '';
 /** L'adresse (sans « # ») de la FICHE d'un chantier (sous-onglet fixe, monté par le module Chantiers). */
 export const adresseChantier = (chantierId) => `achatschantiers/chantier/${encoder(chantierId)}`;
 
+/** L'adresse (sans « # ») du volet « Rentabilité » d'un chantier (second sous-onglet fixe, monté par le module Rentabilité ; L6). */
+export const adresseRentabiliteChantier = (chantierId) => `rentabilite/chantier/${encoder(chantierId)}`;
+
 /** L'adresse (sans « # ») d'une facture ouverte DANS l'onglet d'un chantier (sous-onglet, monté par le module Factures : page Examiner). */
 export const adresseFactureDeChantier = (chantierId, factureId) => `achatsfactures/chantier/${encoder(chantierId)}/${encoder(factureId)}`;
 

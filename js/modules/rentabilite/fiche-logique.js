@@ -32,6 +32,8 @@ export const BULLES = Object.freeze({
   sansCategorie: 'Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.',
   mainOeuvre: 'Les heures ne se saisissent pas encore ici : la main-d\'œuvre n\'est pas comptée.',
   neComptePas: 'Les contrôles de cette facture ne sont pas finis : elle ne compte pas.',
+  totalIndisponible: 'Le total de la facture n\'est pas encore disponible dans cet espace.',
+  totalNonLu: 'Total de la facture non lu : ouvre-la pour le vérifier.',
   sansDate: 'Date non lue sur la facture : ouvre-la pour la vérifier.',
   sansNumero: 'Numéro non lu sur la facture : ouvre-la pour le vérifier.',
   sansFournisseur: 'Fournisseur non lu sur la facture : ouvre-la pour le vérifier.',
@@ -50,9 +52,11 @@ export const TEXTES = Object.freeze({
   blocEnPanne: 'Pas disponible pour l\'instant',
   reessayer: 'Réessayer',
   archive: 'Chantier archivé : lecture seule.',
-  factures: 'Factures de ce chantier',
+  factures: 'Parts de factures de ce chantier',
+  aValider: 'À valider',
+  comptee: 'Comptée',
+  ordreFactures: '« À valider » en premier. Un clic ouvre la facture dans un sous-onglet.',
   aucuneFacture: 'Aucune facture sur ce chantier pour l\'instant.',
-  neComptePas: 'Ne compte pas encore : contrôles à finir',
   mainOeuvre: 'Main-d\'œuvre',
   saisiIci: 'saisies ici',
   clicPersonne: 'Un clic sur une personne montre ses heures jour par jour.',
@@ -138,15 +142,20 @@ export function cartes({ chiffres, vendu, factures, recues, comptee = MAIN_OEUVR
 /** Les mots des catégories d'une facture, séparés par « , » ; '' si elle n'en a aucune. */
 export const motsCategories = (codes) => (Array.isArray(codes) ? codes : []).map((code) => CATEGORIES.find((c) => c.code === code)?.mot).filter(Boolean).join(', ');
 
-/** Les factures prêtes à afficher : la date de référence la plus ancienne d'abord (sans date : à la fin), puis le numéro. */
-export function lignesFactures(factures) {
-  const cle = (f) => texte(f.date_ref) || '9999-99-99';
+/** Les factures prêtes à afficher (L6) : « à valider » d'abord, puis la date de référence la plus récente en haut (sans date : à la fin), puis l'identifiant. Le même ordre que la fiche du chantier.
+ *  `total` : le total HT de la facture ; `totalManque` : la bulle du « – ⓘ » quand il n'est pas lu (`sansTotal` : la base ne sait pas encore le donner). */
+export function lignesFactures(factures, { sansTotal = false } = {}) {
+  const cle = (f) => texte(f.date_ref);
   return [...factures]
-    .sort((a, b) => (cle(a) < cle(b) ? -1 : cle(a) > cle(b) ? 1 : texte(a.numero).localeCompare(texte(b.numero), 'fr', { numeric: true })))
+    .sort((a, b) => Number(a.compte === true) - Number(b.compte === true) || (cle(b) > cle(a) ? 1 : cle(b) < cle(a) ? -1 : 0) || String(a.facture_id).localeCompare(String(b.facture_id)))
     .map((f) => {
       const date = f.date_facture || f.date_ref;
       const montant = nombre(f.montant_ht);
-      return { id: String(f.facture_id), date: date ? dateFr(date) : '', fournisseur: texte(f.fournisseur_affiche), numero: texte(f.numero), categories: motsCategories(f.categories), montant: montant === null ? '' : euros(montant), compte: f.compte === true };
+      const total = sansTotal ? null : nombre(f.montant_facture_ht);
+      return {
+        id: String(f.facture_id), date: date ? dateFr(date) : '', fournisseur: texte(f.fournisseur_affiche), numero: texte(f.numero), categories: motsCategories(f.categories),
+        montant: montant === null ? '' : euros(montant), total: total === null ? '' : euros(total), totalManque: total === null ? (sansTotal ? BULLES.totalIndisponible : BULLES.totalNonLu) : null, compte: f.compte === true,
+      };
     });
 }
 
@@ -155,19 +164,8 @@ export const totalQuiCompte = (chiffres) => ({ libelle: `Total qui compte · ${n
 
 export const lignesHistorique = (lignes) => lignes.map((l) => ({ ordre: String(l.ordre), date: dateFr(l.depuis_le), montant: euros(nombre(l.montant_ht) ?? 0), origine: MOTS_ORIGINE[l.origine] ?? '', enCours: l.en_cours === true }));
 
-/** Le montant tapé : « 12 500,50 » et « 12500.5 » acceptés, 0 aussi (le vendu redevient « non renseigné »). Vide, texte, négatif, plus de deux décimales ou trop grand : null. */
-export function lireMontant(saisie) {
-  const t = String(saisie ?? '').replace(/\s/g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
-  const n = Number(t);
-  return n < 1e10 ? n : null;
-}
-
-/** Le montant en cours, écrit dans le champ de la fenêtre (vide s'il n'est pas renseigné). */
-export function montantPourChamp(v) {
-  const n = nombre(v);
-  return n === null ? '' : n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
+/** Le montant tapé et le champ d'une fenêtre : communs depuis L6 (achatscommun/vendu-chantier.js). */
+export { lireMontant, montantPourChamp } from '../achatscommun/vendu-chantier.js';
 
 /** L'adresse porte un identifiant de chantier possible (sinon la base refuserait la lecture : le chantier est « introuvable »). */
 export const identifiantPossible = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(id ?? ''));

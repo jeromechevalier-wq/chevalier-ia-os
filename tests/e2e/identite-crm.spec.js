@@ -38,10 +38,10 @@ for (const theme of ['sombre', 'clair']) {
     expect(await couleurDe(page, '.menu-entree.actif', 'backgroundColor', '::before')).toBe(JAUNE);
     expect(await couleurDe(page, '.menu-entree.actif .icone', 'color')).toBe(theme === 'sombre' ? JAUNE : 'rgb(122, 95, 0)');
     expect(await couleurDe(page, '.section-tete h2 .icone', 'color')).toBe(theme === 'sombre' ? JAUNE : 'rgb(122, 95, 0)');
-    // I18 (21/10/2026) : l'Accueil n'a plus de bouton « + Personne » ; le bouton principal se lit sur la page Personnes.
+    // I18 (21/10/2026) : l'Accueil n'a plus de bouton « + Personne » ; le bouton principal se lit sur la page Personnes (liste vide : celui du milieu, bouton unique).
     await allerA(page, 'Personnes');
-    expect(await couleurDe(page, '.page-actions .bouton-principal')).toBe(JAUNE);
-    expect(await couleurDe(page, '.page-actions .bouton-principal', 'color')).toBe('rgb(41, 41, 44)');
+    expect(await couleurDe(page, '.etat-vide .bouton-principal')).toBe(JAUNE);
+    expect(await couleurDe(page, '.etat-vide .bouton-principal', 'color')).toBe('rgb(41, 41, 44)');
     const jetons = await page.evaluate(() => {
       const s = getComputedStyle(document.documentElement);
       return Object.fromEntries(['--accent', '--sur-accent', '--accent-survol', '--accent-trait', '--lien', '--accent-a1f', '--accent-a26', '--accent-a33', '--accent-a99'].map((j) => [j, s.getPropertyValue(j).trim()]));

@@ -39,22 +39,25 @@ export async function lireEtat(donnees) {
   return etat;
 }
 
-/** Lance « Mettre à jour maintenant ». Rend `{ ok: true }` (avec le message à dire) ou `{ ok: false, message }` (refus, à montrer en jaune). */
+/** Lance « Mettre à jour maintenant ». Rend `{ ok: true }` (avec le message à dire) ou `{ ok: false, message }` (refus, à montrer en rouge). */
 export async function mettreAJour(donnees) {
   try {
     const r = await donnees.mettreAJourTiers();
-    return { ok: true, message: r.resultat === 'reussi' && !r.phrase ? T.copieTerminee : r.phrase || T.copieTerminee, reussi: r.resultat === 'reussi' };
+    return { ok: true, message: r.resultat === 'reussi' && !r.phrase ? T.copieTerminee : r.phrase || T.copieTerminee, reussi: r.resultat === 'reussi', partiel: r.resultat === 'partiel' };
   } catch (e) {
     return { ok: false, message: e instanceof Error && e.message ? e.message : T.etatIllisible };
   }
 }
+
+/** La couleur d'un problème : une copie partielle reste à faire (orange) ; échec ou clé refusée : rouge. */
+export const classeProbleme = (resultat, ligne) => (resultat === 'partiel' && ligne?.raison !== 'cle_refusee_ou_introuvable' ? 'rentabilite-a-faire' : 'rentabilite-erreur');
 
 /** La date de la dernière copie et, si besoin, la phrase du retard. */
 export function derniereCopie(connexion, { contenu = '', prefixe = T.derniere } = {}) {
   const a = ancienneteCopie(connexion?.derniere_copie_le);
   if (!a) return h('span', { dataset: { role: 'derniere-copie' } }, T.aucune);
   const retard = enRetard(connexion, a);
-  return h('span', { dataset: { role: 'derniere-copie' } }, prefixe, h('strong', {}, a.texte), retard ? `. ${T.retard}` : contenu);
+  return h('span', { dataset: { role: 'derniere-copie' } }, prefixe, h('strong', {}, a.texte), retard ? ['. ', h('span', { class: 'rentabilite-retard-copie' }, T.retard)] : contenu);
 }
 
 /**
@@ -64,7 +67,7 @@ export function derniereCopie(connexion, { contenu = '', prefixe = T.derniere } 
 export function dessinerBandeau(zone, { etat, relie, lecteur, donnees, refus = '', surRefus, apresCopie, reessayer }) {
   if (!etat || etat.absent) { remplir(zone); return; }
   if (etat.panne) {
-    remplir(zone, relie ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'etat-connexion-illisible' } }, T.etatIllisible, ' ',
+    remplir(zone, relie ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'etat-connexion-illisible' } }, T.etatIllisible, ' ',
       h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-connexion' }, onclick: reessayer }, T.reessayer)) : null);
     return;
   }
@@ -84,7 +87,7 @@ export function dessinerBandeau(zone, { etat, relie, lecteur, donnees, refus = '
       h('span', { class: 'rentabilite-pastille rentabilite-pastille-relie' }, T.relie),
       h('div', { class: 'rentabilite-bandeau-texte' }, derniereCopie(etat.connexion, { contenu: T.contenu })),
       bouton),
-    alerte ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'bandeau-probleme' } }, alerte, etat.illisible ? null : [' ',
+    alerte ? h('p', { class: `rentabilite-avis ${etat.illisible ? 'rentabilite-erreur' : classeProbleme(probleme, etat.probleme)}`, role: 'alert', dataset: { role: 'bandeau-probleme' } }, alerte, etat.illisible ? null : [' ',
       h('a', { href: lien(`reglages/rentabilite/${ID_HISTORIQUE}`), dataset: { action: 'voir-historique' }, onclick: () => viserEchange(etat.probleme?.echange_id ?? etat.connexion?.dernier_probleme_id ?? null) }, T.voirHistorique)]) : null,
-    refus ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'bandeau-refus' } }, refus) : null));
+    refus ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert', dataset: { role: 'bandeau-refus' } }, refus) : null));
 }
