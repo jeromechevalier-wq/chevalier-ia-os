@@ -4,7 +4,7 @@
 // Journal : action, statut, code seulement.
 // PR 2 (A4, A5, A3, A30, A35, chercher) : les fonctions de lecture des Achats et la recherche, branchées sur CETTE transaction (mêmes chiffres qu'à l'écran).
 import { creerLecturesAchats, ErreurAchats } from './assistant-achats.js';
-import { creerServiceRechercheAchats, ACTION_RECHERCHE } from './recherche-achats.js';
+import { creerServiceRechercheAchats, facturesDuNumero, ACTION_RECHERCHE } from './recherche-achats.js';
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { analyserRequete, sqlLecture, LIMITE_MAX, ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -101,7 +101,11 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
       const mois = Number((await lire('v_reglages_achats', { colonnes: ['periode_mois'], tri: ['periode_mois'], limite: 1 }))[0]?.periode_mois);
       return Number.isInteger(mois) && mois > 0 ? mois : PERIODE_SANS_REGLAGE;
     })),
-    chercher: traduire((email, saisie) => recherche.executer({ voie: 'assistant', email }, { action: ACTION_RECHERCHE, saisie, tout: true })),
+    /** Avec `filtre`, la réponse porte aussi `factures.duNumero` : les factures dont le numéro (et le fournisseur donné) correspondent. */
+    chercher: traduire(async (email, saisie, filtre) => {
+      const r = await recherche.executer({ voie: 'assistant', email }, { action: ACTION_RECHERCHE, saisie, tout: true });
+      return filtre ? { ...r, factures: { ...r.factures, duNumero: facturesDuNumero(r.factures.resultats, saisie, filtre.fournisseur) } } : r;
+    }),
     factures: traduire((demande, enPlus) => achats.listerFactures(demande, enPlus)),
     facture: traduire((demande) => achats.lireFacture(demande)),
     affectation: traduire((demande) => achats.lireAffectation(demande)),

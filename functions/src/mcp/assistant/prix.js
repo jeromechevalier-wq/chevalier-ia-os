@@ -27,7 +27,7 @@ export const hausses_prix = {
     'Rend : la liste des articles en hausse (prix HT avant et dernier, variation, décision), ou le coût des hausses, ou le surcoût par fournisseur ; la période de comparaison.',
     'Avant : rien ; un fournisseur se donne par son nom.',
     'Confirmation : aucune.',
-    'Après : lister_negociations pour ce qui est déjà en discussion.',
+    'Après : lister_negociations pour les négociations déjà ouvertes.',
     'Ne fait pas : pas de choix de période ni de filtre par chantier ou par mot (à l’écran) ; aucune décision n’est prise.',
   ].join('\n'),
   async executer({ args, email, lire, modules }) {

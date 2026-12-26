@@ -9,6 +9,7 @@ import { creerLecturesAchats, COLONNES_HAUSSES, COLONNES_NEGOCIATIONS } from '..
 import { LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
 import { ACTIONS } from '../functions/src/mcp/assistant/actions.js';
 import { randomUUID } from 'node:crypto';
+import { facturesDuNumero } from '../functions/src/base/recherche-achats.js';
 import { designer } from '../functions/src/mcp/assistant/noms.js';
 import { lister_negociations } from '../functions/src/mcp/assistant/prix.js';
 import { reponse, masquerIban, CHAMPS_TEXTE_LECTURES } from '../functions/src/mcp/assistant/reponses.js';
@@ -215,6 +216,12 @@ describe('garde : accès, vues, lecture seule, périodes, IBAN', () => {
     assert.equal(masquerIban('FR7612345678901234567890123merci'), 'FR76 •••• 123merci');
     assert.equal(masquerIban('BL12 345 puis FR76 1234 5678 9012 3456 7890 999'), 'BL12 345 puis FR76 •••• 999');
     assert.equal(masquerIban('NO93 8601 1117 947'), 'NO93 •••• 947'); // pays hors liste « sans clé » : la clé juste suffit
+  });
+  test('numéro et fournisseur cherchés comme ailleurs : sans tirets, espaces ni casse', () => {
+    const f = [{ numero: 'FA-2026 001', fournisseur: 'Point P', fournisseurCourt: null }, { numero: 'FA-2026 002', fournisseur: 'Autre' }, { numero: null }];
+    assert.deepEqual(facturesDuNumero(f, 'fa2026001').map((x) => x.numero), ['FA-2026 001']);
+    assert.deepEqual(facturesDuNumero(f, 'FA-2026', 'pointp').map((x) => x.numero), ['FA-2026 001']);
+    assert.equal(facturesDuNumero(f, 'FA-2026').length, 2);
   });
   test('jamais touchés : des milliers de références au hasard, nos adresses, les codes qui ne sont pas des pays', () => {
     const connue = 'ae36a940-f116-46c0-9f43-589e86561cec';

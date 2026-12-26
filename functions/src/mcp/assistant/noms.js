@@ -49,14 +49,10 @@ export async function designer(lire, email, type, brut, modules = []) {
 /** Les factures dont le NUMÉRO correspond (un même numéro exact passe devant), éventuellement d'un seul fournisseur. */
 export async function facturesDeNumero(lire, email, numero, fournisseur = null) {
   const saisie = saisieValable(numero);
-  const r = await lire.chercher(email, saisie);
+  const r = await lire.chercher(email, saisie, { fournisseur });
   if (r.erreurs?.includes('factures')) throw new ErreurAssistant('La recherche n’a pas abouti : réessaie dans un instant.', 'recherche');
   const cle = compacter(saisie);
-  let trouves = r.factures.resultats.filter((f) => f.numero && compacter(f.numero).includes(cle));
-  if (fournisseur) {
-    const voulu = compacter(fournisseur);
-    trouves = trouves.filter((f) => [f.fournisseur, f.fournisseurCourt].some((n) => n && compacter(n).includes(voulu)));
-  }
+  const trouves = r.factures.duNumero;
   const exactes = trouves.filter((f) => compacter(f.numero) === cle);
   return {
     trouves: exactes.length ? exactes : trouves,

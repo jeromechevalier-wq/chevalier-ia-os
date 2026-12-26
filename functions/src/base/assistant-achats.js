@@ -221,9 +221,11 @@ export class ErreurAchats extends Error {
 }
 
 /** Lecteur d'UNE transaction : seulement les tables de LECTURES_ASSISTANT, colonnes nommées, tri obligatoire (les requêtes sont fabriquées par porte-requetes.js, jamais à la main). */
-export function lecteurAssistant(cx, catalogue, permises = LECTURES_ASSISTANT) {
+// `permises` : une liste plus courte pour « /assistant » ; elle s'AJOUTE à LECTURES_ASSISTANT, elle ne la remplace jamais.
+export function lecteurAssistant(cx, catalogue, permises = null) {
   const lire = async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
-    if (!permises.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
+    if (!LECTURES_ASSISTANT.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
+    if (permises && !permises.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
     if (!Array.isArray(colonnes) || !colonnes.length) throw new ErreurAchats('Colonnes obligatoires.', 'colonnes');
     if (!Array.isArray(tri) || !tri.length) throw new ErreurAchats('Tri obligatoire.', 'tri');
     const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', String(decalage)], ...filtres];

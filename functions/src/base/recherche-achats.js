@@ -13,7 +13,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { analyserRequete, sqlLecture, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { VOIES_ASSISTANT } from './achats-base.js';
-import { sansPoints, formesDeSaisie } from '../../partage/recherche-texte.js'; // la même règle des sigles que toutes les recherches de l'appli
+import { sansPoints, formesDeSaisie, correspondSaisie, exact } from '../../partage/recherche-texte.js'; // la même règle des sigles que toutes les recherches de l'appli
 
 export const ACTION_RECHERCHE = 'rechercher_achats';
 export const TYPES_RECHERCHE = Object.freeze(['fournisseurs', 'factures', 'chantiers', 'articles']);
@@ -64,6 +64,10 @@ export function rang(saisie, { propres = [], numeros = [], autour = [] }) {
 const trier = (trouves, departage) => trouves.sort((a, b) => a.rang - b.rang || departage(a.valeur, b.valeur));
 const parLibelle = (a, b) => String(a.nom).localeCompare(String(b.nom), 'fr') || String(a.id).localeCompare(String(b.id));
 const texte = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+/** Parmi les factures trouvées : celles dont le NUMÉRO correspond à la saisie, et, s'il est donné, le fournisseur (« /assistant »). */
+export const facturesDuNumero = (factures, numero, fournisseur = null) => factures.filter((f) => f.numero && correspondSaisie(numero, [exact(f.numero)], { colle: 'tout' })
+  && (!fournisseur || [f.fournisseur, f.fournisseurCourt].some((n) => n && correspondSaisie(fournisseur, [n], { colle: 'tout' }))));
 
 // ————— Lectures —————
 
