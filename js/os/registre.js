@@ -193,13 +193,13 @@ export const MODULES_DECLARES = geler([
     // S'allume SEUL (aucune dépendance) ; `seulJerome` : jamais sur la plateforme des clients (pas de Cloud SQL) ; réservé au titulaire si le module Affaires l'est (maison-modules.js).
     id: 'visites',
     nom: 'Visites',
-    version: '0.1.0',
+    version: '0.2.0',
     libelleMenu: 'Visites',
     iconeMenu: 'camera',
     prefixe: 'visites',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [], resume: 'Les visites se lisent dans la base de l’espace.' },
+    reglages: { sections: [{ id: 'reglages-visites-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Les visites se lisent dans la base de l’espace.' },
     entreeMenu: 'visites/liste',
     ecrans: [
       { route: 'visites/liste', libelle: 'Visites', icone: 'camera' },

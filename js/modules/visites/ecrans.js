@@ -3,6 +3,7 @@ import { vider } from '../../os/ui.js';
 import { naviguer, requeteCourante } from '../../os/router.js';
 import { rendreListe } from './ecran-liste.js';
 import { rendreVisite } from './ecran-visite.js';
+import { sectionsReglages } from './reglages.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let montee = null; // { genre, arreter, page?, regler?, requeteEcrite? }
@@ -49,6 +50,11 @@ export function afficher(conteneur, segs = [], ctx = {}) {
   }
   naviguer('visites/liste', { remplacer: true });
   return quitter;
+}
+
+export function reglages(page) {
+  ajouterFeuille();
+  sectionsReglages(page);
 }
 
 export function arreterEcrans() { quitter(); quittee = { requete: '', hauteur: 0 }; }
