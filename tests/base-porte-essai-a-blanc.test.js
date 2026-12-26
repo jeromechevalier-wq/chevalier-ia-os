@@ -505,9 +505,9 @@ describe('EB8 ce qui sort de la transaction est neutralisé', () => {
     assert.equal(n.statut, 403);
     assert.equal(n.json().code, 'essai_a_blanc_refuse');
     assert.equal(p.fichiers.size, 0);
-    // sans le mode, n8n dépose comme avant
-    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { 'X-Porte-Cle': CLE_N8N, 'Content-Type': 'application/pdf' }, brut: pdf })).statut, 200);
-    assert.equal(p.fichiers.size, 1);
+    // sans le mode non plus : n8n ne dépose plus de facture (26/12/2026)
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { 'X-Porte-Cle': CLE_N8N, 'Content-Type': 'application/pdf' }, brut: pdf })).statut, 403);
+    assert.equal(p.fichiers.size, 0);
   });
 });
 

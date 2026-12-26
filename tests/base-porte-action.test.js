@@ -263,7 +263,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'accepter_hausses', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 : achats-negociation-porte.test.js
       'noter_contact_decision', 'noter_suivi_decision',
-      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
+      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats',
       'regler_controles_factures_source', // 138 (A1a) : achatsfactures-statut-controles.test.js
       'changer_vendu_chantier', 'regler_mode_rentabilite', // 187 : rentabilite-porte.test.js
       'poser_taux_personne', 'enregistrer_heures_semaine', // 208 : rentabilite-heures-porte.test.js

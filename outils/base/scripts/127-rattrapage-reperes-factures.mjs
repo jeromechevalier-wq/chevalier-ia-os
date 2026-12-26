@@ -50,7 +50,6 @@ let reperes = 0, notes = 0, archives = 0, sans = 0, ignorees = 0, arepasser = 0;
 for (const id of cibles) {
   const r = await action('achats_rattraper_reperes_factures', { action: 'achats_rattraper_reperes_factures', facture_id: id, essai: !ecrire, ...(refaire ? { refaire: true } : {}) });
   if (r.lecture === 'table_absente') { console.error('La table des repères n\'existe pas encore : installer la migration 127 d\'abord.'); process.exit(1); }
-  if (r.lecture === 'moteur_n8n') { console.error('Cette maison lit ses factures avec n8n : aucun repère à ranger.'); process.exit(1); }
   if (r.lecture === 'facture_changee') { arepasser += 1; continue; }
   if (r.lecture === 'sans_scan' || r.lecture === 'sans_lignes') { ignorees += 1; continue; }
   reperes += r.reperes ?? 0; notes += r.notes ?? 0; archives += r.archives ?? 0;

@@ -465,7 +465,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfactures',
     nom: 'Factures',
-    version: '1.0.1',
+    version: '1.1.0', // 1.1.0 (26/12/2026) : « + Facture » et la lecture passent seulement par notre code (plus de n8n)
     libelleMenu: 'Factures',
     iconeMenu: 'file-text',
     prefixe: 'achatsfactures',

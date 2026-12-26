@@ -294,7 +294,10 @@ begin
   perform set_config('app.utilisateur', '', false);
   perform pg_temp.egal(pg_temp.joindre(m), 'qui_obligatoire', 'R13-B3 : sans personne connue');
   perform pg_temp.devant('espace-a');
-  perform public.regler_lecture_factures_moteur('n8n', q);
+  -- 217 : « n8n » ne se règle plus ; l'ancien réglage est posé à la main (comme scripts/217-revenir.sql) pour vérifier que le refus tient.
+  perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
+  update public.reglages_lecture_factures set lecture_factures_moteur = 'n8n' where espace_id = 'espace-a';
+  perform set_config('app.reglage_lecture_par_fonction', '', true);
   c0 := pg_temp.comptes();
   perform pg_temp.egal(pg_temp.joindre(m), 'lecture_n8n', 'R13-B3 : espace qui ne lit pas ses factures');
   perform public.regler_lecture_factures_moteur('notre_code', q);
@@ -305,6 +308,9 @@ begin
   perform pg_temp.egal(pg_temp.joindre(m, m::text || '/n-importe'), 'demande_invalide', 'R13-B3 : une référence mal formée');
   perform pg_temp.egal(pg_temp.comptes(), c0, 'R13-B3 : rien d''écrit');
   perform pg_temp.devant('espace-b');
+  perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
+  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
+  perform set_config('app.reglage_lecture_par_fonction', '', true);
   perform pg_temp.egal(pg_temp.joindre(m), 'lecture_n8n', 'R13-B3 : un autre espace (qui ne lit pas ses factures)');
   perform public.regler_lecture_factures_moteur('notre_code', 'alice-marqb@exemple.test');
   perform pg_temp.egal(pg_temp.joindre(m), 'facture_introuvable', 'R13-B3 : un autre espace ne la trouve pas');

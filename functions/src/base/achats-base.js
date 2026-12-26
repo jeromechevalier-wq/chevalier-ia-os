@@ -137,7 +137,6 @@ export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de 
 // le jeton n8n et tout assistant (même celui de Jérôme) sont refusés AVANT d'ouvrir la base. Liste injectée (`comptesEssai`, functions/src/index.js : COMPTES_BASE) ; vide = personne.
 // A64 (30/11/2026) : un seul mot, « test » (la case s'appelle « Fournisseur de test » à l'écran ; le champ technique reste `essai`).
 export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur de test.';
-// 058 (Courrier PR 7b) : le moteur de lecture des factures (n8n ou notre code) ne se change que par l'écran et par le compte de Jérôme (liste `comptesEssai`, même règle que la case ci-dessus).
 /** 177 : l'étoile d'un lien « texte lu → choix » se règle par le titulaire seul, à l'écran. */
 export const MESSAGE_LIEN_IA_PAR_ECRAN = 'Ce réglage se change à l’écran.';
 export const MESSAGE_COMPTES_PAS_INSTALLES = 'Les comptes des factures ne sont pas encore installés dans la base de cette maison.';
@@ -146,9 +145,7 @@ export const MESSAGE_CATEGORIES_PAR_ECRAN = 'Une catégorie retenue se règle à
 export const MESSAGE_CATEGORIES_PAS_INSTALLEES = 'La mémoire des catégories n’est pas encore installée dans cette base.';
 export const MESSAGE_COMPTES_PAR_ECRAN = 'Un compte se choisit à l’écran, par une personne.';
 export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
-export const MESSAGE_MOTEUR_LECTURE_RESERVE = 'Seul l’administrateur peut changer le moteur de lecture des factures.';
-export const MESSAGE_MOTEUR_INCONNU = 'Moteur inconnu : n8n ou notre_code.';
-// 138 (A1a) : l'interrupteur des contrôles des factures (« ecran » : l'écran calcule lui-même, défaut ; « statut » : la liste lit le statut rangé). Même règle que le moteur ci-dessus :
+// 138 (A1a) : l'interrupteur des contrôles des factures (« ecran » : l'écran calcule lui-même, défaut ; « statut » : la liste lit le statut rangé). Règle :
 // voie de l'écran ET compte du titulaire (liste `comptesEssai`), contrôlé ICI avant la base ; la base refait la voie (app.par_ou = 'ecran').
 /** 187 (rentabilité d'un chantier) : le vendu et le mode de l'espace. */
 export const MESSAGE_RENTABILITE_PAS_INSTALLEE = 'Ce geste n’est pas encore installé dans la base (migration 187).';
@@ -166,8 +163,6 @@ export const MESSAGE_CONTROLES_SOURCE_RESERVE = 'Seul l’administrateur peut ch
 export const MESSAGE_CONTROLES_SOURCE_INCONNUE = 'Source inconnue : ecran ou statut.';
 /** 138 : les sources possibles (liste fermée de la base, liste_controles_sources()). */
 export const SOURCES_CONTROLES = Object.freeze(['ecran', 'statut']);
-/** 058 : les moteurs possibles (liste fermée de la base, liste_moteurs_lecture()). */
-export const MOTEURS_LECTURE = Object.freeze(['n8n', 'notre_code']);
 /** 159 (AG1b) : la base de cette maison n'a pas encore « compléter le SIREN d'une fiche ». */
 export const MESSAGE_SIREN_PAS_INSTALLE = 'Compléter le SIREN d’une fiche n’est pas disponible sur cette base pour l’instant (mise à jour à installer).';
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
@@ -841,12 +836,6 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_periode_achats', personne: true, ecranSeulement: true,
     cles: Object.freeze({ periode_mois: 'periode' }), args: (d) => ({ p_mois: d.periode_mois }),
   }),
-  // 058 (Courrier PR 7b) : l'interrupteur `lecture_factures_moteur` (n8n par défaut ; notre_code). Écran seulement (la base le refait : app.par_ou = 'ecran') ET compte du titulaire seul
-  // (contrôlé ICI avant la base). Rien de rendu. Rien ne lit encore cet interrupteur pour « + Facture » : bascule non câblée.
-  regler_lecture_factures_moteur: Object.freeze({
-    fonction: 'regler_lecture_factures_moteur', personne: true, ecranSeulement: true,
-    cles: Object.freeze({ moteur: 'moteur_lecture' }), args: (d) => ({ p_moteur: d.moteur }),
-  }),
   // 138 (A1a) : l'interrupteur `controles_factures_source` (ecran par défaut ; statut). Écran seulement ET compte du titulaire seul (contrôlé ICI avant la base). Rien de rendu.
   // Endormi : rien ne lit encore cet interrupteur dans la liste (A2).
   regler_controles_factures_source: Object.freeze({
@@ -1106,7 +1095,6 @@ const valeurPermise = (sorte, v) => {
     && v.every((x) => objetSimple(x) && Object.keys(x).length === CLES_CASE_HEURES.length && CLES_CASE_HEURES.every((k) => Object.hasOwn(x, k))
       && valeurPermise('uuid', x.personne_id) && valeurPermise('uuid', x.chantier_id) && dateExiste(x.jour) && typeof x.heures === 'number' && Number.isFinite(x.heures));
   if (sorte === 'mode_rentabilite') return typeof v === 'string' && MODES_RENTABILITE.includes(v);
-  if (sorte === 'moteur_lecture') return typeof v === 'string' && MOTEURS_LECTURE.includes(v);   // 058
   if (sorte === 'source_controles') return typeof v === 'string' && SOURCES_CONTROLES.includes(v);   // 138
   if (sorte === 'coefficient') return typeof v === 'number' && Number.isFinite(v) && v >= 0.000001 && v <= 1_000_000;
   if (sorte === 'champs_libres') return champsLibres(v);
@@ -1151,7 +1139,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
   'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
   'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
-  'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
+  'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats',
   'regler_controles_factures_source', // 138 (A1a)
   'changer_vendu_chantier', 'regler_mode_rentabilite', // 187 (rentabilité)
   'poser_taux_personne', 'enregistrer_heures_semaine', // 208
@@ -1546,11 +1534,6 @@ const DETAILS_PAR_ACTION = Object.freeze({
     periode_inconnue: [400, MESSAGE_PERIODE_INCONNUE],
     reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
     reglage_par_fonction: [403, MESSAGE_REGLAGE_PAR_ECRAN],
-  }),
-  // 058 : le moteur de lecture des factures.
-  regler_lecture_factures_moteur: Object.freeze({
-    moteur_inconnu: [400, MESSAGE_MOTEUR_INCONNU],
-    reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
   }),
   // 138 : la source des contrôles des factures.
   regler_controles_factures_source: Object.freeze({
@@ -2035,8 +2018,6 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     }
     // A41 : la case « fournisseur d'essai » : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout (ni plafond consommé, ni base ouverte).
     if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
-    // 058 : le moteur de lecture des factures : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout. Les autres voies ont déjà été refusées plus haut (écran seulement).
-    if (action === 'regler_lecture_factures_moteur' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'moteur_lecture_reserve', MESSAGE_MOTEUR_LECTURE_RESERVE));
     // 138 : la source des contrôles des factures : même règle (écran ET compte du titulaire).
     if (action === 'regler_controles_factures_source' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'controles_source_reserve', MESSAGE_CONTROLES_SOURCE_RESERVE));
     // 187 : le mode de la rentabilité : même règle (écran ET compte de l'administrateur de l'appli).

@@ -14,7 +14,7 @@ const sansDefilementHorizontal = (page) => page.evaluate(() => document.document
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
 const FICHE = () => ({
   adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai',
-  webhooks: { validation: https('auto.exemple.test', '/a'), actions: https('auto.exemple.test', '/b'), suggestions: https('auto.exemple.test', '/c'), ajoutFacture: https('auto.exemple.test', '/d') },
+  webhooks: { validation: https('auto.exemple.test', '/a'), actions: https('auto.exemple.test', '/b'), suggestions: https('auto.exemple.test', '/c') },
 });
 
 // La fonction du serveur n'est pas dans l'émulateur de ces parcours : sa réponse est simulée (protocole « callable », préparation CORS comprise) ; les appels reçus sont gardés.
@@ -54,7 +54,7 @@ test('E2 cas vide : « Connexion à la base non réglée », les champs sont vid
   await connecter(page, undefined, { route: 'reglages/base' });
   await attendreCalme(page);
   await expect(page.locator('[data-role="base-vide"]')).toContainText('Connexion à la base non réglée');
-  for (const c of ['adresseBase', 'clePublique', 'espace', 'webhooks.validation', 'webhooks.actions', 'webhooks.suggestions', 'webhooks.ajoutFacture']) await expect(page.locator(`[data-champ="${c}"]`)).toHaveValue('');
+  for (const c of ['adresseBase', 'clePublique', 'espace', 'webhooks.validation', 'webhooks.actions', 'webhooks.suggestions']) await expect(page.locator(`[data-champ="${c}"]`)).toHaveValue('');
   await capturer(page, info, 'E2-vide');
 });
 
@@ -101,7 +101,7 @@ test('E4 enregistrer : le document est écrit (champs, auteur, date), le message
   await page.reload();
   await attendreCalme(page);
   await expect(page.locator('[data-champ="adresseBase"]')).toHaveValue(f.adresseBase);
-  await expect(page.locator('[data-champ="webhooks.ajoutFacture"]')).toHaveValue(f.webhooks.ajoutFacture);
+  await expect(page.locator('[data-champ="webhooks.ajoutFacture"]')).toHaveCount(0); // 26/12/2026 : le champ n'existe plus
   await expect(page.locator('[data-role="base-vide"]')).toHaveCount(0);
 });
 

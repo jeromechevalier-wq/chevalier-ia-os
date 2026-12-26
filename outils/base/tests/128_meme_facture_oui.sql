@@ -148,7 +148,13 @@ set role porte;
 select public.regler_lecture_factures_moteur('notre_code', 'alice-marqa@exemple.test');
 reset role;
 select pg_temp.devant('espace-b');
-select pg_temp.egal(public.moteur_lecture_factures(), 'n8n', 'A1b-28 : espace-b lit ses factures par n8n (réglage par défaut)');
+select pg_temp.egal(public.moteur_lecture_factures(), 'notre_code', 'A1b-28 : sans ligne, espace-b lit par notre code (217)');
+-- L'ancien réglage posé à la main (comme scripts/217-revenir.sql) : le refus « lecture_n8n » de la fonction du « Oui » reste vérifié.
+do $$ begin
+  perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
+  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
+  perform set_config('app.reglage_lecture_par_fonction', '', true);
+end $$;
 select pg_temp.devant('espace-a');
 select pg_temp.egal(public.moteur_lecture_factures(), 'notre_code', 'A1b-28 : espace-a lit ses factures lui-même');
 

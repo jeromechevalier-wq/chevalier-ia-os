@@ -2,18 +2,18 @@
 // Ce fichier est PUR (aucun import, aucun réseau, aucune adresse écrite en dur) : il contrôle ce que Jérôme saisit et garde en mémoire la connexion lue dans Firestore
 // (`base_parametres/connexion`, voir base-reglages-donnees.js). La couche d'accès (js/os/supabase.js, PR suivante) reçoit `lireConnexion` par injection.
 //
-// Contrat figé : lireConnexion() -> { adresseBase, clePublique, espace, webhooks: { validation, actions, suggestions, ajoutFacture } }
+// Contrat figé : lireConnexion() -> { adresseBase, clePublique, espace, webhooks: { validation, actions, suggestions } }
 // ou lève une erreur lisible « Connexion à la base non réglée ». Elle est synchrone : elle lit la mémoire, remplie par `definirConnexion`.
 // La mémoire est remplie AVANT le premier usage (pas seulement depuis l'écran des réglages) : js/os/acces-base.js (`connexionPrete`) appelle
 // base-reglages-donnees.js > chargerConnexion avant tout accès à la base ; les écrans des modules Achats l'attendent.
 
 export const MESSAGE_NON_REGLEE = 'Connexion à la base non réglée';
-export const NOMS_WEBHOOKS = Object.freeze(['validation', 'actions', 'suggestions', 'ajoutFacture']);
+// Un document qui porte encore une ancienne adresse (ajout de facture, retirée le 26/12/2026) est accepté : elle est ignorée.
+export const NOMS_WEBHOOKS = Object.freeze(['validation', 'actions', 'suggestions']);
 export const LIBELLES_WEBHOOKS = Object.freeze({
   validation: 'Adresse « validation »',
   actions: 'Adresse « actions »',
   suggestions: 'Adresse « suggestions »',
-  ajoutFacture: 'Adresse « ajout de facture »',
 });
 export const MAX_ADRESSE = 500;
 /** Préfixe de la porte sur un site qui la sert par réécriture Hosting (serveur de test, PR 2 du 06/12/2026) : seul préfixe de chemin que la couche d'accès garde derrière l'adresse de la base. */

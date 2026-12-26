@@ -6,7 +6,7 @@
 //  1. la pièce est RECOPIÉE de son chemin dans `courrier/` vers `factures/courrier/<e-mail>/<pièce>` (stockage.lire puis stockage.ecrire sans remplacer ; « existe déjà » = déjà fait) :
 //     l'écran des Factures sert le fichier par SON dossier, sans rien changer à ses règles ;
 //  2. FACTURE : un scan est inséré dans factures_scans (source_nom `courriel:courrier` posé ICI, jamais reçu ; source_ref `<e-mail>/<pièce>` ; facture_id vide : le déclencheur de la base
-//     crée la fiche « À valider » ; extraction_erreur `lecture non branchée` : le scan est inséré AVEC elle, la lecture automatique (n8n) ne se déclenche pas ; aucune adresse d'expéditeur,
+//     crée la fiche « À valider » ; extraction_erreur `lecture non branchée` : le scan est inséré AVEC elle, la lecture par le code se fait après (lecture-courrier.js) ; aucune adresse d'expéditeur,
 //     D37). Seul le PDF est lu par Achats : tout autre type est refusé avec le texte de §9 ;
 //  3. BL : une ligne dans achats_bl_recus (tous les types gardés), sans lien.
 // Idempotence (critère 4.3) : on cherche d'abord (source_nom, source_ref) ; sinon on insère ; si deux appels se croisent, l'index unique refuse le second (23505), rattrapé sous un POINT DE

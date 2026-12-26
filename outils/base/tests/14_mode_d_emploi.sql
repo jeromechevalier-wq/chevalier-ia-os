@@ -292,7 +292,7 @@ do $$
 begin
   insert into public.factures_lectures_courrier (scan_id, essai, geste) values ((select id from public.factures_scans order by rang limit 1), 1, 'commencee');
   perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
-  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
+  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('notre_code');
   perform set_config('app.reglage_lecture_par_fonction', '', true);
 end $$;
 -- La lecture des BL scannés (139) : un essai et une lecture, écrits sous le rôle de la lecture (sa garde refuse toute autre voie), puis une demande de reprise par sa fonction.
