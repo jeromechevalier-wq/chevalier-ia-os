@@ -39,15 +39,18 @@ export const AIDE_CHANTIER_FACTURE = 'Le chantier sera créé « En préparation
 /**
  * La fenêtre « Nouveau chantier » : mêmes champs et mêmes contrôles que le « + Chantier » du volet (nom obligatoire, code facultatif, client, adresse ; statut « en préparation »).
  * `fournirClient` (facultatif) : les clients déjà écrits sur les chantiers, proposés dès 3 lettres dans « Client » (texte libre). `aide` : la phrase en tête de la fenêtre.
+ * `caseClient` (facultatif, chantier-client.js) : la case « Client » reliée au répertoire ; le chantier créé est relié juste après (raté : il reste créé, et `nonRelie` du résultat dit pourquoi).
  * `executer(champs)` renvoie la réponse du serveur (`chantier_id`). La fenêtre reste ouverte si le serveur refuse (règle commune de fenetreAction).
  */
-export function fenetreNouveauChantier({ executer, fournirClient = null, aide = AIDE_CHANTIER_FACTURE }) {
+export function fenetreNouveauChantier({ executer, fournirClient = null, aide = AIDE_CHANTIER_FACTURE, caseClient = null }) {
   const saisies = {};
+  let nonRelie = '';
   return fenetreAction({
     titre: 'Nouveau chantier', libelle: 'Créer le chantier',
     contenu: () => [
       h('p', { class: 'aide' }, aide),
       CHAMPS_CHANTIER.map(([cle, etiquette, indice]) => {
+        if (cle === 'client' && caseClient) return h('div', { class: 'bloc-champ', dataset: { role: 'client-fiche' } }, h('span', { class: 'etiquette' }, etiquette), caseClient.element);
         if (cle === 'client' && fournirClient) { // texte libre avec suggestions (comme le « + Chantier » du volet)
           const ci = champIntelligent({ etiquette, placeholder: indice, libre: true, fournir: fournirClient });
           ci.entree.dataset.champ = cle;
@@ -57,11 +60,17 @@ export function fenetreNouveauChantier({ executer, fournirClient = null, aide = 
         return h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, etiquette),
           saisies[cle] = h('input', { class: 'champ', type: 'text', placeholder: indice, autocomplete: 'off', dataset: { champ: cle } }));
       })],
-    executer: () => {
-      const champs = Object.fromEntries(CHAMPS_CHANTIER.map(([cle]) => [cle, saisies[cle].value]));
+    messageErreur: (e) => (e?.arret ? '' : null), // nom déjà pris : la case le dit sous elle
+    executer: async () => {
+      const champs = Object.fromEntries(CHAMPS_CHANTIER.map(([cle]) => [cle, saisies[cle]?.value ?? '']));
       const probleme = verifierChantierCreation(champs);
       if (probleme) throw new Error(probleme);
-      return executer(champs);
+      if (!caseClient) return executer(champs);
+      const liaison = await caseClient.resoudre();
+      if (!liaison) throw Object.assign(new Error('arrêt'), { arret: true });
+      const r = await executer({ ...champs, client: liaison.nom ?? '' });
+      nonRelie = await caseClient.relier(r?.chantier_id, liaison.champs);
+      return r;
     },
-  });
+  }).then((r) => (r && nonRelie ? { ...r, nonRelie } : r));
 }
