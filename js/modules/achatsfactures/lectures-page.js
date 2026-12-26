@@ -21,7 +21,7 @@ import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_L
 import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
 import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS,
   VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE, VUE_LIENS_FACTURE, COLONNES_LIENS_FACTURE } from './affectation-donnees.js';
-import { VUE_COMPTE_BL, COLONNES_COMPTE_BL, VUE_RAPPROCHEMENT, COLONNES_RAPPROCHEMENT, VUE_TYPES_BL, lecturesTypes, VUE_ECRITURES_BL, lecturesEcritures } from './bl-donnees.js';
+import { VUE_COMPTE_BL, COLONNES_COMPTE_BL, VUE_RAPPROCHEMENT, COLONNES_RAPPROCHEMENT, VUE_BL_ENDROITS, COLONNES_BL_ENDROITS, VUE_TYPES_BL, lecturesTypes, VUE_ECRITURES_BL, lecturesEcritures } from './bl-donnees.js';
 import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
 import { enDepassement } from '../achatscommun/contestations.js';
 import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTATIONS as VUE_SUIVIS_CORRECTION } from '../achatscommun/contestations-donnees.js';
@@ -206,6 +206,7 @@ export function etapeSuivante(factureId, resultats) {
   // 157 : l'étape « Bons de livraison » (lireBons, bl-donnees.js), en dernier : si le serveur manque de temps, c'est elle qui est omise, jamais la facture.
   ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });
   ajouter('bl_rapprochement', VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: parFacture, tri: ['bon_numero'] });
+  ajouter('bl_endroits', VUE_BL_ENDROITS, { colonnes: COLONNES_BL_ENDROITS, filtres: parFacture, tri: ['position'] });
 
   // L'historique : le total seulement après les événements lus.
   if (ok('historique')) ajouter('historique_total', VUE_HISTORIQUE_TOTAL, { colonnes: COLONNES_HISTORIQUE_TOTAL, filtres: parFacture, tri: ['facture_id'] });

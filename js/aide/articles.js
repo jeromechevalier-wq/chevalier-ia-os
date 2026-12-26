@@ -89,6 +89,11 @@ export const ARTICLES = Object.freeze([
     intro: (modules) => (avecCourrier(modules) ? 'Un bon arrive par e-mail dans le Courrier. La facture le retrouve, et tu le valides.' : 'La facture retrouve ses bons de livraison, et tu les valides.'),
     parties: [
       { titre: 'Ranger un bon reçu', si: avecCourrier, etapes: [['Dans **Courrier**, clique sur la pièce. Avec **Corriger**, choisis **BL**, puis clique sur **Valider**.', 'courrier-bl']] },
+      { titre: 'Un bon par ligne', etapes: [
+        ['Ouvre la facture, puis le rond **2 · Bons de livraison**. Chaque ligne a sa case **BL** : le numéro lu sur la facture, ou **À choisir**.'],
+        ['Ouvre la case : choisis un bon, ou **Pas de BL** (port, location…). Un bon choisi reste à valider plus bas.'],
+        ['Un bon qui n’arrivera jamais : dans **Pas encore reçus**, clique sur **Pas de BL**. **Défaire** reste au même endroit.'],
+      ], savoir: 'Le pourcentage du rond est la part du montant HT des lignes qui ont un bon validé ou **Pas de BL**.' },
       { titre: 'Valider sur la facture', etapes: [
         ['Ouvre la facture, puis le rond **2 · Bons de livraison**. **Voir le BL** montre le bon à la place de la facture.', 'bl-etape'],
         ['Clique sur **Valider** (ou **Refuser**). Les bons qui manquent sont dans **Pas encore reçus**.', 'bl-valide'],

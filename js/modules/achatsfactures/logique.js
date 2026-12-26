@@ -45,9 +45,14 @@ export async function lireAvancementListe(client) {
   return { ...(await lireAvancement(client)), etape: false };
 }
 
-async function lireVueAvancement(client, vue, colonnes) {
+/** Colonne « BL » (222) : les sommes des bons de livraison par facture. Base sans 222 : `absente`. */
+export const VUE_AVANCEMENT_BL = 'v_bl_factures_avancement';
+export const COLONNES_AVANCEMENT_BL = Object.freeze(['facture_id', 'morceaux', 'reste', 'montants', 'total_ht', 'fait_ht']);
+export const lireAvancementBl = (client) => lireVueAvancement(client, VUE_AVANCEMENT_BL, [...COLONNES_AVANCEMENT_BL], ['facture_id']);
+
+async function lireVueAvancement(client, vue, colonnes, tri = [...TRI_AVANCEMENT]) {
   let a;
-  try { a = await client.lire(vue, { colonnes, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) {
+  try { a = await client.lire(vue, { colonnes, filtres: [], tri }); } catch (e) {
     return avancementAbsent(e) ? { etat: ETATS_AVANCEMENT.absente } : { etat: ETATS_AVANCEMENT.panne, erreur: e };
   }
   if (a?.tronque || !Array.isArray(a?.lignes)) return { etat: ETATS_AVANCEMENT.panne, erreur: new Error('Lecture de l\u2019avancement des factures incomplète.') };
@@ -98,6 +103,7 @@ export const estRejetee = (f) => f?.statut === 'refusee';
 /** Les raisons d'une case sans nombre : `bons` (les bons reçus ne sont pas encore suivis), `sans_montant`, `sans_ligne`, `non_lu` (la base n'a pas rendu cette facture). */
 const BL_A_VENIR = Object.freeze({ pct: null, complet: false, raison: 'bons' });
 const NON_LU = Object.freeze({ pct: null, complet: false, raison: 'non_lu' });
+const HORS_BL = Object.freeze({ pct: null, complet: false, raison: 'hors_bl' });
 /** Lecture de l'avancement en panne (`lireAvancement` → `panne`) : « – ⓘ » avec la bulle « Avancement indisponible pour l'instant ». */
 const EN_PANNE = Object.freeze({ pct: null, complet: false, raison: 'panne' });
 
@@ -116,7 +122,32 @@ export function avancementDeSommes(sommes, { etape = false } = {}) {
  * `rangees` : les rangées lues de la vue ; null (vue absente) : les factures restent telles quelles (règle d'avant) ;
  * ETATS_AVANCEMENT.panne : « – ⓘ » (raison `panne`) dans les colonnes d’avancement de chaque facture, qui reste donc « en cours » si elle n'est pas rejetée.
  */
-export function poserAvancement(factures, rangees, { etape = false } = {}) {
+export function poserAvancement(factures, rangees, { etape = false, bl = null } = {}) {
+  const posees = poserSansBl(factures, rangees, etape);
+  if (!Array.isArray(rangees) && rangees !== ETATS_AVANCEMENT.panne) return posees;
+  return poserBl(posees, bl);
+}
+
+/**
+ * La colonne « BL » (222). `bl` : les rangées de v_bl_factures_avancement, ETATS_AVANCEMENT.panne, ou null (base sans 222 : « – ⓘ » comme avant).
+ * La vue contient aussi les factures archivées et de test : elles n'ont pas de nombre, comme leur rond. `horsEnCours` : « BL » ne décide pas (encore) qu'une facture est « en cours »,
+ * pour que la liste et le chiffre du menu (qui ne lit pas cette vue) restent d'accord.
+ */
+function poserBl(factures, bl) {
+  if (bl !== ETATS_AVANCEMENT.panne && !Array.isArray(bl)) return factures;
+  const parFacture = new Map(Array.isArray(bl) ? bl.map((s) => [String(s.facture_id), s]) : []);
+  const de = (f) => {
+    if (bl === ETATS_AVANCEMENT.panne) return EN_PANNE;
+    if (f.test === true || f.archivee_le) return HORS_BL;
+    const s = parFacture.get(String(f.id));
+    if (!s) return NON_LU;
+    const r = pourcentDeSommes({ nombre: entier(s.morceaux), reste: entier(s.reste), montants: entier(s.montants), total: centimes(s.total_ht) ?? 0, fait: centimes(s.fait_ht) ?? 0 });
+    return r.pct === null ? { pct: null, complet: false, raison: 'sans_montant' } : r;
+  };
+  return factures.map((f) => ({ ...f, avancement: { ...f.avancement, bl: { ...de(f), horsEnCours: true } } }));
+}
+
+function poserSansBl(factures, rangees, etape) {
   if (rangees === ETATS_AVANCEMENT.panne) return factures.map((f) => ({ ...f, avancement: { bl: BL_A_VENIR, chantiers: EN_PANNE, categories: EN_PANNE, etape: EN_PANNE } }));
   if (!Array.isArray(rangees)) return factures;
   const parFacture = new Map(rangees.map((s) => [String(s.facture_id), s]));
@@ -135,7 +166,7 @@ export function estEnCours(f) {
   if (f.controlesDAbord === true) return true; // « plus de validation » allumé : une facture qui ne compte pas encore a toujours du travail devant elle, même déjà rangée à 100 %
   const a = f.avancement;
   if (!a) return f.statut === 'a_valider';
-  const mesures = MESURABLES.map((c) => a[c]?.pct).filter((p) => p !== null && p !== undefined);
+  const mesures = MESURABLES.filter((c) => !a[c]?.horsEnCours).map((c) => a[c]?.pct).filter((p) => p !== null && p !== undefined);
   return mesures.length === 0 || mesures.some((p) => p < 100);
 }
 

@@ -538,6 +538,14 @@ Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coû
 - Absent chez les clients de la plateforme (pas de base SQL) : les outils y répondent « Les achats ne sont pas branchés sur ce serveur. »
 - Code : `functions/src/base/cout-hausses-assistant.js`, `functions/src/base/assistant-achats.js`, `functions/src/mcp/outils/achats.js`. Tests : `tests/mcp-achats-cout-hausses.test.js`.
 
+## Le bon de livraison de chaque ligne : l'écran (rapprochement des BL, PR 2, 26/12/2026)
+
+- **Étape « 2 · Bons de livraison »** : une liste « BL » sur chaque ligne (vue `v_bl_endroits`), au-dessus des quatre groupes, qui restent. Ordre de la liste : « Pas de BL », les bons de la facture, les BL reçus sans facture du même fournisseur (SIREN, sinon nom), ceux au fournisseur non lu ; un BL sans numéro lu n'est pas proposé ; « Revenir au numéro lu » quand un choix est posé.
+- **Pas encore reçus** : « Pas de BL » sur le bon entier, puis « BL n : Pas de BL · Défaire » au même endroit.
+- **Le rond** : part du montant HT des lignes faites ; coche à 100 % seulement sans rien « à regarder ». La colonne « BL » de la liste, son filtre et l'export lisent `v_bl_factures_avancement` avec la même règle. « BL » ne compte pas dans « Factures en cours » (le chiffre du menu ne change pas).
+- **Sans pourcentage** (facture rejetée, de test) : « – ⓘ », et l'étape se lit sans aucune liste. **Base sans la migration 222** : l'étape d'avant, colonne « – ⓘ ».
+- Absent chez les clients de la plateforme.
+
 ## Le bon de livraison de chaque ligne : la base et la porte (rapprochement des BL, PR 1a, 26/12/2026, migration 222 pas installée, rien à l'écran)
 
 - **Le choix** : sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : le numéro lu sur la facture (au départ), un autre numéro, ou « Pas de BL ». Un geste porte sur une ligne ou sur toutes les lignes d'un bon. Les choix s'ajoutent, rien n'est effacé.

@@ -507,6 +507,16 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .bl-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border: 1px solid currentColor; border-radius: 999px; font-size: var(--fs-menu); font-weight: var(--poids-normal); white-space: nowrap; }
 .bl-manque { color: var(--retard); }
 .bl-ok { color: var(--succes); }
+/* Rapprochement des BL, PR 2 : la liste « BL » de chaque ligne (dessin 4). */
+.tableau.tableau-bl { table-layout: fixed; width: 100%; }
+.tableau-bl td, .tableau-bl th { white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.tableau.tableau-bl th { padding: var(--esp-2) var(--esp-3); }
+.tableau-bl .bl-case { width: 45%; }
+.tableau-bl td.bl-case { vertical-align: middle; }
+.tableau-bl .etape-case-zone { display: block; }
+.tableau-bl .etape-case { width: 100%; box-sizing: border-box; justify-content: space-between; }
+.bl-etat-attention { color: var(--attention); }
+.bl-etat-retard { color: var(--retard); }
 .bl-bon.bl-vu { outline: 2px solid var(--attention); outline-offset: -2px; }
 .bl-avertissement, .bl-confirmation, .bl-recherche { margin-top: var(--esp-2); padding: var(--esp-3); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); }
 .bl-avertissement { border-color: var(--attention); }

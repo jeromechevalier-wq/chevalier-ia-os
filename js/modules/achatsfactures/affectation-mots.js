@@ -52,7 +52,7 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
   facture_archivee: 'Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l\'instant.',
-  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » pour relire.',
+  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » (pour un bon de livraison : « Revenir au numéro lu ») pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
 
