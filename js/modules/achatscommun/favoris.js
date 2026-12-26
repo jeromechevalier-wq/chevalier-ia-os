@@ -4,7 +4,8 @@
 // un échec n'annule que cette clé (jamais une « photo » entière recollée après coup : deux clics qui se croisent ne s'écrasent pas).
 // Règle d'affichage : les favoris EN HAUT, un trait fin, puis tous les autres. Jamais de favori choisi tout seul par l'appli.
 // Genres : « chantier » (clé = identifiant), « entreprise » (clé = SIREN : toutes les agences du fournisseur), « article » (article de fournisseur) et « article_interne »
-// (clé = identifiant ; migration 174). Le genre « agence » d'avant est ignoré à la lecture.
+// (clé = identifiant ; migration 174). Module Échéances (migration 216) : « echeance » (la ligne : document puis cible, sans tirets), « echeance_salarie », « echeance_objet ».
+// Le genre « agence » d'avant est ignoré à la lecture.
 /** Le filtre « Mes favoris » des listes (critère `favoris: 'oui'`, adresse `favoris=oui`). */
 export const LIBELLE_MES_FAVORIS = 'Mes favoris seulement';
 export const pastilleMesFavoris = (c) => (c?.favoris === 'oui' ? [{ cle: 'favoris', valeur: 'oui', libelle: 'Mes favoris' }] : []);
@@ -16,11 +17,17 @@ export const GENRE_CHANTIER = 'chantier';
 export const GENRE_ENTREPRISE = 'entreprise';
 export const GENRE_ARTICLE = 'article';
 export const GENRE_ARTICLE_INTERNE = 'article_interne';
-export const GENRES = Object.freeze([GENRE_CHANTIER, GENRE_ENTREPRISE, GENRE_ARTICLE, GENRE_ARTICLE_INTERNE]);
+export const GENRE_ECHEANCE = 'echeance';
+export const GENRE_ECHEANCE_SALARIE = 'echeance_salarie';
+export const GENRE_ECHEANCE_OBJET = 'echeance_objet';
+export const GENRES = Object.freeze([GENRE_CHANTIER, GENRE_ENTREPRISE, GENRE_ARTICLE, GENRE_ARTICLE_INTERNE, GENRE_ECHEANCE, GENRE_ECHEANCE_SALARIE, GENRE_ECHEANCE_OBJET]);
 export const MESSAGE_ERREUR_FAVORI = 'Impossible d’enregistrer ton favori. Réessaie.';
 /** Base sans la migration 174 : elle ne connaît pas encore les favoris d'articles (chantiers et fournisseurs marchent). */
 export const MESSAGE_FAVORI_PAS_INSTALLE = 'Les favoris d’articles seront disponibles après la mise à jour de la base.';
-export const messageFavori = (e) => (e?.detail === 'favori_genre_inconnu' ? MESSAGE_FAVORI_PAS_INSTALLE : MESSAGE_ERREUR_FAVORI);
+/** Base sans la migration 216 : elle ne connaît pas encore les favoris des Échéances. */
+export const MESSAGE_FAVORI_ECHEANCES_PAS_INSTALLE = 'Les favoris des échéances seront disponibles après la mise à jour de la base.';
+export const messageFavori = (e, genre = '') => (e?.detail !== 'favori_genre_inconnu' ? MESSAGE_ERREUR_FAVORI
+  : String(genre).startsWith(GENRE_ECHEANCE) ? MESSAGE_FAVORI_ECHEANCES_PAS_INSTALLE : MESSAGE_FAVORI_PAS_INSTALLE);
 export const LIBELLE_METTRE_FAVORI = 'Mettre en favori';
 export const LIBELLE_RETIRER_FAVORI = 'Retirer des favoris';
 
@@ -109,7 +116,7 @@ export function creerMagasinFavoris(appel) {
         fixer(k, apres);
       } catch (e) {
         fixer(k, etait);
-        erreur = { genre, message: messageFavori(e) };
+        erreur = { genre, message: messageFavori(e, genre) };
       }
       const reste = (enCours[k] ?? 1) - 1;
       enCours = reste <= 0 ? Object.fromEntries(Object.entries(enCours).filter(([c]) => c !== k)) : { ...enCours, [k]: reste };

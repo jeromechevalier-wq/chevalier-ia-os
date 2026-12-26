@@ -54,3 +54,9 @@
 .ech-alerte-titre { font-weight: var(--poids-moyen); color: var(--attention); }
 .ech-sous-traitant { display: flex; align-items: center; gap: var(--esp-3); }
 .erreur.ech-doublon { color: var(--attention); }
+/* E6 : l'étoile (favori) à côté du nom et à droite de l'en-tête d'une fiche ; un trait fin sous les favoris. */
+.ech-nom-etoile { display: flex; align-items: flex-start; gap: var(--esp-3); }
+.tableau .ech-nom-etoile .cellule-nom { min-width: 0; }
+.ech-nom-etoile .bouton-etoile { flex: none; width: 22px; height: 22px; min-height: 22px; padding: 0; }
+.ech-tete-etoile { margin-left: auto; }
+.tableau tbody tr.ech-fin-favoris > td { border-bottom: 2px solid var(--bordure-forte); }

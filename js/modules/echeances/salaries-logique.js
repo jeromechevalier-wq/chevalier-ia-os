@@ -5,7 +5,7 @@ import { dateFr } from './logique.js';
 export const COLONNES_SALARIES = Object.freeze([
   { id: 'salarie', libelle: 'Salarié' }, { id: 'poste', libelle: 'Poste' }, { id: 'ajour', libelle: 'À jour' }, { id: 'manque', libelle: 'Il manque' }, { id: 'renouveler', libelle: 'À renouveler' },
 ]);
-export const FILTRES_SALARIES_VIDES = Object.freeze({ salarie: '', poste: '', ajour: '', manque: '', renouveler: '' });
+export const FILTRES_SALARIES_VIDES = Object.freeze({ salarie: '', poste: '', ajour: '', manque: '', renouveler: '', favoris: '' });
 /** « asc » sur « Il manque » = le plus de documents manquants d'abord. */
 export const TRI_SALARIES = Object.freeze({ critere: 'manque', sens: 'asc' });
 export const VUES_SALARIES = Object.freeze([
