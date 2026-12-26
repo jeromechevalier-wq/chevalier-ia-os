@@ -10,6 +10,7 @@ import { analyserRequete, sqlLecture, LIMITE_MAX, ErreurPorte } from './porte-re
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
 import { creerLecturesChantiersEtBons } from './assistant-lecture-chantiers.js';
+import { creerLecturesSynthese } from './assistant-lecture-synthese.js';
 
 /**
  * Les vues que « /assistant » peut lire : toutes déjà ouvertes à l'ÉCRAN (LECTURES_NAVIGATEUR) ; la plupart aussi à l'assistant d'avant (LECTURES_ASSISTANT).
@@ -44,7 +45,8 @@ export const LECTURES_ASSISTANT_V2 = Object.freeze([
  */
 export const HORS_LISTE_ASSISTANT = Object.freeze({
   vues: Object.freeze(['v_factures_points_acquittes', 'v_bons_deja_factures']),
-  fonctions: Object.freeze(['sans_validation_actif', 'facture_meme_a_trancher', 'facture_meme_confirmee', 'liste_unites']),
+  // rapport_categories_achat : « dépenses par catégorie » (PR 4), la fonction de l'écran « Rapports », déjà ouverte à l'assistant d'avant.
+  fonctions: Object.freeze(['sans_validation_actif', 'facture_meme_a_trancher', 'facture_meme_confirmee', 'liste_unites', 'rapport_categories_achat']),
 });
 /** Colonnes qui ne sortent JAMAIS de ces vues : un chemin de fichier et les e-mails des personnes. */
 export const COLONNES_INTERDITES = Object.freeze({
@@ -61,12 +63,12 @@ export const MESSAGE_ACCES_REFUSE = 'Ce compte n’a pas accès à la base de ce
 
 /** Lecteur d'UNE transaction : seulement LECTURES_ASSISTANT_V2, colonnes nommées, tri obligatoire (requêtes fabriquées par porte-requetes.js, jamais à la main). */
 export function lecteur(cx, catalogue) {
-  const lire = async (vue, { colonnes, filtres = [], tri, limite = LIMITE_MAX }) => {
+  const lire = async (vue, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0 }) => {
     if (!LECTURES_ASSISTANT_V2.includes(vue)) throw new ErreurAssistant('Cette lecture n’est pas ouverte à l’assistant : à voir à l’écran.', 'lecture_refusee');
     if (!colonnes?.length || !tri?.length) throw new ErreurAssistant(MESSAGE_SOUCI, 'lecture_mal_formee');
     const interdites = COLONNES_INTERDITES[vue] ?? [];
     if ([...colonnes, ...filtres.map(([c]) => c), ...tri.map((t) => t.split('.')[0])].some((c) => interdites.includes(c))) throw new ErreurAssistant(MESSAGE_SOUCI, 'colonne_interdite');
-    const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', '0'], ...filtres];
+    const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', String(decalage)], ...filtres];
     const requete = sqlLecture(vue, analyserRequete(paires, catalogue, vue));
     return (await cx.interroger(requete.sql, requete.valeurs)).rows;
   };
@@ -104,6 +106,7 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
   const recherche = creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal, transactionLecture: transaction });
 
   const chantiersEtBons = creerLecturesChantiersEtBons({ transaction, lecteur });
+  const synthese = creerLecturesSynthese({ transaction, lecteur, journal });
 
   /** Seules NOS phrases sortent : un refus des lectures garde la sienne, le reste devient un message général. */
   const traduire = (fonction) => async (...args) => {
@@ -140,5 +143,13 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
     chantiers: traduire(chantiersEtBons.chantiers),
     chantier: traduire(chantiersEtBons.chantier),
     bons: traduire(chantiersEtBons.bons),
+    // PR 4, seconde partie. Les notes d'un article interne ne sont pas lues ici (leur table n'est pas dans la liste).
+    articleInterne: traduire((demande) => achats.lireArticleInterneAchat({ ...demande, sansNotes: true })),
+    tableau: traduire(synthese.tableau),
+    fournisseurs: traduire(synthese.fournisseurs),
+    fournisseur: traduire(synthese.fournisseur),
+    depensesFournisseurs: traduire(synthese.depensesFournisseurs),
+    depensesMois: traduire(synthese.depensesMois),
+    depensesCategories: traduire(synthese.depensesCategories),
   });
 }

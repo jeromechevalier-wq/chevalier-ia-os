@@ -503,7 +503,8 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
 
   // ———————————————————— L3 : lire_article_interne_achat
 
-  async function lireArticleInterneAchat({ email, articleInterneId }) {
+  // `sansNotes` : « /assistant » (sa liste de tables n'a pas les notes).
+  async function lireArticleInterneAchat({ email, articleInterneId, sansNotes = false }) {
     const e = await controler(email, 'lire');
     if (!UUID.test(String(articleInterneId ?? ''))) throw new ErreurAchats(MESSAGE_ARTICLE_INTERNE_INTROUVABLE, 'introuvable');
     return transaction(e, true, 'lire_article_interne', async (lire, cx) => {
@@ -583,7 +584,7 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const nbValides = membres.filter((m) => m.etat === 'valide').length;
       // C5-3 (18/12/2026) : les 5 dernières notes (colonnes nommées, point de sauvegarde : une lecture facultative ne casse jamais la réponse).
       let champsNotes = { notes: null, raisonNotes: RAISONS_ARTICLES.notes };
-      if (aVue(lire, TABLE_NOTES, 'texte')) {
+      if (!sansNotes && aVue(lire, TABLE_NOTES, 'texte')) {
         const r = await lectureProtegee(cx, 'c5_notes', 'lire_article_interne', 'notes_indisponibles', async () => lire(TABLE_NOTES, {
           colonnes: ['texte', 'cree_le', 'cree_par'], filtres: [['article_reference_id', `eq.${ref.id}`]], tri: ['cree_le.desc', 'id'], limite: NOTES_LUES + 1, compter: true }));
         champsNotes = r.ok
