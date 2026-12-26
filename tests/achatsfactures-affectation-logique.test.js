@@ -90,8 +90,8 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.deepEqual(r, { n: 3, premiere: { type: 'ligne', ligneId: 'l2' } });
     assert.deepEqual(resteAChoisir([{ rangee: 'toute_la_facture', ou: 'a_choisir' }]), { n: 1, premiere: { type: 'facture' } });
     assert.deepEqual(resteAChoisir([rang({ ou: 'stock' })]), { n: 0, premiere: null });
-    assert.equal(phraseReste(3), 'Reste : 3 lignes à choisir');
-    assert.equal(phraseReste(1), 'Reste : 1 ligne à choisir');
+    assert.equal(phraseReste(3), 'Reste : chantier à choisir sur 3 lignes');
+    assert.equal(phraseReste(1), 'Reste : chantier à choisir sur 1 ligne');
     assert.equal(phraseReste(0), '');
   });
 
@@ -456,7 +456,7 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
     assert.equal(MOTS_ETAPE.rondControles, '1 · Contrôles');
     assert.equal(MOTS_ETAPE.rondBons, '2 · Bons de livraison');
     assert.equal(MOTS_ETAPE.rondChantiers, '3 · Chantier');
-    assert.equal(phraseReste(11), 'Reste : 11 lignes à choisir');
+    assert.equal(phraseReste(11), 'Reste : chantier à choisir sur 11 lignes');
   });
 
   test('AF4.6 AF4.16 aucun calcul d’héritage dans les fichiers modifiés ; aucun mot en dur des catégories ; aucun prénom, aucun nom d’outil externe ni nom de client', () => {

@@ -345,7 +345,7 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 
 - **Ce que voit la personne** : sur la fiche d'une facture, le rond « 4 · Catégories » (« 3 · Catégories » avant la fiche sans Rouvrir du 22/12/2026) est un bouton comme « 3 · Chantiers » ; un clic remplace le tableau « Les lignes » par l'étape (mêmes bons, mêmes lignes ; colonnes Ligne, Qté, Total HT, Quoi). Chaque ligne porte une case « Quoi » (les huit mots), « Toute la facture » et chaque bon portent un raccourci qui descend sur les lignes en dessous. Sous le nom d'une ligne : « Où : … » en petit gris. Une seule étape est ouverte à la fois ; un second clic sur le même rond remet le tableau « Les lignes ». Première version sans proposition de l'IA (AF5).
 - **La règle « Catégories 100 % »** (une seule, reprise par l'assistant, AF6) : une ligne est faite si elle a une catégorie (la sienne, ou reprise d'un bon ou de la facture) ou si elle n'en a pas besoin (toutes ses parts vont sur « Aucun chantier » : « – ⓘ », bulle « Sans catégorie : … »). Une ligne dont le chantier est encore « À choisir » garde sa case et compte « à choisir » tant qu'elle n'a pas de catégorie ; une ligne partagée entre un chantier et « Aucun chantier » garde une seule case. Le rond arrondit en dessous (99 % au plus tant qu'il reste quelque chose), comme le rond Chantiers.
-- **Sous les ronds, quatre états** : « Reste : N lignes à choisir » (étape ouverte pas finie : un clic défile jusqu'à la première ligne) ; « Chantiers 100 % ✓ » avec « Suite : Catégories → » ; « Catégories 100 % ✓ » avec « ← Reste l'étape Chantiers » ; « Tout est affecté ✓ ». Les bons de livraison (rond 1) ne comptent pas.
+- **Sous les ronds, quatre états** : « Reste : chantier à choisir sur N lignes » (étape ouverte pas finie : un clic défile jusqu'à la première ligne) ; « Chantiers 100 % ✓ » avec « Suite : Catégories → » ; « Catégories 100 % ✓ » avec « ← Reste l'étape Chantiers » ; « Tout est affecté ✓ ». Les bons de livraison (rond 1) ne comptent pas.
 - **Rien d'écrit à la main côté écran** : l'écran écrit par l'action `affecter_facture` (question `quoi`) ; ce que chaque ligne reçoit est lu dans `v_affectation_lignes` (`categorie`, `categorie_vient_de`, `categorie_utile`), sans aucune règle d'héritage dans le JavaScript.
 - Tests : `tests/achatsfactures-affectation-logique.test.js` (AF4.1 à AF4.16), `tests/e2e/achatsfactures-affectation.spec.js` (AF4.2 à AF4.12b). Mots : `js/modules/achatsfactures/affectation-mots.js`.
 
@@ -541,6 +541,14 @@ Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coû
 - `mettre_a_negocier_facture_achat` ne change pas : une négociation ouverte par lui n'a pas de carnet tant que sa référence n'est pas réglée.
 - Absent chez les clients de la plateforme (pas de base SQL) : les outils y répondent « Les achats ne sont pas branchés sur ce serveur. »
 - Code : `functions/src/base/cout-hausses-assistant.js`, `functions/src/base/assistant-achats.js`, `functions/src/mcp/outils/achats.js`. Tests : `tests/mcp-achats-cout-hausses.test.js`.
+
+## Le bon de livraison de chaque ligne : l'écran (rapprochement des BL, PR 2, 26/12/2026)
+
+- **Étape « 2 · Bons de livraison »** : une liste « BL » sur chaque ligne (vue `v_bl_endroits`), au-dessus des quatre groupes, qui restent. Ordre de la liste : « Pas de BL », les bons de la facture, les BL reçus sans facture du même fournisseur (SIREN, sinon nom), ceux au fournisseur non lu ; un BL sans numéro lu n'est pas proposé ; « Revenir au numéro lu » quand un choix est posé.
+- **Pas encore reçus** : « Pas de BL » sur le bon entier, puis « BL n : Pas de BL · Défaire » au même endroit.
+- **Le rond** : part du montant HT des lignes faites ; coche à 100 % seulement sans rien « à regarder ». La colonne « BL » de la liste, son filtre et l'export lisent `v_bl_factures_avancement` avec la même règle. « BL » ne compte pas dans « Factures en cours » (le chiffre du menu ne change pas).
+- **Sans pourcentage** (facture rejetée, de test) : « – ⓘ », et l'étape se lit sans aucune liste. **Base sans la migration 222** : l'étape d'avant, colonne « – ⓘ ».
+- Absent chez les clients de la plateforme.
 
 ## Le bon de livraison de chaque ligne : la base et la porte (rapprochement des BL, PR 1a, 26/12/2026, migration 222 pas installée, rien à l'écran)
 

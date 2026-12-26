@@ -42,7 +42,7 @@ test('2. page de la facture : titre et champ au nom de la fiche, « lu sur la fa
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(FOURNI);
   await expect(champ(page)).toContainText(FOURNI);
   await expect(champ(page).locator('[data-role="nom-lu"]')).toHaveText(`lu sur la facture : ${LU}`);
-  await expect(page.locator('[data-role="etape-ronds"] [data-role="reste"]')).toHaveText('Reste : 3 lignes à choisir');
+  await expect(page.locator('[data-role="etape-ronds"] [data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 3 lignes');
   await expect(page.locator('[data-cadre="chantier"]')).toHaveCount(0); // A4 (brief §3.6) : avec l'étape, plus de cadre « Chantier » en haut ; la destination se lit à l'étape
   await capture(page, '2-facture');
 });

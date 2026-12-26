@@ -539,7 +539,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       if (etatBons === 'chargement') return inerte(h('small', { role: 'status' }, 'lecture…'));
       if (etatBons === 'erreur') return h('span', { class: 'etape-rond-groupe' }, inerte(valeurManquante(MOTS_BL.erreur, MOTS_ETAPE.rondBons)), h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'relire-bons' }, onclick: () => bons.charger(d.f) }, MOTS_BL.reessayer));
       const b = bons.bouton(d);
-      return b.pct === null ? inerte(valeurManquante(b.raison, MOTS_ETAPE.rondBons)) : rondEtape('bons', MOTS_ETAPE.rondBons, b);
+      if (b.pct !== null) return rondEtape('bons', MOTS_ETAPE.rondBons, b);
+      if (!bons.ouvrable()) return inerte(valeurManquante(b.raison, MOTS_ETAPE.rondBons));
+      // 222 : sans pourcentage (facture rejetée, de test, sans montant), l'étape s'ouvre quand même pour lire le BL de chaque ligne.
+      const ouvert = etapeOuverte === 'bons';
+      return h('span', { class: 'etape-rond-groupe' }, h('button', { type: 'button', class: `etape-rond etape-rond-actif${ouvert ? ' ouvert' : ''}`, 'aria-pressed': String(ouvert), dataset: { rond: 'bons', action: 'etape-bons' }, onclick: () => basculer('bons') }, rond(0, true), MOTS_ETAPE.rondBons),
+        h('span', { class: 'etape-rond-manque' }, valeurManquante(b.raison, MOTS_ETAPE.rondBons)));
     };
     const barre = h('div', { class: 'etape-ronds', role: 'group', 'aria-label': 'Étapes de l’affectation' },
       boutonControles(),

@@ -208,13 +208,13 @@ test('AF3b.6 AF3b.7 un autre chantier sur un bon : ses lignes le suivent, « 1 c
 
 test('AF3b.9 AF3b.10 le rond « Chantier » en pourcentage du montant (chantier et catégorie faits) (99 % au plus) ; « Reste : N lignes à choisir » défile jusqu’à la case qui porte la première et la surligne', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await ouvrirEtape(page);
   await choisir(page, caseBon(page, '8812'), 'chantier B');
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir'); // A9 : la catégorie manque encore
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes'); // A9 : la catégorie manque encore
   await choisir(page, quoiBon(page, '8812'), 'Matériaux');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('23 %'); // 300 € sur 1 300 €
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 10 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 10 lignes');
   await page.evaluate(() => window.scrollTo(0, 0));
   await ronds(page).locator('[data-role="reste"]').click();
   // La première ligne à choisir (af1-l4) est dans le BL 8813 : c'est la rangée de ce bon (sa case) qui est surlignée, comme sur le dessin v2-2a.
@@ -313,7 +313,7 @@ test('AF3b.12 cas vide : sans bon lisible, un seul groupe « Lignes de la factur
   await expect(etape(page).locator('tr[data-role="lignes-facture"]')).toContainText('Lignes de la facture');
   await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(1);
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af3'; });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 1 ligne');
   await ouvrirEtape(page);
   await expect(etape(page).locator('[data-etat="lignes-vides"]')).toHaveText('Cette facture n\'a pas encore de lignes lues : l\'affectation se fait sur toute la facture.');
   await expect(etape(page).locator('tbody tr')).toHaveCount(1);
@@ -700,10 +700,10 @@ test('AF3b.20 un partage qui ne fait plus la quantité : « à choisir » avec �
   // 3 + 3 + 2 = 8 sur une ligne de 10 : la vue dit partage_a_revoir.
   const faux = PARTAGE_3_3_4.map((p, i) => (i === 2 ? { ...p, quantite: 2 } : p));
   await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'facture', ordre: 2, reponse: 'stock' }), posee({ niveau: 'ligne', ligne_id: 'af1-l1', ligne_position: 1, ordre: 3, reponse: 'partage', parts: faux })] });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir'); // A9 : les catégories manquent aussi
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes'); // A9 : les catégories manquent aussi
   await ouvrirEtape(page);
   await choisir(page, quoiFacture(page), 'Autres');
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 1 ligne');
   await expect(caseLigne(page, 'af1-l1')).toHaveAttribute('data-style', 'afaire');
   await expect(caseLigne(page, 'af1-l1')).toContainText('À choisir');
   const info = etape(page).locator('tr[data-etape-cle="ligne:af1-l1"] [data-role="donnee-manquante"] [data-role="info"]');
@@ -758,7 +758,7 @@ test('AF4.2 AF4.3 AF4.10 Q1 : la catégorie est sous le chantier ; une case « �
   await capturer(page, 'AF4-C1-depart-sombre', ronds(page), 'start');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   // « Reste : 12 lignes » (« Port » est fait) : la première case à faire est la catégorie de la ligne 1 (son chantier est déjà le sien, celui de son bon non).
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 12 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 12 lignes');
   await page.evaluate(() => window.scrollTo(0, 0));
   await ronds(page).locator('[data-role="reste"]').click();
   await expect(ligneEtape(page, 'af1-l1')).toHaveClass(/etape-surligne/);
@@ -837,7 +837,7 @@ test('AF4.7 AF4.8 Q4 : une ligne « Aucun chantier » compte comme faite ; une l
   await ouvrirEtape(page);
   // Exemple 2 : les quatre premiers bons ont leur chantier et leur catégorie ; le dernier bon (3 lignes) n'a rien ; « Port » (« – ⓘ ») est fait.
   for (const n of ['8812', '8813', '8817', '8820']) { await choisir(page, caseBon(page, n), 'chantier A'); await choisir(page, quoiBon(page, n), 'Matériaux'); }
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 3 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 3 lignes');
   await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 76 %'); // 1 000 € sur 1 300 € (les 9 premières lignes et « Port »)
   await detailler(page, '8824').click();
   await expect(caseQuoi(page, 'ligne:af1-l10')).toBeDisabled();
@@ -858,11 +858,11 @@ test('AF4.9 AF4.14 Q5 : sous les ronds, « Reste » puis « Tout est affecté �
   await ouvrirFiche(page, 'af1');
   await expect(rond(page, 'bons')).toContainText('2 · Bons de livraison'); // rond sans pourcentage : il ne compte pas
   await ouvrirEtape(page);
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await expect(ronds(page).locator('[data-role="etat-sous-ronds"]')).toHaveCount(0);
   // Les chantiers finis, pas les catégories : toujours « Reste », la même étape continue.
   await choisir(page, caseFacture(page), 'chantier A');
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await expect(ronds(page).locator('[data-role="etat-sous-ronds"]')).toHaveCount(0);
   await choisir(page, quoiFacture(page), 'Outils');
   const tout = ronds(page).locator('[data-role="etat-sous-ronds"]');
@@ -888,14 +888,14 @@ test('AF4.11 AF4.12 facture rejetée : catégories grisées, aucune écriture ; 
   await ouvrirEtape(page);
   await expect(etape(page).locator('[data-etat="lignes-vides"]')).toContainText('Cette facture n\'a pas encore de lignes lues');
   await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 1 ligne');
   await choisir(page, caseFacture(page), 'Stock');
   await expect(quoiFacture(page)).toBeEnabled();
   await choisir(page, quoiFacture(page), 'Autres');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
   // Aucun montant lu : « – ⓘ » À CÔTÉ du rond (un clic donne la raison, il n'ouvre pas l'étape) ; le nombre de lignes reste juste.
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 2 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 2 lignes');
   await expect(rond(page, 'chantiers')).not.toContainText('%');
   await expect(ronds(page).locator('.etape-rond-groupe', { has: page.locator('[data-rond="chantiers"]') }).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
 });
@@ -918,16 +918,16 @@ test('AF4c.1 à 7 : sans ligne lue, le rond unique suit le chantier de toute la 
   await expect(rond(page, 'chantiers')).not.toContainText('%');
   // AF4c.4 : des lignes mais aucun montant lu : la même bulle.
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 2 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 2 lignes');
   await expect(groupe().locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas de montant lu sur cette facture/);
 });
 
 test('AF4c.7 facture rejetée sans ligne lue : le rond reste un bouton, les deux cases de « Toute la facture » sont grisées', async ({ page }) => {
   await ouvrirFiche(page, 'af4');
   await page.evaluate(() => { window.__faux.lignes.af4 = []; location.hash = '#/achatsfactures/examiner/af1'; });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af4'; });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 1 ligne');
   await ouvrirEtape(page);
   await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
   await expect(quoiFacture(page)).toBeDisabled();
@@ -971,7 +971,7 @@ test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » e
   await expect(etape(page).locator('[data-action="valider-propositions"]')).toHaveText('✓ Valider les propositions (2)'); // 8812 et 8820
   // Rien n'est enregistré, rien n'est compté : 0 % et les 13 lignes restent à choisir.
   expect(await affectations(page)).toEqual([]);
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).not.toContainText('23 %');
   await capturer(page, 'AF5a-cas-A-propose', rangBon(page, '8812'));
   await etape(page).locator('[data-action="valider-propositions"]').click();
@@ -984,9 +984,9 @@ test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » e
   expect(gestes[0]).toMatchObject({ facture_id: 'af1', niveau: 'bon', bon_numero: '8812', reponse: 'chantier', chantier_id: CHANTIERS[0].id });
   expect(gestes[1]).toMatchObject({ facture_id: 'af1', niveau: 'bon', bon_numero: '8820', reponse: 'chantier', chantier_id: CHANTIERS[1].id });
   // 24/12/2026 (A9) : ces 5 lignes ont leur chantier ; elles sont faites une fois leur catégorie choisie.
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 13 lignes');
   for (const n of ['8812', '8820']) await choisir(page, quoiBon(page, n), 'Matériaux');
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 8 lignes à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 8 lignes');
 });
 
 test('C14 cas B : un autre choix est fait ; la case montre ce choix et, dessous, « ✨ Proposé : chantier B · Reprendre » ; « Reprendre » pose le chantier proposé', async ({ page }) => {

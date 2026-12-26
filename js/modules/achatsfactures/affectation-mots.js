@@ -52,7 +52,7 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
   facture_archivee: 'Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l\'instant.',
-  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » pour relire.',
+  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » (ou enlève le choix de BL de la ligne) pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
 
@@ -146,8 +146,8 @@ export const MOTS_ETAPE = Object.freeze({
 export const phraseAVerifier = (n) => `${n} à vérifier`;
 /** Relecture Fable PR 1340 (n° 5) : sur une facture qui compte, le bouton dit le même mot que la synthèse de « Nos contrôles » (controles.js `synthese`) : « N relevé(s) ». */
 export const phraseReleves = (n) => `${n} relevé${n > 1 ? 's' : ''}`;
-/** « Reste : N lignes à choisir » (rien quand N = 0). */
-export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
+/** « Reste : chantier à choisir sur N lignes » (rien quand N = 0) ; symétrique du « Reste » des BL (26/12/2026). */
+export const phraseReste = (n) => (n > 0 ? `Reste : chantier à choisir sur ${n} ligne${n > 1 ? 's' : ''}` : '');
 /** 24/12/2026 : la phrase sous le titre de l'étape (rien sans bon). */
 export const phraseMemeEndroit = (n) => (n > 0 ? `Chantier et catégorie au même endroit · ${n} bon${n > 1 ? 's' : ''}` : '');
 /** La première entrée d'une liste dit ce que la case devient : « Comme la facture (Matériaux) », « Comme le bon (chantier A) ». `mot` : MOTS_ETAPE.commeLeBon ou commeLaFacture. */

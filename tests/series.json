@@ -46,6 +46,7 @@
     "visites-pdf.test.js",
     "pdf-trop-gros.test.js",
     "recherche-commune.test.js",
+    "achatsfactures-bl-lignes.test.js",
     "achatsfactures-liste-de-choix.test.js",
     "achatsfactures-points-acquittes.test.js",
     "achats-historique-acquittements.test.js",
