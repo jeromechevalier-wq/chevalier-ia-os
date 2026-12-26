@@ -9,7 +9,6 @@ export const RAISONS = Object.freeze({
   chantier_a_choisir: ['Chantier à choisir', ''],
   chantier_non_relie: ['Chantier pas encore relié au logiciel de chantier', ''],
   chantier_retire: ['Chantier qui n’est plus dans le logiciel de chantier', ''],
-  stock: ['Stock : pas encore envoyé', ''],
   fournisseur: ['Fournisseur à reconnaître', ''],
   modifiee: ['Modifiée depuis l’envoi', 'rien n’est renvoyé'],
   numero_deja_servi: ['Ce numéro a déjà servi pour un autre envoi.', ''],
@@ -40,10 +39,11 @@ function grouper(liste, cle) {
   return [...m.entries()];
 }
 
-/** chantier > facture > bon > ligne. Une facture sur deux chantiers apparaît sous chacun, pour sa part. */
+/** chantier > facture > bon > ligne. Une facture sur deux chantiers apparaît sous chacun, pour sa part. Les parts sans chantier (« Stock ») font un groupe à part, en dernier. */
 export function arbre(parts) {
-  return grouper(parts, (p) => p.cible_id).map(([cibleId, sesParts]) => ({
-    cle: `c:${cibleId}`, cibleId, nom: sesParts[0].cible_nom ?? '', code: sesParts[0].cible_code ?? '', parts: sesParts,
+  const groupes = grouper(parts, (p) => p.cible_id).sort((a, b) => Number(a[0] === null) - Number(b[0] === null));
+  return groupes.map(([cibleId, sesParts]) => ({
+    cle: `c:${cibleId}`, cibleId, stock: cibleId === null, nom: sesParts[0].cible_nom ?? '', code: sesParts[0].cible_code ?? '', parts: sesParts,
     factures: grouper(sesParts, (p) => p.objet_id).map(([objetId, f]) => ({
       cle: `f:${cibleId}:${objetId}`, objetId, fournisseur: f[0].fournisseur_nom, numero: f[0].numero_envoye ?? f[0].numero, date: f[0].date_objet, deja: f[0].nb_deja ?? 0, parts: f,
       bons: grouper(f, (p) => p.bon ?? '').map(([bon, l]) => ({ cle: `b:${cibleId}:${objetId}:${bon}`, bon, parts: l })),

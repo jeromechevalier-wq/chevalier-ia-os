@@ -31,8 +31,8 @@ const COLONNES_ENVOI = `envoi_id, lot_id, lot_quand, qui, voie, connecteur, obje
   nb_introuvables, introuvables_ecartes, detail_parti, detail_dernier, dernier_type, montant_ht, nb_parts, verifie_le, contenu`;
 const SQL_ENVOIS = `select ${COLONNES_ENVOI} from public.v_envois_tiers order by lot_ordre desc, ordre limit 1000`;
 const SQL_ENVOI = `select ${COLONNES_ENVOI} from public.v_envois_tiers where envoi_id = $1`;
-const SQL_PARTS = `select p.envoi_id, p.cle, p.ligne_id, p.cible_id, p.cible_ref, c.nom as cible_nom, c.code as cible_code, p.categorie, p.designation, p.quantite, p.montant_ht
-  from public.envois_tiers_parts p join public.chantiers c on c.id = p.cible_id where p.envoi_id = any ($1::uuid[]) order by p.envoi_id, p.rang`;
+const SQL_PARTS = `select p.envoi_id, p.cle, p.ligne_id, p.cible_id, p.cible_ref, coalesce(c.nom, 'Stock') as cible_nom, c.code as cible_code, p.categorie, p.designation, p.quantite, p.montant_ht
+  from public.envois_tiers_parts p left join public.chantiers c on c.id = p.cible_id where p.envoi_id = any ($1::uuid[]) order by p.envoi_id, p.rang`;
 const SQL_NUMEROS = 'select connecteur, fournisseur_id, numero_envoye from public.v_envois_tiers where etat not in (\'refuse\', \'non_parti\', \'remplace\')';
 const SQL_NOMS = 'select distinct on (fournisseur_id) fournisseur_id, fournisseur_nom from public.envois_tiers where connecteur = $1 order by fournisseur_id, ordre';
 const SQL_VERROU = 'select public.envois_verrouiller()';

@@ -19,6 +19,14 @@ test('L5-02 arbre : une facture sur deux chantiers apparaît sous chacun ; tout 
   assert.equal(chercher(PARTS, 'chantier b').length, 2);
 });
 
+test('les parts « Stock » font un groupe à part, en dernier, cochable comme un chantier', () => {
+  const s = part('F-2', 's', null, 70, { cible_nom: 'Stock' });
+  const a = arbre([s, ...PARTS]);
+  assert.deepEqual(a.map((c) => [c.nom, c.stock]), [['Chantier A', false], ['Chantier B', false], ['Stock', true]]);
+  assert.equal(etatCase(a[2].parts, cocher(new Set(), a[2].parts, false)), 'rien');
+  assert.deepEqual([bilan([s, ...PARTS], new Set()).nbLignes, bilan([s, ...PARTS], new Set()).montant], [5, 820]);
+});
+
 test('L5-13 les fins d’envoi : les phrases mot pour mot, les problèmes en haut', () => {
   const e = (etat, x = {}) => ({ etat, parti: true, montant_ht: 100, quand: '2026-12-24T10:00:00Z', fournisseur: 'Fournisseur 1', numero_envoye: 'F', ...x });
   assert.equal(issue(e('envoye_verifie')).etat, 'Envoyée au logiciel de chantier le 24/12/2026');
@@ -36,6 +44,6 @@ test('L5-13 les fins d’envoi : les phrases mot pour mot, les problèmes en hau
 });
 
 test('pas proposées : une rangée par raison, chaque facture une fois', () => {
-  const r = pasProposees([{ raison: 'stock', objet_id: '1', numero: 'F-1' }, { raison: 'stock', objet_id: '1', numero: 'F-1' }, { raison: 'controles', objet_id: '2', numero: 'F-2' }]);
-  assert.deepEqual(r.map((x) => [x.titre, x.factures.length]), [['Stock : pas encore envoyé', 1], ['Contrôles à finir', 1]]);
+  const r = pasProposees([{ raison: 'categorie', objet_id: '1', numero: 'F-1' }, { raison: 'categorie', objet_id: '1', numero: 'F-1' }, { raison: 'controles', objet_id: '2', numero: 'F-2' }]);
+  assert.deepEqual(r.map((x) => [x.titre, x.factures.length]), [['Catégorie à choisir sur une ligne', 1], ['Contrôles à finir', 1]]);
 });

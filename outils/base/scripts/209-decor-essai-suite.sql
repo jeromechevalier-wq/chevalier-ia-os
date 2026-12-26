@@ -123,3 +123,15 @@ reset role; select pg_temp.facture('F-9', array[190], pg_temp.id('A'));
 reset role; select pg_temp.facture('F-10', array[200], pg_temp.id('A'));
 reset role; select pg_temp.facture('F-11', array[210], pg_temp.id('A'));
 reset role; select pg_temp.facture('F-12', array[220], pg_temp.id('A'));
+-- Une facture dont la seconde ligne est rangée sur « Stock ».
+reset role; select pg_temp.facture('F-13', array[230, 240], pg_temp.id('A'));
+select pg_temp.voie_personne();
+do $$
+declare v_f uuid := pg_temp.id('F-13'); v_l uuid;
+begin
+  select l.id into v_l from public.lignes_facture_detail l where l.facture_id = v_f and l."position" = 2;
+  perform public.affecter_facture(v_f, 'ou', 'ligne', null, v_l, 2, 'stock', null, null, null,
+    (select e.ordre from public.v_affectation_endroits e where e.facture_id = v_f and e.question = 'ou' and e.niveau = 'ligne' and e.bon_numero is null and e.ligne_id = v_l),
+    (select i.chantier_id from public.factures_identite i where i.id = v_f), 'alice@exemple.test');
+end $$;
+reset role;

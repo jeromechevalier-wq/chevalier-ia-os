@@ -402,6 +402,27 @@ do $$ declare v_lot uuid; e uuid; begin
   perform pg_temp.egal(pg_temp.etat(e), 'a_verifier', 'R-2 : l''ancien n''est pas clos');
 end $$;
 
+-- ------------------------------------------------------------------ Les parts « Stock » partent aussi : sans chantier, avec une catégorie ; refusées, elles se réessaient
+reset role; select pg_temp.facture('F-STOCK', array[110, 120], pg_temp.id('A'));
+reset role; select pg_temp.facture('F-STSANS', array[130], pg_temp.id('A'), null);
+select pg_temp.voie_personne();
+do $$ declare v_lot uuid; e uuid; begin
+  perform pg_temp.ranger('F-STOCK', 2, 'stock');
+  perform pg_temp.ranger('F-STSANS', 1, 'stock');
+  perform pg_temp.egal(pg_temp.raisons('F-STOCK'), 'ok:110.00,ok:120.00', 'Stock : envoyable');
+  perform pg_temp.egal(pg_temp.raisons('F-STSANS'), 'categorie:130.00', 'Stock sans catégorie : elle attend');
+  perform pg_temp.egal((select cible_nom || ':' || coalesce(cible_id::text, 'sans') || ':' || coalesce(cible_ref, 'sans') from public.v_envois_a_envoyer
+    where objet_id = pg_temp.id('F-STOCK') and ou = 'stock'), 'Stock:sans:sans', 'Stock : aucun chantier');
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-STOCK')));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'refuse');
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.retenter(e)));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'envoye_verifie');
+  perform pg_temp.egal(pg_temp.raisons('F-STOCK'), null::text, 'Stock : parti, il ne revient pas');
+  perform pg_temp.egal((select count(*)::int from public.envois_tiers_parts where envoi_id = e and cible_id is null and cible_ref is null), 1, 'Stock : la part est rangée sans chantier');
+end $$;
+
 -- ------------------------------------------------------------------ L5-01 : jamais un avoir, une facture de test, rejetée ou sans numéro
 reset role;
 create or replace function pg_temp.autre(p_nom text, p_numero text, p_montant numeric, p_type text default 'facture') returns uuid language plpgsql as $$

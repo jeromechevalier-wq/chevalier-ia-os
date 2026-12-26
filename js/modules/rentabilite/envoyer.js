@@ -75,8 +75,8 @@ export function rendreEnvoyer(conteneur, { chantierId = null } = {}) {
   function chantier(c) {
     const cochees = c.parts.filter((p) => !decochees.has(clePart(p))).length;
     return h('section', { class: 'envoi-chantier', dataset: { chantier: c.nom } },
-      h('div', { class: 'envoi-chantier-tete' }, fleche(c.cle, c.nom), caseA(c.parts, c.nom), h('strong', {}, c.nom), h('span', { class: 'aide' }, c.code),
-        h('span', { class: 'envoi-compte aide' }, `${pluriel(c.factures.length, 'facture')} · ${cochees === c.parts.length ? pluriel(cochees, 'ligne') : `${cochees} lignes cochées sur ${c.parts.length}`}`),
+      h('div', { class: 'envoi-chantier-tete' }, fleche(c.cle, c.nom), caseA(c.parts, c.nom), h('strong', {}, c.nom), h('span', { class: 'aide' }, c.stock ? 'envoyé comme copie' : c.code),
+        h('span', { class: 'envoi-compte aide' }, `${c.stock ? 'parts de ' : ''}${pluriel(c.factures.length, 'facture')} · ${cochees === c.parts.length ? pluriel(cochees, 'ligne') : `${cochees} lignes cochées sur ${c.parts.length}`}`),
         h('strong', { class: 'montant' }, montantCoche(c.parts))),
       ouverts.has(c.cle) ? h('table', { class: 'table envoi-tableau' }, h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Facture'), h('th', {}, 'Ce qui part'), h('th', {}, 'Catégorie'), h('th', { class: 'montant' }, 'Montant HT'))),
         h('tbody', {}, c.factures.flatMap(facture))) : null);

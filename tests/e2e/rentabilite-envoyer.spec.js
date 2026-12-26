@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxEnvoi, envoi, uid } from './_faux-envoi.js';
+import { poserFauxEnvoi, envoi, part, uid, PARTS } from './_faux-envoi.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -93,6 +93,31 @@ for (const theme of ['clair', 'sombre']) {
     await capturer(page, `e5-barre-1-sur-3-${theme}`);
   });
 }
+
+test('Stock : un groupe coché d’avance comme un chantier, compté dans le total et dans le récapitulatif', async ({ page }) => {
+  const stock = { cible_id: null, cible_nom: 'Stock', cible_code: null };
+  await ouvrir(page, { lu: { parts: [part(2, 's1', 90, 300, stock), ...PARTS(), part(3, 's2', 90, 470, stock)] } });
+  const groupes = page.locator('.envoi-chantier');
+  await expect(groupes).toHaveCount(3);
+  await expect(groupes.last()).toHaveAttribute('data-chantier', 'Stock'); // en dernier, après les chantiers
+  await expect(groupes.last().locator('.envoi-chantier-tete')).toContainText('envoyé comme copie');
+  await expect(groupes.last().locator('.envoi-chantier-tete')).toContainText('parts de 2 factures · 2 lignes');
+  await expect(groupes.last().locator('.envoi-chantier-tete .montant')).toHaveText(/^770,00/);
+  await expect(bouton(page)).toHaveText('Envoyer les achats cochés · 6 lignes');
+  await expect(page.locator('[data-role="bilan"]')).toContainText(/6 lignes sur 6 · 5\s200,00/);
+  await capturer(page, 'e1-stock');
+  await page.getByRole('checkbox', { name: 'Stock' }).uncheck();
+  await expect(bouton(page)).toHaveText('Envoyer les achats cochés · 4 lignes');
+  await page.getByRole('checkbox', { name: 'Stock' }).check();
+  await bouton(page).click();
+  const recap = page.getByRole('dialog');
+  await expect(recap.locator('[data-role="recapitulatif"]')).toContainText('Stock');
+  await expect(recap).toContainText(/6 lignes · 5\s200,00/);
+  await expect(recap.getByRole('button', { name: 'Oui, envoyer ces 6 lignes' })).toBeVisible();
+  await capturer(page, 'e4-stock-recapitulatif');
+  await recap.getByRole('button', { name: 'Annuler' }).click();
+  expect(await appels(page, 'envois_lancer')).toHaveLength(0);
+});
 
 test('L5-23 pas branché : bandeau orange, bouton grisé ; thème sombre', async ({ page }) => {
   await ouvrir(page, { lu: { branche: false } }, { theme: 'sombre' });

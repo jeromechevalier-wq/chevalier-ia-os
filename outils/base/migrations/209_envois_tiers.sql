@@ -65,8 +65,8 @@ create table if not exists public.envois_tiers_parts (
   rang integer not null,
   cle text not null,                                   -- la part : sa ligne et sa destination
   ligne_id uuid,
-  cible_id uuid not null,
-  cible_ref text not null,                             -- leur identifiant, au moment de l'envoi
+  cible_id uuid,                                       -- vide : une part rangée sur « Stock » (aucun chantier)
+  cible_ref text,                                      -- leur identifiant, au moment de l'envoi ; vide avec cible_id
   categorie text not null,
   designation text not null,
   quantite numeric,
@@ -126,6 +126,7 @@ alter table public.envois_tiers drop constraint if exists envois_tiers_remplace_
 alter table public.envois_tiers add constraint envois_tiers_remplace_fk foreign key (espace_id, remplace_id) references public.envois_tiers (espace_id, id);
 alter table public.envois_tiers_parts drop constraint if exists envois_tiers_parts_ligne_fk;
 alter table public.envois_tiers_parts add constraint envois_tiers_parts_ligne_fk foreign key (espace_id, ligne_id) references public.lignes_facture_lues (espace_id, id);
+select public.poser_contrainte_liste('envois_tiers_parts', 'envois_tiers_parts_cible_regle', '(cible_id is null) = (cible_ref is null)');
 alter table public.envois_tiers_parts drop constraint if exists envois_tiers_parts_cible_fk;
 alter table public.envois_tiers_parts add constraint envois_tiers_parts_cible_fk foreign key (espace_id, cible_id) references public.chantiers (espace_id, id);
 select public.poser_contrainte_liste('envois_lots', 'envois_lots_voie_liste', 'voie = any (array[''clic'', ''note''])');
@@ -271,7 +272,7 @@ with depart as (
   select p.*,
          coalesce(sum(p.montant_ht) over w, 0) as reste_ht,
          bool_or(p.ou = 'a_choisir') over w as a_choisir,
-         bool_or(p.sans_categorie and p.ou = 'chantier') over w as sans_cat,
+         bool_or(p.sans_categorie and p.ou in ('chantier', 'stock')) over w as sans_cat,
          bool_or(p.illisible) over w as un_illisible
     from parts p window w as (partition by p.espace_id, p.objet_id)
   union all
@@ -280,7 +281,7 @@ with depart as (
     from f where f.statut = 'a_valider'
 )
 select t.espace_id, t.objet_id, t.numero, t.date_objet, t.fournisseur_id, t.fournisseur_nom, t.montant_objet, t.cle, t.ligne_id, t.bon, t.ou, t.cible_id,
-       li.chantier_ref as cible_ref, c.nom as cible_nom, c.code as cible_code, t.categorie, t.designation, t.quantite, t.montant_ht, t.rang_ligne,
+       li.chantier_ref as cible_ref, case when t.ou = 'stock' then 'Stock' else c.nom end as cible_nom, c.code as cible_code, t.categorie, t.designation, t.quantite, t.montant_ht, t.rang_ligne,
        coalesce(e.nb_verifies, 0) as nb_verifies,
        coalesce((select sum(g.montant_ht) from deja g where g.espace_id = t.espace_id and g.objet_id = t.objet_id), 0)::numeric(12,2) as deja_ht,
        coalesce((select count(*) from deja g where g.espace_id = t.espace_id and g.objet_id = t.objet_id), 0)::integer as nb_deja,
@@ -296,8 +297,7 @@ select t.espace_id, t.objet_id, t.numero, t.date_objet, t.fournisseur_id, t.four
          when t.changee then 'modifiee'
          when t.a_choisir then 'chantier_a_choisir'
          when t.sans_cat then 'categorie'
-         when t.ou = 'stock' then 'stock'
-         when li.chantier_ref is null then 'chantier_non_relie'
+         when t.ou = 'chantier' and li.chantier_ref is null then 'chantier_non_relie'     -- une part « Stock » part sans chantier
          when r.etat = 'retire' then 'chantier_retire'
        end as raison
   from tout t
@@ -360,8 +360,8 @@ begin
     if jsonb_array_length(v -> 'parts') <> v_ancien.nb_parts or exists (
          select 1 from jsonb_array_elements(v -> 'parts') x
           where not exists (select 1 from public.envois_tiers_parts o where o.espace_id = v_espace and o.envoi_id = v_remplace and o.cle = x ->> 'cle'
-                              and o.montant_ht = (x ->> 'montant_ht')::numeric and o.cible_ref = x ->> 'cible_ref' and o.categorie = x ->> 'categorie')
-             or not exists (select 1 from public.v_chantiers_liens k where k.espace_id = v_espace and k.chantier_ref = x ->> 'cible_ref' and k.chantier_id = (x ->> 'cible_id')::uuid)) then
+                              and o.montant_ht = (x ->> 'montant_ht')::numeric and o.cible_ref is not distinct from x ->> 'cible_ref' and o.categorie = x ->> 'categorie')
+             or x ->> 'cible_ref' is not null and not exists (select 1 from public.v_chantiers_liens k where k.espace_id = v_espace and k.chantier_ref = x ->> 'cible_ref' and k.chantier_id = (x ->> 'cible_id')::uuid)) then
       raise exception 'Les achats ont changé depuis le récapitulatif : relis-le.' using errcode = 'P0001', detail = 'contenu_change';
     end if;
     if not exists (select 1 from public.v_td_factures t where t.facture_id = v_objet and t.statut = 'acceptee') then

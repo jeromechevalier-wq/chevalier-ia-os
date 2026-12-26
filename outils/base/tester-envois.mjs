@@ -168,6 +168,20 @@ try {
     assert.equal((await dernier('F-8')).etat, 'envoye_verifie');
     assert.equal((await dernier('F-9')).introuvable, true);
   });
+  await essai('Stock : la part sans chantier part avec les autres, sous le nom « Stock », et se relit', async () => {
+    jeu = {};
+    const lues = (await appeler('envois_lire')).parts.filter((p) => p.numero === 'F-13');
+    assert.deepEqual(lues.map((p) => [p.cible_nom, p.cible_id === null]).sort(), [['Chantier A', false], ['Stock', true]]);
+    const parts = lues.map((p) => ({ objet_id: p.objet_id, cle: p.cle }));
+    const recap = await appeler('envois_recapitulatif', { parts });
+    assert.equal(recap.mots, 'Oui, envoyer ces 2 lignes');
+    assert.equal(recap.total_ht, 470);
+    await envoyer(parts);
+    const e = await dernier('F-13');
+    assert.equal(e.etat, 'envoye_verifie');
+    assert.deepEqual(e.parts.map((p) => p.cible_nom).sort(), ['Chantier A', 'Stock']);
+    assert.deepEqual(factice.ecritures.at(-1).charge.lignes.map((l) => l.chantier).sort(), ['c-a', null]);
+  });
   await essai('L5-28 deux clics en même temps : un seul lot, une seule écriture', async () => {
     jeu = {};
     const parts = await partsDe('F-10');
