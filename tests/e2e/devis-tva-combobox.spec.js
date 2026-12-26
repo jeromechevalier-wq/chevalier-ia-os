@@ -1,7 +1,7 @@
 // Module Devis : le menu de TVA du Bordereau (critères T1 à T5). Chez Jérôme (racine).
 // Captures dans tests/e2e/captures/devis-tva-combobox/ (ordinateur et téléphone, un fichier par format).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-tva-combobox/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -23,7 +23,7 @@ async function ouvrirBordereau(page) {
 }
 async function ouvrirFenetre(page) {
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(dialogue(page)).toContainText('Ajouter un article');
 }
 async function remplirEtEnregistrer(page, libelle) {

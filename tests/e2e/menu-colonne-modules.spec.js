@@ -28,12 +28,12 @@ async function ouvrir(page, options = {}) {
 test('1 la colonne aligne les modules actifs avec leur nom, dans l’ordre du dessin ; un seul menu de module est montré, celui où l’on est ; un clic change de module', async ({ page }) => {
   await ouvrir(page);
   const noms = await colonne(page).locator('.menu-module-nom').allTextContents();
-  expect(noms.slice(0, 4)).toEqual(['Relations', 'Achats', 'Devis', 'Comptabilité']); // un module que le dessin ne montre pas vient après
+  expect(noms.slice(0, 5)).toEqual(['Prospection', 'Achats', 'Chantier', 'Devis', 'Comptabilité']); // L6 : « Chantier » juste après « Achats » ; un module que le dessin ne montre pas vient après
   expect(noms).toContain('Courrier');
   // chaque bloc du menu a son bouton, et l'inverse : aucune entrée n'est perdue
   const ids = (s, cle) => page.locator(s).evaluateAll((l, c) => l.map((x) => x.dataset[c]).sort(), cle);
   expect(await ids('.menu-module', 'colonneModule')).toEqual(await ids('.menu-groupe', 'bloc'));
-  await expect(page.locator('[data-role="titre-module"]')).toHaveText('Relations');
+  await expect(page.locator('[data-role="titre-module"]')).toHaveText('Prospection');
   await expect(moduleDe(page, 'crm')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('.menu-groupe:visible')).toHaveCount(1);
   await moduleDe(page, 'achats').click();
@@ -139,7 +139,7 @@ test('6 « + Nouveau » en haut du menu : dans Achats, Facture et Bon de livrais
   await page.keyboard.press('Escape');
   await moduleDe(page, 'achats').click();
   await plus.click();
-  await expect(choix).toHaveText(['Facture', 'Bon de livraison (bientôt disponible)']);
+  await expect(choix).toHaveText(['Facture', 'Bon de livraison (bientôt disponible)', 'Chantier', 'Fournisseur']);
   await expect(choix.nth(1)).toBeDisabled();
   await capture(page, '6-nouveau-achats');
 });

@@ -364,7 +364,7 @@ describe('T1.L l\'écran envoie `complet` seulement depuis la section « Sauvega
     assert.equal(messageExport(e).replace(/’/g, '\''), MESSAGES_TRESORERIE.sauvegarde_pas_installee);
   });
   test('T1.L4 le texte de la section dit ce que contient la sauvegarde (plus « n\'y sont pas »)', () => {
-    assert.match(TEXTES_EXCEL.sauvegardeAide, /lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis/);
+    assert.match(TEXTES_EXCEL.sauvegardeAide, /lignes retirées, l’historique des modifications, les sociétés, les dépenses récurrentes et les soldes saisis/);
     assert.doesNotMatch(TEXTES_EXCEL.sauvegardeAide2, /n’y sont pas/);
   });
   test('T1.L5 le bouton de la section « Sauvegarde » demande `complet: true`, le bouton « Excel » du tableau non', () => {

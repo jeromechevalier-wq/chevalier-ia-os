@@ -1,7 +1,7 @@
 // Devis 0.2.0, écran Catalogue EN LECTURE (PR 3a, 28/11/2026) : les articles de vente lus dans la base de l'espace par la fonction devisBase.
 // Chargement complet (familles, puis articles par pages, 5 000 au plus), puis tout dans le navigateur : recherche sans accents, filtre « Famille »,
 // vues « Liste | Archives » (Archives = articles désactivés), tri. Barre commune des listes (js/modules/crm/barre-liste.js).
-// PR 3b-2 : bouton jaune « + Article » (enteteListe, comme le Catalogue de Devis 0.1.0) et ligne cliquable (clic, ou Entrée au clavier) qui ouvre la fiche
+// PR 3b-2 : ligne cliquable (créer : « + Nouveau », 25/12/2026, et « + Article » au milieu d'un catalogue vide) (clic, ou Entrée au clavier) qui ouvre la fiche
 // (fiche-article.js) ; après une écriture réussie, la liste se relit par la même file que le signal (jamais deux chargements à la fois).
 // Trois états : chargement, cas vide, cas d'erreur (message lisible dans la page, avec le bouton qui convient). Direct : signal.js.
 import { h, icone, remplir } from '../../os/ui.js';
@@ -13,6 +13,7 @@ import * as D from './donnees.js';
 import { ouvrirFicheArticle, chargeurUnites } from './fiche-article.js';
 import { INFOBULLE_DEBOURSE } from './fiche-logique.js';
 import { suivreSignal } from './signal.js';
+import { creerArticleCatalogue, surArticleCree } from './creations.js';
 import { badgeHausse } from './prix-reels.js';
 import {
   CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET, ROUTE_SECTION_FAMILLES,
@@ -128,7 +129,8 @@ export function rendreEcran(conteneur) {
       await ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, obtenirArticles: () => donnees?.articles ?? [], recharger: () => charger(), estQuitte: () => quitte });
     } finally { ficheOuverte = false; }
   }
-  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => ouvrirFiche() }, icone('plus', { taille: 16 }), 'Article');
+  const boutonAjout = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => creerArticleCatalogue() }, icone('plus', { taille: 16 }), 'Article');
+  const sansAjout = surArticleCree(() => charger(), obtenirUnites, () => donnees);
 
   async function reverifier() {
     await D.espaceDuBadge(true); // badge neuf (accès donné entre-temps)
@@ -159,7 +161,7 @@ export function rendreEcran(conteneur) {
       if (filtre) {
         remplir(zone, boiteVide(MESSAGE_AUCUN, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: toutEffacer }, 'Tout effacer')));
       } else if (vue === 'archives') remplir(zone, boiteVide(MESSAGE_ARCHIVES_VIDES));
-      else remplir(zone, boiteVide(articles.length ? MESSAGE_SANS_ACTIF : MESSAGE_VIDE, !articles.length && !familles.length ? aideSansFamille() : null));
+      else remplir(zone, boiteVide(articles.length ? MESSAGE_SANS_ACTIF : MESSAGE_VIDE, articles.length ? null : [familles.length ? null : aideSansFamille(), boutonAjout()]));
       return;
     }
     const entete = h('tr', {}, COLONNES.map((c) => h('th', { scope: 'col', class: c.montant ? 'col-montant' : '' }, c.libelle)));
@@ -201,7 +203,7 @@ export function rendreEcran(conteneur) {
   }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-devisbase', dataset: { module: 'devisbase' } },
-    enteteListe({ titre: TITRE, compteur, actions: [boutonAjout] }),
+    enteteListe({ titre: TITRE, compteur }),
     barre.element,
     avis,
     zone));
@@ -211,6 +213,7 @@ export function rendreEcran(conteneur) {
 
   return () => {
     quitte = true;
+    sansAjout();
     arretSignal?.();
     arretSignal = null;
   };

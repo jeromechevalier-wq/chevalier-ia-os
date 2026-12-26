@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, ouvrirMenuUtilisateur, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, facture, FACTURES, ID } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, facture, FACTURES, ID, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -37,7 +37,7 @@ async function changer(page, montant) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus ancienne à la plus récente ; un clic ouvre la facture', async ({ page }) => {
+test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus récente à la plus ancienne (L6) ; un clic ouvre la facture', async ({ page }) => {
   await ouvrir(page);
   await expect(page.getByRole('heading', { name: 'Chantier A', level: 1 })).toBeVisible();
   await expect(r(page, 'statut')).toHaveText('En cours');
@@ -48,13 +48,13 @@ test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus ancienne �
   await expect(detail(page, 'vendu')).toHaveText('saisi ici · depuis le 01/12/2026');
   await expect(valeur(page, 'achats')).toHaveText('300,00 €');
   await expect(detail(page, 'achats')).toHaveText('2 factures · dont sous-traitance 100,00 €');
-  // RC3 : les heures ne se saisissent pas encore : « – ⓘ », jamais « 0,00 € · 0 h ».
-  await expect(valeur(page, 'main-oeuvre').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(detail(page, 'main-oeuvre')).toHaveCount(0);
+  // L2 : la main-d'œuvre est comptée ; sans heure saisie, la base rend 0.
+  await expect(valeur(page, 'main-oeuvre')).toHaveText('0,00 €');
+  await expect(detail(page, 'main-oeuvre')).toHaveText('0 h · saisies ici');
   await expect(valeur(page, 'marge')).toHaveText('700,00 €');
   await expect(detail(page, 'marge')).toHaveText('70,0 % du vendu');
-  await expect(page.locator('[data-role="factures"] thead th')).toHaveText(['Date', 'Fournisseur', 'Catégorie', 'Montant sur ce chantier', 'Remarque']);
-  await expect(page.locator('tr[data-facture] td:first-child')).toHaveText(['05/12/2026', '09/12/2026']);
+  await expect(page.locator('[data-role="factures"] thead th')).toHaveText(['Date', 'Fournisseur', 'Catégorie', 'Part sur ce chantier', 'Total de la facture', 'Remarque']);
+  await expect(page.locator('tr[data-facture] td:first-child')).toHaveText(['09/12/2026', '05/12/2026']); // L6 (D2) : la plus récente d'abord
   await expect(r(page, 'main-oeuvre-vide')).toHaveText('Aucune heure saisie pour ce chantier.');
   // Les quatre cartes sur une ligne, les deux blocs du bas côte à côte, sans défilement horizontal.
   const hauts = await page.locator('[data-chiffre]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
@@ -96,19 +96,20 @@ test('RC2-E3 aucun coût arrivé : Marge en « – ⓘ » ; « 100 » n’appara
   await capturer(page, '3-aucun-cout');
 });
 
-test('RC2-E4 marge négative : signe moins, surlignage jaune, aucune couleur rouge dans l’écran', async ({ page }) => {
+test('RC2-E4 marge négative : signe moins, en rouge, et rien d’autre en rouge dans l’écran', async ({ page }) => {
   await ouvrir(page, { factures: [facture(3, { montant_ht: 1250 }), facture(4, { compte: false })] });
   await expect(valeur(page, 'marge')).toHaveText('-250,00 €');
   await expect(detail(page, 'marge')).toHaveText('-25,0 % du vendu');
-  for (const zone of [valeur(page, 'marge'), detail(page, 'marge')]) await expect(zone.locator('.rentabilite-surligne')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  for (const zone of [valeur(page, 'marge'), detail(page, 'marge')]) await expect(zone.locator('.rentabilite-surligne')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, '4-marge-negative');
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.flatMap((e) => {
+    const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.filter((e) => !e.matches('.rentabilite-surligne')).flatMap((e) => {
       const s = getComputedStyle(e);
       return ['color', 'backgroundColor', 'borderTopColor'].map((p) => s[p]).filter((c) => { const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(c); return m && Number(m[1]) > 140 && Number(m[2]) < 160 && Number(m[3]) < 160 && Number(m[1]) - Number(m[2]) > 60 && Number(m[1]) - Number(m[3]) > 60; });
     }));
     expect(rouges, theme).toEqual([]);
+    for (const zone of [valeur(page, 'marge'), detail(page, 'marge')]) await expect(zone.locator('.rentabilite-surligne')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   }
 });
 
@@ -135,13 +136,13 @@ test('RC2-E6 une facture aux contrôles à finir : grisée, mention et bulle, ho
   await ouvrir(page, { factures: [enAttente, facture(10, { categories: [] }), ...FACTURES()] });
   const ligne = rangee(page, enAttente);
   await expect(ligne).toHaveAttribute('data-compte', 'non');
-  await expect(ligne.locator('[data-role="remarque"]')).toContainText('Ne compte pas encore : contrôles à finir');
-  await expect(bulle(ligne)).toHaveText('Les contrôles de cette facture ne sont pas finis : elle ne compte pas.');
+  await expect(ligne.locator('[data-role="remarque"]')).toContainText('À valider'); // L6 : la pastille « À valider » (l'explication est dans le ⓘ)
+  await expect(bulle(ligne.locator('[data-role="remarque"]'))).toHaveText('Les contrôles de cette facture ne sont pas finis : elle ne compte pas.');
   const couleur = (l) => l.locator('[data-role="montant"]').evaluate((e) => getComputedStyle(e).color);
   expect(await couleur(ligne)).not.toBe(await couleur(rangee(page, facture(9))));
   await expect(valeur(page, 'achats')).toHaveText('400,00 €');
   await expect(detail(page, 'achats')).toHaveText('3 factures · dont sous-traitance 100,00 €');
-  await expect(r(page, 'total-qui-compte').locator('td')).toHaveText(['Total qui compte · 3 factures', '400,00 €', '']);
+  await expect(r(page, 'total-qui-compte').locator('td')).toHaveText(['Total qui compte · 3 factures', '400,00 €', '', '']); // L6 : + la colonne « Total de la facture », sans somme
   await capturer(page, '7-ne-compte-pas-et-sans-categorie');
 });
 
@@ -150,9 +151,9 @@ test('RC2-E7 les catégories : une, plusieurs, aucune (« – ⓘ » et sa bulle
   await ouvrir(page, { factures: [aucune, deux, une] });
   await expect(rangee(page, une).locator('[data-role="categorie"]')).toHaveText('Matériaux');
   await expect(rangee(page, deux).locator('[data-role="categorie"]')).toHaveText('Matériaux, Sous-traitants');
-  await expect(bulle(rangee(page, aucune))).toHaveText('Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.');
+  await expect(bulle(rangee(page, aucune).locator('td').nth(2))).toHaveText('Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.');
   await expect(rangee(page, aucune).locator('[data-role="montant"]')).toHaveText('-100,00 €');
-  await rangee(page, aucune).locator('.bouton-info').click();
+  await rangee(page, aucune).locator('td').nth(2).locator('.bouton-info').click();
   await expect(page).toHaveURL(new RegExp(`#/${ROUTE}$`));
 });
 
@@ -193,11 +194,12 @@ test('RC2-E8 la fenêtre : montants acceptés et refusés, un nombre envoyé, 0 
   await expect(detail(page, 'vendu')).toHaveCount(0);
 });
 
-test('RC2-E9 espace relié : l’en-tête et la phrase, rien d’autre, aucun bouton', async ({ page }) => {
+test('RC2-E9 espace relié : les chiffres reçus avec leur origine, aucun bouton « Modifier le vendu » (L3-C10)', async ({ page }) => {
   await ouvrir(page, { chantier: { mode: 'relie' } });
   await expect(page.getByRole('heading', { name: 'Chantier A', level: 1 })).toBeVisible();
-  await expect(r(page, 'mode-relie')).toHaveText('Les chantiers viennent du logiciel de chantier. Cette fiche arrive bientôt pour ce mode.');
-  await expect(page.locator('.page-rentabilite button, .page-rentabilite table, [data-chiffre]')).toHaveCount(0);
+  await expect(page.locator('[data-chiffre]')).toHaveCount(4);
+  await expect(page.locator('[data-action="modifier-vendu"]')).toHaveCount(0);
+  await expect(r(page, 'vendu-relie')).toHaveText('Le vendu vient du logiciel de chantier : il se change là-bas.');
 });
 
 test('RC2-E10 cas vide : ni facture, ni vendu, ni heure ; chantier introuvable ; adresse sans identifiant', async ({ page }) => {
@@ -270,14 +272,14 @@ test('RC2-E12 chantier archivé : la mention, pas de bouton ; compte lecteur : p
 });
 
 // Listé après les Achats, comme le demande docs/activer-desactiver-modules.md : le premier module de la liste est l'accueil de la maison (le logo y mène).
-test('RC2-E13 allumé : une entrée « Rentabilité chantier » au menu principal, aucune dans le menu de l’utilisateur', async ({ page }) => {
+test('RC2-E13 allumé : une entrée « Chantier » au menu principal, aucune dans le menu de l’utilisateur', async ({ page }) => {
   await ouvrir(page);
   await expect(valeur(page, 'marge')).toBeVisible();
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste"]')).toHaveCount(1);
-  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveCount(1);
+  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveText('Chantiers');
   await ouvrirMenuUtilisateur(page);
   await expect(page.locator('.menu-pop [data-chemin^="rentabilite"], .menu-pop a[href*="#/rentabilite"]')).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: /Rentabilité/ })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /Rentabilité|^Chantier$/ })).toHaveCount(0);
 });
 
 test('RC2-E13 éteint : l’adresse n’ouvre rien du module et ne casse rien (maison sans le module ; titulaire sans champ « modules »)', async ({ page }) => {

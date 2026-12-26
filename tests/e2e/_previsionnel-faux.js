@@ -44,6 +44,9 @@ export async function poserFauxPrevisionnel(page, options = {}) {
         if (opts.enAttente) await new Promise((suite) => { window.__liberer = suite; });
         // Relecture lente (tests « relecture lente ») : la lecture de l'état attend `__lenteurLecture` ms.
         if (window.__lenteurLecture && u.pathname.endsWith('/previsionnel_lire_etat')) await new Promise((suite) => setTimeout(suite, window.__lenteurLecture));
+        // Écriture lente puis refusée, lecture en panne (tests B2).
+        if (window.__refusMontant && u.pathname.endsWith('/previsionnel_changer_montant')) { await new Promise((suite) => setTimeout(suite, 1500)); return rep(window.__refusMontant, 409); }
+        if (window.__panneLecture && u.pathname.endsWith('/previsionnel_lire_etat')) return rep({ code: 'interne', message: 'Panne.' }, 500);
         const r = await window.__porte(u.pathname.slice('/action/'.length), corps);
         return rep(r.corps, r.statut);
       }

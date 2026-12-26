@@ -7,7 +7,7 @@
 // Données fictives : « Ciment gris » vendu au kg, fiche à 100 € ; article interne « Ciment 25 kg » (sac).
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, estTelephone, allerA, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, estTelephone, allerA, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
@@ -169,7 +169,7 @@ test('R10 article sans lien : bloc « Prix d’achat réels » replié, cas vide
   await ouvrirFiche(page, 'Conditions générales');
   await expect(bloc(page)).toBeHidden();
   await page.keyboard.press('Escape');
-  await page.locator('.page-devisbase [data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(fiche(page).getByRole('heading', { name: 'Ajouter un article' })).toBeVisible();
   await expect(bloc(page)).toHaveCount(0);
   expect(appels.filter((x) => x.action === 'lire_prix_reel').map((x) => x.id)).toEqual(['a1']);

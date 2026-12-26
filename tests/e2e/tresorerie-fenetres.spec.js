@@ -31,9 +31,9 @@ const troisParts = () => [
   ligne({ ligne_id: 'lp', societe_id: 'sp', nom: 'Société P', numero: 'FP-1', montant_signe: -40000, rang: 3, nb_parts: 3, date_saisie: '2026-12-27', date_echeance: '2026-12-27' }),
 ];
 const ligneDe = (page, texte) => page.locator('tr[data-echeance]', { hasText: texte });
-test('T-PR4.30 « + Ajouter ▾ » et le fichier Excel sont prêts ; un clic sur une ligne ouvre « Modifier une facture » (PR C : le bouton du titre est retiré)', async ({ page }) => {
+test('T-PR4.30 le fichier Excel sont prêts ; un clic sur une ligne ouvre « Modifier une facture » (PR C : le bouton du titre est retiré)', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.locator('[data-role="ajouter"]')).toBeEnabled();
+  await expect(page.locator('[data-role="ajouter"]')).toHaveCount(0); // créer : « + Nouveau », à gauche
   await expect(page.locator('[data-role="excel"]')).toBeEnabled();
   await expect(page.locator('[data-role="bientot"]')).toHaveCount(0);
   await ligneDe(page, 'FA-202').locator('td[data-role="montant"]').click();
@@ -323,7 +323,7 @@ test('T-PR4.50 corriger la date ou le moyen d\'un paiement : « payer » avec la
 
 // D2b : T-PR4.51 (base sans société : « + Nouvelle société » d'office) est remplacé par D2b.vide (tresorerie-ajout.spec.js) : la case dit « tape un nom pour en créer une ».
 
-test('T-PR4.51b « + Ajouter ▾ » (PR C : remplace « Modifier une facture » et « + Facture ») grisé tant que l\'accès n\'est pas confirmé (avec un titre qui dit pourquoi), grisés en « non réglée » et « illisible », actifs après « Réessayer »', async ({ page }) => {
+test('T-PR4.51b aucun bouton d\'ajout tant que rien n\'est lu ; celui du mois vide est grisé tant que l\'accès n\'est pas confirmé (avec un titre qui dit pourquoi)', async ({ page }) => {
   await ouvrir(page);
   // Deux écrans d'essai, posés à côté de l'écran ouvert, avec une vérification de l'accès simulée (on choisit quand et comment elle répond) et une lecture du tableau qui ne répond jamais.
   await page.evaluate(async () => {
@@ -336,25 +336,28 @@ test('T-PR4.51b « + Ajouter ▾ » (PR C : remplace « Modifier une facture » 
       rendreTableau(div, { donnees: { lireTableau: () => new Promise(() => {}) }, verifier: () => new Promise((r) => { window.__reponses[id].push(r); }) });
     }
   });
-  const boutons = (id) => [page.locator(`#essai-grise-${id} [data-role="ajouter"]`)];
+  // Depuis « + Nouveau » (25/12/2026) : plus de bouton en tête ; celui du milieu n'existe que dans un mois vide LU. Aucun bouton tant que rien n'est lu ni l'accès confirmé.
+  const aucun = async (id, quoi) => expect(page.locator(`#essai-grise-${id} [data-role="ajouter"]`), quoi).toHaveCount(0);
   const repondre = (id, etat) => page.evaluate(([i, e]) => window.__reponses[i].at(-1)({ etat: e }), [id, etat]);
-  for (const b of [...boutons('a'), ...boutons('b')]) {
-    await expect(b, 'en attente de la vérification').toBeDisabled();
-    await expect(b).toHaveAttribute('title', 'En attente de la connexion à la base');
-  }
+  await aucun('a', 'en attente de la vérification');
   await repondre('b', 'non-regle');
   await expect(page.locator('#essai-grise-b [data-role="tresorerie-acces"]')).toHaveAttribute('data-etat', 'non-regle');
-  for (const b of boutons('b')) await expect(b, 'connexion non réglée').toBeDisabled();
+  await aucun('b', 'connexion non réglée');
   await repondre('a', 'illisible');
   await expect(page.locator('#essai-grise-a [data-role="tresorerie-acces"]')).toHaveAttribute('data-etat', 'illisible');
-  for (const b of boutons('a')) await expect(b, 'réglages illisibles').toBeDisabled();
+  await aucun('a', 'réglages illisibles');
   await page.locator('#essai-grise-a [data-action="reessayer"]').click();
-  for (const b of boutons('a')) await expect(b, 'nouvelle vérification en cours').toBeDisabled();
   await repondre('a', 'connecte');
-  for (const b of boutons('a')) {
-    await expect(b, 'accès confirmé').toBeEnabled();
-    await expect(b).not.toHaveAttribute('title', /.+/);
-  }
+  await aucun('a', 'lecture pas finie');
+  // Le bouton du milieu lui-même : grisé avec sa raison tant que l'accès n'est pas confirmé.
+  const etats = await page.evaluate(async () => {
+    const { boutonAjouter } = await import('/js/modules/tresorerie/fenetres.js');
+    const b = boutonAjouter({ donnees: {}, surFait() {} });
+    const avant = [b.element.disabled, b.element.title];
+    b.activer(true);
+    return [...avant, b.element.disabled, b.element.title];
+  });
+  expect(etats).toEqual([true, 'En attente de la connexion à la base', false, '']);
 });
 
 // ————— T2 : les doublons possibles (bandeau au-dessus du tableau, fenêtre « Doublons possibles ») —————
@@ -398,7 +401,7 @@ for (const mode of ['clair', 'sombre']) {
     await expect(cartes(page).nth(0).locator('[data-role="ligne-autre"]')).toContainText('payée le 20/12/26');
     await expect(cartes(page).nth(0).locator('[data-role="raison"]')).toHaveText('Pourquoi : même numéro');
     await expect(cartes(page).nth(1).locator('[data-role="raison"]')).toHaveText('Pourquoi : même mois, montant proche');
-    await expect(cartes(page).nth(1).locator('[data-role="ligne-autre"]')).toContainText('Dépense qui revient');
+    await expect(cartes(page).nth(1).locator('[data-role="ligne-autre"]')).toContainText('Dépense récurrente');
     await expect(cartes(page).nth(1).locator('[data-role="ligne-autre"] [data-role="donnee-manquante"]').first()).toBeVisible();
     await expect(cartes(page).nth(0).locator('[data-role="relier"]')).toHaveText('C’est la même (relier)');
     await expect(cartes(page).nth(0).locator('[data-role="deux-factures"]')).toHaveText('Ce sont deux factures');

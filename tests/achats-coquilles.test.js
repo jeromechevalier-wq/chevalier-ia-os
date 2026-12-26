@@ -66,15 +66,18 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.equal(g.libelleMenu, 'Achats');
     assert.deepEqual(g.modules, ACHATS);
     const blocs = blocsDuMenu(ACHATS);
+    // L6 (25/12/2026) : « Chantiers » a quitté le menu des Achats pour le module « Chantier », juste à côté.
+    assert.deepEqual(blocs.map((b) => [b.id, b.sections.flat().map((e) => e.chemin)]).filter(([id]) => id === 'chantier'), [['chantier', ['achatschantiers/liste']]]);
+    blocs.splice(blocs.findIndex((b) => b.id === 'chantier'), 1);
     assert.equal(blocs.length, 1);
     assert.equal(blocs[0].id, 'achats');
     assert.equal(blocs[0].libelle, 'Achats');
     assert.deepEqual(blocs[0].titres, ['Factures', 'Prix', 'Articles', null]);
     assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
       ['Factures en cours', 'Factures', 'Historique'], ['Prix en hausse', 'Négociations'], ['Articles', 'Articles à rapprocher'],
-      ['Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports'], // 195 : + « Rapports » ; les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
+      ['Fournisseurs', 'Tableau de bord des achats', 'Rapports'], // 195 : + « Rapports » ; les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
     ]);
-    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), [...ACHATS.map((id) => ROUTES[id]), 'tableauachats/rapports', 'achatsfactures/historique']);   // H2 : + l'écran Historique // les écrans des modules restent déclarés (routes servies)
+    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), [...ACHATS.filter((id) => id !== 'achatschantiers').map((id) => ROUTES[id]), 'tableauachats/rapports', 'achatsfactures/historique']);   // H2 : + l'écran Historique // les écrans des modules restent déclarés (routes servies)
   });
   test('A2 chaque module reste vendable seul : un seul module actif ne donne que ses entrées du menu par métiers (ses rubriques, sans les autres)', () => {
     const attendu = {
@@ -110,7 +113,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
   test('A2 le menu de Jérôme : le bloc vient entre Maintenance et Console, et la page Réglages garde son ordre', () => {
     const ids = MODULES.map((m) => m.id);
     assert.ok(ids.indexOf('tableaudebord') < ids.indexOf('achatsfournisseurs') && ids.indexOf('tableauachats') < ids.indexOf('console'));
-    assert.deepEqual(reglagesDesModules(ids).map((r) => r.libelle).slice(-5), ['Maintenance', 'Achats', 'Rentabilité chantier', 'Connecter mon ChatGPT', 'Console']); // Rentabilité chantier : ajout voulu (24/12/2026), déclaré après les Achats
+    assert.deepEqual(reglagesDesModules(ids).map((r) => r.libelle).slice(-5), ['Maintenance', 'Achats', 'Chantier', 'Connecter mon ChatGPT', 'Console']); // Rentabilité chantier : ajout voulu (24/12/2026), déclaré après les Achats
   });
 });
 

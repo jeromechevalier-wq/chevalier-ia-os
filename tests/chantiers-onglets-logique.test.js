@@ -93,8 +93,8 @@ describe('Chantiers sur les onglets', () => {
     const sansBudget = F.lignesResume({ chantier_id: 'c2', budget_ht: 0, budget_renseigne: false, accepte_ht: 0, en_attente_ht: 0, reste_ht: 0, pct_budget_consomme: null, niveau: 'budget_non_renseigne' });
     assert.equal(sansBudget.length, 5);
     const budget = sansBudget.find((x) => x.id === 'budget');
-    assert.equal(budget.manque, 'Budget non renseigné : saisis-le avec « Modifier ».');
-    assert.match(sansBudget.find((x) => x.id === 'pct').manque, /saisis le budget avec « Modifier »/);
+    assert.equal(budget.manque, 'Budget non renseigné : saisis-le avec son stylo.');
+    assert.match(sansBudget.find((x) => x.id === 'pct').manque, /saisis le budget avec son stylo/);
     const absente = F.lignesResume(null);
     assert.equal(absente.length, 5);
     assert.ok(absente.every((x) => x.manque), 'ligne de chiffres absente : cinq « – ⓘ »');
@@ -129,7 +129,7 @@ describe('Chantiers sur les onglets', () => {
     assert.match(ecran, /poste\.ouvrirOnglet\(posteDeChantier\(c\.id, c\.nom\)\); return;/);
     assert.match(ecran, /void ouvrirFenetre\(c\)/); // erreur de la coque ou pas d'onglet : l'ancienne fenêtre
     assert.match(ecran, /sansChiffres: ongletsActifs\(\)/);
-    const fenetre = sansComm(lire('js/modules/achatschantiers/fenetre.js'));
+    const fenetre = sansComm(lire('js/modules/achatscommun/fenetre-chantier.js'));
     assert.match(fenetre, /creation \|\| sansChiffres \? null : blocChiffres/);
     assert.match(fenetre, /sansChiffres = false/);
     const ecrans = sansComm(lire('js/modules/achatschantiers/ecrans.js'));
@@ -153,7 +153,7 @@ describe('Chantiers sur les onglets', () => {
     }
     const fiche = sansComm(lire('js/modules/achatschantiers/fiche-chantier.js'));
     assert.doesNotMatch(fiche, /fetch\(|appelerActionMetier|\.lire\(/); // aucun appel réseau écrit ici
-    const donnees = sansComm(lire('js/modules/achatschantiers/donnees.js'));
+    const donnees = sansComm(lire('js/modules/achatscommun/chantiers-donnees.js'));
     assert.match(donnees, /VUE_FACTURES_CHANTIER = 'v_td_factures'/);
     assert.match(donnees, /\['statut', 'in', \['a_valider', 'acceptee'\]\]/);
     assert.doesNotMatch(donnees, /creer_\w+_chantier_facture|nouvelle_action/);

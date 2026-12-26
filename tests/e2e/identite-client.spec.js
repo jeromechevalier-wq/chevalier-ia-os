@@ -2,7 +2,7 @@
 // ne montre rien qui soit propre à Jérôme. Émulateurs, règles de la plateforme (chargées le temps de ce fichier).
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ecrireDocument, lireDocument, listerDocuments, estTelephone, basculerThemeParMenu, allerA, PROJET, FIRESTORE, URL_APP, jour, ouvrirDocuments, connecterCompte } from './outils.js';
+import { test, expect, ecrireDocument, lireDocument, listerDocuments, estTelephone, basculerThemeParMenu, allerA, PROJET, FIRESTORE, URL_APP, jour, ouvrirDocuments, connecterCompte, creer } from './outils.js';
 import { brancherGoogle, lireGoogle, choisirDansGoogle, ID_CLIENT } from './google-simule.js';
 
 const ALICE = 'alice@exemple.test';
@@ -123,9 +123,10 @@ test('I3 accent de l\'interface = couleur de marque, contraste vérifié, dans l
     }
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const a = await calculer(page, COULEUR, theme);
-    // I18 (21/10/2026) : l'Accueil n'a plus de bouton « + Personne » ; le bouton principal se lit sur la page Personnes.
+    // Bouton unique (25/12/2026) : plus de bouton jaune en haut de la page Personnes ; le bouton principal se lit dans la fenêtre de création ouverte par « + Nouveau ».
     await allerA(page, 'Personnes');
-    const bouton = '.page-actions .bouton-principal';
+    await creer(page, 'Personne');
+    const bouton = '.dialogue .bouton-principal';
     const fond = await couleurFinale(page, bouton, 'backgroundColor');
     expect(fond, `${theme} : fond du bouton`).toBe(rgb(a.accent));
     expect(fond).not.toBe(JAUNE_JEROME);
@@ -133,6 +134,8 @@ test('I3 accent de l\'interface = couleur de marque, contraste vérifié, dans l
     expect(a.contrasteTexte).toBeGreaterThanOrEqual(4.5);
     expect(a.contrasteFond).toBeGreaterThanOrEqual(3);
     expect(a.contrasteTrait).toBeGreaterThanOrEqual(4.5);
+    await page.keyboard.press('Escape'); // la fenêtre de création refermée avant de lire la coque
+    await expect(page.locator('.dialogue')).toHaveCount(0);
     expect(await couleurFinale(page, '.bouton-plus', 'backgroundColor')).toBe(rgb(a.accent));
     expect(await couleurFinale(page, '.menu-entree.actif', 'backgroundColor')).toBe(`rgba(${[1, 3, 5].map((i) => parseInt(COULEUR.slice(i, i + 2), 16)).join(', ')}, 0.15)`);
     expect(await couleurFinale(page, '.menu-entree.actif', 'backgroundColor', '::before')).toBe(rgb(a.trait));
