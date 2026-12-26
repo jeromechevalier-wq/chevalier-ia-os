@@ -24,7 +24,7 @@ export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’e
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
 /** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). `alias_reserve` (PR AL, 15/12/2026) : les autres noms du client, titulaire seul. */
-export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve', 'mode_rentabilite_reserve']); // 187 : le mode de la rentabilité, administrateur seul
+export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve', 'mode_rentabilite_reserve', 'personnes_reservees']); // 220 : les personnes des heures ; 187 : le mode de la rentabilité, administrateur seul
 /**
  * Lecture IA (PR R-C2, 16/12/2026) : les actions `ecarts_*` et `erreurs_*` sont contrôlées par le serveur à chaque appel (titulaire seul, sauf `ecarts_changer_cause`
  * qui reste ouverte aux membres de l'espace) ; quand le serveur les refuse en 403 (`voie_refusee`, `profil_insuffisant`), l'écran dit « réservé », jamais « badge
@@ -145,7 +145,7 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // À REVOIR le jour où un écran lira le statut rangé.
 // 209 : les lectures de « Envoyer les achats » (l'état du lot est relu en boucle pendant un envoi).
 const ENVOIS_DE_LECTURE = new Set(['envois_lire', 'envois_recapitulatif', 'envois_etat', 'envois_historique']);
-const ACTION_DE_LECTURE = (nom, corps) => ENVOIS_DE_LECTURE.has(nom) || nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
+const ACTION_DE_LECTURE = (nom, corps) => ENVOIS_DE_LECTURE.has(nom) || nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat' || nom === 'personnes_lues_facture' || nom === 'personnes_lues_retenues'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];

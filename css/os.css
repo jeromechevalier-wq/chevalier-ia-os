@@ -548,6 +548,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 /* 177 : les liens « texte lu → choix » : l'étoile à droite du choix ; une ligne contredite est orange (et son nombre en gras, avec sa phrase : jamais la couleur seule). */
 .liens-ia-table th, .liens-ia-table td { padding-inline: var(--esp-2); }
 .liens-ia-table [data-role='nom-lu-ecrit'] { overflow-wrap: anywhere; min-width: 130px; }
+.lien-pastille-personne { display: inline-block; padding: 0 var(--esp-3); border: 1px solid var(--accent-trait); border-radius: 999px; font-size: var(--fs-petit); }
 .noms-lus-table .lien-choix { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .carnet-comptes .lien-choix { display: flex; justify-content: space-between; } /* 181 : les étoiles du carnet des comptes l'une sous l'autre */
 .carnet-toute-facture { display: inline-block; padding: 0 var(--esp-2); border: 2px dashed var(--accent-trait); border-radius: var(--rayon-petit); } /* 186 : le lien du fournisseur, en tête de ses articles */
