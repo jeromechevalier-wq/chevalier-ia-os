@@ -70,9 +70,11 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
     const editeur = () => {
       const s = saisie;
       const attrs = { class: 'champ', disabled: s.occupe, 'aria-label': STYLOS[s.champ], dataset: { champ: s.champ }, onkeydown: touches };
+      // Un statut inconnu garde son option : sans elle, le menu montrerait le premier choix à la place de la valeur gardée.
+      const statuts = STATUTS_CHANTIER.some((x) => x.id === c.statut) ? STATUTS_CHANTIER : [...STATUTS_CHANTIER, { id: c.statut, libelle: libelleStatutChantier(c.statut) }];
       const controle = s.champ === 'nom'
         ? h('input', { ...attrs, type: 'text', autocomplete: 'off', value: s.valeur, oninput: (e) => { s.valeur = e.target.value; } })
-        : h('select', { ...attrs, onchange: (e) => { s.valeur = e.target.value; } }, STATUTS_CHANTIER.map((x) => h('option', { value: x.id, selected: x.id === s.valeur }, x.libelle)));
+        : h('select', { ...attrs, onchange: (e) => { s.valeur = e.target.value; } }, statuts.map((x) => h('option', { value: x.id, selected: x.id === s.valeur }, x.libelle)));
       return h('span', { class: 'ff-saisie', dataset: { role: 'stylo-saisie' } }, controle,
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: s.occupe, dataset: { action: 'annuler-fiche' }, onclick: fermer }, 'Annuler'),
         h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: s.occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => envoyer() }, s.occupe ? 'Envoi…' : 'Enregistrer'),
