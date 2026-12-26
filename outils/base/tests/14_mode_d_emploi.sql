@@ -442,6 +442,7 @@ begin
   perform public.tiers_ranger_objets(v_lot, 'chantiers', null, '[{"ref":"c1","nom":"Chantier essai","statut":"en_cours","vendu_ht":100}]', true);
   perform public.tiers_ranger_objets(v_lot, 'taches', 'c1', '[{"ref":"t1","chantier_ref":"c1","nom":"Tâche essai"}]', true);
   perform public.tiers_ranger_heures(v_lot, date '2026-12-01', date '2026-12-01', '[{"jour":"2026-12-01","chantier_ref":"c1","personne_ref":"p1","personne_nom":"Personne essai","heures":1,"cout_ht":100}]');
+  perform public.tiers_ranger_achats(v_lot, date '2026-12-01', date '2026-12-01', '[{"ref":"a1","chantier_ref":"c1","total_ht":100,"date_validation":"2026-12-01"}]');   -- 224
   perform public.tiers_finir_echange(v_lot, 'reussi');
   perform set_config('app.tiers_copie', '', false);
   execute format('set role %I', v_role);
