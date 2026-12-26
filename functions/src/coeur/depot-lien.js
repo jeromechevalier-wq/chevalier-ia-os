@@ -1,4 +1,4 @@
-// Lien d'envoi temporaire (17/11/2026) : un assistant qui ne peut pas transmettre les octets d'un fichier (PDF, photo) demande un LIEN à usage unique ; le fichier est ensuite envoyé à ce lien,
+// Lien d'envoi temporaire (17/11/2026) : un assistant qui ne peut pas transmettre les octets d'un fichier (PDF, photo) demande un LIEN (à usage unique, sauf les photos d'une visite, 3e genre ci-dessous) ; le fichier est ensuite envoyé à ce lien,
 // soit par une commande `curl` lancée par l'assistant quand il a un terminal, soit par une petite page où l'utilisateur choisit le fichier.
 //  - le lien est un secret de 256 bits (43 caractères) valable DUREE_DEPOT_MS ; il n'est stocké que par son empreinte SHA-256, dans la collection serveur `mcp_codes` (déjà celle des codes de confirmation) ;
 //  - à usage unique : il est « réclamé » par une suppression atomique AVANT l'écriture (deux envois en même temps : un seul passe) ; si le fichier est refusé (type, taille), le lien est remis pour un nouvel essai ;
@@ -8,6 +8,9 @@
 // 2e genre (26/11/2026) : `depot_achat`, une facture d'achat en PDF pour une maison (outil MCP ajouter_facture_achat). Pas de fiche cible : le lien garde l'e-mail VÉRIFIÉ du compte qui l'a demandé ;
 // le fichier n'est pas rangé ici, il est passé à `deposerAchat` (injecté depuis index.js : base/assistant-achats.js), qui le fait suivre à n8n avec un ticket neuf. Sans `deposerAchat`
 // (plateforme des clients, ou serveur qui ne l'a pas branché), un tel lien répond « plus valable ». Aucun import de base/ ici (ce dossier est copié chez les clients).
+// 3e genre (26/12/2026) : `depot_visite`, les photos d'UNE visite (outil MCP demander_lien_photos_visite) : plusieurs photos par le même lien (30 au plus), réduites dans l'appareil et
+// envoyées une à une ; le lien est réclamé puis remis, sans jamais prolonger l'échéance ; le compte des photos ne diminue qu'après une écriture réussie, et les essais (réussis ou non) sont plafonnés. Le fichier est passé à `deposerPhotoVisite`
+// (injecté depuis index.js : base/visites-assistant.js), qui rejoue les contrôles ; sans lui, « plus valable ».
 import { createHash, randomBytes } from 'node:crypto';
 import { COLLECTIONS as C } from './donnees.js';
 import { sansId } from './canonique.js';
@@ -22,19 +25,29 @@ export const MESSAGE_PDF_TROP_GROS = messagePdfTropGros();
 const MOTIF_CHEMIN = /^\/depot\/([A-Za-z0-9_-]{43})\/?$/;
 
 const idDe = (jeton) => `depot_${createHash('sha256').update(jeton).digest('hex').slice(0, 40)}`;
-/** Genres de liens d'envoi : un document d'une fiche (onglet « Documents ») ou une facture d'achat (PDF transmis au service des achats). */
-export const GENRES_DEPOT = Object.freeze(['depot', 'depot_achat']);
+/** Genres de liens d'envoi : un document d'une fiche (onglet « Documents »), une facture d'achat (PDF transmis au service des achats) ou les photos d'une visite. */
+export const GENRES_DEPOT = Object.freeze(['depot', 'depot_achat', 'depot_visite']);
+export const PHOTOS_PAR_LIEN = 30;
+/** Essais d'envoi (réussis ou non) acceptés par un lien de photos : trois par photo permise. */
+export const ESSAIS_PAR_LIEN = 3 * PHOTOS_PAR_LIEN;
 
 /**
  * Crée un lien. Rend le jeton (à mettre dans l'adresse, une seule fois). `maintenant` : millisecondes. `jeton` : identifiant du jeton MCP du demandeur (pour le journal).
- * genre `depot` (défaut) : pour une affaire ou un projet (`cibleType`, `cibleId`) ; genre `depot_achat` : pour une facture d'achat, avec `email` (compte vérifié du demandeur, recontrôlé au dépôt).
+ * genre `depot` (défaut) : pour une affaire ou un projet (`cibleType`, `cibleId`) ; genre `depot_achat` : pour une facture d'achat, avec `email` (compte vérifié du demandeur, recontrôlé au dépôt) ;
+ * genre `depot_visite` : les photos d'une visite (`visite`), avec `email` et `profil`, recontrôlés à chaque photo.
  */
-export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, cibleId, email, acteur, jeton: jetonMcp = acteur, maintenant, aleatoire = () => randomBytes(32).toString('base64url') }) {
+export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, cibleId, email, profil, visite, acteur, jeton: jetonMcp = acteur, maintenant, aleatoire = () => randomBytes(32).toString('base64url') }) {
   if (!GENRES_DEPOT.includes(genre)) throw new Error(`genre de lien inconnu : ${genre}`);
   if (genre === 'depot_achat' && (typeof email !== 'string' || !email)) throw new Error('lien d\'achat sans compte');
+  if (genre === 'depot_visite' && (typeof email !== 'string' || !email || !visite?.visite_id)) throw new Error('lien de photos sans compte ou sans visite');
   await nettoyerLiensPerimes(donnees, maintenant);
   const jeton = aleatoire();
-  const contenu = genre === 'depot_achat'
+  const contenu = genre === 'depot_visite'
+    ? {
+      genre, email: email.toLowerCase(), profil, acteur, jetonMcp, visite_id: visite.visite_id, client_genre: visite.client_genre ?? null, client_id: visite.client_id ?? null,
+      demande_id: visite.demande_id ?? null, adresse: visite.adresse ?? null, restantes: PHOTOS_PAR_LIEN, essais: ESSAIS_PAR_LIEN, valideJusqua: maintenant + DUREE_DEPOT_MS,
+    }
+    : genre === 'depot_achat'
     ? { genre, email: email.toLowerCase(), acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS }
     : { genre, cibleType, cibleId, acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS };
   await donnees.appliquer([{ type: 'set', collection: C.codes, id: idDe(jeton), donnees: contenu }]);
@@ -130,11 +143,69 @@ const PAGE_ACHAT = PAGE
 const PAGE_EXPIREE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Lien expiré</title></head>
 <body style="font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem"><h1 style="font-size:1.4rem">Ce lien n'est plus valable</h1><p>Il a expiré ou il a déjà servi. Demande un nouveau lien à l'assistant.</p></body></html>`;
 
+/** Page des photos d'une visite : plusieurs à la fois, réduites dans l'appareil (2 000 px de côté au plus, en JPEG), envoyées une à une ; les ratées se réessaient. */
+const PAGE_VISITE = PAGE.slice(0, PAGE.indexOf('<body>'))
+  .replace('<title>Envoyer un fichier</title>', '<title>Envoyer des photos</title>') + `<body><main>
+<h1>Envoyer les photos de la visite</h1>
+<p>Choisis toutes les photos d'un coup (${PHOTOS_PAR_LIEN} au plus). Ce lien expire au bout de quelques minutes.</p>
+<input type="file" id="f" multiple accept="image/jpeg,image/png,image/webp" hidden>
+<button type="button" id="c">Choisir des fichiers</button>
+<button type="button" id="r" hidden>Réessayer les ratées</button>
+<p id="m" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function () {
+  var f = document.getElementById('f'), c = document.getElementById('c'), r = document.getElementById('r'), m = document.getElementById('m');
+  var ratees = [], parties = 0, total = 0;
+  function dire(texte, classe) { m.textContent = texte; m.className = classe || ''; }
+  function reduire(fichier) {
+    return new Promise(function (oui, non) {
+      var url = URL.createObjectURL(fichier), image = new Image();
+      image.onerror = function () { URL.revokeObjectURL(url); non(new Error('Photo illisible (format HEIC ?) : enregistre-la en JPEG.')); };
+      image.onload = function () {
+        var e = Math.min(1, 2000 / Math.max(image.naturalWidth, image.naturalHeight));
+        var toile = document.createElement('canvas');
+        toile.width = Math.round(image.naturalWidth * e); toile.height = Math.round(image.naturalHeight * e);
+        var d = toile.getContext('2d'); d.fillStyle = '#fff'; d.fillRect(0, 0, toile.width, toile.height); d.drawImage(image, 0, 0, toile.width, toile.height);
+        URL.revokeObjectURL(url);
+        toile.toBlob(function (b) { if (b) oui(b); else non(new Error('Photo illisible.')); }, 'image/jpeg', 0.85);
+      };
+      image.src = url;
+    });
+  }
+  function envoyer(fichier) {
+    return reduire(fichier).then(function (b) {
+      return fetch(location.pathname + '?nom=' + encodeURIComponent(fichier.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: b });
+    }).then(function (rep) {
+      return rep.json().catch(function () { return {}; }).then(function (j) { if (!rep.ok || !j.ok) throw new Error(j.erreur || 'L\u2019envoi a \u00e9chou\u00e9.'); });
+    });
+  }
+  function lancer(liste) {
+    var erreurs = [], i = 0;
+    ratees = []; c.disabled = true; r.hidden = true;
+    function suite() {
+      if (i >= liste.length) {
+        c.disabled = false; r.hidden = !ratees.length;
+        dire(parties + ' sur ' + total + ' parties.' + (ratees.length ? ' ' + erreurs.join(' ') : ' Tu peux fermer cette page.'), ratees.length ? 'erreur' : 'ok');
+        return;
+      }
+      var fichier = liste[i++];
+      dire('Envoi en cours : ' + parties + ' sur ' + total + ' parties\u2026');
+      envoyer(fichier).then(function () { parties += 1; }, function (e) { ratees.push(fichier); erreurs.push(fichier.name + ' : ' + e.message); }).then(suite);
+    }
+    suite();
+  }
+  c.addEventListener('click', function () { f.click(); });
+  f.addEventListener('change', function () { if (!f.files.length) return; var l = Array.prototype.slice.call(f.files); total += l.length; f.value = ''; lancer(ratees.concat(l)); });
+  r.addEventListener('click', function () { lancer(ratees.slice()); });
+})();
+</script></body></html>`;
+
 /**
  * Gestionnaire HTTP du lien : GET = la page, PUT ou POST = le fichier (corps brut, nom dans ?nom=).
  * `stockage` : stockage.js ou fonction qui le rend. `espace` : '' chez Jérôme. `journal(ligne)` : jamais le lien ni le contenu.
  */
-export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal = () => {}, maintenant = () => Date.now(), deposerAchat = null }) {
+export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal = () => {}, maintenant = () => Date.now(), deposerAchat = null, deposerPhotoVisite = null }) {
   const repondre = (res, code, type, corps) => {
     res.statusCode = code;
     res.setHeader('Content-Type', type);
@@ -156,8 +227,9 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       let lien = null;
       try { lien = await lireLien(donnees(), jeton, t); } catch { /* base indisponible : page « expiré » */ }
       if (lien?.genre === 'depot_achat' && !deposerAchat) lien = null; // service des achats pas branché ici : « plus valable »
+      if (lien?.genre === 'depot_visite' && !deposerPhotoVisite) lien = null;
       if (!lien) return repondre(res, 404, 'text/html; charset=utf-8', PAGE_EXPIREE);
-      return repondre(res, 200, 'text/html; charset=utf-8', lien.genre === 'depot_achat' ? PAGE_ACHAT : PAGE);
+      return repondre(res, 200, 'text/html; charset=utf-8', lien.genre === 'depot_achat' ? PAGE_ACHAT : lien.genre === 'depot_visite' ? PAGE_VISITE : PAGE);
     }
     if (req.method !== 'PUT' && req.method !== 'POST') { res.setHeader('Allow', 'GET, PUT, POST'); return json(res, 405, { ok: false, erreur: 'Méthode non permise.' }); }
 
@@ -169,6 +241,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       let apercu = null;
       try { apercu = await lireLien(donnees(), jeton, t); } catch { apercu = null; } // le lien n'est pas consommé : un nouvel essai reste possible
       if (apercu?.genre === 'depot_achat') return json(res, 413, { ok: false, erreur: messagePdfTropGros(octets.length) });
+      if (apercu?.genre === 'depot_visite') return json(res, 413, { ok: false, erreur: 'Photo trop grosse (5 Mo au plus) : choisis-la depuis la page du lien, qui la réduit toute seule.' });
       return json(res, 413, { ok: false, erreur: `Fichier trop gros pour ce lien (${TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024} Mo au plus) : onglet « Documents » de la fiche, bouton « Ajouter un fichier ».` });
     }
 
@@ -176,7 +249,25 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     let lien;
     try { lien = await reclamerLien(base, jeton, t); } catch { lien = null; }
     if (lien?.genre === 'depot_achat' && !deposerAchat) { await restituerLien(base, jeton, lien); lien = null; }
+    if (lien?.genre === 'depot_visite' && !deposerPhotoVisite) { await restituerLien(base, jeton, lien); lien = null; }
     if (!lien) return json(res, 404, { ok: false, erreur: 'Ce lien n\'est plus valable (expiré ou déjà utilisé). Demandez-en un nouveau.' });
+
+    if (lien.genre === 'depot_visite') {
+      if (!(lien.restantes > 0)) {
+        await restituerLien(base, jeton, lien);
+        return json(res, 409, { ok: false, erreur: `Ce lien a déjà reçu ${PHOTOS_PAR_LIEN} photos : demande un nouveau lien à l'assistant.` });
+      }
+      if (!(lien.essais > 0)) {
+        await restituerLien(base, jeton, lien);
+        return json(res, 409, { ok: false, erreur: 'Trop d\'essais avec ce lien : demande un nouveau lien à l\'assistant.' });
+      }
+      let r;
+      try { r = await deposerPhotoVisite({ octets, lien }); } catch { r = { statut: 500, corps: { ok: false, erreur: 'La photo n\'a pas pu être enregistrée. Réessaie.' }, comptee: false }; }
+      // Remis avec la MÊME échéance ; le compte ne diminue qu'après une écriture réussie.
+      await restituerLien(base, jeton, { ...lien, essais: lien.essais - 1, restantes: lien.restantes - (r.comptee === true ? 1 : 0) });
+      journal({ action: 'depot_visite', statut: r.statut === 200 ? 'ok' : 'refus', http: r.statut });
+      return json(res, r.statut, r.corps);
+    }
 
     if (lien.genre === 'depot_achat') {
       // Facture d'achat : le service contrôle le compte, la taille, le PDF et l'adresse, puis l'envoie à n8n (ticket neuf). Il dit si le lien peut resservir (rien n'a été envoyé).
