@@ -12,19 +12,21 @@ export async function fenetreSalarieNeuf({ nom = '', avecPoste = false } = {}) {
   let bouton = null;
   let malgreTout = false;
   let cree = null;
+  // Un doublon de nom n'est pas une erreur : c'est « attention » (orange), on peut créer quand même.
+  const direNom = (t, doublon = false) => { cNom.dire(t); cNom.element.querySelector('.erreur').classList.toggle('ech-doublon', doublon); };
   const libelle = (t) => { if (bouton) bouton.textContent = t; };
-  nomEntree.addEventListener('input', () => { if (malgreTout) { malgreTout = false; libelle('Créer'); cNom.dire(''); } });
+  nomEntree.addEventListener('input', () => { if (malgreTout) { malgreTout = false; libelle('Créer'); direNom(''); } });
   const r = await dialogue({
     titre: 'Créer un salarié', classe: 'dialogue-formulaire', contenu: h('div', { class: 'pile' }, cNom.element, avecPoste ? champ('Poste (facultatif)', poste, { role: 'poste' }).element : null),
     auMontage: ({ boutons }) => { bouton = boutons[1]; },
     boutons: [{ libelle: 'Annuler', valeur: null }, { libelle: 'Créer', valeur: 'ok', style: 'principal', avantFermeture: async () => {
-      cNom.dire('');
+      direNom('');
       const n = nomEntree.value.trim();
-      if (!n) { cNom.dire('Donne un nom.'); return false; }
+      if (!n) { direNom('Donne un nom.'); return false; }
       let id;
       try { id = await creerSalarieAuRepertoire(n, { confirmerDoublon: malgreTout }); } catch (e) {
         if (estDoublon(e)) { malgreTout = true; libelle('Créer quand même'); }
-        cNom.dire(e?.message || messageRefus(e));
+        direNom(e?.message || messageRefus(e), estDoublon(e));
         return false;
       }
       cree = { id, libelle: n };

@@ -120,7 +120,7 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
   const r = await dialogue({
     titre: 'Créer un nouveau document', classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' }, cFam.element, cNouv.element, cNom.element,
-      h('fieldset', { class: 'bloc-champ' }, h('legend', { class: 'etiquette' }, 'Ce document concerne :'), h('div', { class: 'cases' }, radios)), cRappel.element),
+      h('fieldset', { class: 'bloc-champ ech-concerne' }, h('legend', { class: 'etiquette' }, 'Ce document concerne :'), h('div', { class: 'cases' }, radios)), cRappel.element),
     boutons: [{ libelle: 'Annuler', valeur: null }, { libelle: 'Créer', valeur: 'ok', style: 'principal', avantFermeture: async () => {
       [cFam, cNouv, cNom, cRappel].forEach((c) => c.dire(''));
       if (!nomEntree.value.trim()) { cNom.dire('Donne un nom.'); return false; }

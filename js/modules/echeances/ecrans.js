@@ -6,9 +6,12 @@ import { rendreListe } from './ecran-liste.js';
 import { rendreFiche } from './fiche.js';
 import { rendreMateriel, VUES_MATERIEL } from './ecran-materiel.js';
 import { sectionsReglages } from './reglages.js';
-import { fenetreEcheance } from './fenetres.js';
+import { fenetreEcheance, fenetreObjetNeuf } from './fenetres.js';
+import { verifierAcces } from '../../os/acces-base.js';
+import { direErreur } from './commun.js';
 import { rendreSalaries } from './salaries.js';
 import { rendreFicheSalarie } from './fiche-salarie.js';
+import { fenetreSalarieNeuf } from './salaries-creer.js';
 import { vueSalariesParId } from './salaries-logique.js';
 import { vueParId, VUE_DEPART } from './vues-regles.js';
 
@@ -75,6 +78,20 @@ export function afficher(conteneur, segs = [], ctx = {}) {
 export async function creerEcheance() {
   ajouterFeuille();
   if (await fenetreEcheance()) await montee?.recharger?.();
+}
+
+/** « + Nouveau » : un véhicule ou du matériel, depuis n'importe quel écran (la connexion d'abord). */
+export async function creerObjet() {
+  ajouterFeuille();
+  try { await verifierAcces(); } catch (e) { direErreur(e); return; }
+  if (await fenetreObjetNeuf()) await montee?.recharger?.();
+}
+
+/** « + Nouveau » : un salarié, depuis n'importe quel écran. */
+export async function creerSalarie() {
+  ajouterFeuille();
+  try { await verifierAcces(); } catch (e) { direErreur(e); return; }
+  if (await fenetreSalarieNeuf({ avecPoste: true })) await montee?.recharger?.();
 }
 
 export function reglages(page, ctx) {

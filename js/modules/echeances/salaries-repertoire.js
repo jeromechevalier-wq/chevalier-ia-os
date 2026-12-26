@@ -6,7 +6,11 @@ export const TYPE_SALARIE = 'salarie';
 
 async function appeler(demande) {
   if (!ACTIONS_REPERTOIRE.includes(demande?.action)) throw new Error('Action refusée par l’écran.');
-  return appelerCrmsql(demande);
+  try { return await appelerCrmsql(demande); } catch (e) {
+    // La fonction appelable colle le code du refus au message (« … [409] ») : jamais montré à l'écran.
+    if (typeof e?.message === 'string') e.message = e.message.replace(/\s*\[\d{3}\]\s*$/, '');
+    throw e;
+  }
 }
 
 /** Crée la personne avec le type « Salarié ». Rend son identifiant. Le refus « même nom » remonte tel quel (`details.code` = doublon_nom). */

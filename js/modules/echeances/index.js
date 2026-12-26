@@ -9,7 +9,10 @@ export const reglages = E.reglages;
 export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections
 
 const creer = () => { void import('./ecrans.js').then((m) => m.creerEcheance()); };
-export const actionsRapides = [{ libelle: 'Échéance', icone: 'file-text', action: creer }];
+const creerMateriel = () => { void import('./ecrans.js').then((m) => m.creerObjet()); };
+const creerSalarie = () => { void import('./ecrans.js').then((m) => m.creerSalarie()); };
+// Les écrans du module n'ont pas de bouton de création en haut (décision du propriétaire, 26/12/2026) : « + Nouveau » est la seule porte.
+export const actionsRapides = [{ libelle: 'Échéance', icone: 'file-text', action: creer }, { libelle: 'Salarié', icone: 'user', action: creerSalarie }, { libelle: 'Véhicule ou matériel', icone: 'wrench', action: creerMateriel }];
 export const creationsDuModule = actionsRapides;
 
 /** Compteur du menu (repli quand la porte ne le donne pas) : inconnu tant qu'aucune échéance n'existe, jamais une coche verte le premier jour. */

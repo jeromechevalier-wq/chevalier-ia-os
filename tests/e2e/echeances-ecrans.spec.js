@@ -25,8 +25,12 @@ async function ouvrir(page, route = 'echeances/liste', options = {}) {
 const lignes = (page) => page.locator('.tableau-echeances tbody tr');
 const fenetre = (page) => page.getByRole('dialog').last();
 
+async function nouveau(page, entree) {
+  await page.getByRole('button', { name: /Nouveau/ }).first().click();
+  await page.getByRole('menuitem', { name: entree, exact: true }).click();
+}
 async function ouvrirAjout(page) {
-  await page.locator('[data-action="ajouter-echeance"]').click();
+  await nouveau(page, 'Échéance');
   await expect(fenetre(page)).toBeVisible();
 }
 const champDocument = (page) => fenetre(page).locator('[data-champ="document"] input[role="combobox"]');
@@ -137,6 +141,19 @@ test('B7 B20 « Enregistrer » gris sans document ; sans PDF puis avec trois PDF
   await fenetre(page).locator('input[type="file"]').setInputFiles([PDF('un.pdf'), PDF('deux.pdf'), PDF('trois.pdf')]);
   await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2031');
   await capturer(page, 'B7-trois-fichiers');
+  // Trois fichiers : rien n'est caché sous les boutons, et sur un écran plus bas le milieu défile au-dessus d'eux.
+  const place = () => page.evaluate(() => {
+    const corps = document.querySelector('.dialogue-echeance .dialogue-corps');
+    const pied = document.querySelector('.dialogue-echeance .dialogue-pied');
+    return { cache: corps.scrollHeight - corps.clientHeight, chevauche: corps.getBoundingClientRect().bottom - pied.getBoundingClientRect().top, depasse: pied.getBoundingClientRect().bottom - window.innerHeight, trait: getComputedStyle(pied).borderTopWidth };
+  });
+  expect(await place()).toMatchObject({ cache: 0, trait: '1px' });
+  await page.setViewportSize({ width: 1280, height: 650 });
+  const bas = await place();
+  expect(bas.chevauche).toBeLessThanOrEqual(0.5);
+  expect(bas.depasse).toBeLessThanOrEqual(0);
+  await capturer(page, 'B7-trois-fichiers-ecran-bas');
+  await page.setViewportSize({ width: 1280, height: 800 });
   await enregistrer(page).click();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect((await appels(page, 'joindre_fichier')).map((c) => c.nom)).toEqual(['un.pdf', 'deux.pdf', 'trois.pdf']);
@@ -254,6 +271,8 @@ test('B16 erreur de lecture : le message et « Réessayer »', ATTENDUES, async 
   await ouvrir(page, 'echeances/liste', { panne: ['lire_liste'] });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Les échéances n’ont pas pu être lues.');
   await expect(page.locator('.menu-entree[data-chemin="echeances/liste"]')).not.toContainText(/\d/);
+  await theme(page, 'clair');
+  await expect(page.locator('[data-etat="erreur"] p span')).toHaveCSS('color', 'rgb(179, 38, 30)');
   await capturer(page, 'B16-erreur');
   await page.evaluate(() => { window.__faux.panne = []; });
   await page.locator('[data-action="reessayer"]').click();
@@ -501,4 +520,39 @@ test('un PDF ouvert puis l’écran quitté : l’adresse temporaire est rendue'
   await expect.poll(() => page.evaluate(() => window.__adresses.crees.length)).toBe(1);
   await page.evaluate(() => { location.hash = '#/echeances/liste'; });
   await expect.poll(() => page.evaluate(() => window.__adresses.crees.every((u) => window.__adresses.rendues.includes(u)))).toBe(true);
+});
+
+test('« Créer un nouveau document » : « Ce document concerne » habillé comme les autres champs', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirAjout(page);
+  await champDocument(page).fill('zzz');
+  await page.getByRole('option', { name: /Créer « zzz »/ }).click();
+  const cadre = fenetre(page).locator('fieldset');
+  await expect(cadre).toHaveCSS('border-top-width', '0px');
+  await expect(cadre).toHaveCSS('padding-left', '0px');
+  await capturer(page, 'creer-document');
+});
+
+test('aucun bouton jaune en haut des listes : « + Nouveau » est la seule porte, le bouton du milieu d’une liste vide reste', async ({ page }) => {
+  await ouvrir(page, 'echeances/liste/toutes');
+  await expect(lignes(page)).toHaveCount(4);
+  await expect(page.locator('[data-action="ajouter-echeance"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/echeances/materiel'; });
+  await expect(page.locator('.tableau-materiel tbody tr')).toHaveCount(2);
+  await expect(page.locator('[data-action="ajouter-materiel"]')).toHaveCount(0);
+  await capturer(page, 'sans-bouton-jaune');
+  await nouveau(page, 'Véhicule ou matériel');
+  await fenetre(page).getByLabel('Nom', { exact: true }).fill('Remorque 9');
+  await fenetre(page).getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(page.locator('.tableau-materiel')).toContainText('Remorque 9');
+});
+
+test('listes vides : le bouton du milieu ouvre la création', async ({ page }) => {
+  await ouvrir(page, 'echeances/liste/toutes', { fiches: [], objets: [] });
+  await page.locator('[data-etat="vide"] [data-action="ajouter-echeance"]').click();
+  await expect(fenetre(page).getByRole('heading', { name: 'Ajouter une échéance' })).toBeVisible();
+  await fenetre(page).getByRole('button', { name: 'Annuler', exact: true }).click();
+  await page.evaluate(() => { location.hash = '#/echeances/materiel'; });
+  await page.locator('[data-etat="vide"] [data-action="ajouter-materiel"]').click();
+  await expect(fenetre(page).getByRole('heading', { name: 'Créer un véhicule ou un matériel' })).toBeVisible();
 });
