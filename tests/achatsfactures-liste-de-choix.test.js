@@ -15,6 +15,7 @@ import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-exami
 import { UTILISATEUR_ROBOT_REGLES, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_POSER_AGENCE, MESSAGE_POSER_AGENCE_PAS_INSTALLE, reponseAgencePosee } from '../functions/src/base/achats-base.js';
+import { SQL_FOURNISSEUR_DE_L_AGENCE } from '../functions/src/base/compter-facture.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -62,12 +63,13 @@ const CONFIG = validerConfiguration(JSON.stringify({
   cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'],
 }));
 const FONCTION = { nom: 'poser_agence_facture', ensemble: false, composite: false, vide: false, noms: ['p_facture_id', 'p_agence_vue', 'p_agence_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'uuid', 'text', 'uuid'] };
-function base({ installe = true, refus = null, rendu = { ok: true, agence_id: A2, deja: false } } = {}) {
+function base({ installe = true, refus = null, rendu = { ok: true, agence_id: A2, deja: false }, avant = null } = {}) {
   const appels = [];
   const ouvertures = { n: 0 };
   return { appels, ouvertures, ouvrir: async () => { ouvertures.n += 1; return { liberer() {}, async interroger(sql, valeurs) {
     if (sql === SQL_CATALOGUE_RELATIONS) return { rows: [] };
     if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: installe ? [FONCTION] : [] };
+    if (sql === SQL_FOURNISSEUR_DE_L_AGENCE) return { rows: avant ? [avant] : [] };
     if (!sql.includes('"poser_agence_facture"')) return { rows: [] };
     appels.push(valeurs);
     if (refus) throw Object.assign(new Error('texte interne de pg : ne sort jamais'), { code: 'P0001', detail: refus });
@@ -80,6 +82,11 @@ const refus = async (p) => { try { await p; } catch (e) { return e; } return nul
 const POSER = { action: 'poser_agence', facture_id: F, agence_vue: A1, agence_id: A2 };
 
 describe('LC-5 à LC-7 la porte poser_agence', () => {
+  test('F1 (26/12/2026) l’agence d’un autre fournisseur (SIREN et nom différents) est refusée : rien n’est posé', async () => {
+    const b = base({ avant: { fournisseur: 'Bois Exemple', fournisseur_siren: '900000001', etablissement_id: null, siren: '900000002', nom: 'Sable Fictif', siret: null } });
+    const e = await refus(service(b).executer(ECRAN, POSER));
+    assert.deepEqual([e?.statut, e?.code, b.appels.length], [409, 'agence_autre_fournisseur', 0]);
+  });
   test('LC-5 l’action existe, faisable à blanc, fermée à n8n ; la vue se lit à l’écran seulement', async () => {
     assert.ok(ACTIONS_ACHATSBASE.includes('poser_agence') && ACTIONS_ACHATSBASE_A_BLANC.includes('poser_agence'));
     assert.equal(ACTIONS_PAR_LA_PORTE.poser_agence, 'poser_agence');

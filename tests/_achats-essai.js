@@ -4,6 +4,7 @@
 // Aucune donnée réelle : adresses en exemple.test, identifiants inventés.
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { SQL_FOURNISSEUR_DE_L_AGENCE, SQL_SIREN_AFFICHE } from '../functions/src/base/compter-facture.js';
 import {
   creerAssistantAchats, COLONNES_FACTURE, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_FOURNISSEURS, COLONNES_LIGNE,
 } from '../functions/src/base/assistant-achats.js';
@@ -200,6 +201,8 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (/^select public\."marquer_test_facture"\(/.test(sql)) return testDansLaFausseBase(donnees, valeurs);
       const geste = sql.match(/^select (?:\* from )?public\."(decider_facture|relier_facture_chantier|creer_agence_et_fournisseur)"\(/);
       if (geste) return gesteDansLaFausseBase(donnees, geste[1], valeurs);
+      // F1 : la lecture « fournisseur de l'agence » (jouée pour de bon par outils/base/tester-agence-fournisseur.mjs) : ici, rien à redire.
+      if (sql === SQL_FOURNISSEUR_DE_L_AGENCE || sql === SQL_SIREN_AFFICHE) return { rows: [] };
       let x = sql.match(/^select count\(\*\) as total from public\."(\w+)"(?: where (.*))?$/s);
       if (x) return { rows: [{ total: filtrer(donnees[x[1]] ?? [], x[2], valeurs).length }] };
       x = sql.match(/^select (.+?) from public\."(\w+)"(?: where (.*?))?(?: order by .*?)? limit \$(\d+) offset \$(\d+)$/s);

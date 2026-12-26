@@ -82,7 +82,7 @@ export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent 
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque case sans valeur de la liste (les mêmes mots que la fiche du fournisseur). */
 export const BULLES_LISTE_FOURNISSEURS = Object.freeze({
   sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
-  factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.',
+  factures: 'Aucune facture lue pour ce fournisseur.',
   siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
 });
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
@@ -672,7 +672,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       if (candidats?.etat === 'ok') lancerCandidats({ garder: true }); // relecture Fable : les poids des « À décider » aussi
       if (pareil) { if (etaitRatee) majAvis(r.message); return; }
     }
-    toutes = fournisseursDepuis(lignesIban(r.file), r.fournisseurs, r.nomsCourts ?? null);
+    toutes = fournisseursDepuis(lignesIban(r.file), r.fournisseurs, r.nomsCourts ?? null, r.comptes ?? null);
     essais = r.essais ?? null;
     if (silencieux && zone) { majAvis(r.message); dessinerZone(); return; }
     dessinerPage(r.message);
@@ -1163,7 +1163,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   const v = instantane?.valeur ?? null;
   if (v?.r) {
     rLu = v.r; luA = instantane.quand; epoqueLecture = memoire.epoque(); creation = v.creation ?? null;
-    toutes = fournisseursDepuis(lignesIban(v.r.file), v.r.fournisseurs, v.r.nomsCourts ?? null);
+    toutes = fournisseursDepuis(lignesIban(v.r.file), v.r.fournisseurs, v.r.nomsCourts ?? null, v.r.comptes ?? null);
     essais = v.r.essais ?? null;
     couts = v.couts; completerColonnes(COLONNES, couts); facturesDepense = v.facturesDepense; negociations = v.negociations; candidats = v.candidats; details = v.details;
     if (negociations instanceof Map) detailsDe = details ? negociations : null;
