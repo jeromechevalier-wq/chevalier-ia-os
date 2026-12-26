@@ -112,7 +112,7 @@ describe('Vérification 3 : destinataire', () => {
   test('vert : seul le nom correspond (avec Construction), sans numéro (B7, 22/12/2026)', () =>
     expect(dest(extr({ destinataire: { ...vide, nom: 'Entreprise Test Construction' } })).etat).toBe('ok'))
   test('orange : seule l’adresse de l’espace correspond', () =>
-    expect(dest(extr({ destinataire: { ...vide, nom: 'M. Gilles', adresse: '12 rue des Tests, 99999 Villeneuve-Test' } })).etat).toBe('alerte'))
+    expect(dest(extr({ destinataire: { ...vide, nom: 'M. Vallon', adresse: '12 rue des Tests, 99999 Villeneuve-Test' } })).etat).toBe('alerte'))
   test('rouge : une autre entreprise (autre SIREN)', () =>
     expect(dest(extr({ destinataire: { ...vide, nom: 'ENTREPRISE TEST', siren: '123456789' } })).etat).toBe('anomalie'))
   test('rouge : un autre nom sans numéro', () =>

@@ -1,8 +1,8 @@
-// Reconnaissance d'un workflow n8n : à QUEL PROPRIÉTAIRE le ranger. Un propriétaire est un client (« audrey ») ou « interne » (Jérôme).
+// Reconnaissance d'un workflow n8n : à QUEL PROPRIÉTAIRE le ranger. Un propriétaire est un client (« alma ») ou « interne » (Jérôme).
 // Trois signes doivent CONCORDER (décision de Jérôme, 17/10/2026) :
 //  (a) l'ÉTIQUETTE n8n : « client-<identifiant> » pour un client, « interne » pour Jérôme ;
 //  (b) le NOM du workflow commence par le même mot-clé : « interne-… » pour Jérôme, « client-<identifiant>-… » pour un client (exigé depuis le 18/10/2026,
-//      comme la porte : un nom « audrey-… » ou « PROD - … » est signalé « nom-different ») ;
+//      comme la porte : un nom « alma-… » ou « PROD - … » est signalé « nom-different ») ;
 //  (c) la CLÉ DE LA PORTE : le credential n8n « <propriétaire> - porte - clé n8n (SENSIBLE) » (voir docs/porte-cles.md) utilisé par les nœuds :
 //      « interne - porte - clé n8n (SENSIBLE) » pour Jérôme, « client-<identifiant> - porte - clé n8n (SENSIBLE) » pour un client. L'ancien nom
 //      « Clé n8n - <propriétaire> » reste reconnu POUR TOUJOURS (les nœuds déjà enregistrés gardent l'ancien nom). Un nom qui se lit mal est un désaccord, jamais ignoré.
@@ -11,7 +11,7 @@
 //  - aucun signe : le workflow est ignoré, sans bruit (c'est le cas normal d'un workflow qui ne relève d'aucun propriétaire) ;
 //  - Jérôme (« interne ») : les TROIS signes sont exigés ; un manquant ou un désaccord = jamais copié et signalé (« À vérifier ») ;
 //  - client : l'étiquette ET le nom « client-<identifiant>-… » sont exigés ; la clé, SI présente, doit désigner le même client (un désaccord = refusé et signalé) ;
-//  - un signe qui désigne un propriétaire sans les autres (par exemple un nom « audrey-… » sans étiquette) est signalé aussi.
+//  - un signe qui désigne un propriétaire sans les autres (par exemple un nom « alma-… » sans étiquette) est signalé aussi.
 // Chaque signalement porte un message en français simple (champ `message`), affiché à Jérôme.
 //
 // Garde-fous historiques (clients) :
@@ -58,7 +58,7 @@ export const normaliser = (t) => String(t ?? '').normalize('NFD').replace(/[\u03
 /** Un identifiant de propriétaire réduit à ses lettres et chiffres : « Cabinet Martin », « cabinet-martin » et « cabinetmartin » se valent. */
 const reduit = (t) => normaliser(t).replace(/[^a-z0-9]/g, '');
 
-/** Le nom d'un workflow de client commence-t-il par « client-<identifiant> » suivi d'un séparateur (« client-audrey-charras-lire-la-fiche ») ? Même convention que la porte. */
+/** Le nom d'un workflow de client commence-t-il par « client-<identifiant> » suivi d'un séparateur (« client-alma-bertin-lire-la-fiche ») ? Même convention que la porte. */
 export function nomClientOk(nom, client) {
   // Strictement comme la porte (scripts/porte/porte.js) : minuscules, puis « client-<identifiant>- » collé au début (pas de tolérance sur le séparateur).
   return String(nom ?? '').toLowerCase().startsWith(`${PREFIXE_ETIQUETTE}${String(client).toLowerCase()}-`);
@@ -83,7 +83,7 @@ const MOTIF_CLE_NOUVEAU = /^(?:(interne)|client-([a-z0-9][a-z0-9-]{0,39})) - por
  * Propriétaire désigné par UN nom de credential, réduit aux lettres et chiffres ; autre credential (Google, OpenAI…) -> null.
  *  1. Nouveau format, strict : « client-dupont - porte - clé n8n (SENSIBLE) » -> 'dupont', « interne - porte - clé n8n (SENSIBLE) » -> 'interne'.
  *  2. Un nom qui contient « porte - clé n8n » sans respecter ce format (« client-a - porte - clé n8n - b ») -> CLE_ILLISIBLE : jamais ignoré en silence.
- *  3. Ancien format, gardé POUR TOUJOURS (n8n recopie dans chaque nœud le nom du credential au moment où on l'a choisi) : « Clé n8n - Audrey » -> 'audrey'.
+ *  3. Ancien format, gardé POUR TOUJOURS (n8n recopie dans chaque nœud le nom du credential au moment où on l'a choisi) : « Clé n8n - Alma » -> 'alma'.
  * Tolérant : casse, accents, espaces, tirets longs (« CLÉ N8N – Interne »).
  */
 export function proprietaireDeLaCle(nomCredential) {
@@ -103,7 +103,7 @@ export function proprietaireDeLaCle(nomCredential) {
 }
 
 /**
- * Ce que chaque signe d'un workflow désigne. `connus` : identifiants des clients qui existent (pour reconnaître un nom « audrey-… »).
+ * Ce que chaque signe d'un workflow désigne. `connus` : identifiants des clients qui existent (pour reconnaître un nom « alma-… »).
  * Renvoie { tagsClient: [identifiants], tagInterne: bool, nom: 'interne' | identifiant | null (réduit), cles: [propriétaires réduits] }.
  * `cles` : pour chaque credential, l'identifiant d'abord (s'il est dans `idsConnus`), sinon le nom « Clé n8n - <propriétaire> ».
  */
@@ -201,7 +201,7 @@ export function classer(workflows, { connus, actifs, idsCles = IDENTIFIANTS_CLES
     const id = etiquettes[0].slice(PREFIXE_ETIQUETTE.length).toLowerCase();
     if (!MOTIF_IDENTIFIANT_CLIENT.test(id)) { signalements.push(signal(w, 'etiquette-invalide', `L’étiquette « ${etiquettes[0]} » est mal écrite (lettres, chiffres, tirets, sans espace). Il n’est pas copié.`, etiquettes)); continue; }
     if (!connus.has(id)) { signalements.push(signal(w, 'client-inconnu', `L’étiquette « ${etiquettes[0]} » désigne un client qui n’existe pas. Il n’est pas copié.`, etiquettes, visee(id))); continue; }
-    // Un nom qui désigne un AUTRE propriétaire reste du ressort de « signes-differents » (plus bas) : ici, le nom sans propriétaire ou « audrey-… » à l'ancienne.
+    // Un nom qui désigne un AUTRE propriétaire reste du ressort de « signes-differents » (plus bas) : ici, le nom sans propriétaire ou « alma-… » à l'ancienne.
     if (!nomClientOk(w.name, id) && (s.nom === null || s.nom === reduit(id))) { signalements.push(signal(w, 'nom-different', `Le nom de ce workflow (« ${w.name ?? ''} ») doit commencer par « ${PREFIXE_ETIQUETTE}${id}- », comme son étiquette. Il n’est pas copié tant que le nom n’est pas corrigé.`, etiquettes, visee(id))); continue; }
     if (!actifs.has(id)) {
       signalements.push(signal(w, 'sans-module', `Workflow en règle du client « ${id} », qui n’a pas (encore) le module Automatisations : il n’est pas copié. Rien à corriger dans n8n.`, etiquettes,

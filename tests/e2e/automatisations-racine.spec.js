@@ -55,18 +55,18 @@ const exeClient = (id, proprietaire, workflowId, label, status, ago, extra = {})
 });
 const DONNEES_CLIENTS = {
   proprietaires: [
-    { id: 'audrey', nom: 'Audrey Conseil', workflows: 1, synchro: { n8nOk: true, lastSyncedAt: Date.now(), lastSuccessAt: Date.now() } },
+    { id: 'alma', nom: 'Alma Conseil', workflows: 1, synchro: { n8nOk: true, lastSyncedAt: Date.now(), lastSuccessAt: Date.now() } },
     { id: 'boris', nom: 'Boris SARL', workflows: 1, synchro: { n8nOk: false, lastSyncedAt: Date.now(), lastSuccessAt: Date.now() - 3600000 } },
   ],
-  workflows: [{ id: 'wfa', workflowId: 'wfa', nom: 'Rapport Audrey', libelle: null, active: true, proprietaire: 'audrey' }, { id: 'wfb', workflowId: 'wfb', nom: 'Relance Boris', libelle: null, active: true, proprietaire: 'boris' }],
+  workflows: [{ id: 'wfa', workflowId: 'wfa', nom: 'Rapport Alma', libelle: null, active: true, proprietaire: 'alma' }, { id: 'wfb', workflowId: 'wfb', nom: 'Relance Boris', libelle: null, active: true, proprietaire: 'boris' }],
   executions: [
-    exeClient(7, 'audrey', 'wfa', 'Rapport Audrey', 'error', 8 * MIN, { errorMessage: 'Boom', failedStep: 'Envoyer' }),
+    exeClient(7, 'alma', 'wfa', 'Rapport Alma', 'error', 8 * MIN, { errorMessage: 'Boom', failedStep: 'Envoyer' }),
     exeClient(8, 'boris', 'wfb', 'Relance Boris', 'success', 6 * MIN),
   ],
   aVerifier: [
     { workflowId: 'wfX', nom: 'interne-sans-etiquette', raison: 'signe-manquant', categorie: 'non-reconnu', proprietaire: 'interne', etiquettes: [], message: 'Pour être rangé chez toi, ce workflow doit avoir les trois signes. Il manque : l’étiquette « interne ». Il n’est pas copié.', source: 'os',
       lignes: [{ signe: 'Étiquette', ok: false, texte: 'Étiquette « interne » absente (étiquettes du workflow : aucune).' }, { signe: 'Nom', ok: true, texte: 'Le nom commence par « interne- ».' }, { signe: 'Clé de la porte', ok: false, texte: 'Les nœuds utilisent une autre clé de la porte (credentials lus : « Clé n8n - Jérôme » ; attendu : « Clé n8n - interne »).' }] },
-    { workflowId: 'wfY', nom: 'audrey-rapport', raison: 'etiquette-manquante', categorie: 'non-reconnu', proprietaire: 'audrey', etiquettes: [], message: 'Ce workflow semble être celui du client « audrey », mais il n’a pas l’étiquette « client-audrey » dans n8n. Il n’est pas copié.', source: 'os', lignes: [] },
+    { workflowId: 'wfY', nom: 'alma-rapport', raison: 'etiquette-manquante', categorie: 'non-reconnu', proprietaire: 'alma', etiquettes: [], message: 'Ce workflow semble être celui du client « alma », mais il n’a pas l’étiquette « client-alma » dans n8n. Il n’est pas copié.', source: 'os', lignes: [] },
     { workflowId: 'wfZ', nom: 'Rapport de Zoé', raison: 'sans-module', categorie: 'sans-module', proprietaire: 'zoe', etiquettes: ['client-zoe'], message: 'Workflow en règle du client « zoe », qui n’a pas (encore) le module Automatisations : il n’est pas copié. Rien à corriger dans n8n.', source: 'os',
       lignes: [{ signe: 'Module', ok: false, texte: 'Le module Automatisations n’est pas activé chez « zoe ».' }] },
   ],
@@ -98,8 +98,8 @@ test('Automatisations chez Jérôme administrateur : filtre par propriétaire, p
   const filtre = page.getByLabel('Filtrer par propriétaire');
   await expect(filtre).toBeVisible();
   await expect(page.locator('.autom-ligne')).toHaveCount(3); // 1 à lui + 2 clients
-  await expect(filtre.locator('option')).toHaveText(['Tous les propriétaires', 'Interne (toi)', 'Audrey Conseil', 'Boris SARL', 'Workflows non reconnus (2)', 'Clients sans le module (1)']);
-  await expect(page.locator('.autom-proprio')).toHaveText(['Interne', 'Boris SARL', 'Audrey Conseil']);
+  await expect(filtre.locator('option')).toHaveText(['Tous les propriétaires', 'Interne (toi)', 'Alma Conseil', 'Boris SARL', 'Workflows non reconnus (2)', 'Clients sans le module (1)']);
+  await expect(page.locator('.autom-proprio')).toHaveText(['Interne', 'Boris SARL', 'Alma Conseil']);
   await expect(page.locator('.autom-bandeau')).toContainText('Boris SARL : n8n ne répond pas');
   await expect(page.locator('.autom-erreur')).toContainText('Boom');
   await expect(page.locator('.autom-alerte-verifier')).toContainText('2 workflows non reconnus');
@@ -110,17 +110,17 @@ test('Automatisations chez Jérôme administrateur : filtre par propriétaire, p
   await expect(page.locator('.autom-nom')).toHaveText('interne-veille-collecte');
   await expect(page.locator('.autom-bandeau')).toBeHidden();
   // Un client : la fonction est rappelée pour CE client, et seulement ses exécutions s'affichent.
-  await filtre.selectOption('audrey');
+  await filtre.selectOption('alma');
   await expect(page.locator('.autom-ligne')).toHaveCount(1);
-  await expect(page.locator('.autom-nom')).toHaveText('Rapport Audrey');
-  expect(corps.some((d) => d.action === 'lire' && d.proprietaire === 'audrey')).toBe(true);
+  await expect(page.locator('.autom-nom')).toHaveText('Rapport Alma');
+  expect(corps.some((d) => d.action === 'lire' && d.proprietaire === 'alma')).toBe(true);
   // À vérifier : une carte par workflow écarté, avec la raison en français simple.
   await filtre.selectOption('a-verifier');
   await expect(page.locator('.autom-averifier')).toHaveCount(2);
   await expect(page.locator('.autom-averifier').first().locator('.autom-nom')).toHaveText('interne-sans-etiquette');
   await expect(page.locator('.autom-averifier').first().locator('.autom-signes li')).toHaveText([/✘ Étiquette : Étiquette « interne » absente/, /✔ Nom/, /✘ Clé de la porte : .*Clé n8n - Jérôme.*attendu/]);
   await expect(page.locator('.autom-averifier').first()).toContainText('Il manque : l’étiquette « interne »');
-  await expect(page.locator('.autom-averifier').nth(1)).toContainText('client-audrey');
+  await expect(page.locator('.autom-averifier').nth(1)).toContainText('client-alma');
   await page.screenshot({ path: `test-results/automatisations-admin-averifier-${info.project.name}.png`, fullPage: true });
   await filtre.selectOption('sans-module');
   await expect(page.locator('.autom-averifier')).toHaveCount(1);
@@ -133,7 +133,7 @@ test('Automatisations chez Jérôme administrateur : filtre par propriétaire, p
   await expect.poll(() => corps.some((d) => d.action === 'rafraichir')).toBe(true);
   await expect(page.locator('button.autom-nom-editable')).toHaveCount(1);
   await expect(page.locator('.autom-ligne', { hasText: 'Interne' }).locator('button.autom-nom-editable')).toHaveCount(1);
-  await expect(page.locator('.autom-ligne', { hasText: 'Audrey Conseil' }).locator('button.autom-nom-editable')).toHaveCount(0);
+  await expect(page.locator('.autom-ligne', { hasText: 'Alma Conseil' }).locator('button.autom-nom-editable')).toHaveCount(0);
   expect(autres).toEqual([]);
   expect(erreursConsole.filter((e) => !/automatisationsAdmin/.test(e))).toEqual([]);
 });
@@ -222,7 +222,7 @@ test('Automatisations chez Jérôme administrateur : les filtres se combinent, n
   const case_ = (cle, valeur) => dlg.locator(`input[data-cle="${cle}"][data-valeur="${valeur}"]`);
   const appliquer = () => dlg.getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.autom-ligne')).toHaveCount(3);
-  // (a) les filtres se combinent (ET) : automatisation d'Audrey + état « Terminées » = rien, avec message et bouton
+  // (a) les filtres se combinent (ET) : automatisation d'Alma + état « Terminées » = rien, avec message et bouton
   await ouvrirFenetre();
   await case_('workflowIds', 'wfa').check();
   await appliquer();
@@ -240,11 +240,11 @@ test('Automatisations chez Jérôme administrateur : les filtres se combinent, n
   await case_('etats', 'success').check();
   await appliquer();
   await expect(page.locator('.autom-ligne')).toHaveCount(2);
-  await proprio.selectOption('audrey');
+  await proprio.selectOption('alma');
   await expect(page.locator('[data-action="filtres"] .compteur-filtres')).toHaveCount(0);
   await ouvrirFenetre();
   await expect(dlg.locator('input[data-cle="workflowIds"]')).toHaveCount(1);
-  await expect(dlg.getByText('Rapport Audrey')).toBeVisible();
+  await expect(dlg.getByText('Rapport Alma')).toBeVisible();
   await expect(dlg.locator('input[data-cle="etats"]')).toHaveCount(1);
   await expect(dlg.locator('input[data-cle="etats"][data-valeur="error"]')).toHaveCount(1);
   await dlg.getByRole('button', { name: 'Tout effacer' }).click();

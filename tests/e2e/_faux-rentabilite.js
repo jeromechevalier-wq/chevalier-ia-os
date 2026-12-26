@@ -25,6 +25,17 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
  *   L2 (heures saisies) : ouvriers (`v_ouvriers`), heures (les cases en vigueur), refusTaux, refusHeures, attenteHeures (ms) ; panne 'ouvriers' | 'heures' ; sansHeures (base sans la migration 208),
  *   L3 (logiciel de chantier) : tiers { cle_posee, connexion, echanges, heures, aRelier, relies, refusMaj, panne } (sans lui : aucune clé, comme un espace non relié). }.
  */
+/** Sert la logique des Réglages avec le changement de mode rallumé (fermé dans l'appli depuis le 26/12/2026) : la fenêtre reste essayée à l'écran. */
+export async function rallumerChangementDeMode(page) {
+  await page.route('**/js/modules/rentabilite/reglages-logique.js*', async (route) => {
+    const reponse = await route.fetch();
+    const source = await reponse.text();
+    const rallume = source.replace('CHANGEMENT_DE_MODE_OUVERT = false', 'CHANGEMENT_DE_MODE_OUVERT = true');
+    if (rallume === source) throw new Error('constante CHANGEMENT_DE_MODE_OUVERT introuvable');
+    await route.fulfill({ response: reponse, body: rallume });
+  });
+}
+
 export async function poserFauxRentabilite(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.addInitScript(({ o, ID }) => {

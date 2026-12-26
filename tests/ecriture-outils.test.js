@@ -1493,7 +1493,7 @@ describe('R. deposer_document, supprimer_document_stocke, lister_documents (fich
     arrets.push(() => new Promise((fini) => web.close(fini)));
     st.lienSigne = async (chemin) => `http://127.0.0.1:${web.address().port}/${encodeURIComponent(chemin)}?signature=essai`;
     const s = await demarrer({ stockage: st });
-    const texte = '# Extrait Kbis\nSociété DG-Concept — accents é à ç\n';
+    const texte = '# Extrait Kbis\nSociété Exemple-Concept — accents é à ç\n';
     const d = ok(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'extrait kbis.md', contenuTexte: texte }));
     const r = ok(await s.appeler('lecteur', 'obtenir_fichier', { id: d.id }));
     const rep = await fetch(r.lien);

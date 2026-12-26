@@ -88,24 +88,24 @@ test('M1 éditeur : Réglages > Mon espace montre un champ Nom, un sélecteur de
   await capturer(page, 'M1');
 });
 
-test('M2 changer le nom en « Atelier Ingrid » : « Enregistré », puis le nouveau nom dans le menu, la barre du haut, le titre de la page Réglages et le titre de l\'onglet, sans recharger', async ({ page }) => {
+test('M2 changer le nom en « Atelier Ines » : « Enregistré », puis le nouveau nom dans le menu, la barre du haut, le titre de la page Réglages et le titre de l\'onglet, sans recharger', async ({ page }) => {
   await ouvrir(page);
   await imageEnAttenteDeVue(page);
   await page.evaluate(() => { window.__sansRechargement = true; });
-  await champ(page, 'nom').fill('Atelier Ingrid');
+  await champ(page, 'nom').fill('Atelier Ines');
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(toastMessage(page, 'Enregistré')).toBeVisible();
   await expect(page.locator('[data-role="message-enregistrement"]')).toHaveText('Enregistré');
-  await expect(page.locator('.menu-marque')).toContainText('Atelier Ingrid');
-  await expect(page.locator('.barre-haut-marque')).toHaveText('Atelier Ingrid');
-  await expect(page.locator('.page-tete-reglages .etiquette')).toHaveText('Atelier Ingrid');
-  await expect(page.locator('.reglages-contenu .page-tete .etiquette')).toContainText('Atelier Ingrid');
-  await expect(page).toHaveTitle('Atelier Ingrid');
+  await expect(page.locator('.menu-marque')).toContainText('Atelier Ines');
+  await expect(page.locator('.barre-haut-marque')).toHaveText('Atelier Ines');
+  await expect(page.locator('.page-tete-reglages .etiquette')).toHaveText('Atelier Ines');
+  await expect(page.locator('.reglages-contenu .page-tete .etiquette')).toContainText('Atelier Ines');
+  await expect(page).toHaveTitle('Atelier Ines');
   expect(await page.evaluate(() => window.__sansRechargement), 'la page n\'a pas été rechargée').toBe(true);
-  expect((await marque()).nom).toBe('Atelier Ingrid');
-  expect((await lireDocument('clients/studio')).nom).toBe('Atelier Ingrid');
+  expect((await marque()).nom).toBe('Atelier Ines');
+  expect((await lireDocument('clients/studio')).nom).toBe('Atelier Ines');
   expect((await lireDocument('clients/studio')).modules).toEqual({ affaires: true, projets: true });
-  expect(serveur.appels).toEqual([{ client: 'studio', action: 'enregistrer', nom: 'Atelier Ingrid' }]); // seul le champ modifié est envoyé
+  expect(serveur.appels).toEqual([{ client: 'studio', action: 'enregistrer', nom: 'Atelier Ines' }]); // seul le champ modifié est envoyé
   await capturer(page, 'M2');
 });
 

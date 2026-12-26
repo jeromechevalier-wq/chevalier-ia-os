@@ -4,6 +4,10 @@ import { NOM_MODE_TIERS } from './tiers-logique.js';
 
 export const ID_SECTION = 'reglages-rentabilite-mode';
 
+// Décision du propriétaire (26/12/2026) : le mode ne se change plus depuis l'appli (on le fait à part, avec vérification avant / après : docs/changer-mode-rentabilite.md).
+// La fenêtre et le geste restent en place : mettre `true` suffit à les rallumer.
+export const CHANGEMENT_DE_MODE_OUVERT = false;
+
 export const TEXTES_MODE = Object.freeze({
   titre: 'D\'où viennent les chiffres',
   autonome: 'Autonome',
@@ -32,6 +36,7 @@ export const TEXTES_MODE = Object.freeze({
   fenetreTitreRelie: `Passer en mode « ${NOM_MODE_TIERS} » ?`,
   aideRelie: 'Les heures reçues comptent à partir de cette date.',
   confirmerRelie: `Oui, passer en « ${NOM_MODE_TIERS} »`,
+  avecNous: 'Le changement de mode se fait avec Chevalier IA, pour vérifier les chiffres avant et après.',
   inchange: 'Rien n\'a changé : c\'était déjà ce réglage.',
 });
 
@@ -48,6 +53,12 @@ export const peutChangerMode = ({ mode, administrateur, lecteur, possible = fals
 
 /** La phrase sous les deux blocs. */
 export const phraseSousLesBlocs = ({ mode, administrateur, possible = false }) => (mode === 'autonome' && administrateur === true ? (possible ? TEXTES_MODE.aideDate : TEXTES_MODE.relieImpossible) : TEXTES_MODE.reserve);
+
+/** Le bouton et la phrase de la carte. Changement fermé : bouton grisé pour TOUT le monde, avec sa raison. Ouvert : les règles ci-dessus. */
+export function boutonDuMode(compte, ouvert = CHANGEMENT_DE_MODE_OUVERT) {
+  if (ouvert !== true) return { affiche: true, actif: false, phrase: TEXTES_MODE.avecNous };
+  return { affiche: peutChangerMode(compte), actif: true, phrase: phraseSousLesBlocs(compte) };
+}
 
 /** La phrase après le geste : `mode` est celui RELU dans la base, jamais supposé. */
 export function messageApresChangement({ reponse, mode, depuisLe, vers = 'autonome' }) {

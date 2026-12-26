@@ -115,6 +115,7 @@ import { avecOrigineProduction, avecOrigineProductionHttp, SERVEUR_TEST_EN_SERVI
 import { creerGestionnaireBasePorteTest } from './base/porte-serveur-test.js';
 import { convertirHtmlEnPdf } from './devis/chromium.js';
 import { copieInterne, administrateur, Refus } from './automatisations/appels.js';
+import { etatModule, sansN8n } from './automatisations/service-absent.js';
 import { creerLecteurN8n } from '../partage/automatisations/n8n.js';
 import { creerAppelDeploiement, ligneDeJournalDeploiement } from './deploiement-appel.js';
 import { VERSION_SERVEUR } from './version.js';
@@ -1204,9 +1205,15 @@ const releverMaintenant = ({ ecraser }) => {
   return releverMesures({ service: creerServiceBuffer({ lireCle: () => CLE_BUFFER.value() }), donnees, journal: journalMesures, ecraser });
 };
 // 540 s = maximum d'une fonction planifiée ; une lecture de 50 pages de 100 posts tient largement dedans (quelques secondes par page).
+// Module éteint dans la maison : une ligne d'information, aucune lecture de Buffer (la clé n'y est pas remplie). Voir automatisations/service-absent.js.
+const moduleDeLaMaison = (id) => etatModule(id, { lireReglage: () => lireReglageDevisEcran(donnees), modulesActifs: modulesActifsMaison });
 export const reseauxsociauxMesuresHebdo = onSchedule(
   { region: 'europe-west9', schedule: '0 6 * * 1', timeZone: 'Europe/Paris', secrets: [CLE_BUFFER], timeoutSeconds: 540, memory: '256MiB', maxInstances: 1, retryCount: 3 }, // relance possible : l'écriture est idempotente (même semaine = même document)
   async () => {
+    if (await moduleDeLaMaison('reseauxsociaux') === 'eteint') {
+      process.stdout.write(`${JSON.stringify({ severity: 'INFO', message: 'reseauxsociauxMesures : module éteint, aucun relevé' })}\n`);
+      return;
+    }
     try {
       await releverMaintenant({ ecraser: true });
     } catch (e) {
@@ -1329,7 +1336,13 @@ const lecteurN8n = () => creerLecteurN8n({ cle: CLE_N8N.value(), url: () => text
 
 export const automatisationsInterneHoraire = AUTOMATISATIONS_EN_SERVICE ? onSchedule(
   { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', secrets: [CLE_N8N], timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, serviceAccount: COMPTE_AUTOMATISATIONS },
-  async () => { await copieInterne({ db: dbOs(), dbPlateforme: await dbApp(), n8n: lecteurN8n() }); },
+  async () => {
+    if (await sansN8n({ lireAdresse: () => texteDe('n8n_url'), lireModule: () => moduleDeLaMaison('automatisations') })) {
+      process.stdout.write(`${JSON.stringify({ severity: 'INFO', message: 'automatisationsInterneHoraire : pas de n8n dans cet espace, aucune copie' })}\n`);
+      return;
+    }
+    await copieInterne({ db: dbOs(), dbPlateforme: await dbApp(), n8n: lecteurN8n() });
+  },
 ) : undefined;
 
 export const automatisationsAdmin = AUTOMATISATIONS_EN_SERVICE ? onCallProduction(

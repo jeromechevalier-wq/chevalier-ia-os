@@ -79,11 +79,11 @@ describe('Configuration : six emplacements, valeurs de départ, migration douce'
     assert.equal('extractionValeur' in c.options, false);
   });
 
-  test('P2 un booléen déjà enregistré garde la priorité ; seul le champ absent prend la nouvelle valeur par défaut (espace d’Ingrid : boutonsDepot=false écrit, inchangé)', () => {
-    const ingrid = L.construireConfig({ reglages: { boutonsDepot: false, celebrations: false, suiviPaiements: true } }, { racine: false });
-    assert.equal(ingrid.options.boutonsDepot, false, 'le false écrit chez Ingrid reste false');
-    assert.equal(ingrid.options.celebrations, false);
-    assert.equal(ingrid.options.suiviPaiements, true);
+  test('P2 un booléen déjà enregistré garde la priorité ; seul le champ absent prend la nouvelle valeur par défaut (espace d’un client : boutonsDepot=false écrit, inchangé)', () => {
+    const ines = L.construireConfig({ reglages: { boutonsDepot: false, celebrations: false, suiviPaiements: true } }, { racine: false });
+    assert.equal(ines.options.boutonsDepot, false, 'le false écrit chez ce client reste false');
+    assert.equal(ines.options.celebrations, false);
+    assert.equal(ines.options.suiviPaiements, true);
     const partiel = L.construireConfig({ reglages: { boutonsDepot: false } }, { racine: false });
     assert.equal(partiel.options.boutonsDepot, false);
     assert.equal(partiel.options.celebrations, true, 'le champ absent prend la valeur par défaut');
