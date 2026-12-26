@@ -46,6 +46,19 @@ export async function poserFauxEcheances(page, options = {}) {
     const jour = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d); };
     const docs = () => o.catalogue.flatMap((f) => f.documents.map((d) => ({ d, f })));
     const cible = (id) => Object.values(o.cibles).flat().find((c) => c.id === id);
+    // Les salariés : ceux des cibles « salarie », avec leur poste et leur dossier (rangés dans le module) ; « pas concerné » en mémoire.
+    o.dossiers ??= {};
+    o.nonConcernes ??= [];
+    const pasConcerne = (d, p) => o.nonConcernes.includes(`${d}|${p}`);
+    const docsSalarie = () => docs().filter(({ d }) => d.sorte === 'salarie');
+    const enCoursDe = (documentNom, id) => o.fiches.find((x) => x.documentNom === documentNom && x.cible === id && !x.retiree && !x.remplacee);
+    const salarie = (s) => {
+      const attendus = docsSalarie().filter(({ d, f }) => d.attendu_pour_tous && d.actif && f.active && !pasConcerne(d.id, s.id));
+      const manque = attendus.filter(({ d }) => !enCoursDe(d.nom, s.id));
+      const renouveler = o.fiches.filter((x) => x.cible === s.id && !x.retiree && !x.remplacee).map(ligne).filter((x) => x.a_traiter);
+      return { personne_id: s.id, nom: s.nom, poste: o.dossiers[s.id]?.poste ?? '', dossier: o.dossiers[s.id]?.dossier ?? '', nb_attendus: attendus.length,
+        nb_a_jour: attendus.length - manque.length, manquants: manque.map(({ d }) => d.nom), a_renouveler: renouveler.map((x) => x.document.nom) };
+    };
     const ligne = (x) => {
       const { d, f } = docs().find((y) => y.d.nom === x.documentNom);
       const jours = x.sans_fin || x.jours === null ? null : x.jours;
@@ -57,7 +70,9 @@ export async function poserFauxEcheances(page, options = {}) {
     const manquants = () => {
       if (o.manquants) return o.manquants;
       return docs().filter(({ d, f }) => f.active && d.actif && d.sorte === 'entreprise' && !o.fiches.some((x) => x.documentNom === d.nom && !x.retiree && !x.remplacee))
-        .map(({ d, f }) => ({ document: { id: d.id, nom: d.nom }, famille: { id: f.id, nom: f.nom }, concerne: { sorte: 'entreprise', id: null, nom: null } }));
+        .map(({ d, f }) => ({ document: { id: d.id, nom: d.nom }, famille: { id: f.id, nom: f.nom }, concerne: { sorte: 'entreprise', id: null, nom: null } }))
+        .concat((o.cibles.salarie ?? []).flatMap((s) => docsSalarie().filter(({ d, f }) => d.attendu_pour_tous && d.actif && f.active && !pasConcerne(d.id, s.id) && !enCoursDe(d.nom, s.id))
+          .map(({ d, f }) => ({ document: { id: d.id, nom: d.nom }, famille: { id: f.id, nom: f.nom }, concerne: { sorte: 'salarie', id: s.id, nom: s.nom } }))));
     };
     const trouver = (id) => o.fiches.find((x) => x.id === id);
     const jourDe = (date) => Math.round((Date.parse(date) - Date.parse(jour(0))) / 86400000);
@@ -87,8 +102,10 @@ export async function poserFauxEcheances(page, options = {}) {
       joindre_fichier: { fiche_id: 'uuid!', nom: 'texte!', contenu: 'contenu!' }, retirer_fichier: { fichier_id: 'uuid!' }, remettre_fichier: { fichier_id: 'uuid!' }, creer_famille: { nom: 'texte!' },
       creer_document: { famille_id: 'uuid!', nom: 'texte!', sorte: 'texte!', rappel_jours: 'entier', duree_mois: 'entier', attendu_pour_tous: 'bool' }, activer: { genre: 'texte!', id: 'uuid!', actif: 'bool!' },
       creer_objet: { nom: 'texte!', type: 'texte!', plaque: 'texte' }, regler_objet: { objet_id: 'uuid!', champs: 'champs!' },
+      lire_salaries: {}, lire_dossier_salarie: { personne_id: 'uuid!' }, poser_non_concerne: { document_id: 'uuid!', cible_id: 'uuid!' }, remettre_concerne: { document_id: 'uuid!', cible_id: 'uuid!' },
+      regler_dossier: { personne_id: 'uuid!', poste: 'texte', dossier: 'texte' },
     };
-    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier'];
+    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier', 'lire_salaries', 'lire_dossier_salarie'];
     const verifier = (nom, c) => {
       const forme = FORMES[nom];
       const ecrit = !LECTURES.includes(nom);
@@ -233,6 +250,26 @@ export async function poserFauxEcheances(page, options = {}) {
         return { ecrit: true, id: c.objet_id };
       },
       exporter: () => ({ ok: true, familles: o.catalogue, echeances: o.fiches.map(ligne) }),
+      lire_salaries: () => ({ salaries: (o.cibles.salarie ?? []).map(salarie) }),
+      lire_dossier_salarie: (c) => {
+        const s = (o.cibles.salarie ?? []).find((x) => x.id === c.personne_id);
+        if (!s) return refus(404, 'personne_introuvable', 'Cette personne n’existe pas.');
+        const familles = o.catalogue.map((f) => ({ id: f.id, nom: f.nom, documents: f.documents.filter((d) => d.sorte === 'salarie').flatMap((d) => {
+          const x = enCoursDe(d.nom, s.id);
+          const attendu = d.attendu_pour_tous && d.actif && f.active;
+          if (!x && !attendu) return [];
+          const l = x ? ligne(x) : null;
+          return [{ id: d.id, nom: d.nom, attendu, non_concerne: pasConcerne(d.id, s.id), fiche: l ? { id: l.id, date_fin: l.date_fin, sans_fin: l.sans_fin, etat: l.etat, jours: l.jours, a_traiter: l.a_traiter, nb_fichiers: l.nb_fichiers } : null }];
+        }) })).filter((f) => f.documents.length);
+        return { ...salarie(s), familles };
+      },
+      poser_non_concerne: (c) => { o.nonConcernes.push(`${c.document_id}|${c.cible_id}`); return { ecrit: true, id: neuf() }; },
+      remettre_concerne: (c) => { o.nonConcernes = o.nonConcernes.filter((x) => x !== `${c.document_id}|${c.cible_id}`); return { ecrit: true, id: neuf() }; },
+      regler_dossier: (c) => {
+        const avant = o.dossiers[c.personne_id] ?? { poste: '', dossier: '' };
+        o.dossiers[c.personne_id] = { poste: c.poste ?? avant.poste, dossier: c.dossier ?? avant.dossier };
+        return { ecrit: true, id: neuf() };
+      },
     };
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
