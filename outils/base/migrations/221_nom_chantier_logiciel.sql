@@ -10,7 +10,7 @@
 --     c'est le nom du jour du geste ;
 --   - toute vue qui lisait le nom dans `chantiers` lit la vue en vigueur, et les fonctions qui cherchent par nom aussi (mêmes colonnes, mêmes droits).
 --
--- APRÈS TOUT REJEU d'une migration antérieure qui redéfinit une de ces vues ou fonctions (ou de 007, 187, 207) : REJOUER 221. Retour arrière : scripts/221-revenir.sql
+-- APRÈS TOUT REJEU d'une migration antérieure ou TOUT AJOUT DE COLONNE à `chantiers` : REJOUER 221 EN DERNIER. Retour arrière : scripts/221-revenir.sql
 -- (207-revenir et 210-revenir le jouent tout seuls).
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
@@ -75,6 +75,22 @@ begin
     execute format('create or replace view public.%I %s as %s', v.relname,
                    case when v.reloptions is null then '' else 'with (' || array_to_string(v.reloptions, ', ') || ')' end, v_def);
   end loop;
+end $$;
+
+-- GARDE : une écriture de vue que la redirection ne reconnaît pas ne passe pas en silence.
+do $$
+declare v_restantes text;
+begin
+  select string_agg(distinct c.relname::text, ', ') into v_restantes
+    from pg_depend d
+    join pg_rewrite w on w.oid = d.objid
+    join pg_class c on c.oid = w.ev_class and c.relkind = 'v'
+    join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid and a.attname = 'nom'
+   where d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_class'::regclass and d.refobjid = 'public.chantiers'::regclass
+     and c.relname <> 'v_chantiers_en_vigueur';
+  if v_restantes is not null then
+    raise exception '221 : ces vues lisent encore le nom dans la table chantiers : %', v_restantes;
+  end if;
 end $$;
 
 do $$
