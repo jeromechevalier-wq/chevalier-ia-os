@@ -20,6 +20,8 @@ export const CHAMPS_TEXTE_LECTURES = Object.freeze([
   'motif_refus', 'motif_acceptation', 'constat',
   // Le nom, le client, l'adresse et le code d'un chantier : saisis ou venus d'un logiciel, donc des textes venus d'ailleurs.
   'nomChantier', 'clientChantier', 'adresseDuChantier', 'codeChantier',
+  // Même raison pour les noms d'un fournisseur, d'un contact, d'un article et la ville d'une agence.
+  'nomFournisseur', 'nomContact', 'nomArticle', 'villeAgence',
 ]);
 
 // ————— IBAN : masqué dans TOUTES les réponses (données, textes lus, phrases) —————

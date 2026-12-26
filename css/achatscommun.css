@@ -414,6 +414,7 @@ a.ct-lien { display: inline; }
 .etape-menu-entree { display: block; width: 100%; padding: var(--esp-2) var(--esp-3); border: 0; border-radius: var(--rayon); background: none; color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
 .etape-menu-entree:hover, .etape-menu-entree:focus-visible { background: var(--panneau2); }
 .etape-menu-separation { width: 100%; margin: var(--esp-1) 0; border: 0; border-top: 1px solid var(--bordure); }
+.etape-menu-titre { margin: var(--esp-2) var(--esp-3) 0; color: var(--texte2); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .05em; }
 .etape-menu-vide { margin: var(--esp-2) var(--esp-3); }
 .etape-menu-quoi { width: 220px; }
 .etape-radio { display: inline-block; width: 12px; height: 12px; margin-inline-end: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: 50%; vertical-align: -1px; }

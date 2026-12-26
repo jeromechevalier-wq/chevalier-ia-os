@@ -69,3 +69,10 @@ export async function designerFacture(lire, email, facture, fournisseur) {
   const r = hesitation('factures', trouves, trouves.length, trouves.length ? [] : await voisins());
   return { reponse: incomplet ? { ...r, alertes: ['Recherche incomplète : précise le numéro ou le fournisseur.'] } : r };
 }
+
+/** Des candidats (ou une réponse « plusieurs / aucun ») dont le `nom` sort sous `cle`, rangée avec les textes lus. */
+export const candidatsSous = (liste, cle) => liste.map(({ nom, ...x }) => (nom === undefined ? x : { ...x, [cle]: nom }));
+export const reponseSous = (reponse, cle) => ({
+  ...reponse,
+  donnees: Object.fromEntries(Object.entries(reponse.donnees).map(([k, v]) => [k, Array.isArray(v) ? candidatsSous(v, cle) : v])),
+});
