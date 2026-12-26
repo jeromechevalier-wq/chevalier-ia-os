@@ -15,7 +15,7 @@
 //      actifs et sécurité par ligne de nouveau forcée ;
 //   5. A2 : empreinte du schéma (outils/base/empreinte-schema.sql) IDENTIQUE à celle d'une base B neuve (migrations d'aujourd'hui, deux passages),
 //      au rang des colonnes des trois tables converties par 050 près (espace_id y est ajoutée en dernier ; voir tester-espace-partout.mjs) ;
-//   6. A5 : le flux rejoué sur la base A déjà installée ne change rien (même empreinte du schéma, mêmes données) ;
+//   6. A5 : le flux rejoué sur la base A déjà installée ne change rien (même empreinte du schéma, mêmes données ; au journal, cinq lignes par rejeu, voir A5.3) ;
 //      Ménage du 05/12/2026 : (a) « aucune ligne perdue » se lit sur les tables d'AVANT (les migrations d'après 018 ajoutent des tables : ce
 //      n'est pas une perte ; une table nouvelle doit exister aussi dans la base B neuve) ; (b) UN écart connu entre « un seul passage » et
 //      « rejoué » (DROITS_AU_REJEU plus bas) : il est nommé, vérifié dans les deux sens, et rien d'autre n'est toléré ;
@@ -31,6 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scriptDuRejeu } from './liste-migrations.js';
+import { sansCorpsPropre, ecartsDeCorps } from './corps-propre.js';
 import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
@@ -288,7 +289,10 @@ function principal() {
       // Courrier PR 2 (055, critère 2.16) : la migration pose les trois étiquettes de départ dans chaque espace qui existe ; leurs lignes de journal (table courrier_etiquettes,
       // action insert) ne sont pas des valeurs converties : seules celles-là sont écartées, toute autre ligne inattendue fait toujours échouer le test.
       const etiquetteDeDepart = (l) => { const [, , table, action] = l.split('|'); return table === 'courrier_etiquettes' && action === 'insert'; };
-      const nouvelles = jb.filter((l) => !anciens.has(l) && !etiquetteDeDepart(l));
+      // Répertoire des fiches (120, puis 129) : les étiquettes de départ, posées dans chaque espace qui existe. Écartées elles aussi, mais COMPTÉES : exactement dix ajouts par espace.
+      const etiquetteDeFiche = (l) => { const [, , table, action, qui] = l.split('|'); return table === 'crmsql_etiquettes' && action === 'insert' && qui === 'migration'; };
+      egal(jb.filter((l) => !anciens.has(l) && etiquetteDeFiche(l)).length, 10, `${e} : étiquettes de départ des fiches`);
+      const nouvelles = jb.filter((l) => !anciens.has(l) && !etiquetteDeDepart(l) && !etiquetteDeFiche(l));
       const convertis = avant[e].filter((l) => l.startsWith('type|') && ANCIENS[l.split('|')[3]]).length;
       egal(nouvelles.length, convertis, `${e} : une ligne de journal par valeur convertie`);
       for (const l of nouvelles) {
@@ -307,8 +311,11 @@ function principal() {
   // ———— A2 : même schéma par les deux chemins.
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
   verifier(`A2 empreinte du schéma identique : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes)`, () => {
-    if (sansRang(sansDroitsAuRejeu(empreinteA)) === sansRang(sansDroitsAuRejeu(empreinteB))) return;
-    const a = new Set(sansRang(sansDroitsAuRejeu(empreinteA)).split('\n')); const b = new Set(sansRang(sansDroitsAuRejeu(empreinteB)).split('\n'));
+    egal(ecartsDeCorps(sql, 'base_a', 'f'), [], 'base A (qui avait des factures) : fonctions propres à la base');
+    egal(ecartsDeCorps(sql, 'base_b', 't'), [], 'base B neuve : fonctions propres à la base');
+    const forme = (x) => sansRang(sansCorpsPropre(sansDroitsAuRejeu(x)));
+    if (forme(empreinteA) === forme(empreinteB)) return;
+    const a = new Set(forme(empreinteA).split('\n')); const b = new Set(forme(empreinteB).split('\n'));
     const seulA = [...a].filter((l) => !b.has(l)).slice(0, 15); const seulB = [...b].filter((l) => !a.has(l)).slice(0, 15);
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
   });
@@ -319,16 +326,27 @@ function principal() {
   });
 
   // ———— A5 : le même flux rejoué sur la base déjà installée ne change rien.
-  verifier('A5.3 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, aucune ligne de journal', () => {
+  verifier('A5.3 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, sauf les cinq lignes de journal des étiquettes reposées à chaque rejeu', () => {
     exiger(psql('base_a', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'second flux');
     const bis = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A bis');
     egal(sansDroitsAuRejeu(bis), sansDroitsAuRejeu(empreinteA), 'schéma (à l\'écart connu des droits au rejeu près)');
     // Après ce rejeu, la base A a exactement le schéma de la base B neuve, écart connu compris (les deux ont vu passer 007 après 027 et 036).
-    egal(sansRang(bis), sansRang(empreinteB), 'schéma après le rejeu = base B neuve');
+    egal(sansRang(sansCorpsPropre(bis)), sansRang(sansCorpsPropre(empreinteB)), 'schéma après le rejeu = base B neuve');
     // Et un rejeu de plus ne change plus RIEN, sans aucune exception.
     exiger(psql('base_a', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'troisième flux');
     egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A ter'), bis, 'schéma au troisième passage');
-    for (const e of ESPACES) egal(releve('base_a', e, false), apres[e], `${e} : données`);
+    // Seule différence de données admise (la même que E12 de tester-espace-partout.mjs) : chaque rejeu de 120 repose cinq anciennes étiquettes que 129 retire aussitôt,
+    // soit exactement cinq lignes de journal par rejeu et par espace ; deux rejeux ici, donc dix. Tout le reste est identique, étiquettes comprises.
+    for (const e of ESPACES) {
+      const plusTard = releve('base_a', e, false);
+      const horsJournal = (x) => x.filter((l) => !l.startsWith('journal|') && !l.startsWith('table|journal_modifications|'));
+      egal(horsJournal(plusTard), horsJournal(apres[e]), `${e} : données`);
+      const avantRejeu = new Set(apres[e].filter((l) => l.startsWith('journal|')));
+      egal([...avantRejeu].filter((l) => !plusTard.includes(l)), [], `${e} : lignes de journal perdues ou changées`);
+      const plus = plusTard.filter((l) => l.startsWith('journal|') && !avantRejeu.has(l));
+      egal(plus.filter((l) => !new RegExp(`^journal\\|\\d+\\|crmsql_etiquettes\\|insert\\|migration\\|\\|${e}$`).test(l)), [], `${e} : lignes de journal en plus d'une autre forme`);
+      egal(plus.length, 10, `${e} : lignes de journal en plus après deux rejeux`);
+    }
   });
 
   // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55).

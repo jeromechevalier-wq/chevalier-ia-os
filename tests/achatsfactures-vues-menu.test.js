@@ -125,7 +125,7 @@ test('P3.6 adresses : vueDeAdresse lit les anciennes et les nouvelles ; les anci
   assert.ok(/liste/.test(index) && /examiner/.test(index));
 });
 
-test('P3.7 le menu déplié par familles (23/12/2026) : 3 familles, 3 entrées seules, 10 vues ; le champ « vue » reste sur les deux listes de factures', () => {
+test('P3.7 le menu déplié par familles (23/12/2026) : 3 familles, 3 entrées seules (« Chantiers » dans son bloc « Chantier », L6), 10 vues ; le champ « vue » reste sur les deux listes de factures', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Factures', 'Prix', 'Articles', null]);
   const resume = (e) => ({ libelle: e.libelle, chemin: e.chemin ?? null, icone: e.icone, compteur: e.compteur ? { cle: e.compteur.cle, couleur: e.compteur.couleur, texte: e.compteur.texte } : null });
@@ -138,10 +138,10 @@ test('P3.7 le menu déplié par familles (23/12/2026) : 3 familles, 3 entrées s
     { libelle: 'Articles', chemin: 'achatsarticles/liste', icone: 'tag', compteur: null },
     { libelle: 'Articles à rapprocher', chemin: 'achatsarticles/liste/suggestions', icone: 'link', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris', texte: undefined } },
     { libelle: 'Fournisseurs', chemin: 'achatsfournisseurs/liste', icone: 'building-2', compteur: null },
-    { libelle: 'Chantiers', chemin: 'achatschantiers/liste', icone: 'folder-kanban', compteur: null },
     { libelle: 'Tableau de bord des achats', chemin: 'tableauachats/tableau', icone: 'chart-column', compteur: null },
     { libelle: 'Rapports', chemin: 'tableauachats/rapports', icone: 'columns-3', compteur: null }, // 195
   ]);
+  assert.deepEqual(blocsDuMenu(ACHATS).slice(1).flatMap((x) => x.sections.flat()).map(resume), [{ libelle: 'Chantiers', chemin: 'achatschantiers/liste', icone: 'folder-kanban', compteur: null }]);
   const avecChampEnPlus = b.sections.flat().filter((e) => e.vue).map((e) => e.libelle);
   assert.deepEqual(avecChampEnPlus, ['Factures en cours', 'Factures']);
 });

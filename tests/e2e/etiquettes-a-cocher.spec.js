@@ -1,7 +1,7 @@
 // Étiquettes à cocher (nuit du 23/10/2026) : N5. À la place du champ texte « Ajouter des étiquettes », les étiquettes choisies sont des pastilles et un bouton
 // « Étiquettes » ouvre la liste de TOUTES les étiquettes à cocher, avec « + Nouvelle étiquette » en bas. Un test par critère (nom commençant par N5),
 // une capture par critère dans tests/e2e/captures/etiquettes-a-cocher/. Ordinateur ET téléphone.
-import { test, expect, attendreCalme, connecter, allerA, creerPersonne, creerOrganisation, ecrireDocument, lireDocument, listerDocuments, estTelephone } from './outils.js';
+import { test, expect, attendreCalme, connecter, allerA, creerPersonne, creerOrganisation, ecrireDocument, lireDocument, listerDocuments, estTelephone, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/etiquettes-a-cocher';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -189,7 +189,7 @@ test('N5 le formulaire de création d\'une personne utilise la même fenêtre : 
   await poserEtiquettes(ETIQUETTES);
   await connecter(page);
   await allerA(page, 'Personnes');
-  await page.locator('.page-actions [data-action="nouvelle-personne"]').click();
+  await creer(page, 'Personne');
   const creation = page.getByRole('dialog', { name: 'Ajouter une personne' }).first();
   await expect(creation.locator('.etiquette', { hasText: 'Étiquettes' })).toBeVisible();
   await creation.getByLabel('Nom', { exact: true }).fill('Marie Durand');

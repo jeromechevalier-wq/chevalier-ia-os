@@ -1,8 +1,8 @@
-// Module Trésorerie, PR 5 : l'écran « Sociétés » et l'écran « Dépenses qui reviennent ». Un test par critère du brief (T-PR5.<n>) et une capture par critère visible. Ordinateur seulement.
+// Module Trésorerie, PR 5 : l'écran « Sociétés » et l'écran « Dépenses récurrentes ». Un test par critère du brief (T-PR5.<n>) et une capture par critère visible. Ordinateur seulement.
 // Aucun réseau réel : la porte est un faux réseau (tests/e2e/_tresorerie-faux.js) qui NOTE chaque écriture dans window.__ecritures. Captures dans tests/e2e/captures/tresorerie-societes/ (jamais commitées).
 // Données inventées (« Société A », 100 / 1 000 €).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer as creerParNouveau } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie } from './_tresorerie-faux.js';
 
@@ -63,7 +63,7 @@ for (const sombre of [false, true]) {
   test(`SF-1 (${theme}) la fiche, nouvelle ou existante, n’a plus le bloc « Famille » ; enregistrer n’envoie pas la famille`, async ({ page }) => {
     await ouvrir(page, 'tresorerie/societes', {}, { sombre });
     await poserTheme(page, theme);
-    await page.locator('[data-role="ajouter-societe"]').click();
+    await creerParNouveau(page, 'Société');
     await expect(fenetre(page).locator('[data-role="saisie-salaires"]')).toBeVisible();
     await expect(fenetre(page)).not.toContainText(/famille|cotisations/i);
     await capturer(page, `SF1-nouvelle-societe-${theme}`);
@@ -136,7 +136,7 @@ test('T-PR5.13 fiche : le lien fournisseur se pose et se retire', async ({ page 
 
 test('T-PR5.14 nouvelle société : le bouton reste grisé sans nom, puis écrit la société', async ({ page }) => {
   await ouvrir(page, 'tresorerie/societes');
-  await page.locator('[data-role="ajouter-societe"]').click();
+  await creerParNouveau(page, 'Société');
   const creer = fenetre(page).getByRole('button', { name: 'Créer la société' });
   await expect(creer).toBeDisabled();
   await fenetre(page).locator('[data-role="saisie-nom"]').fill('Société D');
@@ -168,7 +168,7 @@ test('T-PR5.15 réunir deux sociétés : phrases (déplacé, archivé, sens diff
 test('T-PR5.16 un refus du serveur : la fenêtre reste ouverte avec la raison, la saisie est gardée', async ({ page }) => {
   test.info().annotations.push(ATTENDUES.annotation);
   await ouvrir(page, 'tresorerie/societes', { refusEcriture: { statut: 409, code: 'societe_existe', message: 'Cette société existe déjà.' } });
-  await page.locator('[data-role="ajouter-societe"]').click();
+  await creerParNouveau(page, 'Société');
   await fenetre(page).locator('[data-role="saisie-nom"]').fill('Société A');
   await fenetre(page).getByRole('button', { name: 'Créer la société' }).click();
   await expect(fenetre(page)).toBeVisible();
@@ -185,9 +185,9 @@ test('T-PR5.17 erreur de lecture : le message et « Réessayer », jamais un éc
   await capturer(page, 'S7-erreur-lecture-ordinateur');
 });
 
-test('T-PR5.18 les dépenses qui reviennent : liste, rythme, « – ⓘ » sans prochaine ligne ou sans moyen, arrêtée grisée', async ({ page }) => {
+test('T-PR5.18 les dépenses récurrentes : liste, rythme, « – ⓘ » sans prochaine ligne ou sans moyen, arrêtée grisée', async ({ page }) => {
   await ouvrir(page, 'tresorerie/repetitions');
-  await expect(page.locator('[data-ecran="repetitions"] h1')).toHaveText('Dépenses qui reviennent');
+  await expect(page.locator('[data-ecran="repetitions"] h1')).toHaveText('Dépenses récurrentes');
   await expect(page.locator('tr[data-repetition]')).toHaveCount(2);   // « En cours » par défaut
   const r1 = page.locator('tr[data-repetition="r1"]');
   await expect(r1.locator('[data-role="rythme"]')).toHaveText('le 15 de chaque mois');
@@ -212,15 +212,15 @@ test('T-PR5.18 (sombre) la liste lisible aussi en thème sombre', async ({ page 
   await capturer(page, 'R1-liste-repetitions-sombre');
 });
 
-test('T-PR5.19 cas vide : aucune dépense qui revient', async ({ page }) => {
+test('T-PR5.19 cas vide : aucune dépense récurrente', async ({ page }) => {
   await ouvrir(page, 'tresorerie/repetitions', { repetitions: [] });
-  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucune dépense qui revient pour l’instant');
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucune dépense récurrente pour l’instant');
   await capturer(page, 'R2-aucune-depense-ordinateur');
 });
 
-test('T-PR5.20 créer une dépense qui revient : le bouton attend la société, le jour et le montant ; les lignes sont dites', async ({ page }) => {
+test('T-PR5.20 créer une dépense récurrente : le bouton attend la société, le jour et le montant ; les lignes sont dites', async ({ page }) => {
   await ouvrir(page, 'tresorerie/repetitions', { creees: 3 });
-  await page.locator('[data-role="ajouter-repetition"]').click();
+  await creerParNouveau(page, 'Dépense récurrente');
   const creer = fenetre(page).getByRole('button', { name: 'Créer' });
   await expect(creer).toBeDisabled();
   await fenetre(page).locator('[data-role="choix-societe"]').selectOption('s1');
@@ -234,7 +234,7 @@ test('T-PR5.20 créer une dépense qui revient : le bouton attend la société, 
   await expect(page.locator('.toast, [data-role="toast"]').filter({ hasText: '3 lignes créées' })).toBeVisible();
 });
 
-test('T-PR5.21 modifier une dépense qui revient : seuls les champs changés partent ; « Elle ne revient plus » l’arrête', async ({ page }) => {
+test('T-PR5.21 modifier une dépense récurrente : seuls les champs changés partent ; « Elle ne revient plus » l’arrête', async ({ page }) => {
   await ouvrir(page, 'tresorerie/repetitions');
   await page.locator('tr[data-repetition="r1"] [data-role="nom"] button').click();
   const fen = fenetre(page);

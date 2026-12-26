@@ -5,7 +5,7 @@
 //  C10 connexion non réglée ; C11 refus du serveur dans la fenêtre ; C12 Réglages > Achats > Sauvegarde des chantiers ; C13 pas de défilement horizontal.
 // Captures dans tests/e2e/captures/achatschantiers/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages, basculerThemeParMenu, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages, basculerThemeParMenu, cocherFiltre, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatschantiers/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -145,9 +145,18 @@ test('C2 vue Liste : le tableau, la recherche sans accents, le tri par budget et
   await capturer(page, info, 'C2-liste-filtree');
 });
 
+test('C3 bis « + Chantier » : fenêtre ouverte, le bouton ne reste pas « occupé » (pas de faux « Pas de réponse »)', async ({ page }) => {
+  await ouvrir(page);
+  const bouton = page.locator('[data-role="bouton-plus"]');
+  await creer(page, 'Chantier');
+  await expect(champ(page, 'nom')).toBeVisible();
+  await expect(bouton).not.toHaveAttribute('aria-busy', 'true');
+  await expect(bouton).toBeEnabled();
+});
+
 test('A1-11 C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
   await ouvrir(page);
-  await page.locator('[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await expect(page.locator('[data-action="enregistrer-chantier"]')).toBeDisabled(); // nom vide
   await champ(page, 'nom').fill('Maison Bernard');
   await champ(page, 'budget_ht').fill('12 500,50');
@@ -171,7 +180,7 @@ const suggestionsClient = (page) => page.locator('[data-role="formulaire-chantie
 
 test('A42-1 A42-2 « + Chantier » : sous 3 lettres aucune suggestion ; « pro » propose les deux clients existants une seule fois ; le choix est enregistré', async ({ page }, info) => {
   await ouvrir(page, { chantiers: CHANTIERS_A42 });
-  await page.locator('[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await champ(page, 'nom').fill('Maison fictive');
   await champ(page, 'client').pressSequentially('pr');
   await expect(suggestionsClient(page)).toHaveCount(0);
@@ -228,7 +237,7 @@ const enGris = (loc) => loc.evaluate((e) => {
 // Décision prise seul (à confirmer par Jérôme) : à la création, le code reste saisissable et facultatif ; seule la modification après création est interdite.
 test('A40-3 création : la case Code est visible et saisissable (« Code (facultatif, ne pourra plus être changé) ») ; vide, aucun code n\'est envoyé', async ({ page }, info) => {
   await ouvrir(page);
-  await page.locator('[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   const code = champ(page, 'code');
   await expect(code).toBeVisible();
   await expect(code).toBeEditable();
@@ -244,7 +253,7 @@ test('A40-3 création : la case Code est visible et saisissable (« Code (facult
 
 test('A40-3 bis création : un code tapé à la création est envoyé à creer_chantier', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await champ(page, 'nom').fill('Maison Code Choisi');
   await champ(page, 'code').fill(' MON-CODE ');
   await page.locator('[data-action="enregistrer-chantier"]').click();
@@ -321,7 +330,7 @@ test('C6 l\'étoile met un chantier en favori tout de suite et le retient (genre
   await capturer(page, info, 'C6-favori');
 });
 
-test('C7 cas vide : aucun chantier, le message et « + Chantier » actif ; export grisé', async ({ page }, info) => {
+test('C7 cas vide : aucun chantier, le message et « + Chantier » au milieu, actif ; export grisé', async ({ page }, info) => {
   await ouvrir(page, { chantiers: [] });
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun chantier pour l’instant');
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeEnabled();
@@ -333,7 +342,7 @@ test('C8 cas d\'erreur : la lecture des chantiers échoue ; message clair et « 
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la lecture du faux réseau échoue exprès (erreur 500)' });
   await ouvrir(page, { lectureEnPanne: true });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Impossible de charger les chantiers');
-  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeDisabled();
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toHaveCount(0); // plus de bouton en haut : créer se fait par « + Nouveau »
   await capturer(page, info, 'C8-erreur');
   await page.evaluate(() => { window.__faux.lectureEnPanne = false; });
   await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
@@ -360,14 +369,14 @@ test('C10 connexion non réglée : l\'écran le dit avec le lien vers Réglages 
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.locator('[data-role="achats-etat"]')).toHaveAttribute('data-etat', 'non-regle');
   await expect(page.locator('[data-role="achats-etat-texte"]')).toHaveText('Connexion à la base non réglée : Réglages > Connexion à la base');
-  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeDisabled();
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toHaveCount(0); // plus de bouton en haut : créer se fait par « + Nouveau »
   await capturer(page, info, 'C10-non-regle');
 });
 
 test('C11 le serveur refuse l\'écriture : son message est montré dans la fenêtre, qui reste ouverte', async ({ page }, info) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux webhook refuse exprès (erreur 400)' });
   await ouvrir(page, { refus: 'Ce chantier existe déjà.' });
-  await page.locator('[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await champ(page, 'nom').fill('Doublon');
   await page.locator('[data-action="enregistrer-chantier"]').click();
   await expect(page.locator('[data-role="chantier-erreur"]')).toBeVisible();

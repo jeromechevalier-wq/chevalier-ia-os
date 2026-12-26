@@ -12,7 +12,13 @@ export const afficher = E.afficher;
 export const reglages = E.reglages;
 export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
-export const actionsRapides = []; // rien à créer depuis le menu « + » : les posts s'écrivent dans Buffer (les idées se créent dans l'écran Idées)
+export const actionsRapides = []; // les posts s'écrivent dans Buffer
+// « + Nouveau » (spec « bouton unique », 25/12/2026).
+export const creationsDuModule = [
+  { id: 'idee', libelle: 'Idée', icone: 'sparkles', action: E.action((m) => m.creerIdee()) },
+  { id: 'inspiration', libelle: 'Source d’inspiration', icone: 'bookmark', action: E.action((m) => m.creerSource()) },
+  { id: 'relation', libelle: 'Relation LinkedIn', icone: 'user-plus', action: E.action((m) => m.creerRelation()) },
+];
 
 export function demarrer({ compte, cheminBase = '' } = {}) {
   declarerLibellesJournal(LIBELLES_JOURNAL);

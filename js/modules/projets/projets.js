@@ -451,8 +451,7 @@ export function rendreProjets(conteneur, { archives: surArchives = false } = {})
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-projets' }, h('thead', {}, entete), h('tbody', {}, corps))));
   }
 
-  const entete = enteteListe({ titre: 'Projets', compteur, actions: [
-    h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouveau-projet', onclick: () => ouvrirCreationProjet() }, icone('plus', { taille: 16 }), 'Projet')] });
+  const entete = enteteListe({ titre: 'Projets', compteur });
   conteneur.append(h('div', { class: 'page page-affaires page-projets' }, entete, barre.element, zone));
 
   const planifie = planifier(() => { if (enDeplacement) return; rendre(); });

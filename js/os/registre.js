@@ -232,7 +232,7 @@ export const MODULES_DECLARES = geler([
     entreeMenu: 'tresorerie/tableau',
     // 16/12/2026 (PR « Trésorerie A », décision de Jérôme) : le tableau s'appelle « Échéancier » et la Prévision devient une page à elle, « Solde à venir » (adresse `tresorerie/prevision` gardée) ;
     // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `comptabilite`).
-    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
+    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses récurrentes', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // rien au catalogue commun : les 4 outils de lecture sont à part (mcp/outils/tresorerie.js), jamais chez les clients de la plateforme ; salaires regroupés sans nom
     dependances: [],
@@ -447,8 +447,8 @@ export const MODULES_DECLARES = geler([
   },
   {
     id: 'achatschantiers',
-    nom: 'Chantiers',
-    version: '1.0.0',
+    nom: 'Chantier',
+    version: '1.1.0',
     libelleMenu: 'Chantiers',
     iconeMenu: 'folder-kanban',
     prefixe: 'achatschantiers',
@@ -523,18 +523,20 @@ export const MODULES_DECLARES = geler([
     // (monté seulement si le champ `modules` de la maison le liste). Dépend en pratique des données des Achats, sans exiger un de leurs modules.
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
-    nom: 'Rentabilité chantier',
-    version: '0.3.0',
-    libelleMenu: 'Rentabilité chantier',
+    nom: 'Chantier : rentabilité',
+    version: '0.6.0',
+    libelleMenu: 'Chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }] },
+    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-taux', libelle: 'Personnes et taux horaires' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
+      { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] },
     entreeMenu: 'rentabilite/liste',
     ecrans: [
-      { route: 'rentabilite/liste', libelle: 'Rentabilité chantier', icone: 'chart-column' },
-      { route: 'rentabilite/chantier', libelle: 'Rentabilité chantier', icone: 'chart-column' },
+      { route: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' },
+      { route: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' },
+      { route: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock' },
     ],
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // absent de l'assistant dans cette version
@@ -604,14 +606,26 @@ export function versionsDesModules() {
 export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
 
 /** Colonne des modules (23/12/2026, disposition « façon Gmail ») : l'ordre du dessin validé ; un module qui n'y est pas vient après, dans l'ordre du registre. */
-export const ORDRE_COLONNE = geler(['crm', 'achats', 'devis', 'devisbase', 'comptabilite', 'courrier']);
+/**
+ * « + Nouveau » (25/12/2026, spec « bouton unique ») : par bloc de menu, l'ordre des entrées (`ordre`, identifiants des créations déclarées par les modules)
+ * et les modules d'un AUTRE bloc dont les créations s'ajoutent ici (`aussi` : « Chantier » reste proposé dans les Achats).
+ */
+export const CREATIONS_DU_MENU = geler({
+  crm: { ordre: ['personne', 'organisation', 'affaire', 'projet'] },
+  achats: { ordre: ['facture', 'bon-de-livraison', 'chantier', 'fournisseur'], aussi: ['achatschantiers'] },
+  devis: { ordre: ['devis', 'article', 'personne', 'organisation'] },
+  comptabilite: { ordre: ['decaissement', 'encaissement', 'societe', 'depense-recurrente'] },
+  reseauxsociaux: { ordre: ['idee', 'inspiration', 'relation'] },
+});
+
+export const ORDRE_COLONNE = geler(['crm', 'achats', 'chantier', 'devis', 'devisbase', 'comptabilite', 'courrier']);
 
 export const GROUPES_MENU = geler([
   {
     id: 'crm',
     nom: 'Affaires et projets',
     libelleMenu: 'Affaires et projets',
-    nomColonne: 'Relations', // le mot du dessin validé le 23/12/2026 : court, il tient dans la colonne des modules ; les Réglages gardent « Affaires et projets »
+    nomColonne: 'Prospection', // demande de Jérôme du 25/12/2026 : court, il tient dans la colonne des modules ; les Réglages gardent « Affaires et projets »
     iconeMenu: 'users',
     modules: ['affaires', 'projets'],
     ordreMenu: ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets', 'projets/paiements'],
@@ -621,6 +635,26 @@ export const GROUPES_MENU = geler([
     ordreReglages: [
       'reglages-etapes', 'reglages-phases', 'reglages-options', 'reglages-modeles-affaire', 'reglages-modeles-projets', 'reglages-objectifs',
       'reglages-offres', 'reglages-secteurs', 'reglages-sources', 'reglages-etiquettes', 'reglages-filtres', 'reglages-debut', 'reglages-projets', 'reglages-fichiers', 'reglages-export-projets', 'reglages-export',
+    ],
+  },
+  {
+    // Le module « Chantier » réuni (L6, 25/12/2026) : sa propre ligne dans la colonne, pour les modules « Chantiers » (le suivi) et « Rentabilité chantier ». `menuSeul` : le groupe ne range que le
+    // MENU ; « Modules actifs » et les Réglages restent ceux d'avant. Placé avant « Achats » : un module appartient au premier groupe qui le nomme au menu.
+    //  aussi     : un second début d'adresse couvert par l'entrée (la vue « Rentabilité » de la même liste) ;
+    //  siAbsent  : l'entrée n'existe que si ce module n'est pas actif (la rentabilité seule garde sa ligne « Chantiers ») ;
+    //  selonModule : l'entrée ne se montre que si son module le dit (`lireVisibiliteMenu(cle)`, js/os/badges.js) ; cachée tant qu'il ne l'a pas dit.
+    id: 'chantier',
+    nom: 'Chantier',
+    libelleMenu: 'Chantier',
+    iconeMenu: 'chart-column',
+    menuSeul: true,
+    modules: ['achatschantiers', 'rentabilite'],
+    rubriques: [
+      { titre: null, entrees: [
+        { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers', aussi: 'rentabilite' },
+        { module: 'rentabilite', chemin: 'rentabilite/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'rentabilite', siAbsent: 'achatschantiers' },
+        { module: 'rentabilite', chemin: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock', selonModule: 'heures-semaine' },
+      ] },
     ],
   },
   {
@@ -664,7 +698,6 @@ export const GROUPES_MENU = geler([
       ] },
       { titre: null, entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
-        { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
         // 195 (24/12/2026) : le rapport par catégorie ; sans `prefixe` : il s'allume par son chemin exact, seul.
         { module: 'tableauachats', chemin: 'tableauachats/rapports', libelle: 'Rapports', icone: 'columns-3' },
@@ -693,7 +726,7 @@ export const GROUPES_MENU = geler([
       ] },
       { fiche: 'Trésorerie', titre: 'Références', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' },
-        { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' },
+        { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses récurrentes', icone: 'refresh-cw' },
       ] },
       { fiche: 'Prévisionnel', titre: null, entrees: [
         { module: 'previsionnel', chemin: 'previsionnel/tableau', libelle: 'Tableau', nomPage: 'Prévisionnel', icone: 'columns-3', prefixe: 'previsionnel' },
@@ -924,7 +957,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [], sansMenuS
     bloc.titres = bloc.sections.map(() => null);
     // Menu rangé par métiers (A21) : les rubriques remplacent les sections ; `titres` (même ordre que `sections`) porte le titre de chaque rubrique.
     if (groupe?.rubriques) {
-      const rubriques = groupe.rubriques.map((r) => ({ fiche: r.fiche ?? null, titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
+      const rubriques = groupe.rubriques.map((r) => ({ fiche: r.fiche ?? null, titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module) && !(e.siAbsent && bloc.modules.includes(e.siAbsent))).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
       bloc.sections = rubriques.map((r) => r.entrees);
       bloc.titres = rubriques.map((r) => r.titre);
       // Fiches (Comptabilité) : le titre de fiche est posé sur la première rubrique montrée de chacune, null sur les suivantes.

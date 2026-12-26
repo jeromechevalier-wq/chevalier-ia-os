@@ -17,6 +17,8 @@ import { CLE_COMPTEUR_HAUSSES } from '../js/modules/tableauachats/compteur-hauss
 
 const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 const toutes = () => blocsDuMenu(ACHATS)[0].sections.flat();
+// Module « Chantier » réuni (L6, validé le 25/12/2026) : les mêmes modules donnent le bloc « Achats » puis le bloc « Chantier », qui porte « Chantiers ».
+const deuxBlocs = () => blocsDuMenu(ACHATS).flatMap((b) => b.sections.flat());
 const entree = (libelle) => toutes().find((e) => e.libelle === libelle);
 
 // Stockage de l'appareil simulé (le navigateur a localStorage ; node non).
@@ -48,9 +50,10 @@ test('LA-2 « Factures en cours » : la vue ouverte par le menu porte le même n
 });
 
 test('LA-3 plus aucune entrée « à venir » (« Rapprochement BL », « Factures », « Comptes » retirées du menu le 23/12/2026) : chaque entrée a une adresse', () => {
-  assert.ok(toutes().every((e) => typeof e.chemin === 'string' && e.chemin !== '' && e.bientot === undefined));
-  assert.ok(!toutes().some((e) => /^Rapprochement/.test(e.libelle)));
-  assert.equal(toutes().length, 11); // 195 : + « Rapports »
+  assert.ok(deuxBlocs().every((e) => typeof e.chemin === 'string' && e.chemin !== '' && e.bientot === undefined));
+  assert.ok(!deuxBlocs().some((e) => /^Rapprochement/.test(e.libelle)));
+  assert.equal(toutes().length, 10); // 195 : + « Rapports » ; L6 : « Chantiers » est passée dans le bloc « Chantier »
+  assert.equal(deuxBlocs().length, 11, 'aucune entrée perdue');
 });
 
 test('3 C8-3 « Prix en hausse » : le nombre de hausses À TRAITER (compté par la base), le nombre seul dans le badge ; ouvre Prix et hausses (pastille « À traiter »)', () => {
@@ -99,7 +102,7 @@ test('4 « Articles à rapprocher » : nombre gris des suggestions de l’IA à 
   assert.equal(articlesFiltrePose(appliquerFiltreRapide(c, 'suggere')), false, 'un second clic l’éteint');
 });
 
-test('5 menu déplié par familles (23/12/2026) : Factures, Prix, Articles, puis Fournisseurs, Chantiers et « Tableau de bord des achats » seuls ; aucune vue perdue, adresses inchangées', () => {
+test('5 menu déplié par familles (23/12/2026) : Factures, Prix, Articles, puis Fournisseurs et « Tableau de bord des achats » seuls, « Chantiers » dans son bloc « Chantier » ; aucune vue perdue, adresses inchangées', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.equal(b.familles, true);
   assert.deepEqual(b.titres, ['Factures', 'Prix', 'Articles', null]);
@@ -107,15 +110,17 @@ test('5 menu déplié par familles (23/12/2026) : Factures, Prix, Articles, puis
     [['En cours', 'achatsfactures/liste/a-examiner'], ['Toutes', 'achatsfactures/liste'], ['Historique', 'achatsfactures/historique']],
     [['Prix en hausse', 'tableauachats/prix-en-hausse'], ['Négociations', 'achatsfournisseurs/liste/negociations']],
     [['Liste', 'achatsarticles/liste'], ['À rapprocher', 'achatsarticles/liste/suggestions']],
-    [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tableau de bord des achats', 'tableauachats/tableau'], ['Rapports', 'tableauachats/rapports']], // 195 : + « Rapports »
+    [['Fournisseurs', 'achatsfournisseurs/liste'], ['Tableau de bord des achats', 'tableauachats/tableau'], ['Rapports', 'tableauachats/rapports']], // 195 : + « Rapports »
   ]);
+  assert.deepEqual(blocsDuMenu(ACHATS).map((x) => x.id), ['achats', 'chantier']);
+  assert.deepEqual(blocsDuMenu(ACHATS)[1].sections.map((l) => l.map((e) => [e.libelle, e.chemin])), [[['Chantiers', 'achatschantiers/liste']]]);
   // Le nom complet reste dans `libelle` : c'est lui que prennent les onglets de travail (« Factures », jamais « Toutes »).
   assert.deepEqual(['achatsfactures/liste', 'achatsarticles/liste'].map((c) => toutes().find((e) => e.chemin === c).libelle), ['Factures', 'Articles']);
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
   // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 01/12/2026, retirées le 23/12/2026, plus aucune entrée du menu.
   assert.deepEqual(toutes().filter((e) => /^achatsfactures\/(tableau|reglages)$/.test(e.chemin) || /à décider/.test(e.libelle)), []);
   // Une seule entrée « de référence » par module garde le préfixe (allumée sur tous ses écrans).
-  for (const m of ACHATS) assert.equal(toutes().filter((e) => e.prefixe === m).length, 1, m);
+  for (const m of ACHATS) assert.equal(deuxBlocs().filter((e) => e.prefixe === m).length, 1, m);
 });
 
 test('6 le CRM (sans `rubriques`) ne change pas : pas de titre de section', () => {
@@ -184,10 +189,10 @@ const resumeTreso = (b) => b.sections.map((l, i) => [b.titres[i], l.map((e) => [
 const ATTENDU_TRESO = [
   ['Suivre l’argent', [['Échéancier', 'tresorerie/tableau'], ['Historique', 'tresorerie/historique']]],   // H1 (17/12/2026) : « Historique » juste sous « Échéancier »
   ['Prévoir', [['Solde à venir', 'tresorerie/prevision']]],
-  ['Références', [['Sociétés', 'tresorerie/societes'], ['Dépenses qui reviennent', 'tresorerie/repetitions']]],
+  ['Références', [['Sociétés', 'tresorerie/societes'], ['Dépenses récurrentes', 'tresorerie/repetitions']]],
 ];
 
-test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévoir » (Solde à venir), « Références » (Sociétés, Dépenses qui reviennent), dans cet ordre ; chaque entrée porte le module (sinon le bloc disparaît)', () => {
+test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévoir » (Solde à venir), « Références » (Sociétés, Dépenses récurrentes), dans cet ordre ; chaque entrée porte le module (sinon le bloc disparaît)', () => {
   const b = TRESO();
   assert.ok(b, 'le bloc existe');
   assert.deepEqual(resumeTreso(b), ATTENDU_TRESO);
@@ -206,7 +211,7 @@ test('A3 chaque entrée s’allume seule sur sa page ; une adresse inconnue du m
   assert.deepEqual(allume('tresorerie/tableau'), ['Échéancier']);
   assert.deepEqual(allume('tresorerie/prevision'), ['Solde à venir']);
   assert.deepEqual(allume('tresorerie/societes'), ['Sociétés']);
-  assert.deepEqual(allume('tresorerie/repetitions'), ['Dépenses qui reviennent']);
+  assert.deepEqual(allume('tresorerie/repetitions'), ['Dépenses récurrentes']);
   assert.deepEqual(allume('tresorerie/historique'), ['Historique']);   // H1-1
   assert.deepEqual(allume('tresorerie/xyz'), ['Échéancier']);
   const titre = (route) => posteDeRoute(route, { entrees, lienDe: (x) => `#/${x}` }).titre;
@@ -235,7 +240,7 @@ test('A4 un compte sans le droit : ni le bloc, ni une entrée, ni un titre de ru
 test('A5 seule la Trésorerie allumée : le même menu à 3 rubriques ; avec les Achats : le menu Achats ne change pas et la Trésorerie garde ses « Références »', () => {
   assert.deepEqual(resumeTreso(TRESO()), ATTENDU_TRESO);
   const blocs = blocsDuMenu([...ACHATS, 'tresorerie']);
-  assert.deepEqual(blocs.map((b) => b.id).sort(), ['achats', 'comptabilite']);   // l’ordre des blocs reste celui des modules déclarés (inchangé)
+  assert.deepEqual(blocs.map((b) => b.id).sort(), ['achats', 'chantier', 'comptabilite']);   // l’ordre des blocs reste celui des modules déclarés (inchangé)
   const achats = blocs.find((b) => b.id === 'achats');
   assert.deepEqual(achats.titres, ['Factures', 'Prix', 'Articles', null]);
   assert.equal(TRESO().familles, undefined, 'la Trésorerie garde ses rubriques en petites capitales');

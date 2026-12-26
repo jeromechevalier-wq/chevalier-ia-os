@@ -7,7 +7,7 @@
 // Données fictives : « Prise double », 100 € d'achat, marge 20 → 120,00 €.
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, estTelephone, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, estTelephone, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 // Familles de départ de Devis 0.1.0 (fichier pur, celui que le service réutilise) : Playwright ne charge pas les modules du navigateur, on l'évalue sans ses « export ».
@@ -120,7 +120,7 @@ const champ = (page, c) => fiche(page).locator(`[data-champ="${c}"]`).first();
 const erreur = (page, c) => fiche(page).locator(`[data-erreur="${c}"]`);
 /** « + Article », fenêtre ouverte et unités chargées. */
 async function ouvrirAjout(page) {
-  await page.locator('.page-devisbase [data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(fiche(page).getByRole('heading', { name: 'Ajouter un article' })).toBeVisible();
 }
 /** Choisit une famille dans le champ intelligent par son chemin exact. */
@@ -134,14 +134,12 @@ async function choisirFamille(page, recherche, chemin) {
 
 // ---------------------------------------------------------------- E1 et E2 : créer
 
-test('E1 un seul bouton plein « + Article » ; il ouvre « Ajouter un article » ; Enregistrer grisé tant que le libellé est vide, plein ensuite', async ({ page }, info) => {
+test('E1 « + Nouveau › Article » ouvre « Ajouter un article » ; Enregistrer grisé tant que le libellé est vide, plein ensuite', async ({ page }, info) => {
   const { appels } = await simulerServeur(page, { articles: [PRISE] });
   await poserBadge(page);
   await ouvrirCatalogue(page);
   const pleins = page.locator('.page-devisbase .bouton-principal');
-  await expect(pleins).toHaveCount(1);
-  await expect(pleins).toHaveText('Article');
-  await expect(pleins).toHaveAttribute('data-action', 'nouvel-article');
+  await expect(pleins).toHaveCount(0); // catalogue rempli : créer par « + Nouveau », à gauche
   await ouvrirAjout(page);
   await expect(enregistrer(page)).toBeDisabled();
   await expect(enregistrer(page)).not.toHaveClass(/bouton-principal/);

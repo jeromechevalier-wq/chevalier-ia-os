@@ -82,3 +82,11 @@
 /* « Dépenses, mois par mois » : le total passe sous le titre, sur sa propre ligne, sans le « · » du gabarit. */
 .ff [data-role='bloc-depenses-par-mois'] .bloc-repliable-resume { flex-basis: 100%; }
 .ff [data-role='bloc-depenses-par-mois'] .bloc-repliable-point { display: none; }
+
+/* Stylos du titre d'un chantier (nom, statut) : la saisie tient sur la ligne du titre, sans hériter de sa grande police. */
+.ff-titre h2 .ff-saisie { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); font: var(--poids-normal) var(--fs-menu)/1.4 var(--police-texte); letter-spacing: normal; vertical-align: middle; }
+.ff-titre h2 .ff-saisie .champ { width: auto; min-width: 220px; }
+.ff-titre h2 .crayon-grise { width: 28px; height: 28px; opacity: .45; cursor: not-allowed; vertical-align: middle; }
+/* Une ligne en saisie : les stylos du titre restent à leur place, grisés (pas cachés comme ceux des lignes). */
+.ff-titre h2 .af-crayon:disabled { opacity: .45; cursor: not-allowed; }
+.af-fiche[data-mode='modification'] .ff-titre h2 .af-crayon { visibility: visible; }
