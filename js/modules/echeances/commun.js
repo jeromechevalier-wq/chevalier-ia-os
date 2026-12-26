@@ -33,7 +33,7 @@ export function carteErreur(e, message, relancer) {
   if (e?.codeServeur === 'module_eteint') return h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'refus' } }, h('p', {}, e.message));
   const absent = estPasInstalle(e);
   return h('div', { class: 'etat-vide carte-section', role: absent ? 'status' : 'alert', dataset: { etat: absent ? 'pas-installe' : 'erreur' } },
-    h('p', {}, absent ? TEXTE_PAS_INSTALLE : message), absent ? null : boutonReessayer(relancer));
+    h('p', {}, absent ? TEXTE_PAS_INSTALLE : h('span', { class: 'ech-texte-manque' }, message)), absent ? null : boutonReessayer(relancer));
 }
 export function carteAcces(etat, relancer) {
   return h('section', { class: 'carte-section', role: 'status', dataset: { etat: 'acces', acces: etat } }, h('p', {}, texteAcces(etat)),

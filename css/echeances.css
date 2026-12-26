@@ -17,8 +17,13 @@
 .ech-depart { list-style: none; margin: 0; padding: 0; }
 .ech-depart li { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-5); padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
 .ech-depart-gestes { display: flex; align-items: center; gap: var(--esp-5); }
-.ech-formulaire { min-height: 0; }
-.dialogue-echeance .dialogue-corps { max-height: 70vh; overflow-y: auto; }
+.pile.ech-formulaire { min-height: 0; gap: var(--esp-5); }
+/* La fenêtre d'ajout : le milieu prend la place qui reste et défile seul, le bas reste sous un trait, jamais sous les boutons. */
+.dialogue.dialogue-echeance { display: flex; flex-direction: column; }
+.dialogue-echeance .dialogue-corps { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-block: var(--esp-4); }
+.dialogue-echeance .dialogue-pied { flex: none; border-top: 1px solid var(--bordure); padding-top: var(--esp-3); }
+.ech-concerne { border: 0; padding: 0; margin: 0; }
+.ech-concerne > legend { padding: 0; margin-bottom: var(--esp-2); }
 .ech-fige { display: flex; align-items: center; gap: var(--esp-3); }
 .ech-fichiers-choix { display: flex; align-items: center; gap: var(--esp-5); flex-wrap: wrap; }
 .ech-fichiers-choisis, .ech-liens { list-style: none; margin: 0; padding: 0; }

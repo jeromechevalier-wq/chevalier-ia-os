@@ -171,10 +171,10 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
       } }, 'Tout effacer')));
       return;
     }
-    remplir(zone, vide('vide', h('p', {}, vueCourante === 'tout' ? 'Aucun véhicule ni matériel pour l’instant.' : 'Rien dans cette vue.')));
+    remplir(zone, vide('vide', h('p', {}, vueCourante === 'tout' ? 'Aucun véhicule ni matériel pour l’instant.' : 'Rien dans cette vue.'), vueCourante === 'tout' ? boutonPlus() : null));
   }
 
-  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport, boutonPlus()].filter(Boolean) }); };
+  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport] }); };
 
   async function charger() {
     const n = ++numero;
@@ -201,6 +201,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
     page,
     arreter: () => { vivant = false; prefs.arreter(); },
     requeteEcrite: () => requeteEcrite,
+    recharger: () => charger(),
     regler(nouvelle, nouvelleRequete) {
       if (nouvelle === vueCourante && nouvelleRequete === requeteEcrite) return;
       vueCourante = nouvelle;

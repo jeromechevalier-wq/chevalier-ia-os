@@ -169,7 +169,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     }).filter(Boolean);
     return h('div', { class: 'pile', dataset: { role: 'premier-jour' } },
       h('div', {}, h('h2', {}, 'Voici les documents que la loi demande à ton entreprise'), h('p', { class: 'aide' }, 'Ajoute ceux que tu as. Dis « Pas concerné » pour les autres : rien n’est supprimé.')),
-      blocs.length ? blocs : vide('vide', h('p', {}, 'Aucune échéance pour l’instant. Ajoute la première avec le bouton « + Échéance ».')));
+      blocs.length ? blocs : vide('vide', h('p', {}, 'Aucune échéance pour l’instant. Ajoute la première avec le bouton « + Échéance ».'), boutonPlus()));
   }
 
   async function pasConcerne(d) {
@@ -188,7 +188,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     barre.element.hidden = premierJour();
     ligneTri.hidden = premierJour();
     if (premierJour()) { remplir(zone, ecranDepart()); return; }
-    if (lu.aucune_fiche && vueCourante !== 'manquantes') { remplir(zone, vide('vide', h('p', {}, 'Aucune échéance pour l’instant. Ajoute la première avec le bouton « + Échéance ».'))); return; }
+    if (lu.aucune_fiche && vueCourante !== 'manquantes') { remplir(zone, vide('vide', h('p', {}, 'Aucune échéance pour l’instant. Ajoute la première avec le bouton « + Échéance ».'), boutonPlus())); return; }
     if (!lignes.length) {
       const total = lignesDeVue(vueCourante, lu, moisCourant()).length;
       if (total === 0 && vueCourante === 'a-traiter') {
@@ -206,7 +206,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     remplir(zone, tableau(lignes));
   }
 
-  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport, boutonPlus()].filter(Boolean) }); };
+  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport] }); };
 
   async function charger() {
     const n = ++numero;
