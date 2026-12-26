@@ -199,6 +199,9 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     let chantiersLus = false;
     // Des jours qui avaient des heures vidés par « aucune ligne » : noté, et l'historique n'est pas tenu pour lu cette nuit.
     let videsNotes = false;
+    // Lignes sans chantier et sans heures : écartées, comptées sur toute la copie pour n'en faire qu'une note.
+    let videsIgnorees = 0;
+    let videsAvecCout = 0;
     const rangerHeures = async (du, au) => {
       const lu = await connecteur.lireHeures(du, au);
       if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
@@ -209,7 +212,12 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       for (const l of lu.lignes) {
         // Ligne anormale (la base la refuserait) : écartée et comptée, sans bloquer la fenêtre.
         if (!l.personne_ref || l.heures < 0 || l.cout_ht < 0) { anormales += 1; nombres.nb_ignores += 1; continue; }
-        if (!l.chantier_ref && !(l.heures > 0)) { nombres.nb_ignores += 1; continue; }
+        if (!l.chantier_ref && !(l.heures > 0)) {
+          videsIgnorees += 1;
+          if (l.cout_ht) videsAvecCout += 1;
+          nombres.nb_ignores += 1;
+          continue;
+        }
         if (!l.chantier_ref) sansChantier += 1;
         gardees.push(propre(l));
       }
@@ -302,6 +310,10 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       arret = e instanceof ErreurBudget ? e.raison : (e instanceof ErreurConnexionBase || typeof e?.code === 'string' ? 'base' : 'autre');
       raisons.unshift(arret);
     }
+
+    // En tête : ces deux notes ne sont jamais coupées par la limite de 20.
+    if (videsAvecCout) notes.unshift(`${videsAvecCout} lignes sans chantier et sans heures mais avec un coût, à regarder`);
+    if (videsIgnorees) notes.unshift(`${videsIgnorees} lignes sans chantier et sans heures ignorées`);
 
     const resultat = arret ? (arret === 'delai_depasse' || arret === 'trop_d_appels' || reussites ? 'partiel' : 'echec') : (raisons.length ? (reussites ? 'partiel' : 'echec') : 'reussi');
     const raison = raisons[0] ?? null;
