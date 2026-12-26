@@ -10,9 +10,9 @@ import {
   MOYENS_CHOIX, libelleMoyen, TEXTES_FENETRES as T, TEXTES_AJOUT as TA, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, gestesBarres, estEncaissement,
 } from './logique-fenetres.js';
-import { creerCaseAvecQui, pastilleDeType } from './case-avec-qui.js';
+import { creerCaseFiche, pastilleDeType } from '../../os/case-fiche/case-fiche.js';
 import { creerDonneesAvecQui } from './donnees-avec-qui.js';
-import { ajoutPret, classerEchecAjout, corpsAjout } from './logique-avec-qui.js';
+import { ajoutPret, classerEchecAjout, corpsAjout, libelleAvecQui } from './logique-avec-qui.js';
 import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
 
 export const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
@@ -386,7 +386,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', 
   let majBouton = () => {};
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const donneesQui = avecQui ?? creerDonneesAvecQui();
-  const caseQui = creerCaseAvecQui({ sens, donnees: donneesQui, surChange: () => majBouton() });
+  const caseQui = creerCaseFiche({ libelle: libelleAvecQui(sens), donnees: donneesQui, surChange: () => majBouton() });
   const saisie = (cle, el) => { el.addEventListener('input', () => { f[cle] = cle === 'montant' ? parseEuros(el.value) : el.value; majBouton(); }); return champEcrire(el); };
   const caseMontant = saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', 'aria-required': 'true', dataset: { role: 'saisie-montant' } }));
   const caseEcheance = saisie('echeance', h('input', { type: 'date', class: 'champ', 'aria-required': 'true', dataset: { role: 'saisie-echeance' } }));
