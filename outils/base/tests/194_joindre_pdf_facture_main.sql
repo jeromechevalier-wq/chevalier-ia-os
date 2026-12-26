@@ -443,6 +443,23 @@ do $$ begin
   perform pg_temp.egal((select count(*)::int from public.factures_pdf_joints), 0, 'R13-B7 : un autre espace ne voit rien');
 end $$;
 
+-- ------------------------------------------------------------------ 222 (1.14) : « Pas de BL » sur la facture entière d'une saisie à la main n'empêche pas la pose des lignes du PDF
+do $$
+declare m uuid; v_scan uuid; s text := pg_temp.siren('7190001');
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.garder('M222', pg_temp.qui_compte(4321.20, 3601, null, date '2026-12-19'));
+  perform pg_temp.egal(pg_temp.joindre(m), 'ok', '222 1.14 : le PDF est joint');
+  v_scan := pg_temp.scan_joint(m);
+  perform pg_temp.lire(v_scan, s, 'FA-4321', 4321.20, 3601, date '2026-12-19');
+  perform public.choisir_bl(m, 'toute_la_facture', null, 'pas_de_bl', null, null);
+  perform pg_temp.egal(pg_temp.lignes(m), '2', '222 1.14 : les lignes sont posées');
+  -- Le choix reste en base ; les lignes neuves sont « à choisir » ; la facture entière n'existe plus comme endroit : elle ne retient rien.
+  perform pg_temp.egal((select count(*)::int from public.achats_bl_choix where facture_id = m and endroit = 'toute_la_facture' and choix = 'pas_de_bl'), 1, '222 1.14 : le choix n''est pas effacé');
+  perform pg_temp.egal((select string_agg(distinct e.origine, ',') from public.v_bl_endroits e where e.facture_id = m and e.rangee = 'ligne'), 'a_choisir', '222 1.14 : les lignes neuves sont à choisir');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(m), false, '222 1.14 : un endroit disparu ne retient pas');
+end $$;
+
 -- ------------------------------------------------------------------ R13-B8 : retour arrière (deux fois) puis remise ; aucune ligne perdue
 reset role;
 select pg_temp.entrer('espace-a', 'migration');

@@ -287,6 +287,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()',
       -- 141 : la raison pour laquelle une ligne lue porte un geste d'une personne (lecture seule, droits de l'appelant ; lue par la garde des lignes et par le mélange).
       'ligne_lue_touchee(uuid)',
+      -- 222 : un choix de BL sur le « reste » ou la facture entière retient-il la facture (lecture seule, droits de l'appelant ; lue par facture_a_lignes_affectees et la garde de la relecture).
+      'bl_choix_hors_ligne(uuid)',
       -- 151 : le repère de la relecture du dépôt (lecture seule, aucune écriture).
       'relecture_depot()',
       -- 191 : le PDF du « Oui, c'est la même facture » d'une saisie à la main qui compte : le reconnaître (lecture seule), poser ses lignes une seule fois (la fonction refuse toute autre voie).
