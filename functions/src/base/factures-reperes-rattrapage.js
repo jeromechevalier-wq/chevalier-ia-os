@@ -3,7 +3,7 @@
 // `factures_noter_reperes` (un seul appel). Le chemin du PDF vient de la base (dernier scan lu), jamais de la demande. Aucune ligne, aucun scan, aucun montant n'est créé ou modifié.
 // `essai` (par défaut) : rien n'est écrit, la réponse dit combien de repères seraient rangés. `refaire` : archive d'abord les repères actifs de la facture puis range les nouveaux.
 // `reperes` = les cadres VRAIMENT rangés (sans les éco-contributions) ; `lignes_attendues` = les lignes lues hors éco-contributions ; `lignes_reperees` = celles qui ont leur cadre.
-// La réponse ne contient que des NOMBRES et un mot d'état : jamais un nom, un libellé, une référence ni un montant. Maison dont le moteur de lecture est n8n : aucun repère (12c.18).
+// La réponse ne contient que des NOMBRES et un mot d'état : jamais un nom, un libellé, une référence ni un montant.
 // Jamais lancé sur une base réelle sans l'accord du propriétaire ; réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -26,7 +26,6 @@ export const MESSAGE_CHANGEE = 'La facture a changé pendant la lecture : recomm
 const CLES = Object.freeze(['action', 'facture_id', 'essai', 'refaire']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export const SQL_MOTEUR = 'select public.moteur_lecture_factures() as moteur';
 // Exactement ce que l'écran lit : le fichier et l'analyse de la vue `factures` (jamais « le dernier scan »).
 export const SQL_FACTURE_ET_SCAN = 'select f.fichier_path, f.extraction from public.factures f where f.id = $1::uuid';
 
@@ -64,9 +63,8 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
     const identite = { voie: 'navigateur', utilisateur: qui };
     const traduire = (e) => (e instanceof ErreurPorte ? e : new ErreurPorte(503, e instanceof ErreurConnexionBase ? 'base_injoignable' : 'erreur_base', MESSAGE_SOUCI));
     try {
-      // 2. Avant la lecture du PDF : le moteur, la table, le dernier scan et les lignes (lecture seule).
+      // 2. Avant la lecture du PDF : la table, le dernier scan et les lignes (lecture seule).
       const avant = await acces.dansTransaction(config, identite, true, async (cx) => {
-        if ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code') return { lecture: 'moteur_n8n' };
         if (!(await facturesReperesInstalles(cx))) return { lecture: 'table_absente' };
         const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [d.facture_id])).rows[0];
         if (!scan?.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan' };

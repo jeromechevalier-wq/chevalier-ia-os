@@ -77,7 +77,7 @@ describe('4 tests.yml : la coche « Tests » et la voie Docs', () => {
   const yml = lire('.github/workflows/tests.yml');
   test('4 un job Docs, final dépend de docs, nom Tests unique et inchangé', () => {
     assert.match(yml, /\n    name: Docs\n/);
-    assert.match(yml, /needs: \[niveau, rapide, docs, complet-navigateur, complet-sans-navigateur, base\]/);
+    assert.match(yml, /needs: \[niveau, rapide, docs, complet-navigateur, complet-sans-navigateur, base, essais-base\]/);
     assert.equal(yml.match(/^\s+name: Tests$/gm).length, 1);
     assert.match(yml, /name: Tests\n    needs:[^\n]*\n    if: always\(\)\n/);
     assert.match(yml, /types: \[opened, synchronize, reopened, labeled\]/);
@@ -160,7 +160,7 @@ describe('6 tests de la base sur GitHub (22/12/2026)', () => {
   });
   test('6 tests-nuit.yml : la base est jouée sur main et une nuit rouge de la base ouvre l\'alerte', () => {
     assert.match(nuit, /\n  nuit-base:\n    name: Nuit base\n    needs: changement\n    if: needs\.changement\.outputs\.lancer == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n    with:\n      ref: main\n/);
-    assert.match(nuit, /needs: \[nuit-navigateur, nuit-sans-navigateur, nuit-base\]/);
+    assert.match(nuit, /needs: \[nuit-navigateur, nuit-sans-navigateur, nuit-base, nuit-essais\]/);
     assert.match(nuit, /needs\.nuit-base\.result == 'failure' \|\| needs\.nuit-base\.result == 'cancelled'/);
   });
 });

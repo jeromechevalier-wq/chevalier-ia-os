@@ -180,11 +180,10 @@ describe('121 la saisie AVEC PDF : le fichier, la fiche et la saisie dans la mê
     assert.equal(m.fichiers.size, 1);
   });
 
-  test('sans notre moteur de lecture : refus clair AVANT toute écriture (ni fichier ni fiche)', async () => {
+  test('un ancien réglage « n8n » ne bloque plus la saisie avec PDF (26/12/2026) : le fichier est rangé par notre code', async () => {
     const m = monter({ moteur: 'n8n' });
-    const e = await refus(m.s.executer(APPELANT, corps()));
-    assert.deepEqual([e.statut, e.code], [409, 'main_lecture_n8n']);
-    assert.deepEqual([m.scans.length, m.fichiers.size, m.saisies.length], [0, 0, 0]);
+    const r = await m.s.executer(APPELANT, corps());
+    assert.deepEqual([r.lecture, m.scans.length, m.fichiers.size, m.saisies.length], ['en_attente', 1, 1, 1]);
   });
 
   test('un refus de la base est dit en français (le fichier reste rangé, aucune fiche : la transaction est annulée par la base)', async () => {

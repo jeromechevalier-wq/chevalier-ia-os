@@ -56,7 +56,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
     const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
     for (const [id, champs] of Object.entries(remplacements ?? {})) Object.assign(faux.factures.find((x) => x.id === id), champs);
@@ -155,25 +155,25 @@ async function poserFauxReseau(page, options = {}) {
       }
       // A64 : marquer une facture de test (porte, 036). `marquageTest` : 'ok' (la base sait le faire) ; absent = action inconnue (base sans 036).
       if (u.pathname === '/action/marquer_test_facture' && init.method === 'POST') return marquageTest === 'ok' ? rep({ ok: true }) : rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
-      // 07/12/2026 : « + Facture » passe d'abord par la porte ; sans réglage (`porteAjout`), l'espace garde n8n (webhook ci-dessous).
+      // « + Facture » par la porte seulement (26/12/2026) : la question (sans le contenu), puis l'envoi.
       if (u.pathname === '/action/achats_ajouter_facture') {
         // `window.__latencePorte` (ms) ; `window.__empreinteDoublon` : ce fichier-là est déjà ajouté.
         if (window.__latencePorte) await new Promise((r) => { setTimeout(r, window.__latencePorte); });
-        if (window.__empreinteDoublon && corps.empreinte === window.__empreinteDoublon) return rep({ ok: true, doublon: true, facture_id: 'x' });
-        return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
-      }
-      if (u.pathname === '/ajout') {
+        if (!corps.contenu) {
+          if (window.__empreinteDoublon && corps.empreinte === window.__empreinteDoublon) return rep({ ok: true, doublon: true, facture_id: 'x' });
+          return rep({ ok: true, moteur: 'notre_code' });
+        }
         // Plusieurs factures (25/12/2026) : `window.__suiteAjout` = les réponses dans l'ordre (`coupe` : réseau coupé) ; `window.__latenceAjout` en ms.
         if (window.__latenceAjout) await new Promise((r) => { setTimeout(r, window.__latenceAjout); });
         const s = window.__suiteAjout?.shift();
         if (s?.coupe) throw new TypeError('Failed to fetch');
         if (s) return rep(s.corps, s.statut ?? 200);
-        return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
+        return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' });
       }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, ibansFauxEnPanne: false, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, ibansFauxEnPanne: false, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif(options.pagesPdf) }));
@@ -575,7 +575,7 @@ test('E7c chantiers et agences illisibles : rejeter reste possible, choisir l\'a
   await expect(decision.locator('[data-action="rejeter"]')).toBeEnabled();
 });
 
-test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\'envoi ; un PDF part en multipart (champ « fichier ») par les actions', async ({ page }, info) => {
+test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\'envoi ; un PDF part à la porte (nom et contenu)', async ({ page }, info) => {
   await ouvrirListe(page);
   await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
@@ -597,13 +597,11 @@ test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeEnabled();
   await fenetre.getByRole('button', { name: 'Envoyer' }).click();
   await expect(page.locator('.toast')).toContainText('Facture ajoutée');
-  const corps = await appelsVers(page, '/ajout');
-  expect(corps).toHaveLength(1);
-  // Multipart : un seul champ « fichier », aucun Content-Type posé à la main (le navigateur met la frontière), aucun base64.
-  expect(corps[0].champs).toEqual(['fichier']);
-  expect(corps[0].contentType).toEqual([]);
-  expect(corps[0].fichier).toMatchObject({ nom: 'facture.pdf', type: 'application/pdf' });
-  expect(corps[0].fichier.taille).toBeGreaterThan(100);
+  const [question, corps] = await appelsVers(page, '/action/achats_ajouter_facture');
+  expect(question.contenu).toBeUndefined();
+  expect(corps.nom).toBe('facture.pdf');
+  expect(Buffer.from(corps.contenu, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+  expect(await envois(page)).toHaveLength(1);
 });
 
 // Point 2 (27/11/2026) : un PDF déjà ajouté ne donne plus d'erreur obscure. Une fiche déjà décidée, à identifiant de base (uuid), sert de « facture existante ».
@@ -618,8 +616,8 @@ async function envoyerPdf(page) {
   return fenetre;
 }
 
-test('2a même PDF envoyé deux fois (refus 409) : « déjà ajoutée le … », lien vers la fiche existante, la fenêtre reste ouverte', async ({ page }, info) => {
-  await ouvrirListe(page, { factures: avecExistante(), reponseAjout: { statut: 409, corps: { ok: false, code: 'doublon', facture_id: ID_EXISTANTE, erreur: 'Cette facture a déjà été ajoutée.' } } });
+test('2a même PDF envoyé deux fois (la porte le dit) : « déjà ajoutée le … », lien vers la fiche existante, la fenêtre reste ouverte', async ({ page }, info) => {
+  await ouvrirListe(page, { factures: avecExistante(), reponseAjout: { statut: 200, corps: { ok: true, doublon: true, facture_id: ID_EXISTANTE, cree_le: '2026-11-26T13:32:00Z' } } });
   const avant = await page.evaluate(() => window.__faux.factures.length);
   const fenetre = await envoyerPdf(page);
   const message = fenetre.locator('[data-role="ligne-depot"] .depot-etat');
@@ -637,38 +635,8 @@ test('2a même PDF envoyé deux fois (refus 409) : « déjà ajoutée le … »,
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('2b / 5 réponse « ajoutée » qui désigne une fiche déjà décidée (même fournisseur et même numéro) : « existe déjà, ouvre-la », pas de « Facture ajoutée »', async ({ page }, info) => {
-  await ouvrirListe(page, { factures: avecExistante(), reponseAjout: { statut: 200, corps: { ok: true, facture_id: ID_EXISTANTE, lecture: 'ok', lignes_ecrites: false } } });
-  const fenetre = await envoyerPdf(page);
-  // Point 5 : la base a reconnu le fournisseur et le numéro (pas le même fichier) : message distinct de 2a, qui invite à ouvrir la fiche.
-  const message = fenetre.locator('[data-role="ligne-depot"] .depot-etat');
-  await expect(message).toContainText('Une facture de ce fournisseur avec ce numéro existe déjà (ajoutée le 26/11/2026 à 14:32). Ouvre-la pour vérifier.');
-  await expect(message).not.toContainText('Rien n’a été créé en double');
-  await expect(fenetre.locator('[data-role="facture-existante"]')).toBeVisible();
-  await expect(page.locator('.toast')).toHaveCount(0);
-  await capturer(page, info, '2b-deja-ajoutee-fiche-decidee');
-  // Cas d'erreur : « Fermer » ferme la fenêtre sans rien créer ; un doublon n'offre pas « Réessayer ».
-  await expect(fenetre.locator('[data-action="reessayer"]')).toHaveCount(0);
-  await fenetre.locator('[data-action="fermer"]').click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
 
-// Points 1+2 : une fiche « à valider » déjà existante, signalée par le workflow (nouveau scan voulu), est un succès distinct et la liste est rechargée ; aucune horloge.
-const ID_A_VALIDER = '1c7e4d2f-3b5e-4d9f-8a21-2345678901bc';
-const avecAValider = () => { const t = lignesTable(); const modele = t.find((f) => f.statut === 'a_valider') ?? t[0];
-  return [...t, { ...modele, id: ID_A_VALIDER, statut: 'a_valider', created_at: '2026-11-01T08:00:00Z', archivee_le: null }]; };
 
-test('2c / 1+2 nouveau scan d\'une facture « à valider » déjà connue : succès « déjà connue », fenêtre fermée, liste rechargée', async ({ page }, info) => {
-  await ouvrirListe(page, { factures: avecAValider(), reponseAjout: { statut: 200, corps: { ok: true, facture_id: ID_A_VALIDER, lecture: 'ok', lignes_ecrites: true, deja_connue: true } } });
-  const avant = await page.evaluate(() => window.__appels.length);
-  await envoyerPdf(page);
-  await expect(page.locator('.toast').filter({ hasText: 'Facture déjà connue : sa lecture a été mise à jour avec ce nouveau document.' })).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  // Rechargement : après l'envoi, la liste relit les factures (en plus de la relecture de la fiche rendue).
-  await expect.poll(() => page.evaluate((n) => window.__appels.slice(n).filter((a) => a.chemin === '/rest/v1/factures').length, avant)).toBeGreaterThanOrEqual(2);
-  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  await capturer(page, info, '2c-deja-connue');
-});
 
 test('E9 une page à la fois sur téléphone, thème sombre, jamais de défilement horizontal', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
@@ -1035,11 +1003,10 @@ test('A66-1 « Ancien chantier » périmé : quelqu’un a déplacé la facture 
 const CLE_MODE_TEST = 'chevalier-os.modeTest';
 const allumerModeTest = (page) => page.addInitScript((c) => { try { localStorage.setItem(c, '1'); } catch { /* rien */ } }, CLE_MODE_TEST);
 
-test('AJ1 « + Facture » avec notre moteur : rien ne part à n8n, le message dit que la lecture arrive', async ({ page }, info) => {
-  await ouvrirListe(page, { porteAjout: { ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' } });
+test('AJ1 « + Facture » : la question puis le fichier à la porte, le message dit que la lecture arrive', async ({ page }, info) => {
+  await ouvrirListe(page);
   await envoyerPdf(page);
   await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « Factures en cours », sa lecture arrive dans quelques minutes' })).toBeVisible();
-  expect(await appelsVers(page, '/ajout')).toEqual([]);
   const [question, corps] = await appelsVers(page, '/action/achats_ajouter_facture');
   expect(question.contenu).toBeUndefined(); // la question part sans le fichier
   expect(question.empreinte).toMatch(/^[0-9a-f]{64}$/);
@@ -1063,21 +1030,7 @@ test('A64-7 Mode test + « + Facture » : la nouvelle facture est marquée test 
   await capturer(page, info, 'A64-7-ajout-test');
 });
 
-test('A64-7 Mode test + lecture automatique ratée : « Facture de test ajoutée : la lecture automatique est à compléter » (l’information n’est pas perdue)', async ({ page }) => {
-  await allumerModeTest(page);
-  await ouvrirListe(page, { marquageTest: 'ok', reponseAjout: { statut: 200, corps: { ok: true, facture_id: 'nouvelle', lecture: 'a_completer', lignes_ecrites: false } } });
-  await envoyerPdf(page);
-  await expect(page.locator('.toast').filter({ hasText: 'Facture de test ajoutée : la lecture automatique est à compléter' })).toBeVisible();
-  expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([{ facture_id: 'nouvelle' }]);
-});
 
-test('A64-7 Mode test + facture déjà connue : jamais marquée (succès « déjà connue » comme avant)', async ({ page }) => {
-  await allumerModeTest(page);
-  await ouvrirListe(page, { marquageTest: 'ok', factures: avecAValider(), reponseAjout: { statut: 200, corps: { ok: true, facture_id: ID_A_VALIDER, lecture: 'ok', lignes_ecrites: true, deja_connue: true } } });
-  await envoyerPdf(page);
-  await expect(page.locator('.toast').filter({ hasText: 'Facture déjà connue' })).toBeVisible();
-  expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([]);
-});
 
 test('A64-7 Mode test + base qui ne sait pas marquer : « Facture ajoutée, mais pas marquée test » ; Mode test éteint : aucun marquage', async ({ page }, info) => {
   await allumerModeTest(page);
@@ -2165,7 +2118,8 @@ async function ouvrirDepot(page, options) {
 const choisirFichiers = (fenetre, fichiers) => fenetre.locator('[data-champ="fichier-facture"]').setInputFiles(fichiers);
 const lignesDepot = (fenetre) => fenetre.locator('[data-role="ligne-depot"]');
 const envoyer = (fenetre) => fenetre.locator('[data-action="envoyer"]');
-const NOTRE_CODE = { porteAjout: { ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' } };
+const NOTRE_CODE = {};
+const envois = async (page) => (await appelsVers(page, '/action/achats_ajouter_facture')).filter((c) => c.contenu);
 const contenusEnvoyes = async (page) => (await appelsVers(page, '/action/achats_ajouter_facture')).filter((c) => c.contenu).map((c) => ({ nom: c.nom, pdf: Buffer.from(c.contenu, 'base64').toString('latin1') }));
 
 test('DEP-0/1 le cadre à l’ouverture ; 3 PDF glissés dessus sont listés ; lâcher à côté ne fait rien ; DEP-2 « 3 factures ajoutées »', async ({ page }, info) => {
@@ -2196,9 +2150,9 @@ test('DEP-0/1 le cadre à l’ouverture ; 3 PDF glissés dessus sont listés ; l
   await expect(page.getByRole('dialog', { name: 'Fermer sans envoyer ?' })).toBeVisible();
   await page.getByRole('dialog', { name: 'Fermer sans envoyer ?' }).getByRole('button', { name: 'Annuler' }).click();
   await envoyer(fenetre).click();
-  await expect(page.locator('.toast').filter({ hasText: '3 factures ajoutées : elles sont dans « Factures en cours ».' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: '3 factures ajoutées : elles sont dans « Factures en cours », leur lecture arrive dans quelques minutes.' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await appelsVers(page, '/ajout')).toHaveLength(3);
+  expect(await envois(page)).toHaveLength(3);
 });
 
 test('DEP-3/4 un JPG seul et un HEIC d’iPhone : une facture chacun, en PDF', async ({ page }) => {
@@ -2247,7 +2201,7 @@ test('DEP-5 2 photos HEIC : vignettes, agrandir ; case décochée 2 factures, co
 
 test('DEP-6/8 un doublon et un fichier d’un autre format : les autres passent ; sa ligne est orange avec « Ouvrir » (nouvel onglet)', async ({ page }, info) => {
   const fenetre = await ouvrirDepot(page, { factures: avecExistante() });
-  await page.evaluate((id) => { window.__suiteAjout = [{ corps: { ok: true, facture_id: 'n1', lecture: 'reussie' } }, { statut: 409, corps: { ok: false, code: 'doublon', facture_id: id, erreur: 'Déjà là.' } }, { corps: { ok: true, facture_id: 'n3', lecture: 'reussie' } }]; }, ID_EXISTANTE);
+  await page.evaluate((id) => { window.__suiteAjout = [{ corps: { ok: true, facture_id: 'n1', lecture: 'en_attente' } }, { corps: { ok: true, doublon: true, facture_id: id } }, { corps: { ok: true, facture_id: 'n3', lecture: 'en_attente' } }]; }, ID_EXISTANTE);
   await choisirFichiers(fenetre, [...troisPdf(), { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour') }]);
   await expect(envoyer(fenetre)).toHaveText('Envoyer 3 factures');
   await envoyer(fenetre).click();
@@ -2279,29 +2233,17 @@ test('DEP-7 21 fichiers : 20 gardés, une phrase dit combien n’ont pas été p
   await capturer(page, info, 'DEP-7-vingt');
 });
 
-test('DEP-7b un espace qui lit par n8n : 5 fichiers au plus', async ({ page }) => {
-  const fenetre = await ouvrirDepot(page);
-  await choisirFichiers(fenetre, beaucoupDePdf(7));
-  await expect(lignesDepot(fenetre)).toHaveCount(5);
-  await expect(fenetre.locator('[data-role="trop-de-fichiers"]')).toHaveText('5 fichiers au plus par envoi : 2 fichiers n’ont pas été pris.');
-});
 
-test('DEP-7c le premier fichier est un doublon : la limite de 5 tient quand même', async ({ page }) => {
-  const fenetre = await ouvrirDepot(page);
-  const fichiers = beaucoupDePdf(7);
-  await page.evaluate((e) => { window.__empreinteDoublon = e; }, createHash('sha256').update(fichiers[0].buffer).digest('hex'));
-  await choisirFichiers(fenetre, fichiers);
-  await expect(lignesDepot(fenetre)).toHaveCount(5);
-});
 
 test('DEP-11 « Envoyer » reste éteint tant qu’un ajout de fichiers est en file', async ({ page }) => {
   const fenetre = await ouvrirDepot(page);
   await choisirFichiers(fenetre, beaucoupDePdf(1));
   await expect(envoyer(fenetre)).toBeEnabled();
-  await page.evaluate(() => { window.__latencePorte = 1500; });
-  await choisirFichiers(fenetre, beaucoupDePdf(7)); // plus de 5 : la porte est interrogée, l'ajout attend
+  // L'empreinte de chaque fichier est rendue lente : l'ajout attend.
+  await page.evaluate(() => { const d = crypto.subtle.digest.bind(crypto.subtle); crypto.subtle.digest = async (...a) => { await new Promise((r) => { setTimeout(r, 300); }); return d(...a); }; });
+  await choisirFichiers(fenetre, beaucoupDePdf(7));
   await expect(envoyer(fenetre)).toBeDisabled();
-  await expect(lignesDepot(fenetre)).toHaveCount(5);
+  await expect(lignesDepot(fenetre)).toHaveCount(7);
   await expect(envoyer(fenetre)).toBeEnabled();
 });
 
@@ -2311,8 +2253,8 @@ test('DEP-9 mode test : chaque facture nouvelle est marquée « test » avant la
   await choisirFichiers(fenetre, troisPdf().slice(0, 2));
   await envoyer(fenetre).click();
   await expect(page.locator('.toast').filter({ hasText: '2 factures de test ajoutées' })).toBeVisible();
-  const ordre = await page.evaluate(() => window.__appels.map((a) => a.chemin).filter((c) => c === '/ajout' || c === '/action/marquer_test_facture'));
-  expect(ordre).toEqual(['/ajout', '/action/marquer_test_facture', '/ajout', '/action/marquer_test_facture']);
+  const ordre = await page.evaluate(() => window.__appels.filter((a) => (a.chemin === '/action/achats_ajouter_facture' && a.corps.contenu) || a.chemin === '/action/marquer_test_facture').map((a) => a.chemin.slice('/action/'.length)));
+  expect(ordre).toEqual(['achats_ajouter_facture', 'marquer_test_facture', 'achats_ajouter_facture', 'marquer_test_facture']);
 });
 
 test('DEP-9bis arrêt après le 1er fichier : « Pas envoyée », « Réessayer 2 fichiers » sans renvoyer le 1er', async ({ page }, info) => {
@@ -2331,7 +2273,7 @@ test('DEP-9bis arrêt après le 1er fichier : « Pas envoyée », « Réessayer 
   await capturer(page, info, 'DEP-9-arrete');
   await fenetre.getByRole('button', { name: 'Réessayer 2 fichiers' }).click();
   await expect(page.locator('.toast').filter({ hasText: '3 factures ajoutées' })).toBeVisible();
-  expect(await appelsVers(page, '/ajout')).toHaveLength(3);
+  expect(await envois(page)).toHaveLength(3);
 });
 
 test('DEP-10 cas vide et serveur injoignable : rien de perdu, la ligne dit pourquoi et « Réessayer 1 fichier » la renvoie', async ({ page }, info) => {

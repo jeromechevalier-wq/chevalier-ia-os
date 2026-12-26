@@ -40,6 +40,7 @@ import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerServiceEcheances } from './base/echeances-base.js';
+import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -58,6 +59,7 @@ import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceTiers, ligneDeJournalTiers } from './base/tiers-copie.js';
 import { creerServiceCreations } from './base/tiers-creation.js';
+import { creerServiceEnvois } from './base/tiers-envoi.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
 import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } from './base/tresorerie-sauvegarde-nuit.js';
@@ -597,6 +599,26 @@ export const tresorerieCourrielLundi = onSchedule(
     }
   },
 );
+// Rappel des Échéances (E4) : toutes les heures, n'agit que le lundi à 7 h de Paris, module allumé ET interrupteur allumé à l'écran (éteint au départ) ET secret d'envoi de la Trésorerie `<ESPACE>_TRESORERIE_SMTP` présent (même boîte que l'e-mail du lundi).
+// Un seul e-mail par semaine et par espace (table `echeances_envois`). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+export const echeancesCourrielHebdo = onSchedule(
+  { region: 'europe-west9', schedule: '5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    try {
+      await creerServiceCourrielEcheances({
+        lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+        ouvrirConnexion: ouvreurPorte,
+        lireModulesActifs: lireModulesActifsCourrier,
+        lireSecret: lecteurSecretsPorte,
+        envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
+        adresseApp: () => `${adresseSite()}/#/echeances`,
+        journal: (e) => process.stdout.write(`${ligneDeJournalEcheancesCourriel(e)}\n`),
+      }).passage();
+    } catch {
+      process.stdout.write(`${ligneDeJournalEcheancesCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_ECHEANCES, evenement: 'echeances_courriel', code: 'autre' })}\n`);
+    }
+  },
+);
 // Copie de nuit de la Trésorerie vers un dossier Google Drive (T1b, 15/12/2026, solution temporaire) : CHAQUE NUIT à 4 h 45 (Europe/Paris : hors du trou du changement d'heure, après la génération
 // des dépenses qui reviennent de 4 h 17), la sauvegarde complète est lue par le robot de lecture (085), fabriquée une fois et RÉÉCRITE dans 1 à 3 des 35 fichiers du dossier (rotation : 15 nuits,
 // 8 lundis, 12 mois). Rien n'est créé ni supprimé dans Drive. Réglage dans le secret `<ESPACE>_TRESORERIE_SAUVEGARDE_DRIVE` (lu à l'exécution) ; absent = « pas branchée », rien noté. Résultat noté par
@@ -665,12 +687,22 @@ const serviceCreationsPorte = creerServiceCreations({
   estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee'),
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
+// Rentabilité (L5-A) : « Envoyer les achats » (actions `envois_`, écran seulement). Aucun connecteur d'envoi en production : le service répond « pas branché » à tout geste d'envoi.
+const serviceEnvoisPorte = creerServiceEnvois({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
+});
 // Échéances (E1-A, 25/12/2026) : les portes `echeances_*`, servies par le mécanisme des services d'écran (écran seulement par HTTP : ni n8n ni robot). Le service vérifie lui-même que le
 // module est allumé avant d'ouvrir la base. Les fichiers sont rangés dans `echeances/` par ce service seul. Réservé à la maison qui a la base et la migration 211 ; absent des autres plateformes.
 const serviceEcheancesPorte = creerServiceEcheances({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   stockage: creerStockageGcs(),
+  courrielBranche: (config) => courrielEcheancesBranche({ lireSecret: lecteurSecretsPorte, espace: config.espace }),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   lireReglageModules: () => lireReglageMaisonEcran(donnees),   // avec les modules réservés au titulaire, comme les compteurs du menu
   comptesTitulaires: comptesJeromeSeul,
@@ -701,7 +733,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
@@ -710,7 +742,6 @@ export const basePorte = onRequest(
       lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
       ouvrirConnexion: ouvreurPorte,
       stockage: creerStockageGcs(),
-      lireSecret: lecteurSecretsPorte,
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', ...e })}\n`),
     }),
     // Réglage de l'IA (moteur de règles, PR R0, migration 088) : `regles_lire` (écran, assistants, n8n en lecture) et `regles_regler` (écran ; n8n refusé dans le service). Réservé à la maison qui a la base.
@@ -771,7 +802,6 @@ const assistantAchats = creerAssistantAchats({
     const doc = await getFirestore().collection('base_parametres').doc('connexion').get();
     return doc.exists ? doc.data() : null;
   },
-  lireAdresseN8n: () => texteDe('n8n_url'),
   lireIdentite: () => lireIdentiteAchats(donnees),
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,

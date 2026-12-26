@@ -18,7 +18,7 @@ import { marqueAppelPermise } from './cadres-scans-marques.js';
 import { pagesParOCR, cadresDuScan, confirmerEnTete, NATURES_SERREES, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
 import { jumellesDouteuses, rangeeDuCalcul } from './lecture-factures/ocr-rangees.js';
 import { genreDuFichier, SQL_REPERES_LOT } from './factures-reperes-lot.js';
-import { SQL_FACTURE_ET_SCAN, SQL_MOTEUR } from './factures-reperes-rattrapage.js';
+import { SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS, facturesReperesInstalles, noterReperesFacture, naturesConnues, natureRangeable } from './factures-reperes.js';
 import { ROBOT_REFAIRE, NATURES_CADRES, SQL_CADRES_ACTIFS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL, voieEcriture, PAR_OU_DEMANDE, defaireCadresFacture, numeroCorrige, avecNumeroCorrige } from './factures-reperes-refaire.js';
 import { lireFichierFacture } from './reserve-factures.js';
@@ -68,12 +68,10 @@ export function aAjouter(proposes, actifs, lignes, connues) {
   }
   return sortie;
 }
-/** La voie routine (la porte) : elle lit le réglage de lecture de l'espace, que le rôle de lecture des factures n'a pas le droit de lire. */
+/** La voie routine (la porte) : elle lit ce que le rôle de lecture des factures n'a pas le droit de lire. */
 export const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: 'robot:routine' });
 /** Les cadres peuvent-ils être posés dans cet espace ? Rend null, ou la phrase qui dit pourquoi non. Lecture seule. */
 export async function raisonPasPret({ acces, config }) {
-  const moteur = await acces.dansTransaction(config, ROUTINE, true, async (cx) => (await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur);
-  if (moteur !== 'notre_code') return 'La lecture des factures de cet espace n\'est pas faite par notre code.';
   return (await acces.dansTransaction(config, ROBOT_REFAIRE, true, facturesReperesInstalles)) ? null : 'Les cadres ne sont pas installés dans cet espace.';
 }
 class Arret extends Error { constructor(mot) { super(mot); this.mot = mot; } }

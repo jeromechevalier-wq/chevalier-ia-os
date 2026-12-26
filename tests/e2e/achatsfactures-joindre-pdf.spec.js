@@ -132,8 +132,7 @@ test('R13-E3 les refus s\'écrivent dans le cadre, qui reste', async ({ page }) 
   await expect(refus).toHaveText('Réponds d’abord à la question "C’est la même facture ?".');
   await page.evaluate(() => { window.__geste.refus = { statut: 409, corps: { code: 'lecture_n8n', message: 'Cette maison ne lit pas encore ses factures elle-même : le PDF ne peut pas être joint ici.' } }; });
   await choisir(page);
-  await expect(cadre(page)).toContainText('ne lit pas encore ses factures elle-même');
-  await expect(cadre(page).getByRole('button')).toHaveCount(0);
+  await expect(cadre(page)).toContainText('ne lit pas encore ses factures elle-même'); // 26/12/2026 : un refus comme un autre, le cadre garde son bouton
 });
 
 test('R13-U2 un PDF de plusieurs factures : la phrase sous le bouton, et un autre PDF se joint aussitôt', async ({ page }) => {

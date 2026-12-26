@@ -17,7 +17,7 @@ export const TEXTES_JOINDRE = Object.freeze({
   voir: 'Voir la facture',
 });
 /** Ces refus disent que le geste n'existe pas ici : la phrase seule, sans bouton. */
-const SANS_BOUTON = new Set(['lecture_n8n', 'pdf_joint_pas_installe']);
+const SANS_BOUTON = new Set(['pdf_joint_pas_installe']);
 
 const empreinte = async (f) => [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((o) => o.toString(16).padStart(2, '0')).join('');
 

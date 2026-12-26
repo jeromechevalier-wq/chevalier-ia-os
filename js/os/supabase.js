@@ -143,7 +143,9 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // A2a (25/12/2026) : `recalculer_controles` (demandée à chaque ouverture de la liste des Factures) n'écrit que le statut RANGÉ des contrôles, qu'aucun écran ne lit tant que
 // l'interrupteur `controles_factures_source` est sur « ecran » : comptée comme une écriture, chaque ouverture viderait les instantanés de tous les écrans.
 // À REVOIR le jour où un écran lira le statut rangé.
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
+// 209 : les lectures de « Envoyer les achats » (l'état du lot est relu en boucle pendant un envoi).
+const ENVOIS_DE_LECTURE = new Set(['envois_lire', 'envois_recapitulatif', 'envois_etat', 'envois_historique']);
+const ACTION_DE_LECTURE = (nom, corps) => ENVOIS_DE_LECTURE.has(nom) || nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];
@@ -456,7 +458,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return r.corps;
   }
 
-  /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions | ajoutFacture. */
+  /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions. */
   async function demanderTicket(usage) {
     const t = await appeler('demander_ticket_n8n', { p_usage: usage });
     const ticket = typeof t === 'string' ? t : t && (t.ticket || t.demander_ticket_n8n);

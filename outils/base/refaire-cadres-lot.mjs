@@ -35,7 +35,6 @@ import { creerAccesBase, creerLecteurConfiguration, creerStockageGcs } from '../
 import { nomsSecretsPorte } from '../../functions/src/securite/environnements.js';
 import { COMPTES_BASE } from '../../functions/src/base/acces-appel.js';
 import { creerOuvreurCloudSql } from '../../functions/src/base/cloudsql.js';
-import { SQL_MOTEUR } from '../../functions/src/base/factures-reperes-rattrapage.js';
 import { facturesReperesInstalles } from '../../functions/src/base/factures-reperes.js';
 import { refaireCadresFacture, defaireCadresFacture, nouveauLot, PAR_OU_DEMANDE, MESSAGES_REFAIRE } from '../../functions/src/base/factures-reperes-refaire.js';
 import { lirePortee, choisirPage, refaireLot, totauxVides, texteRapport, lireRapportEssai, lireRapportLot, lireSuite, ligneDefaire, IDS_REFAIRE_MAX } from '../../functions/src/base/factures-reperes-refaire-lot.js';
@@ -177,7 +176,6 @@ try {
         suiteDepart: suite,
         journal: (l) => console.log(l),
         choisir: async () => acces.dansTransaction(config, lecteur, true, async (cx) => {
-          if ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code') { motLot = 'moteur_n8n'; return { ids: [], suite: null, reste: 0 }; }
           if (!(await facturesReperesInstalles(cx))) { motLot = 'table_absente'; return { ids: [], suite: null, reste: 0 }; }
           const page = await choisirPage(cx, p.portee, sd);
           const place = Number.isFinite(limite) ? Math.max(0, limite - vues) : page.ids.length;

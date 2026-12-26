@@ -247,7 +247,7 @@ export const MODULES_DECLARES = geler([
     prefixe: 'echeances',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
+    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-courriel', libelle: 'E-mail de rappel' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
     entreeMenu: 'echeances/liste',
     compteurMenu: { cle: 'echeances.a-traiter', couleur: 'jaune', texte: 'à traiter' },
     ecrans: [{ route: 'echeances/liste', libelle: 'Échéances', icone: 'calendar-check' }, { route: 'echeances/salaries', libelle: 'Salariés', icone: 'users', auMenu: true }, { route: 'echeances/materiel', libelle: 'Véhicules et matériel', icone: 'wrench', auMenu: true }],
@@ -483,7 +483,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfactures',
     nom: 'Factures',
-    version: '1.0.1',
+    version: '1.1.0', // 1.1.0 (26/12/2026) : « + Facture » et la lecture passent seulement par notre code (plus de n8n)
     libelleMenu: 'Factures',
     iconeMenu: 'file-text',
     prefixe: 'achatsfactures',

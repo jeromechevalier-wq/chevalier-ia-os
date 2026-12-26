@@ -1,12 +1,8 @@
 // Ajout d'une facture reçue par courrier (« + Facture », PR 8b), portée de l'appli BTP (lib/upload-facture.ts). Le navigateur n'écrit jamais en base.
-// 07/12/2026 : le fichier part d'abord à la porte (`actions.deposerFacture`) : elle refuse un fichier déjà présent, et le range elle-même quand l'espace lit avec notre moteur (lecture en arrière-plan).
-// Sinon (réponse « n8n », ou porte qui ne connaît pas ce geste) : l'ancien chemin ci-dessous, le fichier part à n8n par `actions.ajouterFacture`
-// (ticket neuf à usage unique), n8n revérifie tout (type, taille, « %PDF- », ticket) et crée la fiche « À valider ».
-// Le fichier part en multipart (FormData, champ `fichier`) comme dans l'appli d'origine ; la couche des actions de l'OS le transmet tel quel, sans Content-Type (le navigateur pose la frontière), avec le ticket en Bearer.
-// Le délai de 120 s ne COUPE PAS l'envoi (la couche des actions n'a pas de signal d'annulation) : il dit seulement « peut-être en cours de lecture » ; l'envoi continue et le doublon par empreinte protège d'un second envoi. Aucun appel réseau n'est écrit ici.
-// Facture déjà ajoutée (27/11/2026, corrigé après relecture) : refus « doublon » (409, même fichier : empreinte identique) OU réponse « ajoutée » qui désigne une fiche
-// déjà DÉCIDÉE (la base range un PDF de même fournisseur et même numéro dans la facture existante) : l'écran le dit avec un lien vers la fiche.
-// Une fiche « à valider » déjà existante (rescan voulu, signalé par le workflow) est un SUCCÈS : sa lecture a été mise à jour. Aucune comparaison avec l'horloge de l'ordinateur.
+// Un seul chemin (26/12/2026) : la porte (`actions.deposerFacture`). Une première question sans le contenu (taille, empreinte) reconnaît un fichier déjà présent ; puis le fichier part,
+// la porte le range et la lecture se fait en arrière-plan. Une base sans ce geste (porte absente) : l'écran le dit, rien n'est envoyé ailleurs.
+// Le délai de 120 s ne COUPE PAS l'envoi : il dit seulement « peut-être en cours » ; l'envoi continue et le doublon par empreinte protège d'un second envoi. Aucun appel réseau n'est écrit ici.
+// Facture déjà ajoutée : refus « doublon » (même fichier) : l'écran le dit avec un lien vers la fiche.
 import { dateHeureFr } from './logique.js';
 import { TAILLE_MAX_PDF, tropGros, messagePdfTropGros, tailleLisibleMo } from '../achatscommun/pieces-refusees.js';
 
@@ -51,25 +47,6 @@ export function erreurDoublon(factureId, creeLe, { parNumero = false, supprimee 
   const id = typeof factureId === 'string' && UUID.test(factureId) ? factureId : null;
   const quand = dateValide(creeLe) ? creeLe : null;
   return new ErreurUpload(messageDoublon(quand, { parNumero }), 'doublon', { factureId: id, creeLe: quand });
-}
-
-/** La fiche rendue est-elle déjà décidée (acceptée, refusée…) ? Alors un nouveau document ne peut plus la changer : c'est un doublon. Fiche inconnue = non. */
-export function ficheDecidee(fiche) {
-  if (!fiche || typeof fiche !== 'object') return false;
-  return (typeof fiche.statut === 'string' && fiche.statut !== 'a_valider');
-}
-
-/**
- * Que dire d'une réponse « ajoutée » (`rep` : corps du workflow ; `fiche` : fiche relue ou null) ? Aucune horloge.
- *  - 'doublon' : fiche décidée, OU le workflow dit `deja_connue` sans que la fiche ait pu être relue (prudence : on invite à l'ouvrir) ;
- *  - 'deja_connue' : fiche « à valider » existante que le workflow signale (`deja_connue` ou `fiche_relue`) : succès, lecture mise à jour ;
- *  - 'ajoutee' : tout le reste (fiche neuve, ou impossible à distinguer d'une neuve).
- */
-export function issueAjout(rep, fiche) {
-  if (ficheDecidee(fiche)) return 'doublon';
-  const signalee = rep?.deja_connue === true || rep?.fiche_relue === true;
-  if (rep?.deja_connue === true && !fiche) return 'doublon';
-  return signalee ? 'deja_connue' : 'ajoutee';
 }
 
 /** Contrôle ce qu'on sait sans lire le fichier PDF : type, nom et taille (les photos sont transformées en PDF avant : photos-factures.js). Renvoie un message (tutoiement) ou null. */
@@ -123,13 +100,6 @@ export function suivreSelection() {
   return { nouveau: () => ++courant, estCourant: (n) => n === courant };
 }
 
-/** Corps multipart envoyé au webhook d'ajout : le fichier dans le champ `fichier` (comme l'appli d'origine). Aucune identité : elle vient du ticket. */
-export function corpsAjout(f) {
-  const corps = new FormData();
-  corps.append('fichier', f, f.name);
-  return corps;
-}
-
 /** Le contenu du fichier en base64 (par morceaux : un PDF de 10 Mo ne tient pas dans un seul appel). */
 export async function enBase64(f) {
   const octets = new Uint8Array(await f.arrayBuffer());
@@ -138,13 +108,11 @@ export async function enBase64(f) {
   return btoa(binaire);
 }
 
-/**
- * Envoie le PDF (d'abord à la porte, voir en tête) par `actions.ajouterFacture(corps)`. Lève ErreurUpload (message français) si le serveur refuse.
- * Rend { factureId, lectureReussie, lignesEcrites, dejaConnue }. `delaiMs` : au-delà, message « peut-être en cours de lecture » (on ne sait pas si le serveur a fini : le doublon par empreinte protège d'un second envoi).
- * `lireFiche(id)` (facultatif) relit la fiche rendue ({ statut, created_at }) : une fiche décidée lève l'erreur « doublon » (message et lien) ;
- * une fiche « à valider » signalée par le workflow rend `dejaConnue: true` (succès). Une relecture en échec ou plus longue que `delaiRelectureMs` (5 s) vaut null.
- */
-/** La question posée à la porte avant l'envoi : taille et empreinte SHA-256 seulement. null = on ne sait pas (ancien chemin). */
+/** La base n'a pas ce geste (porte absente) : rien n'est envoyé ailleurs. */
+export const MESSAGE_AJOUT_INDISPONIBLE = 'L’ajout de facture n’est pas disponible sur cette base.';
+const MESSAGE_REPONSE_INATTENDUE = 'Réponse inattendue du serveur : la facture n’est peut-être pas ajoutée. Vérifie la liste, sinon réessaie.';
+
+/** La question posée à la porte avant l'envoi : taille et empreinte SHA-256 seulement. null = pas de réponse (panne, lenteur, porte absente) : l'envoi dira ce qu'il en est. */
 async function questionPorte(f, actions, delaiMs) {
   let minuteur;
   try {
@@ -156,10 +124,13 @@ async function questionPorte(f, actions, delaiMs) {
   } catch { return null; } finally { clearTimeout(minuteur); }
 }
 
+/**
+ * Envoie le PDF à la porte (voir en tête). Lève ErreurUpload (message français) si le serveur refuse.
+ * Rend { factureId, lectureReussie, lectureEnAttente, lignesEcrites, dejaConnue }. `delaiMs` : au-delà, message « peut-être en cours de lecture » (on ne sait pas si le serveur a fini : le doublon par empreinte protège d'un second envoi).
+ * `lireFiche(id)` (facultatif) sert à retrouver la date d'ajout d'un doublon dont le serveur ne l'a pas dite (au plus `delaiRelectureMs`, 5 s).
+ */
 export async function envoyerFacture(f, { delaiQuestionMs = 15_000, actions, delaiMs = DELAI_MS, signal, lireFiche = null, delaiRelectureMs = DELAI_RELECTURE_MS } = {}) {
-  if (!actions || typeof actions.ajouterFacture !== 'function') throw new ErreurUpload('L’ajout de facture n’est pas encore branché : préviens le support.', 'non_configure');
-  if (signal?.aborted) throw new ErreurUpload('Envoi annulé.', 'annule');
-  const corps = corpsAjout(f);
+  if (!actions || typeof actions.deposerFacture !== 'function') throw new ErreurUpload('L’ajout de facture n’est pas encore branché : préviens le support.', 'non_configure');
   if (signal?.aborted) throw new ErreurUpload('Envoi annulé.', 'annule');
   const relire = async (id) => {
     if (typeof lireFiche !== 'function' || !id) return null;
@@ -172,17 +143,17 @@ export async function envoyerFacture(f, { delaiQuestionMs = 15_000, actions, del
     minuteur = setTimeout(() => rejeter(new ErreurUpload(MESSAGE_INCERTAIN, 'delai')), delaiMs);
     signal?.addEventListener('abort', () => rejeter(new ErreurUpload(MESSAGE_INCERTAIN, 'delai')), { once: true });
   });
+  coupure.catch(() => {});
   let rep;
-  let porte = null;
   try {
-    // La porte d'abord, SANS le contenu : même fichier déjà là ? notre moteur ou non ? Toute erreur ou lenteur de cette question : l'ancien chemin.
-    if (typeof actions.deposerFacture === 'function') porte = await Promise.race([questionPorte(f, actions, delaiQuestionMs), coupure]);
-    if (porte && porte.doublon !== true && porte.moteur === 'notre_code') porte = await Promise.race([enBase64(f).then((contenu) => actions.deposerFacture({ nom: f.name, contenu })), coupure]);
-    if (porte?.doublon === true) throw erreurDoublon(porte.facture_id, porte.cree_le, { supprimee: porte.supprimee === true });
-    if (porte && porte.moteur === 'notre_code' && typeof porte.facture_id === 'string') {
-      return { factureId: porte.facture_id, lectureReussie: true, lectureEnAttente: true, lignesEcrites: false, dejaConnue: false };
+    // La porte d'abord, SANS le contenu : même fichier déjà là ? Pas de réponse : le fichier part quand même, la porte le refera.
+    rep = await Promise.race([questionPorte(f, actions, delaiQuestionMs), coupure]);
+    if (rep?.doublon !== true) {
+      if (signal?.aborted) throw new ErreurUpload('Envoi annulé.', 'annule');
+      rep = await Promise.race([enBase64(f).then((contenu) => actions.deposerFacture({ nom: f.name, contenu })), coupure]);
+      if (rep === null) throw new ErreurUpload(MESSAGE_AJOUT_INDISPONIBLE, 'non_configure');
     }
-    rep = await Promise.race([actions.ajouterFacture(corps), coupure]);
+    if (rep?.doublon === true) throw erreurDoublon(rep.facture_id, rep.cree_le, { supprimee: rep.supprimee === true });
   } catch (e) {
     if (e instanceof ErreurUpload) throw e;
     const code = e?.code ?? null;
@@ -191,26 +162,21 @@ export async function envoyerFacture(f, { delaiQuestionMs = 15_000, actions, del
       clearTimeout(minuteur);
       const id = e?.factureId ?? null;
       const creeLe = e?.creeLe ?? (await relire(id))?.created_at ?? null;
-      // `deja_connue` dans le 409 : reconnu par fournisseur et numéro (workflow complété), pas par empreinte : message « existe déjà, ouvre-la ».
       throw erreurDoublon(id, creeLe, { parNumero: e?.dejaConnue === true });
     }
     if (code === 'non_autorise' || code === 'refus_serveur' || code === 'reconnexion' || code === 'ticket') throw new ErreurUpload(MESSAGES.non_autorise, 'session');
-    if (code === 'reponse_inattendue') throw new ErreurUpload('Réponse inattendue du serveur : la facture n’est peut-être pas ajoutée. Vérifie la liste, sinon réessaie.', 'reponse_inattendue');
+    if (code === 'reponse_inattendue') throw new ErreurUpload(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
     throw new ErreurUpload((code && MESSAGES[code]) || (e instanceof Error && e.message) || MESSAGE_PAR_DEFAUT, code ?? 'erreur');
   } finally {
     clearTimeout(minuteur);
   }
-  if (!rep || typeof rep.facture_id !== 'string') throw new ErreurUpload('Réponse inattendue du serveur : la facture n’est peut-être pas ajoutée. Vérifie la liste, sinon réessaie.', 'reponse_inattendue');
-  const fiche = await relire(rep.facture_id);
-  const issue = issueAjout(rep, fiche);
-  if (issue === 'doublon') throw erreurDoublon(rep.facture_id, (dateValide(rep.cree_le) ? rep.cree_le : null) ?? fiche?.created_at ?? null, { parNumero: true });
-  return { factureId: rep.facture_id, lectureReussie: rep.lecture !== 'a_completer', lignesEcrites: rep.lignes_ecrites !== false, dejaConnue: issue === 'deja_connue' };
+  if (!rep || typeof rep.facture_id !== 'string') throw new ErreurUpload(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
+  return { factureId: rep.facture_id, lectureReussie: true, lectureEnAttente: true, lignesEcrites: false, dejaConnue: false };
 }
 
 // ------------------------------------------------------------------ plusieurs factures, l'une après l'autre
-/** Fichiers au plus par envoi ; moins dans un espace qui lit par n8n (aucun plafond côté serveur, et chaque fichier attend sa lecture). */
+/** Fichiers au plus par envoi. */
 export const FICHIERS_MAX = 20;
-export const FICHIERS_MAX_N8N = 5;
 
 /** Ces refus ne changeront pas si on renvoie le même fichier. */
 const SANS_REESSAI = new Set(['doublon', 'pas_un_pdf', 'pdf_vide', 'trop_gros', 'trop_d_ajouts', 'non_configure', 'demande_invalide', 'fichier_absent', 'photo']);

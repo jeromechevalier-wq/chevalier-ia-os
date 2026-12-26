@@ -708,6 +708,7 @@ export const PRECHARGEMENT = {
     'js/modules/echeances/fichiers.js',
     'js/modules/echeances/filtres.js',
     'js/modules/echeances/logique.js',
+    'js/modules/echeances/reglages-courriel.js',
     'js/modules/echeances/reglages.js',
     'js/modules/echeances/salaries-creer.js',
     'js/modules/echeances/salaries-logique.js',
@@ -814,6 +815,7 @@ export const PRECHARGEMENT = {
   ] },
   rentabilite: { modules: [
     'js/modules/achatscommun/compte-lecteur.js',
+    'js/modules/rentabilite/deploiement.js',
     'js/modules/rentabilite/index.js',
   ], ecrans: [
     'js/modules/achatscommun/cadenas.js',
@@ -846,6 +848,10 @@ export const PRECHARGEMENT = {
     'js/modules/regles/textes.js',
     'js/modules/rentabilite/donnees.js',
     'js/modules/rentabilite/ecrans.js',
+    'js/modules/rentabilite/envoyer-donnees.js',
+    'js/modules/rentabilite/envoyer-fenetres.js',
+    'js/modules/rentabilite/envoyer-logique.js',
+    'js/modules/rentabilite/envoyer.js',
     'js/modules/rentabilite/fenetre.js',
     'js/modules/rentabilite/fiche-logique.js',
     'js/modules/rentabilite/fiche.js',
