@@ -20,6 +20,16 @@ create or replace function pg_temp.liens() returns text language sql as $$
   select coalesce(string_agg(c.designation || ':' || c.mode_ia || ':' || c.validations_de_suite, ' | ' order by c.designation), '-') from public.v_carnet_pas_de_bl c $$;
 create or replace function pg_temp.lien(p text) returns uuid language sql as $$ select c.id from public.v_carnet_pas_de_bl c where c.designation = p $$;
 create or replace function pg_temp.fait(p_f text) returns text language sql as $$ select coalesce(s.fait_ht::text, '0') from public.v_bl_factures_avancement s where s.facture_id = pg_temp.id(p_f) $$;
+-- Remplace les lignes d'une facture par trois lignes du même article.
+create or replace function pg_temp.trois_sacs(p_f text) returns void language plpgsql as $$
+declare v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true);
+begin
+  perform set_config('app.par_ou', '', false);
+  perform pg_temp.robot('n8n');
+  perform public.remplacer_lignes_facture(pg_temp.id(p_f), '[{"designation":"Sac C","quantite":1,"montant_ht":25},{"designation":"Sac C","quantite":1,"montant_ht":25},{"designation":"Sac C","quantite":2,"montant_ht":50}]', 'n8n');
+  perform pg_temp.redevenir(v_role, v_qui);
+  perform set_config('app.par_ou', coalesce(v_voie, ''), false);
+end $$;
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop execute format('grant execute on function %s to public', f.sig); end loop;
 end $$;
@@ -60,6 +70,17 @@ do $$ begin
   perform pg_temp.egal(pg_temp.montre('D'), '1=- | 2=premiere_fois', '3.3 : une ligne choisie ne propose plus');
 end $$;
 
+-- ------------------------------------------------------------------ 3.3 : trois lignes du même article sur une facture = 1
+do $$ declare p int; begin
+  perform pg_temp.fa('K1', null); perform pg_temp.trois_sacs('K1');
+  for p in 1..3 loop perform pg_temp.choisir('K1', p, 'pas_de_bl'); end loop;
+  perform pg_temp.egal(pg_temp.liens(), 'Sac A:manuel:3 | Sac C:manuel:0', '3.3 : la facture où l''habitude naît ne compte pas, même avec trois lignes');
+  perform pg_temp.fa('K2', null); perform pg_temp.trois_sacs('K2');
+  for p in 1..3 loop perform pg_temp.choisir('K2', p, 'pas_de_bl'); end loop;
+  perform pg_temp.egal(pg_temp.liens(), 'Sac A:manuel:3 | Sac C:manuel:1', '3.3 : trois lignes d''une facture = 1');
+  perform public.supprimer_lien_pas_de_bl(pg_temp.lien('Sac C'));
+end $$;
+
 -- ------------------------------------------------------------------ 3.5, 3.8, 3.9
 do $$ declare v uuid; begin
   v := pg_temp.lien('Sac A');
@@ -90,6 +111,15 @@ do $$ begin
   perform pg_temp.fa('G', null);
   perform pg_temp.choisir('G', 2, 'bl', '900');
   perform pg_temp.egal(pg_temp.liens(), '-', '3.6 : un BL choisi retire l''habitude, et aucun BL n''est retenu');
+end $$;
+
+-- ------------------------------------------------------------------ « Pas de BL » sur le bon entier après un BL choisi : ce bon n'arrivera pas, l'article n'apprend rien
+do $$ begin
+  perform pg_temp.fa('H', null);
+  perform pg_temp.choisir('H', 2, 'bl', '900');
+  perform pg_temp.egal(public.choisir_bl_bon(pg_temp.id('H'), '900', 'pas_de_bl', null, (select max(e.ordre_vu) from public.v_bl_endroits e where e.facture_id = pg_temp.id('H') and e.rangee = 'ligne')) ->> 'resultat', 'ecrit', 'bon entier : écrit');
+  perform pg_temp.egal((select e.choix from public.v_bl_endroits e where e.facture_id = pg_temp.id('H') and e."position" = 2), 'pas_de_bl', 'bon entier : la ligne est « Pas de BL »');
+  perform pg_temp.egal(pg_temp.liens(), '-', 'bon entier : rien n''est appris');
 end $$;
 
 -- ------------------------------------------------------------------ 3.9 : n8n et les robots n'ont aucun droit ; un autre espace ne voit rien

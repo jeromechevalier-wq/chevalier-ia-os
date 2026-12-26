@@ -159,6 +159,7 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CAT
  */
 export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
   menuTitre: 'Pour cet article, « Pas de BL »…',
+  pasEncore: 'Automatique pas encore actif : tu valides encore toi-même.',
   choix: Object.freeze({ auto: 'Sera rempli sans clic quand l’automatique des bons sera installé.', manuel: 'L’IA propose, tu valides avec la coche.', sans_ia: 'Rien n’est proposé, tu choisis toi-même.' }),
   question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
   attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour cet article.' }),

@@ -14,7 +14,7 @@ import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseV
 import { caseChoix, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
-import { TEXTES_VALIDER } from '../regles/textes.js';
+import { TEXTES_VALIDER, MOTS_LIEN_PAS_DE_BL } from '../regles/textes.js';
 
 const DUREE_ANNULER = 8000;
 
@@ -332,7 +332,9 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     const laCase = x.propose
       ? caseChoix({ ...commun, etat: 'propose', texte: MOTS_BL.pasDeBl, coche: { valeur: MOTS_BL.pasDeBl, enCours: enCours === x.cle, onclick: () => choisirLigne(d, x, 'pas_de_bl') } })
       : caseChoix({ ...commun, style: x.choix === 'pas_de_bl' || x.numero ? 'ici' : 'afaire', texte });
-    return x.retenable ? [laCase, ...etoiles.sous(x.cle, { valeurId: x.choix, deja })] : laCase;
+    // « Automatique » est rangé mais la pose sans clic n'existe pas encore : on le dit sous la case, après « Oui » comme après un réglage à l'étoile.
+    const pasEncore = x.automatique && (x.propose || x.choix === 'pas_de_bl') ? h('small', { class: 'aide sous-case-ia', dataset: { role: 'auto-pas-encore' } }, MOTS_LIEN_PAS_DE_BL.pasEncore) : null;
+    return x.retenable ? [laCase, pasEncore, ...etoiles.sous(x.cle, { valeurId: x.choix, deja })].filter(Boolean) : laCase;
   }
 
   /** Une ligne de la facture ; un clic (hors case) la surligne sur le PDF, comme aux autres étapes. */

@@ -6,6 +6,7 @@
 -- CE QUI S'APPREND : par un déclencheur sur achats_bl_choix (222), donc sans redéfinir aucune fonction de 222. Seul le choix d'une PERSONNE sur une LIGNE compte (jamais l'écart « reste »).
 --   1. « Pas de BL » sur une ligne SANS numéro de bon lu : l'habitude de son article naît ; si elle existe, une validation de plus (jamais sur la facture où elle est née).
 --      Une ligne qui porte un numéro lu n'apprend rien : « Pas de BL » y veut dire que CE bon n'arrivera pas.
+--      Même chose quand le choix précédent de la ligne était un BL (le bon entier mis « Pas de BL » par choisir_bl_bon) : rien n'est appris.
 --   2. Un BL choisi sur une ligne de cet article : l'habitude est retirée (le dernier choix gagne). Jamais un numéro de BL retenu.
 --   3. Retour au départ : ce qui était compté sur cette ligne ne compte plus.
 --   UN CHOIX N'EST JAMAIS REFUSÉ À CAUSE DE LA MÉMOIRE : une erreur inattendue devient un avertissement (les erreurs de verrou et de sérialisation sont rendues telles quelles).
@@ -159,7 +160,9 @@ create or replace function public.achats_bl_choix_retenir() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if new.endroit = 'ligne' and new.pose_par = 'personne' then
+  -- « Pas de BL » après un BL choisi (souvent le bon entier qui n'arrivera pas) : ce n'est pas l'article qui n'a pas de bon.
+  if new.endroit = 'ligne' and new.pose_par = 'personne' and not (new.choix = 'pas_de_bl' and coalesce((
+       select c.choix from public.achats_bl_choix c where c.facture_id = new.facture_id and c.endroit = 'ligne' and c.ligne_id = new.ligne_id and c.ordre < new.ordre order by c.ordre desc limit 1), '') = 'bl') then
     begin
       perform public.retenir_pas_de_bl(new.facture_id, new.ligne_id, new.choix);
     exception when serialization_failure or deadlock_detected or lock_not_available or query_canceled then raise;

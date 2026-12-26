@@ -223,6 +223,7 @@ test('2.4 facture rejetée : « – ⓘ » au rond, l’étape se lit sans liste
   await ouvrirEtape(page);
   await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(13);
   await expect(bloc(page).locator('[data-role="case-bl"]')).toHaveCount(0);
+  await ligne(page, 13, 'af4').scrollIntoViewIfNeeded();
   await photo(page, '8-rejetee');
 });
 
@@ -293,8 +294,18 @@ test('3.3 et 3.5 après 3 validations : « Toujours automatiquement ? » ; « No
   await expect(question).toContainText('Validé 3 fois de suite pour cet article. Toujours automatiquement ?');
   await question.scrollIntoViewIfNeeded();
   await photo(page, '3a-2-question');
+  await expect(ligne(page, 12).locator('[data-role="auto-pas-encore"]')).toHaveCount(0);
   await question.locator('[data-action="auto-non"]').click();
   await expect.poll(async () => gestesEtoile(page)).toEqual([['regler_mode_pas_de_bl', { id: LIEN, mode: 'manuel', mode_vu: 'manuel' }]]);
+});
+
+test('3.3 « Oui » : l’écran dit que l’automatique n’est pas encore actif', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...sansNumero(x, { 12: { etat: null, lien_id: LIEN, mode_ia: 'manuel', suite: 3 } }), choix: { 12: { choix: 'pas_de_bl', numero: null, ordre: 5 } } }));
+  await ouvrirEtape(page);
+  await ligne(page, 12).locator('[data-action="auto-oui"]').click();
+  await expect(ligne(page, 12).locator('[data-role="auto-pas-encore"]')).toHaveText('Automatique pas encore actif : tu valides encore toi-même.');
+  await ligne(page, 12).scrollIntoViewIfNeeded();
+  await photo(page, '3a-5-apres-oui');
 });
 
 test('3.8 l’étoile de la ligne : son menu, « grise » enregistrée avec le réglage vu', async ({ page }) => {

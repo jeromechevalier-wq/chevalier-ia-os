@@ -207,7 +207,7 @@ export function lignesBl(endroits, rangees, lignes, habitudes = null) {
     const h = e.ligne_id && !e.numero && !e.bon_lu ? parLigne.get(String(e.ligne_id)) ?? null : null;
     const etat = choix ? null : h?.etat ?? null;
     return { cle: e.ligne_id ? String(e.ligne_id) : e.rangee, rangee: e.rangee, ligneId: e.ligne_id ?? null, ligne, titre, montant: nombreOuNul(e.montant_ht),
-      numero: e.numero ?? null, bonLu: e.bon_lu ?? null, choix, ordre: entier(e.ordre_vu), etat: etatDeLaLigne(e, rangees), retenable: h !== null, propose: etat === 'propose', premiere: etat === 'premiere_fois' };
+      numero: e.numero ?? null, bonLu: e.bon_lu ?? null, choix, ordre: entier(e.ordre_vu), etat: etatDeLaLigne(e, rangees), retenable: h !== null, automatique: h?.mode_ia === 'auto', propose: etat === 'propose', premiere: etat === 'premiere_fois' };
   });
 }
 
