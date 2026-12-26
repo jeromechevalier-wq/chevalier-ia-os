@@ -274,7 +274,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // la table des carnets, les réglages des négociations et la vue de contrôle (le passage du jour la lit, carnets-passage.js).
   'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes', 'v_enjeux_hausses' /* 170 */,
   // 157 (rapprochement des BL) : chaque BL scanné et sa valeur courante, les bons cités, les deux listes, les comptes par facture. Ouvertes AVANT l'écran (qui arrive avec sa PR) ;
-  // pas ouvertes à l'assistant ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
+  // trois sont ouvertes à l'assistant (LECTURES_ASSISTANT) ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture',
   // 222 : le bon de livraison de chaque ligne et la somme par facture (ouvertes avant l'écran) ; jamais n8n.
   'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement',
@@ -342,6 +342,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 113 (spec 10) : le motif du rejet et l'original d'un doublon, rendus par lister_facture_achat et lire_facture_achat.
   'factures_rejets',
   'v_achats_supprimes', // 206 : lister_supprimes_achat
+  // 222 : lire_bl_facture_achat (le bon de chaque ligne, les paires bon / BL reçu, l'ordre de correction d'un numéro). Jamais n8n.
+  'v_bl_lignes', 'v_bl_rapprochement', 'v_bl_recus',
   // 121 (A1a) : mêmes vues que l'écran (a_reclamer, couples), pour lister_factures_achat, lire_facture_achat et lister_meme_facture_possible_achat.
   'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les mêmes écarts, pour lire_facture_achat.

@@ -188,7 +188,7 @@ describe('garde : accès, vues, lecture seule, périodes, IBAN', () => {
     assert.deepEqual([...LECTURES_ASSISTANT_V2], [...VUES, ...PORTE_PR3]);
     assert.ok(VUES.every((v) => LECTURES_ASSISTANT.includes(v)));
     // Les seules vues hors de l'ancienne liste sont celles de la porte PR 3, et chacune est lue par l'écran.
-    assert.deepEqual(LECTURES_ASSISTANT_V2.filter((v) => !LECTURES_ASSISTANT.includes(v)), PORTE_PR3);
+    assert.deepEqual(LECTURES_ASSISTANT_V2.filter((v) => !LECTURES_ASSISTANT.includes(v)), PORTE_PR3.filter((v) => !['v_bl_rapprochement', 'v_bl_recus'].includes(v))); // 222 : ces deux-là sont aussi lues par lire_bl_facture_achat (/mcp) ; « /assistant » ne change pas
     assert.ok(PORTE_PR3.every((v) => LECTURES_NAVIGATEUR.includes(v)));
     for (const interdite of ['v_hausses_surcout_lignes', 'v_td_prix_lignes', 'v_td_prix_evolution', 'v_td_prix_ponts', 'v_comptes_montants', 'v_chantiers_fiche_client', 'v_rentabilite_chantiers', 'v_chantiers_vendu', 'carnets_hausses_lignes', 'v_rentabilite_heures', 'v_ouvriers']) assert.ok(!LECTURES_ASSISTANT_V2.includes(interdite), interdite);
     const lectures = creerLecturesAchats({ transactionLecture: async () => {}, estCompteAutorise: async () => true });
