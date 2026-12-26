@@ -408,7 +408,7 @@ describe('Visites par l\'assistant', () => {
   });
 
   test('VA-10 sans service branché : la liste des autres outils ne change pas, et un outil répond « pas branché »', async () => {
-    assert.equal(outilsDeLaMaison({ outils: OUTILS, outilsVisites: OUTILS_VISITES, reglage: { etat: 'absent' }, connecte: true }), OUTILS);
+    assert.equal(outilsDeLaMaison({ outils: OUTILS, outilsVisites: OUTILS_VISITES, reglage: { etat: 'absent' }, personne: true }), OUTILS);
     const lister = OUTILS_VISITES.find((o) => o.nom === 'lister_visites');
     await assert.rejects(lister.executer({ visites: () => null, args: {} }), /pas branchées/);
   });

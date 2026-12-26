@@ -506,10 +506,10 @@ export function verifierEcritureN8nFermee(catalogue, nomTable) {
 }
 /** Dossiers de stockage connus : les PDF des factures, et (Courrier, PR 1) les e-mails bruts et pièces jointes déposés par le robot. `factures` reste le premier. */
 export const DOSSIERS = Object.freeze(['factures', 'courrier']);
+/** Dossiers qu'un LIEN SIGNÉ (10 minutes) peut servir, lu par `servirLien` seul : `echeances` (E5) et `visites` (photos) s'ajoutent ; le dépôt et la signature HTTP continuent de les refuser. */
+export const DOSSIERS_SERVIS_PAR_LIEN = Object.freeze([...DOSSIERS, 'echeances', 'visites']);
 /** Dossiers où la route HTTP `deposer` ne range JAMAIS rien, quelle que soit la voie (écran, n8n, assistant) : seul le robot y range, par rangerFichierCourrier. */
 export const DOSSIERS_SANS_DEPOT_HTTP = Object.freeze(['courrier']);
-/** Dossiers qu'un LIEN SIGNÉ peut servir (lu par `servirLien` seul) : `visites` s'ajoute pour les photos ; le dépôt et la signature HTTP continuent de le refuser. */
-export const DOSSIERS_SERVIS_PAR_LIEN = Object.freeze([...DOSSIERS, 'visites']);
 /** Types permis dans `factures` (inchangés : ni XML, ni SVG, ni HTML). Note (Courrier PR 4) : la porte d'Achats y recopie aussi, pour les BL, des images et du XML venus de Courrier ; ils sont servis en octet-stream avec nosniff (TYPES_EN_LIGNE : PDF et images seulement). */
 export const TYPES_FICHIER = /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/;
 /**
@@ -1154,7 +1154,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const brut = typeof fichier.contentType === 'string' ? fichier.contentType.split(';')[0].trim().toLowerCase() : '';
     const enLigne = TYPES_EN_LIGNE.test(brut);
     res.status(200);
-    res.set({ 'Content-Type': enLigne ? brut : 'application/octet-stream', 'Content-Disposition': enLigne ? 'inline' : 'attachment', 'Cache-Control': route.dossier === 'visites' ? 'no-store' : 'private, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none' });
+    res.set({ 'Content-Type': enLigne ? brut : 'application/octet-stream', 'Content-Disposition': enLigne ? 'inline' : 'attachment', 'Cache-Control': ['visites', 'echeances'].includes(route.dossier) ? 'no-store' : 'private, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none' });
     res.send(fichier.contenu);
   }
 

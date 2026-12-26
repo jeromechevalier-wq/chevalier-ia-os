@@ -1,5 +1,8 @@
 // Module Échéances : logique pure de l'écran (dates, pastilles, filtres, tri, export). Aucun réseau, aucune page.
 import { correspondSaisie } from '../crm/recherche-texte.js';
+import { ajouterMois, nomConcerne, filtrerCommun } from './vues-regles.js';
+
+export { ajouterMois, nomConcerne };
 
 export const SORTES = Object.freeze({ salarie: 'Salarié', vehicule_engin: 'Véhicule ou engin', materiel_local: 'Matériel ou local', sous_traitant: 'Sous-traitant', entreprise: 'Entreprise' });
 export const TYPES_OBJETS = Object.freeze({ vehicule: 'Véhicule', engin: 'Engin', equipement: 'Matériel', local: 'Local' });
@@ -25,23 +28,11 @@ export function lireDateFr(texte) {
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(iso) ? iso : null;
 }
 
-/** La date `iso` plus `mois` mois (le 31 devient le dernier jour du mois). */
-export function ajouterMois(iso, mois) {
-  if (!iso || !mois) return '';
-  const [a, m, j] = iso.split('-').map(Number);
-  const total = (m - 1) + mois;
-  const annee = a + Math.floor(total / 12);
-  const mm = (total % 12) + 1;
-  const dernier = new Date(Date.UTC(annee, mm, 0)).getUTCDate();
-  return `${annee}-${String(mm).padStart(2, '0')}-${String(Math.min(j, dernier)).padStart(2, '0')}`;
-}
-
 export const moisCourant = (maintenant = new Date()) => `${maintenant.getFullYear()}-${String(maintenant.getMonth() + 1).padStart(2, '0')}`;
 const jours = (n) => `${n} jour${n > 1 ? 's' : ''}`;
 export const dureeTexte = (mois) => (!mois ? '' : mois >= 24 && mois % 12 === 0 ? `Tous les ${mois / 12} ans` : `Tous les ${mois} mois`);
 export const rappelTexte = (n) => (n === 0 ? 'Le jour de la fin' : `${jours(n)} avant la fin`);
 export const fichiersTexte = (n) => (n > 0 ? `${n} fichier${n > 1 ? 's' : ''}` : 'Aucun');
-export const nomConcerne = (c) => (c?.sorte === 'entreprise' ? 'Entreprise' : c?.nom ?? '');
 
 /** La pastille « À faire » : { genre: 'expire' | 'bientot' | 'manque' | 'rien' | 'autre', texte }. L'état et les jours viennent du serveur. */
 export function aFaire(l) {
@@ -57,15 +48,9 @@ const genreFiltre = (l) => (l.etat === 'expire' || l.etat === 'bientot' ? l.etat
 /** Les lignes après recherche, filtres (tous cumulés). */
 export function filtrer(lignes, filtres = FILTRES_VIDES, recherche = '') {
   const f = { ...FILTRES_VIDES, ...filtres };
-  return lignes.filter((l) => correspondSaisie(recherche, [l.document.nom, l.famille.nom, nomConcerne(l.concerne)])
-    && correspondSaisie(f.echeance, [l.document.nom])
-    && correspondSaisie(f.concerne, [nomConcerne(l.concerne)])
-    && (!f.famille.length || f.famille.includes(l.famille.nom))
-    && (!f.dateDe || (l.date_fin !== null && l.date_fin >= f.dateDe))
-    && (!f.dateA || (l.date_fin !== null && l.date_fin <= f.dateA))
+  return filtrerCommun(lignes, f, recherche, correspondSaisie).filter((l) => correspondSaisie(f.echeance, [l.document.nom])
     && (!f.aFaire.length || f.aFaire.includes(genreFiltre(l)))
-    && (!f.fichiers || (f.fichiers === 'oui') === (l.nb_fichiers > 0))
-    && (!f.tests || (f.tests === 'seulement') === (l.test === true)));
+    && (!f.fichiers || (f.fichiers === 'oui') === (l.nb_fichiers > 0)));
 }
 
 /** Les colonnes qui portent un filtre posé (entonnoir en couleur). */

@@ -11,6 +11,7 @@
 // 3e genre (26/12/2026) : `depot_visite`, les photos d'UNE visite (outil MCP demander_lien_photos_visite) : plusieurs photos par le même lien (30 au plus), réduites dans l'appareil et
 // envoyées une à une ; le lien est réclamé puis remis, sans jamais prolonger l'échéance ; le compte des photos ne diminue qu'après une écriture réussie, et les essais (réussis ou non) sont plafonnés. Le fichier est passé à `deposerPhotoVisite`
 // (injecté depuis index.js : base/visites-assistant.js), qui rejoue les contrôles ; sans lui, « plus valable ».
+// 4e genre (E5) : `depot_echeance`, le PDF d'une échéance. Le lien garde l'e-mail vérifié, le profil, l'acteur et la fiche ; le fichier est passé à `deposerEcheance` (injecté), même règles.
 import { createHash, randomBytes } from 'node:crypto';
 import { COLLECTIONS as C } from './donnees.js';
 import { sansId } from './canonique.js';
@@ -25,8 +26,8 @@ export const MESSAGE_PDF_TROP_GROS = messagePdfTropGros();
 const MOTIF_CHEMIN = /^\/depot\/([A-Za-z0-9_-]{43})\/?$/;
 
 const idDe = (jeton) => `depot_${createHash('sha256').update(jeton).digest('hex').slice(0, 40)}`;
-/** Genres de liens d'envoi : un document d'une fiche (onglet « Documents »), une facture d'achat (PDF transmis au service des achats) ou les photos d'une visite. */
-export const GENRES_DEPOT = Object.freeze(['depot', 'depot_achat', 'depot_visite']);
+/** Genres de liens d'envoi : un document d'une fiche (onglet « Documents »), une facture d'achat (PDF transmis au service des achats), les photos d'une visite ou le PDF d'une échéance. */
+export const GENRES_DEPOT = Object.freeze(['depot', 'depot_achat', 'depot_visite', 'depot_echeance']);
 export const PHOTOS_PAR_LIEN = 30;
 /** Essais d'envoi (réussis ou non) acceptés par un lien de photos : trois par photo permise. */
 export const ESSAIS_PAR_LIEN = 3 * PHOTOS_PAR_LIEN;
@@ -36,10 +37,11 @@ export const ESSAIS_PAR_LIEN = 3 * PHOTOS_PAR_LIEN;
  * genre `depot` (défaut) : pour une affaire ou un projet (`cibleType`, `cibleId`) ; genre `depot_achat` : pour une facture d'achat, avec `email` (compte vérifié du demandeur, recontrôlé au dépôt) ;
  * genre `depot_visite` : les photos d'une visite (`visite`), avec `email` et `profil`, recontrôlés à chaque photo.
  */
-export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, cibleId, email, profil, visite, acteur, jeton: jetonMcp = acteur, maintenant, aleatoire = () => randomBytes(32).toString('base64url') }) {
+export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, cibleId, ficheId, email, profil, visite, acteur, jeton: jetonMcp = acteur, maintenant, aleatoire = () => randomBytes(32).toString('base64url') }) {
   if (!GENRES_DEPOT.includes(genre)) throw new Error(`genre de lien inconnu : ${genre}`);
   if (genre === 'depot_achat' && (typeof email !== 'string' || !email)) throw new Error('lien d\'achat sans compte');
   if (genre === 'depot_visite' && (typeof email !== 'string' || !email || !visite?.visite_id)) throw new Error('lien de photos sans compte ou sans visite');
+  if (genre === 'depot_echeance' && (typeof email !== 'string' || !email || !ficheId || !profil)) throw new Error('lien d\'échéance incomplet');
   await nettoyerLiensPerimes(donnees, maintenant);
   const jeton = aleatoire();
   const contenu = genre === 'depot_visite'
@@ -49,7 +51,9 @@ export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, ci
     }
     : genre === 'depot_achat'
     ? { genre, email: email.toLowerCase(), acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS }
-    : { genre, cibleType, cibleId, acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS };
+    : genre === 'depot_echeance'
+      ? { genre, email: email.toLowerCase(), profil, ficheId, acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS }
+      : { genre, cibleType, cibleId, acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS };
   await donnees.appliquer([{ type: 'set', collection: C.codes, id: idDe(jeton), donnees: contenu }]);
   return jeton;
 }
@@ -140,6 +144,16 @@ const PAGE_ACHAT = PAGE
   .replace('<input type="file" id="f" aria-label="Choisir le fichier">', '<input type="file" id="f" accept="application/pdf,.pdf" aria-label="Choisir la facture en PDF">')
   .replace("'C\\u2019est envoy\\u00e9 : ' + r.j.nom + '. Tu peux fermer cette page.'", "(r.j.message || 'Facture ajout\\u00e9e.') + ' Tu peux fermer cette page.'");
 
+/** Page d'envoi du fichier d'une échéance : PDF seulement, et la mise en garde sur les documents médicaux. */
+const PAGE_ECHEANCE = PAGE
+  .replace('<title>Envoyer un fichier</title>', '<title>Joindre un fichier</title>')
+  .replace('<h1>Envoyer un fichier</h1>', '<h1>Joindre un fichier (PDF) à une échéance</h1>')
+  .replace('<p>Le fichier sera rangé dans l\'onglet « Documents » de la fiche. Ce lien ne sert qu\'une fois et expire au bout de quelques minutes.</p>',
+    '<p>PDF seulement, 10 Mo au plus. Ne dépose jamais un document médical : seulement l\'attestation remise à l\'employeur. Ce lien ne sert qu\'une fois et expire au bout de quelques minutes.</p>')
+  .replace('/*taille*/', () => `if (fichier.size > ${TAILLE_DEPOT_MAX_OCTETS}) { dire('Ce fichier dépasse 10 Mo.'); return; }`)
+  .replace('<input type="file" id="f" aria-label="Choisir le fichier">', '<input type="file" id="f" accept="application/pdf,.pdf" aria-label="Choisir le fichier en PDF">')
+  .replace("'C\\u2019est envoy\\u00e9 : ' + r.j.nom + '. Tu peux fermer cette page.'", "(r.j.message || 'Fichier joint.') + ' Tu peux fermer cette page.'");
+
 const PAGE_EXPIREE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Lien expiré</title></head>
 <body style="font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem"><h1 style="font-size:1.4rem">Ce lien n'est plus valable</h1><p>Il a expiré ou il a déjà servi. Demande un nouveau lien à l'assistant.</p></body></html>`;
 
@@ -205,7 +219,7 @@ const PAGE_VISITE = PAGE.slice(0, PAGE.indexOf('<body>'))
  * Gestionnaire HTTP du lien : GET = la page, PUT ou POST = le fichier (corps brut, nom dans ?nom=).
  * `stockage` : stockage.js ou fonction qui le rend. `espace` : '' chez Jérôme. `journal(ligne)` : jamais le lien ni le contenu.
  */
-export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal = () => {}, maintenant = () => Date.now(), deposerAchat = null, deposerPhotoVisite = null }) {
+export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal = () => {}, maintenant = () => Date.now(), deposerAchat = null, deposerPhotoVisite = null, deposerEcheance = null }) {
   const repondre = (res, code, type, corps) => {
     res.statusCode = code;
     res.setHeader('Content-Type', type);
@@ -215,6 +229,10 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     res.end(corps);
   };
   const json = (res, code, objet) => repondre(res, code, 'application/json; charset=utf-8', JSON.stringify(objet));
+
+  /** Le genre du lien a-t-il son service sur ce serveur ? Sinon : « plus valable ». */
+  const branche = (lien) => !(lien?.genre === 'depot_achat' && !deposerAchat) && !(lien?.genre === 'depot_visite' && !deposerPhotoVisite)
+    && !(lien?.genre === 'depot_echeance' && !deposerEcheance);
 
   return async (req, res) => {
     let url;
@@ -226,10 +244,9 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     if (req.method === 'GET') {
       let lien = null;
       try { lien = await lireLien(donnees(), jeton, t); } catch { /* base indisponible : page « expiré » */ }
-      if (lien?.genre === 'depot_achat' && !deposerAchat) lien = null; // service des achats pas branché ici : « plus valable »
-      if (lien?.genre === 'depot_visite' && !deposerPhotoVisite) lien = null;
+      if (!branche(lien)) lien = null; // service (achats, visites, échéances) pas branché ici : « plus valable »
       if (!lien) return repondre(res, 404, 'text/html; charset=utf-8', PAGE_EXPIREE);
-      return repondre(res, 200, 'text/html; charset=utf-8', lien.genre === 'depot_achat' ? PAGE_ACHAT : lien.genre === 'depot_visite' ? PAGE_VISITE : PAGE);
+      return repondre(res, 200, 'text/html; charset=utf-8', lien.genre === 'depot_achat' ? PAGE_ACHAT : lien.genre === 'depot_visite' ? PAGE_VISITE : lien.genre === 'depot_echeance' ? PAGE_ECHEANCE : PAGE);
     }
     if (req.method !== 'PUT' && req.method !== 'POST') { res.setHeader('Allow', 'GET, PUT, POST'); return json(res, 405, { ok: false, erreur: 'Méthode non permise.' }); }
 
@@ -240,6 +257,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     if (octets.length > TAILLE_DEPOT_MAX_OCTETS) {
       let apercu = null;
       try { apercu = await lireLien(donnees(), jeton, t); } catch { apercu = null; } // le lien n'est pas consommé : un nouvel essai reste possible
+      if (apercu?.genre === 'depot_echeance') return json(res, 413, { ok: false, erreur: 'Ce fichier dépasse 10 Mo.' });
       if (apercu?.genre === 'depot_achat') return json(res, 413, { ok: false, erreur: messagePdfTropGros(octets.length) });
       if (apercu?.genre === 'depot_visite') return json(res, 413, { ok: false, erreur: 'Photo trop grosse (5 Mo au plus) : choisis-la depuis la page du lien, qui la réduit toute seule.' });
       return json(res, 413, { ok: false, erreur: `Fichier trop gros pour ce lien (${TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024} Mo au plus) : onglet « Documents » de la fiche, bouton « Ajouter un fichier ».` });
@@ -248,8 +266,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     const base = donnees();
     let lien;
     try { lien = await reclamerLien(base, jeton, t); } catch { lien = null; }
-    if (lien?.genre === 'depot_achat' && !deposerAchat) { await restituerLien(base, jeton, lien); lien = null; }
-    if (lien?.genre === 'depot_visite' && !deposerPhotoVisite) { await restituerLien(base, jeton, lien); lien = null; }
+    if (lien && !branche(lien)) { await restituerLien(base, jeton, lien); lien = null; }
     if (!lien) return json(res, 404, { ok: false, erreur: 'Ce lien n\'est plus valable (expiré ou déjà utilisé). Demandez-en un nouveau.' });
 
     if (lien.genre === 'depot_visite') {
@@ -275,6 +292,14 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       try { r = await deposerAchat({ octets, nom, email: lien.email, acteur: lien.acteur }); } catch { r = { statut: 500, corps: { ok: false, erreur: 'La facture n\'a pas pu être envoyée. Réessayez.' }, rendreLien: true }; }
       if (r.rendreLien) await restituerLien(base, jeton, lien);
       journal({ action: 'depot_achat', statut: r.statut === 200 ? 'ok' : 'refus', http: r.statut });
+      return json(res, r.statut, r.corps);
+    }
+
+    if (lien.genre === 'depot_echeance') {
+      let r;
+      try { r = await deposerEcheance({ octets, nom, email: lien.email, profil: lien.profil, acteur: lien.acteur, ficheId: lien.ficheId }); } catch { r = { statut: 500, corps: { ok: false, erreur: 'Le fichier n\'a pas pu être enregistré. Réessayez.' }, rendreLien: true }; }
+      if (r.rendreLien) await restituerLien(base, jeton, lien);
+      journal({ action: 'depot_echeance', statut: r.statut === 200 ? 'ok' : 'refus', http: r.statut });
       return json(res, r.statut, r.corps);
     }
 
