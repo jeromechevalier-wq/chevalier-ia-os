@@ -15,7 +15,17 @@ export const donnees = Object.freeze({
   auMoinsUne: async () => (await appeler({ action: 'lister_visites', limite: 1 })).total > 0,
   visite: (visite_id) => appeler({ action: 'lire_visite', visite_id }),
   photo: (element_id) => appeler({ action: 'lire_photo', element_id }),
-  corrigerTexte: (element_id, texte) => appeler({ action: 'corriger_texte', element_id, texte }),
+  /** `texte_avant` : le serveur refuse si le texte a changé entre-temps. */
+  corrigerTexte: (element_id, texte, texte_avant) => appeler({ action: 'corriger_texte', element_id, texte, texte_avant }),
+  texteOrigine: (element_id) => appeler({ action: 'lire_texte_origine', element_id }),
+  /** Le PDF : la fonction `visitesPdf` rend un lien signé court ; le fichier est lu tout de suite pour être enregistré sous SON nom. */
+  async pdf(visite_id) {
+    const r = (await httpsCallable(getFunctions(app, 'europe-west9'), 'visitesPdf')({ visite_id })).data;
+    if (typeof r.lien !== 'string' || !r.lien.startsWith('https://')) throw new Error('lien refusé');
+    const reponse = await fetch(r.lien, { redirect: 'error' });
+    if (!reponse.ok) throw new Error('fichier illisible');
+    return { nom: r.nom, fichier: await reponse.blob() };
+  },
   marquerRelue: (visite_id) => appeler({ action: 'marquer_relue', visite_id }),
   modifierAdresse: (demande_id, adresse) => appeler({ action: 'modifier_demande', demande_id, adresse }),
   modifierEtat: (demande_id, etat) => appeler({ action: 'modifier_demande', demande_id, etat }),

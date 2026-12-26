@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxVisites, visite, uid } from './_faux-visites.js';
+import { poserFauxVisites, visite, uid, ELEMENTS, NOM_PDF } from './_faux-visites.js';
 
 const DOSSIER = process.env.CAPTURES_VISITES || fileURLToPath(new URL('./captures/visites/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), animations: 'disabled' }); };
@@ -142,7 +142,7 @@ test('VB-8 VB-9 le compte rendu, dessin 5 : page de garde et blocs', async ({ pa
   await expect(blocs).toHaveCount(2);
   await expect(blocs.nth(0).locator('img')).toHaveCount(3);
   await expect(blocs.nth(1).locator('img')).toHaveCount(2);
-  await expect(page.locator('.page-visite .bouton-principal')).toHaveCount(0);
+  await expect(page.locator('.page-visite .bouton-principal')).toHaveText(['Télécharger le PDF']); // PR B : le seul bouton jaune
   await capturer(page, 'VB-8-compte-rendu-sombre');
   await texte(page).focus();
   await capturer(page, 'VB-8-texte-en-cours');
@@ -157,7 +157,8 @@ test('VB-10 corriger un texte : envoyé en quittant le champ ; vide refusé ; in
   expect(corrections(appels)).toEqual([]);
   await texte(page).fill('Texte corrigé <b>sur place</b>');
   await page.locator('.page-visite h1').click();
-  await expect.poll(() => corrections(appels)).toEqual([{ action: 'corriger_texte', element_id: uid(904), texte: 'Texte corrigé <b>sur place</b>' }]);
+  const avant = ELEMENTS()[3].texte;
+  await expect.poll(() => corrections(appels)).toEqual([{ action: 'corriger_texte', element_id: uid(904), texte: 'Texte corrigé <b>sur place</b>', texte_avant: avant }]);
   await expect(page.locator('[data-role="blocs"] b')).toHaveCount(0);
   await texte(page).fill('   ');
   await page.locator('.page-visite h1').click();
@@ -256,4 +257,74 @@ test('VB-E4 écriture refusée : le texte tapé reste, message rouge', ATTENDUES
 test('VB-E0 base pas branchée : le message du serveur, en clair', ATTENDUES, async ({ page }) => {
   await ouvrir(page, { panne: { lister_visites: { code: 'pas_branchee', message: 'La base n’est pas encore branchée.' } } });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('La base n’est pas encore branchée.');
+});
+
+test('VB-10 texte changé ailleurs : message, le texte tapé reste', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  await expect(texte(page)).toBeVisible();
+  etat.elements[3].texte = 'Changé par ailleurs';
+  await texte(page).fill('Mon texte');
+  await page.locator('.page-visite h1').click();
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('a changé entre-temps');
+  await expect(texte(page)).toHaveValue('Mon texte');
+});
+
+test('VB-14 « Télécharger le PDF » : fichier au bon nom, puis « Relue »', async ({ page }) => {
+  const { appels, etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  await texte(page).fill('Parti juste avant le PDF');
+  const attendu = page.waitForEvent('download');
+  await page.locator('[data-action="pdf"]').click();
+  expect((await attendu).suggestedFilename()).toBe(NOM_PDF);
+  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('Relue');
+  expect(etat.pdf).toEqual([{ visite_id: uid(1) }]);
+  expect(appels.filter((a) => ['corriger_texte', 'marquer_relue'].includes(a.action)).map((a) => a.action)).toEqual(['corriger_texte', 'marquer_relue']);
+  await capturer(page, 'VB-14-pdf-telecharge');
+});
+
+test('VB-E5 PDF en échec : message, bouton réactivé, la visite reste « À relire »', ATTENDUES, async ({ page }) => {
+  const { appels, etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { pdf: { code: 'pdf_trop_lourd', message: 'Ce compte rendu a trop de photos pour un PDF.' } } });
+  await page.locator('[data-action="pdf"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'trop de photos' })).toBeVisible();
+  await expect(page.locator('[data-action="pdf"]')).toBeEnabled();
+  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('À relire');
+  expect(appels.filter((a) => a.action === 'marquer_relue')).toEqual([]);
+  etat.panne = {};
+});
+
+test('VB-E5 PDF reçu mais marquage refusé : le fichier reste, message clair, « À relire »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { marquer_relue: true } });
+  const attendu = page.waitForEvent('download');
+  await page.locator('[data-action="pdf"]').click();
+  await attendu;
+  await expect(page.locator('.toast').filter({ hasText: 'reste « À relire »' })).toBeVisible();
+  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('À relire');
+});
+
+test('VB-17 « Voir le texte d’origine », dessin 7 : seulement sous un texte corrigé, déplié puis masqué, en lecture seule', async ({ page }) => {
+  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, origines: { [uid(908)]: 'alors la fenêtre faut la remplacer' } });
+  const liens = page.locator('[data-action="texte-origine"]');
+  await expect(liens).toHaveText(['Voir le texte d’origine']);
+  await expect(page.locator('[data-role="bloc"]').nth(1).locator('[data-action="texte-origine"]')).toHaveCount(1);
+  await liens.click();
+  await expect(page.locator('.vis-citation')).toContainText('alors la fenêtre faut la remplacer');
+  await expect(page.locator('.vis-citation textarea, .vis-citation input, .vis-citation [contenteditable]')).toHaveCount(0);
+  await capturer(page, 'VB-17-texte-origine-sombre');
+  await theme(page, 'clair');
+  await capturer(page, 'VB-17-texte-origine-clair');
+  await page.getByRole('button', { name: 'Masquer le texte d’origine' }).click();
+  await expect(page.locator('.vis-citation')).toHaveCount(0);
+  expect(appels.filter((a) => a.action === 'lire_texte_origine')).toHaveLength(1);
+  // Un texte que l'on corrige gagne son lien tout de suite.
+  await texte(page).fill('Texte retouché');
+  await page.locator('.page-visite h1').click();
+  await expect(liens).toHaveCount(2);
+});
+
+test('VB-E6 texte d’origine illisible : message et « Réessayer »', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, origines: { [uid(908)]: 'dicté' }, panne: { lire_texte_origine: true } });
+  await page.locator('[data-action="texte-origine"]').click();
+  await expect(page.locator('[data-erreur="origine"]')).toHaveText('Le texte d’origine n’a pas pu être lu.');
+  etat.panne = {};
+  await page.locator('[data-action="reessayer-origine"]').click();
+  await expect(page.locator('.vis-citation')).toContainText('dicté');
 });

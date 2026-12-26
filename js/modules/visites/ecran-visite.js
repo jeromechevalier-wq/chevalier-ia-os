@@ -1,5 +1,5 @@
 // Module « Visites » : le compte rendu d'une visite (dessin 5). Page de garde, blocs, texte corrigé sur place (enregistré en quittant le champ).
-// Tout texte reçu est posé en TEXTE (h() ou `value`), jamais en HTML. Aucun bouton jaune : « Télécharger le PDF » arrive avec le PDF (PR B).
+// Tout texte reçu est posé en TEXTE (h() ou `value`), jamais en HTML. Un seul bouton jaune : « Télécharger le PDF » (la visite passe « Relue » une fois le fichier reçu).
 import { h, icone, remplir, toast, ouvrirMenu, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { donnees, messageRefus } from './donnees.js';
 import { blocsDe, dateFr, ETATS_DEMANDE } from './logique.js';
@@ -8,6 +8,10 @@ import { nomDe, pastilleEtat, chargement, carteErreur } from './commun.js';
 const TYPES_PHOTO = ['image/jpeg', 'image/png', 'image/webp'];
 const PHOTOS_A_LA_FOIS = 4;
 export const TEXTE_VIDE_REFUSE = 'Le texte ne peut pas être vide : l’ancien est revenu.';
+export const PDF_TEXTE_PAS_ENREGISTRE = 'Un texte n’est pas enregistré : corrige-le avant de télécharger le PDF.';
+const PDF_RATE = 'Le PDF n’a pas pu être téléchargé. Réessaie.';
+/** La base retire les espaces du début et de la fin (`btrim`) : la même chose ici, pour le `texte_avant` de la correction suivante. */
+const sansEspaces = (v) => v.replace(/^ +| +$/g, '');
 
 export function rendreVisite(conteneur, { id, poste = null, retour }) {
   let vivant = true;
@@ -29,7 +33,40 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
       onclick: () => ouvrirMenu(plus, [{ libelle: 'Marquer comme relue', icone: 'check', desactive: visite.etat === 'relue', titreInfo: visite.etat === 'relue' ? 'Cette visite est déjà relue.' : null, action: () => { void marquerRelue(); } }]) }, icone('ellipsis', { taille: 16 }));
     remplir(tete, boutonRetour(), h('header', { class: 'page-tete' },
       h('div', {}, h('h1', {}, `${visite.client_nom} · visite n° ${visite.numero}`), pastilleEtat(visite.etat)),
-      h('div', { class: 'page-actions' }, plus)));
+      h('div', { class: 'page-actions' }, plus, boutonPdf)));
+  }
+
+  const boutonPdf = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'pdf' }, onclick: () => { void telecharger(); } }, icone('download', { taille: 16 }), 'Télécharger le PDF');
+
+  async function telecharger() {
+    if (boutonPdf.disabled) return;
+    boutonPdf.disabled = true;
+    boutonPdf.setAttribute('aria-busy', 'true');
+    try {
+      // Les textes en cours d'enregistrement d'abord : le PDF est fait de ce que la base a.
+      champs.forEach((c) => c.enregistrer());
+      const gardes = await Promise.all(champs.map((c) => c.attendre()));
+      if (!gardes.every(Boolean)) { toast(PDF_TEXTE_PAS_ENREGISTRE, { type: 'erreur', duree: 8000 }); return; }
+      let recu;
+      try { recu = await donnees.pdf(visite.visite_id); } catch (e) { toast(e?.details?.code ? messageRefus(e) : PDF_RATE, { type: 'erreur', duree: 8000 }); return; }
+      enregistrerFichier(recu.fichier, recu.nom);
+      if (visite.etat === 'relue') return;
+      try { await donnees.marquerRelue(visite.visite_id); } catch (e) { toast(`Le PDF est téléchargé, mais la visite reste « À relire ». ${messageRefus(e)}`, { type: 'erreur', duree: 8000 }); return; }
+      visite.etat = 'relue';
+      if (vivant) dessinerTete();
+    } finally {
+      boutonPdf.disabled = false;
+      boutonPdf.removeAttribute('aria-busy');
+    }
+  }
+
+  function enregistrerFichier(fichier, nom) {
+    const adresse = URL.createObjectURL(fichier);
+    const lien = h('a', { href: adresse, download: nom });
+    document.body.append(lien);
+    lien.click();
+    lien.remove();
+    setTimeout(() => URL.revokeObjectURL(adresse), 60_000);
   }
 
   async function marquerRelue() {
@@ -116,6 +153,49 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     await Promise.all(Array.from({ length: PHOTOS_A_LA_FOIS }, suivante));
   }
 
+  /** « Voir le texte d'origine » (dessin 7) : seulement sous un texte corrigé ; lecture seule. */
+  function blocOrigine(element) {
+    const zone = h('div', { class: 'vis-origine' });
+    let ouvert = false;
+    const lien = h('button', { type: 'button', class: 'vis-lien', dataset: { action: 'texte-origine' }, 'aria-expanded': 'false', onclick: () => { void basculer(); } });
+    const corps = h('div', {});
+    function dessiner() {
+      lien.textContent = ouvert ? 'Masquer le texte d’origine' : 'Voir le texte d’origine';
+      lien.setAttribute('aria-expanded', String(ouvert));
+    }
+    async function lireOrigine() {
+      remplir(corps, h('span', { class: 'aide', role: 'status' }, 'Chargement…'));
+      try {
+        const r = await donnees.texteOrigine(element.element_id);
+        if (!ouvert) return;
+        remplir(corps, h('blockquote', { class: 'vis-citation' }, h('span', { class: 'etiquette' }, 'Texte d’origine'), h('p', {}, r.texte_origine ?? '')));
+      } catch (e) {
+        console.warn('Visites : texte d’origine illisible', e?.message);
+        remplir(corps, h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'origine' } }, 'Le texte d’origine n’a pas pu être lu.'),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-origine' }, onclick: () => { void lireOrigine(); } }, 'Réessayer'));
+      }
+    }
+    async function basculer() {
+      ouvert = !ouvert;
+      dessiner();
+      if (!ouvert) remplir(corps);
+      else await lireOrigine();
+    }
+    const montrer = (corrige) => {
+      if (corrige) { dessiner(); remplir(zone, lien, corps); } else { ouvert = false; remplir(corps); remplir(zone); }
+    };
+    montrer(element.corrige === true);
+    /** Après une correction : le lien apparaît (ou disparaît si le texte d'origine est revenu). Une lecture qui échoue ne change rien. */
+    async function relire() {
+      try {
+        const r = await donnees.texteOrigine(element.element_id);
+        element.corrige = typeof r.texte_origine === 'string' && r.texte_origine !== r.texte;
+        if (vivant) montrer(element.corrige);
+      } catch (e) { console.warn('Visites : texte d’origine illisible', e?.message); }
+    }
+    return { noeud: zone, relire };
+  }
+
   function champTexte(element) {
     let enregistre = element.texte ?? '';
     let chaine = Promise.resolve();
@@ -125,6 +205,8 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'texte' } });
     const ajuster = () => { zone.style.height = 'auto'; zone.style.height = `${zone.scrollHeight + 2}px`; };
     const dire = (t) => { erreur.textContent = t ?? ''; erreur.hidden = !t; };
+    let dernierReussi = true;
+    const origine = blocOrigine(element);
     function enregistrer() {
       const valeur = zone.value;
       if (!valeur.trim()) { zone.value = enregistre; ajuster(); dire(TEXTE_VIDE_REFUSE); return; }
@@ -132,8 +214,12 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
       envoye = valeur;
       dire(null);
       chaine = chaine.then(async () => {
-        try { await donnees.corrigerTexte(element.element_id, valeur); enregistre = valeur; element.texte = valeur; dire(null); }
-        catch (e) {
+        try {
+          await donnees.corrigerTexte(element.element_id, valeur, enregistre);
+          enregistre = sansEspaces(valeur); element.texte = enregistre; dernierReussi = true; dire(null);
+          void origine.relire();
+        } catch (e) {
+          dernierReussi = false;
           // Le texte tapé reste dans le champ : quitter de nouveau le champ réessaie.
           const message = `Pas enregistré. ${messageRefus(e)}`;
           if (vivant) dire(message); else toast(message, { type: 'erreur', duree: 8000 });
@@ -143,8 +229,8 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     zone.addEventListener('input', ajuster);
     zone.addEventListener('blur', () => { if (vivant) enregistrer(); });
     zone.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); zone.value = enregistre; ajuster(); dire(null); zone.blur(); } });
-    champs.push({ enregistrer: () => { if (zone.value.trim()) enregistrer(); }, ajuster });
-    return h('div', {}, zone, erreur);
+    champs.push({ enregistrer: () => { if (zone.value.trim()) enregistrer(); }, ajuster, attendre: async () => { await chaine; return dernierReussi || zone.value === enregistre; } });
+    return h('div', {}, zone, erreur, origine.noeud);
   }
 
   function dessinerBlocs(elements) {

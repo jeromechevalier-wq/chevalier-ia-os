@@ -18,6 +18,8 @@ export function png(r, v, b, l = 40, h = 30) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), bloc('IHDR', tete), bloc('IDAT', deflateSync(Buffer.concat(Array(h).fill(ligne)))), bloc('IEND', Buffer.alloc(0))]).toString('base64');
 }
 
+export const NOM_PDF = '2026-12-25 Compte rendu de visite 2 - Société Exemple.pdf';
+
 const moisEnCours = (j) => `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()).slice(0, 7)}-${String(j).padStart(2, '0')}`;
 
 export const visite = (n, x = {}) => ({
@@ -34,10 +36,21 @@ const COULEURS = [[143, 138, 128], [164, 155, 143], [185, 180, 166]];
 
 /**
  * `etat` : { visites, elements, panne: { <action>: true | { code, message, status } }, photoEnPanne: Set, retard: { <action>: ms } } (modifiable en cours de test).
+ * `origines` : texte d'origine par element_id (la base le garde au premier changement, migration 218). `pdf` : appels à `visitesPdf`.
  * Rend { appels, etat }.
  */
 export async function poserFauxVisites(page, options = {}) {
-  const etat = { visites: [], elements: ELEMENTS(), panne: {}, photoEnPanne: new Set(), ...options };
+  const etat = { visites: [], elements: ELEMENTS(), panne: {}, photoEnPanne: new Set(), origines: {}, pdf: [], ...options };
+  const corrige = (e) => etat.origines[e.element_id] !== undefined && etat.origines[e.element_id] !== e.texte;
+  await page.route('**/visitesPdf', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
+    etat.pdf.push(route.request().postDataJSON()?.data ?? {});
+    const panne = etat.panne.pdf;
+    if (panne) return route.fulfill({ status: 400, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ error: { status: 'FAILED_PRECONDITION', message: panne.message, details: { code: panne.code } } }) });
+    if (etat.retard?.pdf) await new Promise((r) => setTimeout(r, etat.retard.pdf));
+    return route.fulfill({ status: 200, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, nom: NOM_PDF, lien: 'https://base.exemple.test/storage/v1/object/sign/visites/essai/x.pdf?token=t' } }) });
+  });
+  await page.route('https://base.exemple.test/**', (route) => route.fulfill({ status: 200, headers: ENTETES, contentType: 'application/pdf', body: '%PDF-essai' }));
   const appels = [];
   await page.route('**/visitesBase', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
@@ -54,13 +67,20 @@ export async function poserFauxVisites(page, options = {}) {
         const debut = c.decalage ?? 0;
         return ok({ visites: toutes.slice(debut, debut + (c.limite ?? 50)), total: toutes.length });
       }
-      case 'lire_visite': return trouve() ? ok({ visite: { ...trouve() }, elements: etat.elements.map((e) => ({ ...e })) }) : refus('NOT_FOUND', 404, 'Visite introuvable.', 'visite_introuvable');
+      case 'lire_visite': return trouve() ? ok({ visite: { ...trouve() }, elements: etat.elements.map((e) => ({ ...e, ...(corrige(e) ? { corrige: true } : {}) })) }) : refus('NOT_FOUND', 404, 'Visite introuvable.', 'visite_introuvable');
       case 'lire_photo': {
         if (etat.photoEnPanne.has(c.element_id)) return refus('UNAVAILABLE', 503, 'panne');
         const n = Number(c.element_id.slice(-3));
         return ok({ type_mime: 'image/png', photo: png(...COULEURS[n % 3]) });
       }
-      case 'corriger_texte': { const e = etat.elements.find((x) => x.element_id === c.element_id); e.texte = c.texte; return ok({ element_id: c.element_id }); }
+      case 'corriger_texte': {
+        const e = etat.elements.find((x) => x.element_id === c.element_id);
+        if (c.texte_avant !== undefined && c.texte_avant !== e.texte) return refus('FAILED_PRECONDITION', 400, 'Ce texte a changé entre-temps : rien n’a été écrit.', 'texte_change');
+        etat.origines[c.element_id] ??= e.texte;
+        e.texte = c.texte;
+        return ok({ element_id: c.element_id });
+      }
+      case 'lire_texte_origine': { const e = etat.elements.find((x) => x.element_id === c.element_id); return ok({ texte: e.texte, texte_origine: etat.origines[c.element_id] ?? null }); }
       case 'marquer_relue': trouve().etat = 'relue'; return ok({ visite_id: c.visite_id });
       case 'modifier_demande': {
         for (const v of etat.visites.filter((x) => x.demande_id === c.demande_id)) { if (c.adresse !== undefined) v.adresse = c.adresse || null; if (c.etat) v.demande_etat = c.etat; }
