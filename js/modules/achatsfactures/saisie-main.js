@@ -1,4 +1,4 @@
-// « Ajouter une facture » : les deux choix (« J'ai le PDF » / « Je la saisis à la main ») et la fenêtre de la saisie sans PDF (spec facture-sans-pdf, brief A3, dessins du 24/12/2026).
+// « Je n'ai pas encore la facture : la saisir à la main » (lien de la fenêtre d'ajout) : la fenêtre de la saisie sans PDF (spec facture-sans-pdf, brief A3, dessins du 24/12/2026).
 // L'écriture passe par la porte `saisir_facture_main` (couche des actions) ; la fenêtre reste ouverte si le serveur refuse (fenetreAction). Appelée par ajout-facture.js.
 import { h, dialogue, champIntelligent, icone, remplir } from '../../os/ui.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
@@ -26,18 +26,6 @@ export async function saisiePossible(client) {
     await sonderSaisieQuiCompte(client);
     return true;
   } catch (e) { return !absent(e); }
-}
-
-/** Les deux choix. Rend 'pdf', 'main' ou null (croix, Échap). */
-export function fenetreChoixAjout() {
-  let fermer = () => {};
-  const carte = (valeur, titre, phrase) => h('button', { type: 'button', class: 'carte-choix', autofocus: valeur === 'pdf' || null, dataset: { choix: valeur }, onclick: () => fermer(valeur) },
-    h('strong', {}, titre), h('span', {}, phrase));
-  return dialogue({
-    titre: 'Ajouter une facture', classe: 'dialogue-formulaire dialogue-choix-facture', boutons: [],
-    contenu: h('div', { class: 'grille-2' }, carte('pdf', 'J’ai le PDF', 'Tu envoies le PDF, il est lu.'), carte('main', 'Je la saisis à la main', 'Tu n’as pas encore la facture.')),
-    auMontage: (m) => { fermer = m.fermer; },
-  });
 }
 
 async function lireListes(client) {

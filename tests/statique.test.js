@@ -37,11 +37,16 @@ const FICHIERS_PDFJS_WASM = {
   'assets/vendor/pdfjs/wasm/qcms_bg.wasm': '663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e',
 };
 
+/** Même exception pour libheif (photos HEIC, LGPL 3, 25/12/2026) : fichier d'un tiers copié sans modification du paquet npm « libheif-js@1.23.7 », figé par empreinte. */
+const FICHIER_LIBHEIF = 'assets/vendor/libheif/libheif.js';
+const EMPREINTE_LIBHEIF = 'ec22b8b60ac056c354d476168e5e27e8f7db92250a0b6f607a96e52ff11db926';
+const EMPREINTE_LIBHEIF_WASM = '9bf5bc3831018db9c8a44772afe4bdd4580d958564284178de141985606e3ede';
+
 /** Fichiers de l'appli publiée (hors tests, docs, ressources, dépôt). */
 function fichiersAppli(dossier = '', liste = []) {
   for (const nom of readdirSync(join(RACINE, dossier))) {
     const rel = join(dossier, nom);
-    if (rel.split(sep).join('/') === FICHIER_ECHARTS || Object.hasOwn(FICHIERS_PDFJS, rel.split(sep).join('/'))) continue;
+    if (rel.split(sep).join('/') === FICHIER_ECHARTS || rel.split(sep).join('/') === FICHIER_LIBHEIF || Object.hasOwn(FICHIERS_PDFJS, rel.split(sep).join('/'))) continue;
     if (/^(\.|node_modules$|tests$|docs$|wiki$|ressources$|outils$|scripts$|functions$|functions-plateforme$)/.test(nom)) continue;
     if (statSync(join(RACINE, rel)).isDirectory()) fichiersAppli(rel, liste);
     else liste.push(rel);
@@ -172,6 +177,28 @@ describe('D2d exception pdf.js figée', () => {
     // Le lecteur les indique à pdf.js : sans wasmUrl, les scans CCITT / JBIG2 s'ouvrent en page blanche.
     assert.match(lire('js/modules/achatscommun/pdf-lecteur.js'), /getDocument\(\{ url, wasmUrl: DOSSIER_WASM \}\)/);
     assert.match(lire('js/modules/achatscommun/pdf-lecteur.js'), /new URL\('\.\.\/\.\.\/\.\.\/assets\/vendor\/pdfjs\/wasm\/', import\.meta\.url\)/);
+  });
+});
+
+describe('D2e exception libheif figée', () => {
+  test('D2e le fichier libheif est exactement celui verrouillé par son empreinte, seul fichier JavaScript de son dossier, avec ses licences et sa note de version', () => {
+    assert.equal(createHash('sha256').update(readFileSync(join(RACINE, FICHIER_LIBHEIF))).digest('hex'), EMPREINTE_LIBHEIF);
+    assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF), 'LISEZMOI.txt doit citer la même empreinte');
+    assert.equal(createHash('sha256').update(readFileSync(join(RACINE, 'assets/vendor/libheif/libheif.wasm'))).digest('hex'), EMPREINTE_LIBHEIF_WASM);
+    assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF_WASM), 'LISEZMOI.txt doit citer l’empreinte du WebAssembly');
+    assert.match(lire('assets/vendor/libheif/LISEZMOI.txt'), /libheif-js@1\.23\.7/);
+    assert.deepEqual(readdirSync(join(RACINE, 'assets/vendor/libheif')).filter((n) => /\.m?js$/.test(n)), ['libheif.js']);
+    for (const f of ['LICENSE', 'LICENSE-libheif-js']) assert.ok(existsSync(join(RACINE, 'assets/vendor/libheif', f)), f);
+    assert.ok(!fichiersAppli().includes(FICHIER_LIBHEIF));
+  });
+  test('D2e le chargement de libheif ne vise que les fichiers de l’appli : un seul fetch, adresse depuis import.meta.url et DOSSIER_LIBHEIF, aucun « http »', () => {
+    const s = lire('js/os/libheif-chargement.js');
+    assert.match(s, /const DOSSIER_LIBHEIF = '\.\.\/\.\.\/assets\/vendor\/libheif\/';/);
+    assert.match(s, /const dossier = new URL\(DOSSIER_LIBHEIF, import\.meta\.url\);/);
+    assert.equal(s.match(/\bfetch\s*\(/g).length, 1);
+    assert.match(s, /fetch\(new URL\('libheif\.wasm', dossier\)\)/);
+    assert.match(s, /chargerScript\(new URL\('libheif\.js', dossier\)\.href\)/);
+    assert.doesNotMatch(s, /http/i);
   });
 });
 

@@ -1,7 +1,7 @@
 // Journal commun dans la coque (11/11/2026) : `executer` et l'écran Journal ont quitté le module Affaires. Chez Jérôme (racine).
 // Un test par critère (A1 à A5, nom commençant par le numéro), UNE capture par critère dans tests/e2e/captures/journal-coque/ (« -telephone » sur téléphone).
 // Le même écran chez un client sans Affaires : tests/e2e/journal-coque-client.spec.js (règles de la plateforme chargées le temps du fichier).
-import { test, expect, attendreCalme, connecter, allerA, choisirDansMenuUtilisateur, listerDocuments, estTelephone, JEROME, connecterCompte, cocherFiltre } from './outils.js';
+import { test, expect, attendreCalme, connecter, allerA, choisirDansMenuUtilisateur, listerDocuments, estTelephone, JEROME, connecterCompte, cocherFiltre, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/journal-coque';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -21,7 +21,7 @@ async function attendre(collection, predicat) {
 test('A1 créer une personne par l’écran écrit, d’un seul lot, la fiche + une ligne crm_audit + sa copie crm_audit_avant (mêmes champs qu’avant le déplacement)', async ({ page }) => {
   await connecter(page);
   await allerA(page, 'Personnes');
-  await page.locator('.page-actions [data-action="nouvelle-personne"]').click();
+  await creer(page, 'Personne');
   await expect(dialogue(page)).toBeVisible();
   await dialogue(page).getByLabel('Nom', { exact: true }).fill('Alice Exemple');
   await dialogue(page).getByLabel('Nom', { exact: true }).press('Enter');

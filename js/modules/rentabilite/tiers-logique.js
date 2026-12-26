@@ -18,7 +18,7 @@ export const TEXTES_TIERS = Object.freeze({
   echangeEchec: 'Le dernier échange avec le logiciel de chantier a échoué.',
   voirHistorique: 'Voir dans l\'historique',
   etatIllisible: 'L\'état de la connexion n\'a pas pu être lu.',
-  modeIllisible: 'Le mode de l\'espace n\'a pas pu être lu : « + Chantier » est caché pour l\'instant.',
+  modeIllisible: 'Le mode de l\'espace n\'a pas pu être lu : la création d\'un chantier est cachée ici pour l\'instant.',
   pasInstalle: 'La connexion au logiciel de chantier n\'est pas encore installée dans cet espace.',
   reessayer: 'Réessayer',
 

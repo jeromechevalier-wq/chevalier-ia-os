@@ -119,8 +119,7 @@ export function rendrePersonnes(conteneur, { clients = false } = {}) { // client
   }
 
   const entete = enteteListe({ titre: clients ? 'Clients' : 'Personnes', compteur, actions: [
-    h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'exporter-personnes', 'aria-label': 'Exporter les contacts', title: 'Exporter les contacts', onclick: ouvrirExportContacts }, icone('download', { taille: 16 })),
-    h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-personne', onclick: () => ouvrirCreationPersonne({ clients }) }, icone('plus', { taille: 16 }), clients ? 'Client' : 'Personne')] });
+    h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'exporter-personnes', 'aria-label': 'Exporter les contacts', title: 'Exporter les contacts', onclick: ouvrirExportContacts }, icone('download', { taille: 16 }))] });
   conteneur.append(h('div', { class: 'page page-liste' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, groupeChoixEtTri(filtres.choixFiltre, choixTri.element)), zoneTableau));
 
   /** Petite fenêtre : tout exporter, ou seulement ce qui a changé depuis le dernier export. */

@@ -103,8 +103,7 @@ export function rendreOrganisations(conteneur) {
     remplir(zoneTableau, h('table', { class: 'tableau tableau-organisations' }, h('thead', {}, entete), h('tbody', {}, corps)));
   }
 
-  const entete = enteteListe({ titre: 'Organisations', compteur, actions: [
-    h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-organisation', onclick: () => ouvrirCreationOrganisation() }, icone('plus', { taille: 16 }), 'Organisation')] });
+  const entete = enteteListe({ titre: 'Organisations', compteur });
   conteneur.append(h('div', { class: 'page page-liste' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, groupeChoixEtTri(filtres.choixFiltre, choixTri.element)), zoneTableau));
 
   const rafraichir = planifier(() => { rendre(); filtres.rafraichir(); });

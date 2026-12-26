@@ -1,11 +1,11 @@
-// Les gestes sur un chantier communs aux modules « Chantiers » et « Rentabilité chantier » (L6, 25/12/2026) : la grande fenêtre (créer, modifier, avec le vendu) et l'archivage.
+// Les gestes sur un chantier communs aux modules « Chantiers » et « Rentabilité chantier » (L6, 25/12/2026) : la grande fenêtre (créer, et « Modifier » depuis la liste), le stylo d'une information et l'archivage.
 // Les lectures et les écritures sont celles de chantiers-donnees.js et vendu-chantier.js ; aucun appel réseau écrit ici : `client` et `actions` sont donnés.
 import { confirmer, toast } from '../../os/ui.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { fenetreChantier } from './fenetre-chantier.js';
 import { creerDonnees } from './chantiers-donnees.js';
 import {
-  actionArchivageChantier, annulerArchivage, archiverPuisRelire, champsModifies, textesArchivage, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ERREUR_PAR_DEFAUT, MESSAGE_REMIS,
+  actionArchivageChantier, annulerArchivage, archiverPuisRelire, champsModifies, saisieChamp, textesArchivage, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ERREUR_PAR_DEFAUT, MESSAGE_REMIS,
 } from './chantiers-logique.js';
 import { rentabiliteMontee } from './module-voisin.js';
 import { changerVenduChantier, lireModeChantier, lireVenduChantier } from './vendu-chantier.js';
@@ -78,6 +78,23 @@ export async function ouvrirFenetreChantier({ client, actions, chantier = null, 
   };
   await fenetreChantier({ chantier, chiffres, chiffresDisponibles, chantiers, vendu, enregistrer, sansChiffres });
   return res;
+}
+
+/**
+ * Le stylo d'une information du chantier (fiche et volet « Rentabilité ») : seul ce qui a changé part vers `modifier_chantier`. Une saisie refusée ou une panne LÈVE (la saisie reste, le message
+ * se lit sous le champ). Un refus qui dit que le chantier a changé ailleurs rend { refus: phrase } : l'écran se relit et la montre. Sinon { refus: null }.
+ */
+export async function enregistrerChampChantier(chantier, saisie, { client, actions }) {
+  const { champs, probleme } = saisieChamp(chantier, saisie);
+  if (probleme) throw new Error(probleme);
+  const d = creerDonnees({ client: typeof client === 'function' ? client() : client, actions: typeof actions === 'function' ? actions() : actions });
+  try {
+    if (await d.enregistrerChantier(chantier, champs)) toast('Chantier modifié', { duree: DUREE_MESSAGE });
+  } catch (e) {
+    if (CODES_A_RECHARGER.has(e?.code)) return { refus: phrase(e) };
+    throw e;
+  }
+  return { refus: null };
 }
 
 /**

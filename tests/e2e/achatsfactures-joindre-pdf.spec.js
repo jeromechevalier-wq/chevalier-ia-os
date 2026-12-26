@@ -73,8 +73,8 @@ async function capturer(page, nom) {
 
 test('R13-E1 la fiche à réclamer : le cadre à la place du PDF, le bouton, l\'étiquette', async ({ page }) => {
   await ouvrir(page);
-  await expect(cadre(page)).toContainText('Pas encore de PDF. Glisse-le ici ou');
-  await expect(cadre(page).getByRole('button', { name: 'Joindre le PDF' })).toBeVisible();
+  await expect(cadre(page)).toContainText('Pas encore de PDF. Glisse ici le PDF ou la photo de la facture, ou');
+  await expect(cadre(page).getByRole('button', { name: 'Joindre un PDF ou une photo' })).toBeVisible();
   await expect(etiquette(page)).toHaveText('Facture à réclamer');
   await expect(page.getByText('Aucun PDF pour cette facture.')).toHaveCount(0);
   await capturer(page, '1-cadre-vide');
@@ -102,11 +102,21 @@ for (const [voie, comptee] of [['bouton', true], ['glisser-déposer', false]]) {
   });
 }
 
+test('R13-E5 « Joindre » avec des photos HEIC : les deux photos deviennent les pages d’une facture ; PDF et photo mélangés : refusés', async ({ page }) => {
+  await ouvrir(page);
+  const { readFile } = await import('node:fs/promises');
+  const heic = async (nom) => ({ name: nom, mimeType: 'image/heic', buffer: await readFile(new URL(`../photos-essai/${nom}`, import.meta.url)) });
+  await choisir(page, [await heic('IMG_2041.heic'), { name: 'facture.pdf', mimeType: 'application/pdf', buffer: PDF }]);
+  await expect(cadre(page).locator('[data-role="refus-pdf-joint"]')).toHaveText('Un seul PDF, ou des photos de cette facture.');
+  await choisir(page, [await heic('IMG_2042.heic'), await heic('IMG_2041.heic')]);
+  await expect.poll(() => page.evaluate(() => window.__geste.envois.length), { timeout: 20000 }).toBe(2);
+});
+
 test('R13-E3 les refus s\'écrivent dans le cadre, qui reste', async ({ page }) => {
   await ouvrir(page);
   const refus = cadre(page).locator('[data-role="refus-pdf-joint"]');
   await deposer(page, 'drop', ['a.pdf', 'b.pdf']);
-  await expect(refus).toHaveText('Un seul PDF par facture.');
+  await expect(refus).toHaveText('Un seul PDF, ou des photos de cette facture.');
   await choisir(page, [{ name: 'faux.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(500, 0x41) }]);
   await expect(refus).toContainText('n’est pas un vrai PDF');
   await page.evaluate(() => { window.__geste.reseau = true; });
@@ -133,7 +143,7 @@ test('R13-U2 un PDF de plusieurs factures : la phrase sous le bouton, et un autr
   await choisir(page);
   await expect(cadre(page).locator('[data-role="refus-pdf-joint"]')).toHaveText(phrase);
   await expect(etiquette(page)).toHaveText('Facture à réclamer');
-  await expect(cadre(page).getByRole('button', { name: 'Joindre le PDF' })).toBeEnabled();
+  await expect(cadre(page).getByRole('button', { name: 'Joindre un PDF ou une photo' })).toBeEnabled();
   await capturer(page, '9-plusieurs-factures');
   await page.evaluate(() => { window.__geste.refus = null; });
   await choisir(page);

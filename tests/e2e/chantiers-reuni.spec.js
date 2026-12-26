@@ -3,7 +3,7 @@
 // Captures dans CAPTURES_L6, sinon tests/e2e/captures/chantiers-reuni/ (jamais commitées). Données inventées.
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { test, expect, connecter, attendreCalme, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, attendreCalme, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxRentabilite, venduLe, ID } from './_faux-rentabilite.js';
 
@@ -82,6 +82,7 @@ const visible = (page, sel) => page.locator(`${sel}:visible`);
 const titreVue = (page) => page.locator('.chantiers-titre');
 const entreesMenu = (page) => page.locator('.menu a.menu-entree:visible').evaluateAll((els) => els.map((e) => e.dataset.chemin));
 const volet = (page, nom) => page.locator('[data-role="barre-sous-postes"] [role="tab"]:visible', { hasText: nom });
+const styloNom = (page) => visible(page, '[data-action="modifier-champ"][data-champ="nom"]').first();
 const appels = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 const ouvrirChantier = async (page) => { await visible(page, `[data-chantier="${ID}"]`).first().click(); };
 const lignes = (page) => visible(page, 'tbody tr[data-facture]');
@@ -145,7 +146,7 @@ test('MU8 Chantiers seuls : l’écran d’avant, sans vue ni volet ni vendu', a
   await expect(titreVue(page)).toHaveCount(0);
   await expect.poll(async () => (await entreesMenu(page)).filter((c) => c.startsWith('achatschantiers') || c.startsWith('rentabilite'))).toEqual(['achatschantiers/liste']);
   await capturer(page, 'mu8-chantiers-seuls-liste');
-  await visible(page, '[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await expect(r(page, 'formulaire-chantier')).toBeVisible();
   await expect(r(page, 'chantier-vendu')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -174,6 +175,7 @@ test('MU10 B-S3 B-H2 relié : « + Chantier » caché sur les deux vues, la phra
   await expect(visible(page, '[data-action="nouveau-chantier"]')).toHaveCount(0);
   await expect(page.locator(`[data-colonne="termine"] [data-chantier="${ID}"]`)).toBeVisible(); // B-S1
   await expect.poll(async () => (await entreesMenu(page)).includes('rentabilite/heures')).toBe(false);
+  await expect(page.locator('[data-role="bouton-plus"]')).toBeHidden(); // « + Nouveau » : relié, pas de « Chantier »
   await capturer(page, 'mu10-relie-suivi');
   await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
@@ -189,11 +191,16 @@ test('MU10 B-S3 B-H2 relié : « + Chantier » caché sur les deux vues, la phra
 
 test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
   // Le rôle vient de la coque (`ctx.compte.role`) : ici on remplace le petit fichier qui le garde, pour que chaque écran se croie chez un lecteur.
+  await page.route('**/modules/achatschantiers/index.js', async (route) => { // le même rôle, gardé à part par ce module pour « + Nouveau »
+    const reponse = await route.fetch();
+    await route.fulfill({ response: reponse, body: (await reponse.text()).replace("compte?.role === 'lecteur'", 'true') });
+  });
   await page.route('**/modules/achatscommun/compte-lecteur.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export function noterCompte() {} export const compteLecteur = () => true;' }));
   await ouvrir(page);
   await expect(visible(page, `[data-chantier="${ID}"]`).first()).toBeVisible();
   await expect(visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`)).toHaveCount(0);
   await expect(visible(page, '[data-action="nouveau-chantier"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="bouton-plus"]')).toBeHidden(); // « + Nouveau » : un lecteur ne crée pas
   await ouvrirChantier(page);
   await expect(lignes(page)).toHaveCount(3);
   await expect(visible(page, '[aria-label="Plus d’actions"]')).toHaveCount(0);
@@ -206,7 +213,7 @@ test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
 
 test('B-D1 B-D2 B-D7 la fenêtre : « Vendu HT » sous le budget, montant invalide bloqué, création avec 48 000', async ({ page }) => {
   await ouvrir(page);
-  await visible(page, '[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await expect(r(page, 'chantier-vendu')).toBeVisible();
   await page.locator('[data-champ="nom"]').fill('Chantier B');
   await page.locator('[data-champ="vendu_ht"]').fill('douze');
@@ -222,7 +229,7 @@ test('B-D1 B-D2 B-D7 la fenêtre : « Vendu HT » sous le budget, montant invali
 
 test('B-D4 la création passe mais le vendu est refusé : le chantier existe, le message le dit', async ({ page }) => {
   await ouvrir(page, { refus: { statut: 400, code: 'vendu_refuse', message: 'Vendu refusé.' } });
-  await visible(page, '[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await page.locator('[data-champ="nom"]').fill('Chantier B');
   await page.locator('[data-champ="vendu_ht"]').fill('500');
   await page.getByRole('button', { name: 'Créer le chantier' }).click();
@@ -278,7 +285,7 @@ const REFUS_VENDU = { statut: 400, code: 'vendu_refuse', message: 'Vendu refusé
 
 test('B-D4 depuis « Suivi », au bouton et au menu : le chantier créé s’ouvre sur son volet « Rentabilité »', async ({ page }) => {
   await ouvrir(page, { refus: REFUS_VENDU });
-  await bouton(page, 'nouveau-chantier').click();
+  await creer(page, 'Chantier');
   await creerAvecVendu(page);
   await expect(page).toHaveURL(new RegExp(`#/rentabilite/chantier/${NOUVEAU}$`));
   await expect(page.getByText('Le vendu n’a pas pu être enregistré : Vendu refusé.', { exact: false })).toBeVisible();
@@ -302,9 +309,11 @@ test('annuler une fenêtre ne grise aucun bouton, même après un refus qui fait
   await ouvrirChantier(page);
   for (const nom of [/Fiche/, /Rentabilité/]) {
     await volet(page, nom).click();
-    await bouton(page, 'modifier-chantier').click();
-    await refusPuisAnnuler();
-    await expect(bouton(page, 'modifier-chantier')).toBeEnabled();
+    await styloNom(page).click();
+    await visible(page, 'input[data-champ="nom"]').fill('Chantier A ter');
+    await visible(page, '[data-action="enregistrer-fiche"]').click();
+    await expect(visible(page, '[data-erreur="action"]')).toContainText('Chantier archivé.'); // « changé ailleurs » : l'écran se relit et le dit
+    await expect(styloNom(page)).toBeEnabled();
     await expect(bouton(page, 'menu-fiche')).toBeEnabled();
   }
   await sansToastVide(page);
@@ -350,7 +359,7 @@ test('B-D5 fermer après un refus partiel : pas de message vide, la liste est re
   await sansToastVide(page);
 });
 
-test('MU6 le même en-tête sur les deux volets : « Favori », « Modifier », « Archiver » depuis les deux', async ({ page }) => {
+test('MU6 le même en-tête sur les deux volets : « Favori », le stylo du nom, « Archiver » depuis les deux', async ({ page }) => {
   await ouvrir(page);
   await ouvrirChantier(page);
   const titre = () => visible(page, '[data-role="fiche-titre"]').first();
@@ -364,9 +373,9 @@ test('MU6 le même en-tête sur les deux volets : « Favori », « Modifier », 
   await expect(bouton(page, 'basculer-favori')).toHaveAttribute('aria-pressed', 'false');
   for (const [depuis, autre, nom] of [[/Fiche/, /Rentabilité/, 'Chantier C'], [/Rentabilité/, /Fiche/, 'Chantier D']]) {
     await volet(page, depuis).click();
-    await bouton(page, 'modifier-chantier').click();
-    await page.locator('[data-champ="nom"]').fill(nom);
-    await enregistrer(page).click();
+    await styloNom(page).click();
+    await visible(page, 'input[data-champ="nom"]').fill(nom);
+    await visible(page, '[data-action="enregistrer-fiche"]').click();
     await expect(titre()).toContainText(nom);
     await volet(page, autre).click();
     await expect(titre()).toContainText(nom);
@@ -379,15 +388,91 @@ test('MU6 le même en-tête sur les deux volets : « Favori », « Modifier », 
     await expect(visible(page, '[data-role="chantier-archive"]')).toBeVisible();
     await volet(page, autre).click();
     await expect(visible(page, '[data-role="chantier-archive"]')).toBeVisible();
-    await expect(visible(page, '[data-action="modifier-chantier"]')).toHaveCount(0);
+    await expect(visible(page, '[data-action="modifier-champ"]')).toHaveCount(0);
     await bouton(page, 'menu-fiche').click();
     await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
-    await expect(bouton(page, 'modifier-chantier')).toBeEnabled();
+    await expect(styloNom(page)).toBeEnabled();
     await volet(page, depuis).click();
     await expect(visible(page, '[data-role="chantier-archive"]')).toHaveCount(0);
   };
   await archiverPuisVoir(/Fiche/, /Rentabilité/);
   await archiverPuisVoir(/Rentabilité/, /Fiche/);
+});
+
+test('CL1 CL2 CL3 un stylo par information : plus de « Modifier », chaque champ se change seul, Échap annule, fin avant début refusée', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirChantier(page);
+  const stylo = (champ) => visible(page, `[data-action="modifier-champ"][data-champ="${champ}"]`).first();
+  const saisie = (champ) => visible(page, `input[data-champ="${champ}"], select[data-champ="${champ}"]`).first();
+  const envois = async () => (await appels(page, '/action/modifier_chantier')).map((c) => c.champs);
+  await expect(visible(page, '[data-action="modifier-chantier"], [data-action="modifier-fiche"]')).toHaveCount(0);
+  for (const champ of ['nom', 'statut', 'budget', 'client', 'adresse', 'debut', 'fin-prevue']) await expect(stylo(champ)).toBeEnabled();
+  await expect(visible(page, '[data-action="modifier-champ"][data-champ="code"], [data-action="modifier-champ"][data-champ="fin-reelle"], [data-action="modifier-champ"][data-champ="reste"]')).toHaveCount(0);
+  await expect(bouton(page, 'basculer-favori')).toBeVisible();
+  await expect(bouton(page, 'menu-fiche')).toBeVisible();
+  await capturer(page, 'cl1-fiche-stylos');
+
+  for (const champ of ['nom', 'statut', 'adresse', 'client']) {
+    await stylo(champ).click();
+    await saisie(champ).press('Escape');
+    if (champ === 'client' && await saisie(champ).count()) await saisie(champ).press('Escape'); // le premier Échap ferme d'abord la liste proposée
+    await expect(saisie(champ)).toHaveCount(0);
+  }
+  expect(await envois()).toEqual([]);
+
+  await stylo('adresse').click();
+  await saisie('adresse').fill('3 rue des Essais, 04100 Manosque');
+  await capturer(page, 'cl2-stylo-adresse');
+  await saisie('adresse').press('Enter');
+  await expect(visible(page, '[data-valeur="adresse"]')).toContainText('3 rue des Essais');
+  await stylo('statut').click();
+  await saisie('statut').selectOption('termine');
+  await capturer(page, 'cl2-stylo-statut');
+  await visible(page, '[data-action="enregistrer-fiche"]').click();
+  await expect(visible(page, '[data-role="statut-chantier"]').first()).toHaveText('Terminé');
+  await stylo('budget').click();
+  await saisie('budget').fill('25 000');
+  await saisie('budget').press('Enter');
+  await expect.poll(async () => (await envois()).length).toBe(3);
+  await stylo('debut').click();
+  await saisie('debut').fill('2026-12-10');
+  await saisie('debut').press('Enter');
+  await expect(visible(page, '[data-valeur="debut"]')).toHaveText('10/12/2026');
+  await stylo('fin-prevue').click();
+  await saisie('fin-prevue').fill('2026-12-01');
+  await saisie('fin-prevue').press('Enter');
+  await expect(page.getByText('La date de fin prévue est avant la date de début.')).toBeVisible();
+  await capturer(page, 'cl3-fin-avant-debut');
+  expect(await envois()).toEqual([{ adresse: '3 rue des Essais, 04100 Manosque' }, { statut: 'termine' }, { budget_ht: 25000 }, { date_debut: '2026-12-10' }]);
+
+  await volet(page, 'Rentabilité').click();
+  await expect(styloNom(page)).toBeEnabled();
+  await expect(visible(page, '[data-action="modifier-chantier"]')).toHaveCount(0);
+  await stylo('nom').click();
+  await capturer(page, 'cl1-rentabilite-stylo-nom');
+});
+
+test('CL2b une seule saisie à la fois : ligne en saisie = stylos du titre et « … » grisés, et inversement', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirChantier(page);
+  const stylo = (champ) => visible(page, `[data-action="modifier-champ"][data-champ="${champ}"]`).first();
+  await stylo('adresse').click();
+  for (const b of [stylo('nom'), stylo('statut'), bouton(page, 'menu-fiche')]) await expect(b).toBeDisabled();
+  await capturer(page, 'cl2b-ligne-en-saisie');
+  await visible(page, '[data-action="annuler-fiche"]').click();
+  for (const b of [stylo('nom'), stylo('statut'), bouton(page, 'menu-fiche'), stylo('adresse')]) await expect(b).toBeEnabled();
+  await stylo('nom').click();
+  for (const b of [stylo('adresse'), stylo('budget'), stylo('debut'), stylo('statut'), bouton(page, 'menu-fiche')]) await expect(b).toBeDisabled();
+  await visible(page, '[data-action="annuler-fiche"]').click();
+  for (const b of [stylo('adresse'), stylo('budget'), stylo('statut'), bouton(page, 'menu-fiche')]) await expect(b).toBeEnabled();
+});
+
+test('CL12 statut venu du logiciel : stylo grisé ; compte relié : les autres stylos restent', async ({ page }) => {
+  await ouvrir(page, { statuts: [{ chantier_id: ID, statut: 'termine', statut_fr: 'Terminé', vient_de: 'logiciel', archive_la_bas: false }] });
+  await ouvrirChantier(page);
+  await expect(visible(page, '[data-role="crayon-grise"][data-champ="statut"]')).toHaveCount(1);
+  await expect(styloNom(page)).toBeEnabled();
+  await capturer(page, 'cl12-statut-logiciel');
 });
 
 test('MU14 « Compté » et « Achats » : le même montant', async ({ page }) => {
@@ -459,13 +544,12 @@ test('MU1b les Réglages : mêmes sections, et les deux noms dans « Modules act
 });
 
 for (const [jeu, modules, route] of [['les deux', LES_DEUX, 'achatschantiers/liste'], ['Chantiers seuls', CHANTIERS_SEULS, 'achatschantiers/liste'], ['Rentabilité seule', RENTA_SEULE, 'rentabilite/liste']]) {
-  test(`B-G1 ${jeu} : « Exporter » puis « + Chantier » jaune tout à droite`, async ({ page }) => {
+  test(`B-G1 ${jeu} : « Exporter » tout à droite, plus de bouton « + Chantier » en haut`, async ({ page }) => {
     await ouvrir(page, { modules, route });
     const verifier = async () => {
       const actions = visible(page, '.page-actions button');
-      await expect(actions.last()).toHaveAttribute('data-action', 'nouveau-chantier');
-      await expect(actions.last()).toHaveClass(/bouton-principal/);
-      await expect(actions.nth((await actions.count()) - 2)).toContainText('Exporter');
+      await expect(actions.last()).toContainText('Exporter');
+      await expect(visible(page, '.page-actions [data-action="nouveau-chantier"]')).toHaveCount(0);
     };
     await verifier();
     if (jeu === 'les deux') { await aller(page, 'rentabilite/liste'); await expect(titreVue(page)).toContainText('Rentabilité'); await verifier(); }
@@ -487,7 +571,7 @@ test('B-G3 un ⓘ suit le bouton de vue, avec sa bulle, sur les deux vues', asyn
 test('B-G4 « + Chantier » : la même fenêtre depuis « Rentabilité », le refus y reste, puis le volet « Rentabilité » s’ouvre', async ({ page }) => {
   await ouvrir(page, { route: 'rentabilite/liste' });
   await page.evaluate(() => { window.__faux.refusCreation = { statut: 409, code: 'code_pris', message: 'Ce code est déjà pris.' }; });
-  await bouton(page, 'nouveau-chantier').click();
+  await creer(page, 'Chantier');
   await expect(r(page, 'formulaire-chantier')).toBeVisible();
   await expect(r(page, 'chantier-vendu')).toBeVisible();
   await page.locator('[data-champ="nom"]').fill('Chantier B');

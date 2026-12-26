@@ -2,7 +2,7 @@
 // « Modifier une facture » sur un mouvement saisi à la main. Un test par état dessiné (16 dessins validés par le fondateur le 19/12/2026) et une capture `d2b-<n>-<sujet>.png` par état.
 // Aucun réseau réel : la Trésorerie et le répertoire sont des faux (tests/e2e/_tresorerie-faux.js). Données inventées. Ordinateur seulement.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, LIGNES, ligne, REPONSE_CHOIX, entreeHistorique, quandParis } from './_tresorerie-faux.js';
 
@@ -26,8 +26,7 @@ async function ouvrir(page, options = {}, { sombre = false } = {}) {
 const ecritures = (page) => page.evaluate(() => window.__ecritures ?? []);
 const mouvements = async (page) => (await ecritures(page)).filter((x) => x.nom === 'tresorerie_ajouter_mouvement');
 async function ouvrirAjouter(page, sens = 'décaissement') {
-  await page.locator('[data-role="ajouter"]').click();
-  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: sens }).click();
+  await creer(page, sens === 'décaissement' ? 'Décaissement' : 'Encaissement');
   await expect(fenetre(page)).toBeVisible();
 }
 const caseQui = (page) => fenetre(page).locator('[data-role="saisie-avec-qui"]');
@@ -77,7 +76,7 @@ test('D2c.1 la liste : UNE seule liste (fournisseurs des Achats et fiches mêlé
   await expect(option(page, 'Personne Essai C').locator('[data-role="donnee-manquante"]')).toBeVisible();   // sans type : « – ⓘ », la ligne reste
   await expect(option(page, 'Personne Essai A')).toHaveAttribute('title', 'Rattachée à Organisation Essai A');
   await expect(f.getByText(/Personne de|Organisation$/)).toHaveCount(0);   // le genre n'apparaît nulle part
-  const noms = await f.locator('[data-role="option-avec-qui"] .tresorerie-avec-qui-nom').allTextContents();
+  const noms = await f.locator('[data-role="option-avec-qui"] .case-fiche-nom').allTextContents();
   expect(noms).toEqual([...noms].sort((a, b) => a.localeCompare(b, 'fr')));   // un seul classement alphabétique
   await caseQui(page).fill('Essai');
   const creer = f.locator('[data-role="creer"]');
@@ -375,7 +374,7 @@ test('D2b.14 « Modifier une facture » sur un mouvement saisi à la main (dessi
   await expect(f.locator('[data-role="numero-verrouille"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(f.locator('[data-role="date-verrouillee"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(f.locator('[data-role="choix-societe"]')).toHaveCount(0);
-  await expect(f.locator('[data-role="gestes-barres"] li')).toHaveText(['Changer de bénéficiaire', 'Avoir', 'N° / date de facture', 'Dépense qui revient', 'Relier']);
+  await expect(f.locator('[data-role="gestes-barres"] li')).toHaveText(['Changer de bénéficiaire', 'Avoir', 'N° / date de facture', 'Dépense récurrente', 'Relier']);
   await expect(f.locator('[data-role="actions"]')).toContainText('Corriger le montant, l’échéance ou le moyen');
   await capturer(page, 'd2b-15-modifier-mouvement');
   await f.locator('[data-role="actions"] [data-action="corriger"]').click();
