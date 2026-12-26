@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { z } from '../functions/node_modules/zod/index.js';
 import { creerServiceLectureAssistant, LECTURES_ASSISTANT_V2, HORS_LISTE_ASSISTANT } from '../functions/src/base/assistant-lecture.js';
 import { creerLecturesAchats, COLONNES_HAUSSES, COLONNES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
-import { LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
+import { LECTURES_ASSISTANT, LECTURES_NAVIGATEUR } from '../functions/src/base/porte-base.js';
 import { ACTIONS } from '../functions/src/mcp/assistant/actions.js';
 import { randomUUID } from 'node:crypto';
 import { facturesDuNumero } from '../functions/src/base/recherche-achats.js';
@@ -30,6 +30,11 @@ const VUES = [
   'v_negociations_totaux', 'v_discussions', 'v_discussions_suivi', 'v_journal_negociation', 'v_contacts_fournisseur', 'v_carnets_hausses',
   'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_enjeux_hausses', 'articles_fournisseur', 'articles_reference',
   'rapprochements_articles', 'v_articles_nature', 'v_articles_rejetes_seulement', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons',
+];
+/** PR 3 « porte ouverte » : les vues ouvertes à l'écran que l'assistant d'avant ne lit pas. */
+const PORTE_PR3 = [
+  'v_td_factures', 'v_td_factures_chantiers', 'v_td_chantiers', 'v_chantiers_statut', 'v_factures_avancement', 'v_factures_points_acquittes', 'v_hausses_a_traiter',
+  'v_td_fournisseurs_fiches', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_bl_facture', 'v_bl_rapprochement', 'v_bl_recus', 'v_bl_types', 'v_bl_ecritures_main',
 ];
 const TOUS = ['achatsfactures', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'tableauachats'];
 const IBAN = 'FR7612345678901234567890123';
@@ -179,10 +184,13 @@ describe('garde : accès, vues, lecture seule, périodes, IBAN', () => {
     }
     assert.equal(m.base.journal.length, 0);
   });
-  test('L2 et L7 : la liste de vues est celle attendue, toutes déjà ouvertes, sans les achats ligne par ligne ; les lectures ne rendent aucun geste', async () => {
-    assert.deepEqual([...LECTURES_ASSISTANT_V2], VUES);
-    assert.ok(LECTURES_ASSISTANT_V2.every((v) => LECTURES_ASSISTANT.includes(v)));
-    for (const interdite of ['v_hausses_surcout_lignes', 'v_td_prix_lignes', 'v_td_prix_evolution', 'carnets_hausses_lignes', 'v_rentabilite_heures', 'v_ouvriers']) assert.ok(!LECTURES_ASSISTANT_V2.includes(interdite), interdite);
+  test('L2 et L7 : la liste de vues est celle attendue, toutes déjà ouvertes à l’assistant ou à l’écran, sans les achats ligne par ligne ; les lectures ne rendent aucun geste', async () => {
+    assert.deepEqual([...LECTURES_ASSISTANT_V2], [...VUES, ...PORTE_PR3]);
+    assert.ok(VUES.every((v) => LECTURES_ASSISTANT.includes(v)));
+    // Les seules vues hors de l'ancienne liste sont celles de la porte PR 3, et chacune est lue par l'écran.
+    assert.deepEqual(LECTURES_ASSISTANT_V2.filter((v) => !LECTURES_ASSISTANT.includes(v)), PORTE_PR3);
+    assert.ok(PORTE_PR3.every((v) => LECTURES_NAVIGATEUR.includes(v)));
+    for (const interdite of ['v_hausses_surcout_lignes', 'v_td_prix_lignes', 'v_td_prix_evolution', 'v_td_prix_ponts', 'v_comptes_montants', 'v_chantiers_fiche_client', 'v_rentabilite_chantiers', 'v_chantiers_vendu', 'carnets_hausses_lignes', 'v_rentabilite_heures', 'v_ouvriers']) assert.ok(!LECTURES_ASSISTANT_V2.includes(interdite), interdite);
     const lectures = creerLecturesAchats({ transactionLecture: async () => {}, estCompteAutorise: async () => true });
     assert.deepEqual(Object.keys(lectures), ['listerFactures', 'lireFacture', 'lireAffectation', 'listerSupprimes', 'listerHausses', 'listerSurcoutFournisseurs', 'listerCoutHaussesFournisseurs', 'listerNegociations', 'listerContactsFournisseur', 'listerArticlesAchat']);
     const m = monter();
