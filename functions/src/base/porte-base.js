@@ -379,6 +379,7 @@ export const RPC_ASSISTANT = Object.freeze(['liste_unites',
 // A31 (024) : confirmer_iban_alerte (fonction SQL restée installée, plus appelée depuis le 12/12/2026) : jamais pour n8n.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
 export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delier_chantier_tiers', // 207 : des gestes d'une personne, à l'écran
+  'creation_tiers_partir', 'creation_tiers_noter', 'creation_tiers_enregistrer', // 219 : idem
   'envois_creer_lot', 'envois_noter', 'envois_evenement', 'regler_date_envois', // 209 : idem
   'poser_socle', 'poser_reflet', 'confirmer_iban', 'revoquer_iban', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
@@ -455,6 +456,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_chantiers_statut', // 210 : le statut en vigueur, jamais n8n
   'v_chantiers_fiche_client', // 213 : coordonnées du client et du contact, jamais n8n
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
+  'v_creations_tiers', 'creations_tiers', 'creations_tiers_evenements', // 219 : jamais n8n
   'v_envois_tiers', 'v_envois_a_envoyer', 'envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements', 'rentabilite_reglages', // 209 (L5) : jamais n8n
   'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies', // 208 : taux, heures et coûts, jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
@@ -506,6 +508,8 @@ export function verifierEcritureN8nFermee(catalogue, nomTable) {
 }
 /** Dossiers de stockage connus : les PDF des factures, et (Courrier, PR 1) les e-mails bruts et pièces jointes déposés par le robot. `factures` reste le premier. */
 export const DOSSIERS = Object.freeze(['factures', 'courrier']);
+/** Dossiers que la route `lien` (jeton signé, 10 minutes) sait rendre. `echeances` s'y ajoute SEULEMENT : `signer` et `deposer` le refusent toujours (E5). */
+export const DOSSIERS_SERVIS_PAR_LIEN = Object.freeze([...DOSSIERS, 'echeances']);
 /** Dossiers où la route HTTP `deposer` ne range JAMAIS rien, quelle que soit la voie (écran, n8n, assistant) : seul le robot y range, par rangerFichierCourrier. */
 export const DOSSIERS_SANS_DEPOT_HTTP = Object.freeze(['courrier']);
 /** Types permis dans `factures` (inchangés : ni XML, ni SVG, ni HTML). Note (Courrier PR 4) : la porte d'Achats y recopie aussi, pour les BL, des images et du XML venus de Courrier ; ils sont servis en octet-stream avec nosniff (TYPES_EN_LIGNE : PDF et images seulement). */
@@ -1141,7 +1145,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   }
 
   async function servirLien(req, res, config, route) {
-    if (!DOSSIERS.includes(route.dossier)) throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
+    if (!DOSSIERS_SERVIS_PAR_LIEN.includes(route.dossier)) throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
     const chemin = cheminObjet(route.segments);
     const jeton = new URL(req.originalUrl ?? req.url ?? '/', 'http://porte.invalid').searchParams.get('token');
     if (!jetonLienValide(config.cle_liens, `${route.dossier}/${chemin}`, jeton, Math.floor(maintenant() / 1000))) throw new ErreurPorte(400, 'lien_invalide', 'Lien expiré ou invalide.');
@@ -1152,7 +1156,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const brut = typeof fichier.contentType === 'string' ? fichier.contentType.split(';')[0].trim().toLowerCase() : '';
     const enLigne = TYPES_EN_LIGNE.test(brut);
     res.status(200);
-    res.set({ 'Content-Type': enLigne ? brut : 'application/octet-stream', 'Content-Disposition': enLigne ? 'inline' : 'attachment', 'Cache-Control': 'private, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none' });
+    res.set({ 'Content-Type': enLigne ? brut : 'application/octet-stream', 'Content-Disposition': enLigne ? 'inline' : 'attachment', 'Cache-Control': route.dossier === 'echeances' ? 'no-store' : 'private, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none' });
     res.send(fichier.contenu);
   }
 

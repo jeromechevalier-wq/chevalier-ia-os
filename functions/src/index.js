@@ -11,6 +11,7 @@ import { creerGestionnaire, baseLienMaison } from './mcp/gestionnaire.js';
 import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_TRESORERIE } from './mcp/outils/tresorerie.js';
+import { OUTILS_ECHEANCES } from './mcp/outils/echeances.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
 import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, comptesPrevisionnel, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
@@ -40,6 +41,7 @@ import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerServiceEcheances } from './base/echeances-base.js';
+import { creerGestesEcheances } from './base/echeances-assistant.js';
 import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
@@ -61,6 +63,7 @@ import { creerServiceRefaireCadres } from './base/factures-reperes-refaire.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceTiers, ligneDeJournalTiers } from './base/tiers-copie.js';
+import { creerServiceCreations } from './base/tiers-creation.js';
 import { creerServiceEnvois } from './base/tiers-envoi.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
@@ -156,7 +159,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, echeances: () => gestesEcheances, outilsEcheances: OUTILS_ECHEANCES, lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -682,6 +685,16 @@ const serviceTiersPorte = creerServiceTiers({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
 });
+// Rentabilité : créer un chantier chez le logiciel de chantier (actions `creations_`, écran seulement, comptes titulaires). Sans 219 : « pas encore installé », l'écran ne change pas.
+const serviceCreationsPorte = creerServiceCreations({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireSecret: lecteurSecretsPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee'),
+  journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+});
 // Rentabilité (L5-A) : « Envoyer les achats » (actions `envois_`, écran seulement). Aucun connecteur d'envoi en production : le service répond « pas branché » à tout geste d'envoi.
 const serviceEnvoisPorte = creerServiceEnvois({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
@@ -701,6 +714,12 @@ const serviceEcheancesPorte = creerServiceEcheances({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   lireReglageModules: () => lireReglageMaisonEcran(donnees),   // avec les modules réservés au titulaire, comme les compteurs du menu
   comptesTitulaires: comptesJeromeSeul,
+  // E5 : la même adresse publique de la base que pour le lien du PDF d'une facture (assistant des Achats).
+  adresseBase: async () => {
+    if (!getApps().length) initializeApp();
+    const doc = await getFirestore().collection('base_parametres').doc('connexion').get();
+    return doc.exists ? doc.data()?.adresseBase : null;
+  },
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
 // CHAQUE NUIT à 1 h 23 (Europe/Paris : hors du trou du changement d'heure). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
@@ -728,7 +747,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
@@ -807,6 +826,7 @@ const assistantAchats = creerAssistantAchats({
 
 // La seconde adresse « /assistant » : son service de lecture À PART (ni n8n, ni ajout, ni geste), transactions « lecture seule » seulement.
 const serviceLectureAssistant = creerServiceLectureAssistant({
+  lireIdentite: () => lireIdentiteAchats(donnees),
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
@@ -927,6 +947,14 @@ const serviceCrmsqlBase = creerCrmsqlBase({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   comptesEssaiABlanc: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${ligneDeJournalCrmsqlBase(e)}\n`),
+});
+// E5 : ce que les outils Échéances de l'assistant peuvent faire, et rien d'autre : jamais un service entier du répertoire ou des Achats (base/echeances-assistant.js).
+const gestesEcheances = creerGestesEcheances({
+  echeances: serviceEcheancesPorte,
+  crmsql: serviceCrmsqlBase,
+  achats: serviceAchatsPorte,
+  lireReglageModules: () => lireReglageMaisonEcran(donnees),
+  comptesTitulaires: comptesJeromeSeul,
 });
 export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
@@ -1072,6 +1100,7 @@ export const depotdocument = onRequest(
     gestionnaireDepot ??= creerGestionnaireDepot({
       donnees: () => creerAccesFirestore(), stockage: stockageDevis, journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'depot_lien', ...e })}\n`),
       deposerAchat: (demande) => assistantAchats.deposerFacture(demande), // lien d'une facture d'achat (outil ajouter_facture_achat)
+      deposerEcheance: (demande) => gestesEcheances.deposer(demande), // lien du PDF d'une échéance (outil demander_lien_depot_echeance)
     });
     return gestionnaireDepot(req, res);
   }, { journal: journalOrigine }),

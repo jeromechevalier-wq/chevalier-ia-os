@@ -124,6 +124,8 @@ begin
        and r.relname not in ('ouvriers_taux', 'heures_saisies')
        -- 214 (exception nommée) : les visites (textes dictés, adresses, positions) n'ont PAS de journal automatique : le journal est lu par n8n.
        and r.relname not in ('crmsql_affaires', 'visites', 'visites_elements')
+       -- 219 (exception nommée) : les demandes de création de chantier (ajout seul, noms et montants) n'ont PAS de journal automatique.
+       and r.relname not in ('creations_tiers', 'creations_tiers_evenements')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -152,6 +154,10 @@ begin
     if r.relname in ('crmsql_affaires', 'visites', 'visites_elements')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 214) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('creations_tiers', 'creations_tiers_evenements')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 219) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
   end loop;
 

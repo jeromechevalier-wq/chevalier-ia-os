@@ -28,10 +28,11 @@ export function ajouterMois(jour, n) {
 export const jourDeParis = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 
 /** Remplace la clé, l'adresse et son hôte par « […] » puis coupe le texte. Appliqué à TOUT texte reçu avant de le ranger. */
-export function creerNettoyeur({ cle, adresse }) {
-  const secrets = [cle, adresse, String(adresse).replace(/\/+$/, '')];
+export function creerNettoyeur({ cle, adresse }, noms = []) {
+  // `noms` : le nom du logiciel (réglage), à retirer des messages rangés.
+  const secrets = [cle, adresse, String(adresse).replace(/\/+$/, ''), ...noms];
   try { secrets.push(new URL(adresse).host); } catch { /* adresse déjà contrôlée */ }
-  const motifs = secrets.filter((s) => typeof s === 'string' && s.length > 3).sort((a, b) => b.length - a.length)
+  const motifs = secrets.filter((s) => typeof s === 'string' && s.length > 2).sort((a, b) => b.length - a.length)
     .map((s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
   return (texte) => motifs.reduce((t, m) => t.replace(m, '[…]'), String(texte ?? '')).slice(0, MESSAGE_COUPE_A);
 }
@@ -80,7 +81,7 @@ export function creerTransport({ fetch, maintenant = Date.now, attendre = (ms) =
     return { statut: r.status, texte: await lireBorne(r) };
   }
 
-  async function appeler(nom, url, corps, params) {
+  async function appeler(nom, url, corps, params, { unSeulEssai = false } = {}) {
     for (let essais = 1; ; essais += 1) {
       const ou = { appel: nom, params, essais };
       let r;
@@ -103,7 +104,7 @@ export function creerTransport({ fetch, maintenant = Date.now, attendre = (ms) =
         const refus = r.statut === 429 ? 'trop_d_appels' : (r.statut === 401 || r.statut === 403 ? 'cle_refusee_ou_introuvable' : 'refus_du_logiciel');
         throw new ErreurAppel(refus, { ...ou, statut: r.statut, message: r.texte });
       }
-      if (essais >= ESSAIS_MAX) throw new ErreurAppel(raison, { ...ou, statut: r?.statut ?? null });
+      if (unSeulEssai || essais >= ESSAIS_MAX) throw new ErreurAppel(raison, { ...ou, statut: r?.statut ?? null });
     }
   }
 

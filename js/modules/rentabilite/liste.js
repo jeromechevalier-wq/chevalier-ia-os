@@ -10,6 +10,7 @@ import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe, boutonFiltres, selecteurTri } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { peindreCreationTiers } from '../achatscommun/creation-tiers.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { direResultatChantier } from '../achatscommun/chantier-gestes.js';
@@ -93,8 +94,9 @@ export function rendreListe(conteneur, { poste = null } = {}) {
   const titre = h('div', { class: 'rentabilite-titre' }, lesDeuxMontes() ? titreDesVues('rentabilite') : h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
   const tete = enteteListe({ titre, actions: [boutonExport] });
   const phraseRelie = h('p', { class: 'aide', hidden: true, dataset: { role: 'chantiers-relie' } }, PHRASE_RELIE_CHANTIERS);
+  const zoneCreation = h('div', { class: 'creation-zone', hidden: true });
   const actions = tete.querySelector('.page-actions');
-  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, phraseRelie, zoneBandeau, zoneOnglets, barre.element, zone));
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, phraseRelie, zoneCreation, zoneBandeau, zoneOnglets, barre.element, zone));
 
   // ------------------------------------------------------------ lecture
   async function charger(silencieux = false) {
@@ -214,6 +216,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     barre.element.hidden = !avecChantiers;
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
     phraseRelie.hidden = !relie;
+    if (pret) void peindreCreationTiers(zoneCreation, { relie, lecteur: compteLecteur(), client: clientBase, chantiers: () => lignes, apres: () => { void charger(true); } });
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
       surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
