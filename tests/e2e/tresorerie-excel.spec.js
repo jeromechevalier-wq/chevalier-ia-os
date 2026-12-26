@@ -355,7 +355,7 @@ for (const sombre of [false, true]) {
     await expect(section).toContainText('Copie de secours : jamais faite');
     await expect(section).toContainText('Cette copie n’est pas encore en service.');
     await expect(section).toContainText('Ce sont des valeurs, sans formule');
-    await expect(section).toContainText('puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis.');   // T1a : la sauvegarde contient tout
+    await expect(section).toContainText('puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses récurrentes et les soldes saisis.');   // T1a : la sauvegarde contient tout
     await expect(section).toContainText('Le fichier Excel de l’Échéancier, lui, contient seulement les mois et le Solde à venir.');
     await expect(section).not.toContainText(/CRM/);
     await section.scrollIntoViewIfNeeded();
@@ -364,7 +364,7 @@ for (const sombre of [false, true]) {
     const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
     expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie (sauvegarde complète).xlsx');
     const f = await lireFichier(fichier);
-    expect(f.noms.slice(-6)).toEqual(['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    expect(f.noms.slice(-6)).toEqual(['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses récurrentes', 'Soldes saisis']);
     expect(f.noms).toHaveLength(18);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     expect(await exports(page)).toBe(1);
@@ -404,7 +404,7 @@ test('T-PR7.E8 à 1280 px la barre du titre tient (aucun défilement horizontal)
   expect(barre.x + barre.width).toBeLessThanOrEqual(1280);
   await expect(tout(page).locator('.page-tete')).not.toContainText(/CRM/);
   await expect(tout(page)).not.toContainText(PRENOMS);
-  for (const role of ['excel', 'ajouter']) await expect(page.locator(`[data-role="${role}"]`)).toBeVisible();   // PR C : Sociétés et Dépenses sont dans le menu de gauche (PR A), « Modifier » = clic sur une ligne, Imprimer = Ctrl+P
+  for (const role of ['excel']) await expect(page.locator(`[data-role="${role}"]`)).toBeVisible();   // PR C : Sociétés et Dépenses sont dans le menu de gauche (PR A), « Modifier » = clic sur une ligne, Imprimer = Ctrl+P
   await capturer(page, 'T-PR7.E8-barre-1280-clair');
   const appels = await page.evaluate(() => window.__appels.map((a) => a.chemin));
   expect(appels.length).toBeGreaterThan(0);

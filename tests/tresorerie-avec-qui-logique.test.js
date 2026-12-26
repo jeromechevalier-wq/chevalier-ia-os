@@ -177,7 +177,7 @@ describe('TM.5 le mouvement saisi à la main (dessins 15 et 16)', () => {
     assert.equal(bulleManquante({ origine: 'achats', societe_id: null }, 'numero'), BULLES.nonLue);
   });
   test('TM.5 les gestes barrés, dans l\'ordre du dessin 15 ; « Changer de payeur » pour un encaissement ; aucun hors mouvement saisi', () => {
-    assert.deepEqual(gestesBarres(saisi), ['Changer de bénéficiaire', 'Avoir', 'N° / date de facture', 'Dépense qui revient', 'Relier']);
+    assert.deepEqual(gestesBarres(saisi), ['Changer de bénéficiaire', 'Avoir', 'N° / date de facture', 'Dépense récurrente', 'Relier']);
     assert.equal(gestesBarres({ ...saisi, montant_signe: 100 })[0], 'Changer de payeur');
     assert.deepEqual(gestesBarres({ ...saisi, societe_id: 's1' }), []);
   });

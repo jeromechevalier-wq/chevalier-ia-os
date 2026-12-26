@@ -11,7 +11,7 @@ import { ouvrirClasseur } from '../../functions/src/excel-commun/classeur.js';
 const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-sauvegarde/', import.meta.url));
 const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
-const ONGLETS_DE_PLUS = ['Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis'];
+const ONGLETS_DE_PLUS = ['Retirées', 'Historique', 'Sociétés', 'Dépenses récurrentes', 'Soldes saisis'];
 
 async function ouvrir(page, { sombre = false, route = 'reglages', ...options } = {}) {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -39,7 +39,7 @@ for (const sombre of [false, true]) {
     await ouvrirSectionReglages(page, 'Trésorerie');
     const section = page.locator('#reglages-export-tresorerie');
     await expect(section).toBeVisible();
-    await expect(section).toContainText('les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis');
+    await expect(section).toContainText('les lignes retirées, l’historique des modifications, les sociétés, les dépenses récurrentes et les soldes saisis');
     await expect(section).not.toContainText('n’y sont pas');
     await capturer(page, section, `T1.E1-section-sauvegarde-${theme}`);
     const [complet] = await Promise.all([page.waitForEvent('download'), section.locator('[data-action="exporter-excel"]').click()]);

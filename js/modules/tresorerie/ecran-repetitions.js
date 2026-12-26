@@ -11,6 +11,7 @@ import { messageErreur, dateCourte, ROUTE_TABLEAU, libelleMoyen } from './logiqu
 import { eurosChamp } from './logique-fenetres.js';
 import { BULLES_REPETITIONS, FILTRES_ETAT, ROUTE_REPETITIONS, TEXTES_REPETITIONS as T, filtrerRepetitions, phraseRythme } from './logique-societes.js';
 import { ouvrirFicheRepetition } from './fenetres-societes.js';
+import { creerDepenseRecurrente, surTresorerieAjoutee } from './creations.js';
 
 /** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
 const LARGEURS = Object.freeze({ societe: '22%', rythme: '23%', montant: '13%', moyen: '14%', prochaine: '15%', etat: '13%' });
@@ -33,7 +34,7 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
   page.append(corps);
 
   const rechargerApresEcriture = () => { if (vivant) lire(); };
-  const ouvrirCreer = () => ouvrirFicheRepetition({ donnees, societes: reponse?.societes ?? [], surFait: rechargerApresEcriture });
+  const sansAjout = surTresorerieAjoutee(rechargerApresEcriture);
 
   function dessinerLigne(r) {
     const ouvrir = () => ouvrirFicheRepetition({ donnees, repetition: r, societes: reponse.societes, surFait: rechargerApresEcriture });
@@ -51,7 +52,6 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
     const compteur = h('span', { class: 'compteur', dataset: { role: 'compteur' } }, '');
     const entete = enteteListe({
       titre: h('h1', { class: 'tresorerie-titre' }, T.titre), compteur, retour,
-      actions: [h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { role: 'ajouter-repetition' }, onclick: ouvrirCreer }, `+ ${T.ajouter}`)],
     });
     const pastilles = h('div', { class: 'tresorerie-actions', role: 'group', 'aria-label': 'Filtrer par état', dataset: { role: 'filtres-etat' } }, FILTRES_ETAT.map((f) => h('button', {
       type: 'button', class: `tresorerie-action${etat.etat === f.id ? ' choisie' : ''}`, 'aria-pressed': String(etat.etat === f.id), dataset: { etat: f.id },
@@ -66,7 +66,8 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
       compteur.textContent = ` ${lignes.length}`;
       if (!lignes.length) {
         const texte = reponse.repetitions.length === 0 ? T.aucune : (etat.etat === 'arretees' && !etat.texte ? T.aucuneArretee : T.aucuneTrouvee);
-        zone.replaceChildren(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texte)));
+        zone.replaceChildren(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texte),
+          reponse.repetitions.length ? null : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { role: 'ajouter-repetition' }, onclick: creerDepenseRecurrente }, `+ ${T.ajouter}`)));
         return;
       }
       zone.replaceChildren(feuilleExcel({
@@ -104,7 +105,7 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
   }
 
   demarrer(false);
-  return () => { vivant = false; };
+  return () => { vivant = false; sansAjout(); };
 }
 
 /** Adresse de l'écran (pour les liens). */

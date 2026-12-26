@@ -2,8 +2,7 @@
 // Un test par critère du brief (le nom commence par B1 à B10), une capture par point visible dans tests/e2e/captures/bordereau/ (format ordinateur).
 import { fileURLToPath } from 'node:url';
 import {
-  test, expect, connecter, allerA, allerAuxReglagesCrm, ouvrirSectionReglages, attendreCalme, estTelephone, ecrireDocument, lireDocument, listerDocuments,
-} from './outils.js';
+  test, expect, connecter, allerA, allerAuxReglagesCrm, ouvrirSectionReglages, attendreCalme, estTelephone, ecrireDocument, lireDocument, listerDocuments, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/bordereau/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -60,7 +59,7 @@ test('B1 le module Devis apparaît au menu (après Projets) et ouvre la liste pu
 
 test('B2 créer un article l\'affiche tout de suite et il reste après rechargement ; un libellé vide est refusé avec un message', { tag: '@smoke' }, async ({ page }, info) => {
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(dialogue(page)).toContainText('Ajouter un article');
   const enregistrer = dialogue(page).getByRole('button', { name: 'Enregistrer' });
   await expect(enregistrer).toBeDisabled(); // grisé tant que le libellé est vide
@@ -94,7 +93,7 @@ test('B2 créer un article l\'affiche tout de suite et il reste après rechargem
 test('B3 un code déjà utilisé par un article actif est refusé avec un message qui dit quoi faire', async ({ page }, info) => {
   await article('a1', { libelle: 'Carrelage', code: 'CAR-1' });
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).getByRole('textbox', { name: 'Libellé' }).fill('Autre carrelage');
   await dialogue(page).getByRole('textbox', { name: /Prix d’achat/ }).fill('9');
   await dialogue(page).getByRole('textbox', { name: /Code/ }).fill('car-1');
@@ -270,7 +269,7 @@ test('B10 cas vide du bordereau : une phrase qui explique et un bouton « + Arti
   await expect(page.locator('.etat-vide')).toContainText('Aucun article. Un article est une ligne de ton catalogue de prix');
   const vide = page.locator('.etat-vide [data-action="nouvel-article-vide"]');
   await expect(vide).toHaveText('Article');
-  await expect(page.locator('.page-devis .bouton-principal')).toHaveCount(1); // un seul bouton jaune par écran
+  await expect(page.locator('.page-devis .bouton-principal')).toHaveCount(0); // le jaune est « + Nouveau », à gauche
   await capturer(page, info, 'B10-cas-vide');
   await capturerTelephone(page, info, 'B10-cas-vide');
   await vide.click();

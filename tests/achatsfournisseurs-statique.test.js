@@ -27,11 +27,11 @@ test('F2 aucune adresse web, aucun nom de personne ou de client, aucun secret da
   }
 });
 
-test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les trois tables prévues ; plus aucune lecture des IBAN faux ni confirmés (12/12/2026)', () => {
+test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les quatre tables prévues (agences : F2, 26/12/2026) ; plus aucune lecture des IBAN faux ni confirmés (12/12/2026)', () => {
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_FACTURES', 'TABLE_FOURNISSEURS', 'VUE_FACTURES_FOURNISSEURS']); // les négociations se lisent par achatscommun/statuts-fournisseurs.js (07/12/2026)
+  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_AGENCES_FICHE', 'TABLE_FACTURES', 'TABLE_FOURNISSEURS', 'VUE_FACTURES_FOURNISSEURS']); // les négociations se lisent par achatscommun/statuts-fournisseurs.js (07/12/2026)
   assert.doesNotMatch(src, /ibans-faux|lireIbansFaux|ibans_confirmes|TABLE_CONFIRMATIONS/, 'plus aucun lecteur d’IBAN faux ou confirmé');
   assert.match(src, /TABLE_FACTURES\s*=\s*'factures'/);
   assert.doesNotMatch(src, /fournisseurs_a_verifier/, 'B1 : la liste ne lit plus la file « à vérifier » (elle cachait les IBAN déjà vérifiés)');
@@ -161,7 +161,7 @@ test('B7-1 liste des Fournisseurs : « Factures » et « SIREN » sans valeur = 
   // Décision A35 gardée : le signal « Aucun IBAN lu » se voit sans passer sur un ⓘ ; le ⓘ qui suit dit pourquoi.
   assert.match(c, /valeurManquante\(BULLES_LISTE_FOURNISSEURS\.sansIban, 'IBAN'\)/);
   // nbFactures === null = fournisseur sans IBAN, ou IBAN connu seulement par une vérification : jamais « les factures n'ont pas pu être lues » (faux ici).
-  assert.ok(lire('js/modules/achatsfournisseurs/ecran.js').includes("factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.'"));
+  assert.ok(lire('js/modules/achatsfournisseurs/ecran.js').includes("factures: 'Aucune facture lue pour ce fournisseur.'"));
   assert.doesNotMatch(c, /n’ont pas pu être lues/);
   assert.equal(c.match(TIRET_SEUL_G()).length, 1); // le seul tiret restant : un fournisseur sans nom, DANS le bouton du nom (pas de ⓘ dans un bouton)
   assert.match(c, /f\.nomCourt \|\| \(f\.nom \?\? '—'\)/); // 062 : nom court sinon vrai nom

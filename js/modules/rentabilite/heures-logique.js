@@ -33,7 +33,7 @@ export const TEXTES_HEURES = Object.freeze({
   pasDeTaux: 'Pas de taux',
   bulleSansTaux: 'Pas de taux : les heures de cette personne ne peuvent pas être saisies. Donne-lui un taux dans les Réglages.',
   ouvrirReglages: 'Ouvrir les Réglages',
-  explication: 'Une ligne = une personne sur un chantier. Une case = les heures d\'un jour (par quart d\'heure : 7,5 ou 7,25). Les personnes sont celles du répertoire qui portent l\'étiquette « salarié ». Le coût = heures × taux de la personne, gardé tel quel au moment de la saisie.',
+  explication: 'Une ligne = une personne sur un chantier. Une case = les heures d\'un jour (par quart d\'heure : 7,5 ou 7,25). Les personnes sont celles dont la fiche porte l\'étiquette « salarié ». Le coût = heures × taux de la personne, gardé tel quel au moment de la saisie.',
   semaineVide: 'Aucune heure saisie cette semaine.',
   aucunSalarie: 'Aucune personne à qui donner des heures. Ajoute-les dans les Réglages.',
   erreur: 'Les heures n\'ont pas pu être lues.',

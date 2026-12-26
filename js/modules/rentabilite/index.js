@@ -3,6 +3,7 @@
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { ETAPES_DEPLOIEMENT_RENTABILITE } from './deploiement.js';
 import { noterCompte, compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { noterModeRelie, modeRelieConnu } from '../../os/badges.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
@@ -15,9 +16,9 @@ export function controlesDeploiement() {
 }
 
 export const actionsRapides = []; // rien dans la liste commune à l'espace
-/** « + Nouveau » du menu « Chantier » (L6) : la même grande fenêtre que « + Chantier ». Le module Chantiers propose la même (même `id` : une seule entrée). */
+/** « + Nouveau » du menu « Chantier » (L6) : la grande fenêtre d'un chantier. Le module Chantiers propose la même (même `id` : une seule entrée). */
 export const creationsDuModule = [{
-  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', get desactive() { return compteLecteur(); },
+  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !compteLecteur() && !modeRelieConnu(), // ni compte lecteur, ni espace relié (comme l'ancien bouton)
   action: () => import('../achatscommun/chantier-creation.js').then((m) => m.creerDepuisLeMenu()),
 }];
 
@@ -25,7 +26,7 @@ export const creationsDuModule = [{
 export function lireVisibiliteMenu() { return import('./visibilite-heures.js').then((m) => m.lireHeuresVisibles()); }
 
 /** Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. Le compte est retenu (lecteur ou non). */
-export function demarrer({ compte = null } = {}) { noterCompte(compte); }
+export function demarrer({ compte = null } = {}) { noterCompte(compte); noterModeRelie(false); }
 
 export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert

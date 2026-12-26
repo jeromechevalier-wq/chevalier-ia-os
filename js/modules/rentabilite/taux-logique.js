@@ -1,4 +1,4 @@
-// Réglages « Personnes et taux horaires » (L2-B) : LOGIQUE PURE, plus la liste fermée des actions envoyées au répertoire (le seul appel réseau est donné ou chargé à la demande).
+// Réglages « Personnes et taux horaires » (L2-B) : LOGIQUE PURE, plus la liste fermée des actions envoyées aux fiches (le seul appel réseau est donné ou chargé à la demande).
 import { appelerCrmsql } from '../../os/crmsql-appel.js';
 import { dateFr } from '../achatscommun/dates.js';
 import { euros, nombre } from './fiche-logique.js';
@@ -6,7 +6,7 @@ import { euros, nombre } from './fiche-logique.js';
 export const ID_TAUX = 'reglages-rentabilite-taux';
 export const TEXTES_TAUX = Object.freeze({
   titre: 'Personnes et taux horaires',
-  intro: 'Les personnes viennent du répertoire (étiquette « salarié »). Le taux est rangé ici : il ne s\'affiche pas sur la fiche du répertoire.',
+  intro: 'Les personnes viennent des fiches (étiquette « salarié »). Le taux est rangé ici : il ne s\'affiche pas sur leur fiche.',
   personne: 'Personne',
   taux: 'Taux horaire',
   depuis: 'Depuis le',
@@ -19,14 +19,14 @@ export const TEXTES_TAUX = Object.freeze({
   enregistrer: 'Enregistrer',
   enregistre: 'Taux enregistré',
   inchange: 'Rien n\'a changé.',
-  ajouter: '+ Ajouter une personne du répertoire',
-  ajouterTitre: 'Ajouter une personne du répertoire',
+  ajouter: '+ Ajouter une personne déjà en fiche',
+  ajouterTitre: 'Ajouter une personne déjà en fiche',
   nom: 'Nom',
   creer: 'Ajouter',
   creerQuandMeme: 'Créer quand même',
   ajoutee: 'Personne ajoutée',
-  typeIntrouvable: 'Le type « salarié » n\'a pas été trouvé dans le répertoire.',
-  vide: 'Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne du répertoire ».',
+  typeIntrouvable: 'Le type « salarié » n\'a pas été trouvé dans les fiches.',
+  vide: 'Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne déjà en fiche ».',
   videLecteur: 'Aucune personne avec l\'étiquette « salarié » pour l\'instant.',
   erreur: 'Les personnes n\'ont pas pu être lues.',
 });
@@ -53,7 +53,7 @@ export function rangeeTaux(o) {
   };
 }
 
-/** Les seules actions que ce module envoie au répertoire. */
+/** Les seules actions que ce module envoie aux fiches. */
 export const ACTIONS_REPERTOIRE = Object.freeze(['choix_avec_qui', 'creer_personne']);
 export async function appelerRepertoire(demande, appeler = appelerCrmsql) {
   if (!ACTIONS_REPERTOIRE.includes(demande?.action)) throw new Error('Action refusée par l’écran.');
