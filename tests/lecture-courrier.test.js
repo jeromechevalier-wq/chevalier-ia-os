@@ -187,6 +187,393 @@ describe('Lecture des factures sans n8n (26/12/2026, migration 217)', () => {
   });
 });
 
+describe('Sans n8n : la facture attend, puis est lue (26/12/2026)', () => {
+  const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });
+  const BONNE = JSON.stringify({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }] });
+  const SCAN_ATTENTE = { id: 's1', facture_id: FICHE, fichier_path: 'courrier/1', piece_jointe: 'x' };
+  const ECRAN = { voie: 'navigateur', email: 'lea@exemple.test' };
+  const monter = ({ secret, repondre = () => ({ texte: BONNE }) }) => {
+    const reserves = []; const ecrits = []; const journal = []; const fichiers = new Map();
+    const ouvrirConnexion = async () => ({ liberer() {}, async interroger(sql, v = []) {
+      if (sql.includes('order by s.rang limit $1')) return { rows: [SCAN_ATTENTE] };
+      if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+      if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+      if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
+      if (sql.includes('s.facture_id = $1') || sql.includes('courriel:courrier')) return { rows: [SCAN_ATTENTE] };
+      if (sql.includes("'commencee'")) reserves.push(v[0]);
+      if (sql.includes("'lecture:courrier', $1")) ecrits.push(v[0]);
+      return { rows: [] };
+    } });
+    const stockage = {
+      lire: async (b, nom) => (nom.startsWith('lecture-factures/') ? (fichiers.has(nom) ? { contenu: fichiers.get(nom) } : null) : { contenu: Buffer.from(octets) }),
+      ecrire: async (b, nom, contenu) => { fichiers.set(nom, contenu); },
+    };
+    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => secret(), creerClient: () => ({ completer: async () => repondre() }),
+      modele: 'exemple/m', journal: (e) => journal.push(e), delaiRepriseBaseMs: 1 });
+    return { s, reserves, ecrits, journal };
+  };
+
+  test('RN8N-9 sans clé, la facture attend (aucun essai consommé) et l\'état dit « cle_absente » ; la clé posée, elle est lue', async () => {
+    let cle = '';
+    const m = monter({ secret: () => cle });
+    await m.s.routine();
+    assert.deepEqual([m.reserves.length, m.ecrits.length], [0, 0]);
+    assert.ok(m.journal.some((e) => e.code === 'lecture_impossible' && e.motif === 'cle_absente'));
+    assert.equal((await m.s.executer(ECRAN, { action: ACTION, etat: true })).raison, 'cle_absente');
+    cle = 'x';
+    assert.equal('raison' in (await m.s.executer(ECRAN, { action: ACTION, etat: true })), false);
+    await m.s.routine();
+    assert.deepEqual([m.reserves.length, m.ecrits.length], [1, 1]);
+  });
+
+  test('RN8N-10 un refus du service pendant la lecture demandée à l\'écran : 503 « lecture_refusee », aucune lecture écrite', async () => {
+    for (const statut of [401, 402, 404]) {
+      const m = monter({ secret: () => 'x', repondre: () => { throw Object.assign(new Error('refus'), { statut }); } });
+      await assert.rejects(m.s.executer(ECRAN, { action: ACTION, fiche_id: FICHE }), (e) => e.statut === 503 && e.code === 'lecture_refusee', String(statut));
+      assert.equal(m.ecrits.length, 0);
+    }
+  });
+});
+
+describe('PR 7b : corrections de la relecture de la PR 927', () => {
+  const TEXTE = 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR';
+
+  test('bombe : seules les pièces .xml de 2 Mo au plus sont recopiées (une pièce de 30 Mo une fois décompressée n\'est pas gardée)', async () => {
+    const octets = pdf({ texte: TEXTE, joints: [{ nom: 'bombe.xml', contenu: '0'.repeat(30 * 1024 * 1024), compresse: true }, { nom: 'factur-x.xml', contenu: xmlFacturX('en16931') }, { nom: 'image.png', contenu: 'pas un xml' }] });
+    assert.ok(octets.byteLength < 200_000, 'le PDF piégé est petit (compressé)');
+    const lu = await lirePdf(octets);
+    assert.deepEqual(lu.joints.map((j) => j.nom), ['factur-x.xml']);
+    const r = await analyserFichier({ nom: 'f.pdf', octets });
+    assert.equal(r.format, FORMATS.FACTURX);
+  });
+
+  test('temps borné : un PDF trop long à lire est abandonné (Promise.race), un PDF abîmé détruit sa tâche', async () => {
+    const src = lire('functions/src/base/lecture-factures/pdf.js');
+    assert.match(src, /Promise\.race/); assert.match(src, /PDF trop long à lire/); assert.match(src, /delaiMs/);
+    await assert.rejects(lirePdf(new TextEncoder().encode('%PDF-1.7 abîmé')), (e) => e instanceof Error);
+  });
+
+  test('les entités standard et numériques sont décodées par nos soins ; une entité inconnue reste intacte', () => {
+    assert.equal(decoderEntites('Dupont &amp; Fils &lt;SARL&gt; &quot;A&quot; l&apos;ouvrier &#233;t&#xE9;'), 'Dupont & Fils <SARL> "A" l\'ouvrier été');
+    assert.equal(decoderEntites('&secret; &#0; &#99999999; &amp;amp;'), '&secret; &#0; &#99999999; &amp;');
+    const xml = xmlFacturX('en16931').replace('Fournisseur Exemple SARL', 'Dupont &amp; Fils &#233;tablissements');
+    assert.equal(lireFacturX(xml).entete.fournisseur, 'Dupont & Fils établissements');
+  });
+
+  test('un champ répété en deux devises : celui de la devise de la facture, sinon le premier', () => {
+    const base = xmlFacturX('en16931');
+    const xml = base.replace(/<ram:TaxTotalAmount[^>]*>[^<]*<\/ram:TaxTotalAmount>/, '<ram:TaxTotalAmount currencyID="USD">99</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">20</ram:TaxTotalAmount>');
+    assert.notEqual(xml, base, 'le XML d\'essai a bien un TaxTotalAmount');
+    assert.equal(lireFacturX(xml).entete.total_tva, 20);
+    const sans = xml.replace('currencyID="EUR"', 'currencyID="GBP"');
+    assert.equal(lireFacturX(sans).entete.total_tva, 99);
+  });
+
+  test('un XML joint douteux (DTD) ne fait pas refuser le PDF lisible : XML ignoré, PDF lu, avertissement', async () => {
+    const piege = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY s SYSTEM "http://exemple.test/v">]><a>&s;</a>';
+    const r = await analyserFichier({ nom: 'f.pdf', octets: pdf({ texte: TEXTE, joints: [{ nom: 'factur-x.xml', contenu: piege }] }) });
+    assert.equal(r.format, FORMATS.PDF_TEXTE);
+    assert.equal(r.xml_ignore.code, 'xml_piege');
+    const lu = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: TEXTE, joints: [{ nom: 'factur-x.xml', contenu: piege }] }) }, modele: 'exemple/m',
+      client: { completer: async () => ({ texte: JSON.stringify({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', quantite: 1 }] }), cout_dollars: 0.01, jetons_entree: 1, jetons_sortie: 1, id: 'g1' }) } });
+    assert.equal(lu.ok, true);
+    assert.deepEqual(lu.avertissements, ['xml_ignore:xml_piege']);
+  });
+
+  test('le client IA demande data_collection = deny, rend l\'identifiant et le modèle de l\'appel ; le coût en euros dit « moins de 0,0001 € » et « connu pour N sur M »', async () => {
+    let corps = null;
+    const client = creerClientIA({ cle: 'cle-fausse', fetchImpl: async (u, o) => { corps = JSON.parse(o.body); return { ok: true, json: async () => ({ id: 'gen-1', model: 'exemple/modele', choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.00001 } }) }; } });
+    const r = await client.completer({ modele: 'exemple/modele', messages: [] });
+    assert.deepEqual(corps.provider, { data_collection: 'deny' });
+    assert.deepEqual([r.id, r.modele], ['gen-1', 'exemple/modele']);
+    assert.match(texteEuros(0.00001), /^moins de 0,0001 €/);
+    const t = tableauCandidat({ libelle: 'X', modele: 'm' }, [{ fichier: 'a.pdf', format: 'pdf_texte', erreur: null, champs_justes: 1, champs_total: 1, lignes_justes: 0, lignes_total: 0, temps_ms: 1000, cout_dollars: 0.5 }, { fichier: 'b.pdf', format: 'pdf_texte', erreur: null, champs_justes: 1, champs_total: 1, lignes_justes: 0, lignes_total: 0, temps_ms: 1000, cout_dollars: null }]);
+    assert.match(t, /connu pour 1 factures sur 2/);
+  });
+
+  test('fast-xml-parser : une seule copie, version 5.12.1', () => {
+    assert.match(lire('functions/package.json'), /"fast-xml-parser": "5\.12\.1"/);
+    const verrou = JSON.parse(lire('functions/package-lock.json'));
+    assert.deepEqual(Object.keys(verrou.packages).filter((k) => k.endsWith('node_modules/fast-xml-parser')), ['node_modules/fast-xml-parser']);
+    assert.equal(verrou.packages['node_modules/fast-xml-parser'].version, '5.12.1');
+  });
+});
+
+describe('PR 7b : mise en forme de la lecture', () => {
+  test('7b.1 une lecture donne un scan et des lignes valides pour la base ; un montant négatif fait un avoir ; rien n\'est inventé', () => {
+    const f = mettreEnForme({ fournisseur: 'Fournisseur Exemple', numero: 'FA-1', date: '2026-02-30', total_ht: -100, total_tva: -20, total_ttc: -120, siret: '123 456 782 00010',
+      lignes: [{ designation: 'Tube', quantite: '10', unite: 'm', total_ht: 60 }, { designation: '   ' }, { quantite: 1 }] });
+    assert.equal(f.scan.type_document, 'avoir');
+    assert.equal(f.scan.montant_ttc, 120);
+    assert.equal(f.scan.date_facture, null, 'date impossible : null, jamais inventée');
+    assert.equal(f.scan.extraction.fournisseur.siret, '12345678200010');
+    assert.equal(f.scan.extraction.fournisseur.siren, '123456782');
+    assert.equal(f.lignes.length, 1);
+    assert.equal(f.lignes[0].quantite, 10);
+  });
+});
+
+describe('Le fournisseur n\'est jamais l\'entreprise de l\'espace', () => {
+  const ESPACE = { siren: '123456782', siret: '12345678200010', noms: ['Atelier Fictif'] };
+  const base = { numero: 'E-1', date: '2026-11-03', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Abonnement', total_ht: 100 }] };
+  const BON = { ...base, fournisseur: 'Energie Exemple', siret: '55210055400013', destinataire: { nom: 'Atelier Fictif' } };
+  const FAUX = { ...BON, fournisseur: 'SARL ATELIER FICTIF', adresse_fournisseur: '1 rue Inventée' };
+
+  const SANS_NUMERO = { ...FAUX, siret: null };
+
+  test('nom de l\'espace ou du destinataire : rien n\'est enregistré comme fournisseur, ce qui a été lu est gardé à part', () => {
+    for (const [lu, espace] of [[SANS_NUMERO, ESPACE], [{ ...SANS_NUMERO, destinataire: null }, ESPACE], [SANS_NUMERO, null], [{ ...SANS_NUMERO, total_ttc: -120, total_ht: -100, total_tva: -20 }, ESPACE]]) {
+      const f = mettreEnForme(lu, { espace });
+      assert.equal(f.scan.fournisseur, null);
+      assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: null, siren: null, adresse: null });
+      assert.deepEqual(f.scan.extraction.fournisseur_ecarte, { nom: 'SARL ATELIER FICTIF', siret: null, adresse: '1 rue Inventée' });
+      assert.equal(f.scan.numero, 'E-1');
+      assert.ok(defautsLecture(f).includes('fournisseur'), 'le second modèle est essayé');
+    }
+  });
+
+  test('R1 écarté : le numéro d\'une autre entreprise reste ; sans SIREN client connu, il part', () => {
+    const f = mettreEnForme({ ...FAUX, siret: '55210055400014' }, { espace: ESPACE }); // clé fausse : le nom reste écarté
+    assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: '55210055400014', siren: '552100554', adresse: null });
+    assert.equal(mettreEnForme(FAUX).scan.extraction.fournisseur.siret, null);
+  });
+
+  test('nom du client + SIRET du vendeur : le nom est écarté, le numéro gardé', () => {
+    const f = mettreEnForme({ ...BON, fournisseur: 'ATELIER FICTIF' }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, null);
+    assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: '55210055400013', siren: '552100554', adresse: null });
+    assert.equal(f.scan.extraction.fournisseur_doute, undefined);
+  });
+
+  test('R2 SIRET juste d\'une autre entreprise : le nom est gardé, avec un avertissement', () => {
+    const f = mettreEnForme(FAUX, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, 'SARL ATELIER FICTIF');
+    assert.equal(f.scan.extraction.fournisseur_doute, 'fournisseur_nom_du_client');
+    assert.ok(defautsLecture(f).includes('fournisseur'));
+  });
+
+  test('R3 égal au seul destinataire alors que les noms de l\'espace sont connus : gardé, avertissement distinct', () => {
+    const f = mettreEnForme({ ...BON, siret: null, destinataire: { nom: 'Energie Exemple' } }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, 'Energie Exemple');
+    assert.equal(f.scan.extraction.fournisseur_doute, 'fournisseur_egal_destinataire');
+  });
+
+  test('formes juridiques ajoutées', () => {
+    for (const forme of ['EI', 'EIRL', 'SCEA', 'SCA', 'SCM', 'SCCV', 'SEL', 'SELAS', 'Association']) assert.equal(mettreEnForme({ ...SANS_NUMERO, fournisseur: `${forme} Atelier Fictif` }, { espace: ESPACE }).scan.fournisseur, null);
+  });
+
+  test('un fournisseur au nom seulement proche, ou d\'une autre forme juridique, est gardé ; le SIRET de l\'espace seul est écarté', () => {
+    for (const nom of ['Atelier Fictif Matériaux', 'Fictif']) assert.equal(mettreEnForme({ ...BON, fournisseur: nom }, { espace: ESPACE }).scan.fournisseur, nom);
+    assert.equal(mettreEnForme({ ...BON, fournisseur: 'SCI Exemple', destinataire: { nom: 'SARL Exemple' } }).scan.fournisseur, 'SCI Exemple');
+    const f = mettreEnForme({ ...BON, siret: '12345678200010' }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, 'Energie Exemple');
+    assert.equal(f.scan.extraction.fournisseur.siret, null);
+    assert.equal(f.scan.extraction.fournisseur_ecarte, undefined);
+  });
+
+  const lireAvec = (reponses) => {
+    const vus = [];
+    const client = { completer: async ({ modele }) => { vus.push(modele); return { texte: JSON.stringify(reponses[vus.length - 1]) }; } };
+    return lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: 'Facture E-1 Total TTC 120,00 EUR Atelier Fictif' }) }, client, espace: ESPACE }).then((lu) => ({ lu, vus }));
+  };
+
+  test('le modèle de secours rattrape ; s\'il se trompe aussi, la fiche reste à compléter avec son avertissement', async () => {
+    const rattrape = await lireAvec([SANS_NUMERO, BON]);
+    assert.deepEqual(rattrape.vus, [MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES]);
+    assert.equal(rattrape.lu.scan.fournisseur, 'Energie Exemple');
+    assert.ok(!rattrape.lu.avertissements.includes('fournisseur_est_le_client'));
+    const rate = await lireAvec([SANS_NUMERO, SANS_NUMERO]);
+    assert.equal(rate.lu.ok, true);
+    assert.equal(rate.lu.scan.fournisseur, null);
+    assert.ok(rate.lu.avertissements.includes('fournisseur_est_le_client'));
+    assert.ok(rate.lu.scan.extraction.avertissements.includes('fournisseur_est_le_client'));
+  });
+});
+
+describe('Lecture : DeepSeek puis Haiku en secours (décision du 07/12/2026)', () => {
+  const TEXTE_PDF = 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR';
+  const fichier = (texte = TEXTE_PDF, joints) => ({ nom: 'f.pdf', octets: pdf({ texte, ...(joints ? { joints } : {}) }) });
+  const BONNE = Object.freeze({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 60 }, { designation: 'Raccord (inventé)', total_ht: 40 }] });
+  const erreur = (statut) => Object.assign(new Error(`OpenRouter a répondu ${statut}.`), { statut });
+  /** Un faux client qui répond dans l'ordre : un objet (JSON), un texte, ou une Error (levée). */
+  const faux = (...reponses) => {
+    const vus = [];
+    return { vus, completer: async (demande) => {
+      const r = reponses[vus.push(demande) - 1];
+      assert.ok(r !== undefined, 'appel IA de trop');
+      if (r instanceof Error) throw r;
+      return { texte: typeof r === 'string' ? r : JSON.stringify(r), cout_dollars: 0.01, jetons_entree: 1, jetons_sortie: 1, id: `g${vus.length}`, modele: demande.modele };
+    } };
+  };
+  const DELAIS = { principal: 1, secours: 2, seul: 3 };
+
+  test('les identifiants et les moteurs : PDF texte = DeepSeek seul quand les comptes tombent juste (à 5 centimes près)', async () => {
+    assert.deepEqual([MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES], ['deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5']);
+    assert.equal(TOLERANCE_EUROS, 0.05);
+    const c = faux({ ...BONNE, total_ttc: 120.05 });
+    const lu = await lireFacture({ fichier: fichier(), client: c, delais: DELAIS });
+    assert.equal(lu.ok, true); assert.equal(lu.secours, false);
+    assert.deepEqual([c.vus.length, c.vus[0].modele, c.vus[0].moteurPdf, c.vus[0].delaiMs], [1, MODELE_LECTURE_FACTURES, MOTEUR_PDF_TEXTE, 1]);
+    assert.deepEqual(lu.appels.map((a) => a.etape), ['lecture']);
+  });
+
+  test('chaque échec de DeepSeek passe à Haiku : erreur, 404, réponse illisible, donnée manquante, comptes faux ; deux lignes de coût quand les deux ont répondu', async () => {
+    const echecs = [erreur(503), erreur(404), new Error('délai'), 'pas du JSON', {}, { ...BONNE, fournisseur: null }, { ...BONNE, numero: null }, { ...BONNE, date: null }, { ...BONNE, total_ttc: null },
+      { ...BONNE, total_ttc: 120.06 }, { ...BONNE, lignes: [BONNE.lignes[0]] }, { ...BONNE, lignes: [] }, { ...BONNE, total_ht: null, total_tva: null, lignes: [] }];
+    for (const [i, e] of echecs.entries()) {
+      const c = faux(e, BONNE);
+      const lu = await lireFacture({ fichier: fichier(), client: c, delais: DELAIS });
+      assert.equal(lu.ok, true, `cas ${i}`); assert.equal(lu.secours, true);
+      assert.deepEqual([c.vus[1].modele, c.vus[1].moteurPdf, c.vus[1].delaiMs, c.vus[1].extra.temperature], [MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF, 2, undefined], `cas ${i}`);
+      assert.deepEqual(lu.appels.map((a) => a.etape), e instanceof Error ? ['lecture_secours'] : ['lecture', 'lecture_secours'], `cas ${i}`);
+    }
+  });
+
+  test('une donnée absente de la facture ne fait pas passer au secours : TVA non applicable, aucun HT', () => {
+    assert.deepEqual(defautsLecture(mettreEnForme({ ...BONNE, total_tva: null, total_ttc: null })), []);
+    assert.deepEqual(defautsLecture(mettreEnForme({ ...BONNE, total_tva: 0, total_ttc: 100 })), []);
+    assert.deepEqual(defautsLecture(mettreEnForme({ ...BONNE, total_tva: null, total_ttc: 100 })), []);
+    assert.deepEqual(defautsLecture(mettreEnForme({ ...BONNE, total_ht: null, total_tva: null })), []);
+    assert.deepEqual(defautsLecture(mettreEnForme({ ...BONNE, total_ht: -100, total_tva: -20, total_ttc: -120, lignes: [{ designation: 'Retour (inventé)', total_ht: -100 }] })), [], 'avoir');
+  });
+
+  test('Haiku avec des comptes faux : sa lecture est gardée ; Haiku illisible : « Lecture impossible » ; Haiku en erreur : réessai, avec le coût de DeepSeek', async () => {
+    const faussee = { ...BONNE, numero: 'H1', total_ttc: 999 };
+    const garde = await lireFacture({ fichier: fichier(), client: faux({ ...BONNE, total_ttc: 1 }, faussee) });
+    assert.deepEqual([garde.ok, garde.scan.numero, garde.scan.montant_ttc], [true, 'H1', 999]);
+    const illisible = await lireFacture({ fichier: fichier(), client: faux('???', '???') });
+    assert.equal(illisible.ok, false); assert.match(illisible.erreur, /illisible/); assert.equal(illisible.appels.length, 2);
+    await assert.rejects(lireFacture({ fichier: fichier(), client: faux('???', erreur(503)) }), (e) => e.name === 'ErreurIaTransitoire' && e.statut === 503 && e.appels.length === 1);
+  });
+
+  test('clé ou solde refusé (401, 402) : un seul appel', async () => {
+    for (const statut of [401, 402]) {
+      const c = faux(erreur(statut));
+      await assert.rejects(lireFacture({ fichier: fichier(), client: c }), (e) => e.statut === statut);
+      assert.equal(c.vus.length, 1);
+    }
+  });
+
+  test('PDF scanné : Haiku directement, qui lit le PDF lui-même ; un seul appel même si les comptes sont faux', async () => {
+    const c = faux({ ...BONNE, total_ttc: 1 });
+    const lu = await lireFacture({ fichier: fichier(''), client: c, delais: DELAIS });
+    assert.deepEqual([lu.ok, lu.format, lu.secours], [true, FORMATS.PDF_SCANNE, false]);
+    assert.deepEqual([c.vus.length, c.vus[0].modele, c.vus[0].moteurPdf, c.vus[0].delaiMs], [1, MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF, 3]);
+  });
+
+  test('Factur-X : aucun appel avec des lignes ; sans lignes, même chaîne que le PDF texte', async () => {
+    const joint = (profil) => fichier(TEXTE_PDF, [{ nom: 'factur-x.xml', contenu: xmlFacturX(profil) }]);
+    const rien = faux();
+    assert.equal((await lireFacture({ fichier: joint('en16931'), client: rien })).ok, true);
+    assert.equal(rien.vus.length, 0);
+    const juste = faux({ lignes: BONNE.lignes });
+    assert.equal((await lireFacture({ fichier: joint('basicwl'), client: juste })).lignes.length, 2);
+    assert.deepEqual(juste.vus.map((v) => v.modele), [MODELE_LECTURE_FACTURES]);
+    const secours = faux({ lignes: [BONNE.lignes[0]] }, { lignes: BONNE.lignes });
+    const lu = await lireFacture({ fichier: joint('minimum'), client: secours });
+    assert.deepEqual(lu.appels.map((a) => a.etape), ['lignes', 'lignes_secours']);
+    assert.equal(lu.lignes.length, 2);
+  });
+
+  test('le client IA : le délai se règle appel par appel ; un réglage « undefined » n\'est pas envoyé', async () => {
+    let corps = null;
+    const client = creerClientIA({ cle: 'cle-fausse', delaiMs: 60000, fetchImpl: (u, o) => new Promise((res, rej) => { corps = JSON.parse(o.body); o.signal.addEventListener('abort', () => rej(o.signal.reason)); }) });
+    const garde = setTimeout(() => {}, 2000);
+    await assert.rejects(client.completer({ modele: 'm', messages: [], delaiMs: 5, extra: { temperature: undefined } }), (e) => e.name === 'TimeoutError');
+    clearTimeout(garde);
+    assert.equal('temperature' in corps, false);
+  });
+});
+
+describe('Relecture de la PR 1018', () => {
+  const reponse = (corps, status = 200) => async () => ({ ok: status < 400, status, json: async () => corps });
+
+  test('un refus dans une réponse HTTP 200 porte son statut ; le contrôle d\'avant lecture ne retient que les refus de configuration', async () => {
+    const client = (fetchImpl) => creerClientIA({ cle: 'cle-fausse', fetchImpl });
+    await assert.rejects(client(reponse({ error: { code: 402, message: 'crédit' } })).completer({ modele: 'm', messages: [] }), (e) => e.statut === 402);
+    for (const s of [400, 401, 402, 403, 404]) {
+      assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, s);
+      assert.equal((await client(reponse({ error: { code: s } })).sonder({ modele: 'm' })).refus, s);
+    }
+    for (const s of [408, 502, 503]) assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, null);
+    assert.equal((await client(reponse({}, 429)).sonder({ modele: 'm' })).refus, 429, '« trop de demandes » arrête le passage avant tout essai');
+  });
+
+  test('port, éco-participation et remise : une ligne chacun, sans quantité ni prix ; la somme retombe sur le HT ; un objet n\'est pas un nombre', () => {
+    assert.match(readFileSync(new URL('functions/src/base/lecture-factures/moteur.js', racine), 'utf8'), /remise globale sont chacun une ligne/);
+    const f = mettreEnForme({ fournisseur: 'F', numero: '1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [
+      { designation: 'Tube', quantite: 10, unite: 'm', prix_unitaire_ht: 9.7, total_ht: 97 }, { designation: 'Port', frais: true, quantite: 1, unite: 'u', prix_unitaire_ht: 12, total_ht: 12 },
+      { designation: 'Éco-participation', frais: true, quantite: 1, total_ht: 1 }, { designation: 'Remise', quantite: 1, prix_unitaire_ht: -10, total_ht: -10 }] });
+    assert.deepEqual(defautsLecture(f), []);
+    assert.deepEqual(f.lignes.map((x) => [x.quantite, x.unite, x.prix_unitaire_ht, x.montant_ht]), [[10, 'm', 9.7, 97], [null, null, null, 12], [null, null, null, 1], [null, null, null, -10]]);
+    const avoir = mettreEnForme({ total_ht: -9, lignes: [{ designation: 'Retour', quantite: 1, total_ht: -9 }] });
+    assert.equal(avoir.lignes[0].quantite, 1, 'un avoir garde ses quantités');
+    assert.equal(mettreEnForme({ total_ht: [100], total_ttc: { v: 1 } }).scan.montant_ht, null);
+  });
+
+  test('Factur-X scanné sans lignes : le secours directement', async () => {
+    const vus = [];
+    await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: '', joints: [{ nom: 'factur-x.xml', contenu: xmlFacturX('basicwl') }] }) }, client: { completer: async (d) => { vus.push(d.modele); return { texte: '{"lignes":[]}' }; } } });
+    assert.deepEqual(vus, [MODELE_SECOURS_FACTURES]);
+  });
+});
+
+describe('M16 : lignes corrigées à la main pendant la lecture', () => {
+  const FACTURE = '22222222-2222-4222-8222-222222222222';
+  const SCAN = Object.freeze({ id: '33333333-3333-4333-8333-333333333333', facture_id: FACTURE, fichier_path: 'courrier/exemple.pdf', piece_jointe: 'exemple' });
+  const LU = Object.freeze({ ok: true, appels: [], lignes: [{ designation: 'Tube (inventé)', montant_ht: 100 }], scan: { fournisseur: 'Fournisseur Exemple', extraction: {} } });
+  /** Un faux pg qui note chaque requête ; remplacer les lignes lève `erreur`. */
+  function monter(erreur) {
+    const sqls = [];
+    const evenements = [];
+    const ouvrir = async () => ({
+      async interroger(sql) {
+        sqls.push(sql);
+        if (sql.includes('remplacer_lignes_facture($1')) { if (erreur) throw erreur; return { rows: [{ n: 1 }] }; }
+        if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+        if (sql.includes('statut_de_facture($1)')) return { rows: [{ statut: 'a_valider' }] };
+        return { rows: [] };
+      },
+      liberer() {},
+    });
+    const s = creerServiceLecture({ lireConfiguration: lireConfigurationInterdite, ouvrirConnexion: ouvrir, stockage: { lire: async () => null }, lireSecret: async () => 'x', modele: 'exemple/modele', journal: (e) => evenements.push(e) });
+    return { sqls, evenements, ecrire: () => s.ecrire({ espace: 'espace-essai' }, SCAN, 1, LU, 'planifie') };
+  }
+  const apres = (sqls) => sqls.slice(sqls.indexOf('savepoint lignes_lues'));
+
+  test('9 refus « corrigées à la main » : retour au point de reprise, le scan est gardé (commit), résultat « lue », la fiche est notée dans la trace', async () => {
+    const e = monter(Object.assign(new Error('refus'), { code: 'P0001', detail: 'lignes_corrigees_a_la_main' }));
+    assert.equal(await e.ecrire(), 'lue');
+    const suite = apres(e.sqls);
+    assert.deepEqual([suite[0], suite[2], suite[3], suite[4]], ['savepoint lignes_lues', 'rollback to savepoint lignes_lues', 'release savepoint lignes_lues', 'commit']);
+    assert.ok(e.sqls.findIndex((q) => q.startsWith('insert into public.factures_scans')) < e.sqls.indexOf('savepoint lignes_lues'), 'le scan est écrit avant le point de reprise');
+    const l = JSON.parse(ligneDeJournalLecture(e.evenements.at(-1)));
+    assert.deepEqual([l.code, l.message, l.factureId], ['lignes_corrigees_a_la_main', 'lignes non remplacées : corrigées à la main', FACTURE]);
+    assert.ok(!JSON.stringify(e.evenements).includes('Tube'));
+    assert.ok(!('factureId' in JSON.parse(ligneDeJournalLecture({ factureId: 'pas un identifiant' }))));
+  });
+
+  test('9 AF1 refus « affectées une par une » (migration 100) : même traitement, la trace dit pourquoi', async () => {
+    const e = monter(Object.assign(new Error('refus'), { code: 'P0001', detail: 'lignes_affectees_a_la_main' }));
+    assert.equal(await e.ecrire(), 'lue');
+    const suite = apres(e.sqls);
+    assert.deepEqual([suite[0], suite[2], suite[3], suite[4]], ['savepoint lignes_lues', 'rollback to savepoint lignes_lues', 'release savepoint lignes_lues', 'commit']);
+    const l = JSON.parse(ligneDeJournalLecture(e.evenements.at(-1)));
+    assert.deepEqual([l.code, l.message, l.factureId], ['lignes_affectees_a_la_main', 'lignes non remplacées : ligne ou bon affecté à la main', FACTURE]);
+  });
+
+  test('9 sans refus : point de reprise relâché, aucune trace ; toute autre erreur est relancée et la transaction annulée', async () => {
+    const bien = monter(null);
+    assert.equal(await bien.ecrire(), 'lue');
+    assert.deepEqual([apres(bien.sqls)[2], apres(bien.sqls)[3]], ['release savepoint lignes_lues', 'commit']);
+    assert.equal(bien.evenements.length, 0);
+    const autre = Object.assign(new Error('panne'), { code: 'P0001', detail: 'autre_refus' });
+    const e = monter(autre);
+    await assert.rejects(e.ecrire(), (x) => x === autre);
+    assert.ok(e.sqls.includes('rollback') && !e.sqls.includes('commit') && !e.sqls.includes('rollback to savepoint lignes_lues'));
+  });
+});
+
 describe('Lectures en parallèle (10/12/2026)', () => {
   const scans = Array.from({ length: 25 }, (_, i) => ({ id: `s${i + 1}`, facture_id: `f${i + 1}`, fichier_path: `courrier/${i + 1}`, piece_jointe: 'x' }));
   const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });
@@ -327,8 +714,8 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
     assert.equal(m.ecrits.length, 0);
   });
 
-  test('RN8N-2 dix refus de suite (crédit, clé, modèle) reçus pendant la lecture : l’essai est rendu à chaque fois, la facture garde ses trois essais', async () => {
-    for (const statut of [401, 402, 404]) {
+  /** Une facture seule, un service d'IA qui répond `statut` PENDANT la lecture, dix passages de la routine. */
+  const dixPassages = async (statut) => {
       const essais = []; const journal = []; const fichiers = new Map(); const horloge = { t: Date.parse('2026-12-11T09:00:00Z') }; let appels = 0;
       const ouvrirConnexion = async () => ({ liberer() {}, async interroger(sql, v = []) {
         if (sql.includes('order by s.rang limit $1')) return { rows: [scans[0]] };
@@ -347,11 +734,26 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
       const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => 'x', creerClient: () => client,
         modele: 'exemple/m', journal: (e) => journal.push(e), delaiRepriseBaseMs: 1, maintenant: () => horloge.t });
       for (let i = 0; i < 10; i += 1) { await s.routine(); horloge.t += 9 * 60_000; }
+      const brut = fichiers.get('lecture-factures/essais-rendus/s1-1');
+      return { essais, journal, appels, marque: brut ? JSON.parse(String(brut)) : null };
+  };
+
+  test('RN8N-2 dix refus de suite (clé 401, crédit 402) reçus pendant la lecture : l’essai est rendu à chaque fois, la facture garde ses trois essais', async () => {
+    for (const statut of [401, 402]) {
+      const { essais, journal, appels, marque } = await dixPassages(statut);
       assert.deepEqual(essais, [1], `${statut} : un seul essai réservé, toujours rendu`);
       assert.ok(appels >= 10 && appels % 10 === 0, `${statut} : chaque passage rappelle le service (${appels})`);
-      const marque = JSON.parse(String(fichiers.get('lecture-factures/essais-rendus/s1-1')));
       assert.deepEqual([marque.etat, marque.limites], ['rendu', 0], String(statut));
       assert.ok(journal.some((e) => e.code === 'lecture_impossible' && e.motif === `ia_refuse_${statut}`), String(statut));
+    }
+  });
+
+  test('RN8N-2b un 400, 403 ou 404 reçu pendant la lecture compte : après trois essais, plus aucun appel (jamais « en attente » pour toujours)', async () => {
+    for (const statut of [400, 403, 404]) {
+      const { essais, appels, marque } = await dixPassages(statut);
+      assert.deepEqual(essais, [1, 2, 3], `${statut} : trois essais, pas un de plus`);
+      assert.equal(marque, null, `${statut} : aucun essai rendu`);
+      assert.ok(appels > 0 && appels % 3 === 0, `${statut} : le service n'est plus appelé après le troisième essai (${appels})`);
     }
   });
 

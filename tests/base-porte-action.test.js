@@ -15,6 +15,8 @@ import {
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, reponseAnnulationRejet, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
   MESSAGE_APPEL_PAS_INSTALLE, MESSAGE_REFUS_RETIRE, MESSAGE_APPEL_VIDE, reponseAppel, MESSAGE_UNITE_INCONNUE, MESSAGE_SOUCI,
 } from '../functions/src/base/achats-base.js';
+import { creerServiceAjout, ACTION_AJOUTER_FACTURE, ACTION_AJOUTER_FACTURE_MAIN, ACTION_JOINDRE_PDF } from '../functions/src/base/ajout-facture.js';
+import { creerServiceLecture, ACTIONS_LECTURE } from '../functions/src/base/lecture-courrier.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { lireReponseAnnuaire, creerChercheurEntreprise, causeEchecAnnuaire, ADRESSE_ANNUAIRE, DELAI_ANNUAIRE_MS, ESSAIS_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
 
@@ -2120,5 +2122,28 @@ describe('SV-11 compléter le SIREN d’une fiche (159)', () => {
     const r = await p.service.executer({ voie: 'navigateur', email: 'jerome@exemple.fr', aBlanc: true }, { action: NOM, ...corps });
     assert.equal(r.a_blanc, true);
     assert.ok(p.base.sqls().some((s) => s.includes(`"${NOM}"`)) && p.base.sqls().includes('rollback') && !p.base.sqls().includes('commit'));
+  });
+});
+
+describe('Sans n8n (26/12/2026) : la route /action', () => {
+  test('RN8N-11 n8n n\'ajoute, ne lit, ne saisit ni ne joint aucune facture par /action : 403 sans toucher à la base ni aux fichiers', async () => {
+    const base = fausseBase();
+    const fichiers = [];
+    const stockage = { lire: async () => null, ecrire: async (...a) => { fichiers.push(a); } };
+    const communs = { lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir };
+    const gestionnaire = creerGestionnaireBasePorte({
+      ...communs, lireCleN8n: async () => CLE_N8N, verifierJeton: async () => { throw new Error('jeton'); }, estCompteAutorise: async () => true, originesParDefaut: () => [ORIGINE], stockage,
+      serviceAchats: creerServiceAchatsBase({ ...communs, estCompteAutorise: async () => true }),
+      serviceAjout: creerServiceAjout({ ...communs, stockage }),
+      serviceLecture: creerServiceLecture({ ...communs, stockage, lireSecret: async () => 'x', modele: 'exemple/m' }),
+    });
+    const fichier = { nom: 'a.pdf', contenu: 'JVBERi0x' };
+    for (const [action, corps] of [[ACTION_AJOUTER_FACTURE, fichier], [ACTION_AJOUTER_FACTURE_MAIN, fichier], [ACTION_JOINDRE_PDF, { facture_id: F, ...fichier }], [ACTIONS_LECTURE[0], { fiche_id: F }],
+      ['saisir_facture_main', { fournisseur_id: F, montant_ttc: 120, date_facture: '2026-11-02' }], ['confirmer_meme_facture', { manuelle_id: F, autre_id: F }]]) {
+      const r = await appeler({ gestionnaire }, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      assert.equal(r.statut, 403, `${action} : ${r.corps}`);
+    }
+    assert.deepEqual(base.sqls(), []);
+    assert.equal(fichiers.length, 0);
   });
 });

@@ -16,7 +16,7 @@
 // base note déjà (lectures commencées et lues du jour, moins celles faites sans IA), sous un verrou d'espace : 10 lectures qui partent ensemble ne la dépassent pas. Limite atteinte : aucune réservation
 // (aucun essai consommé), les factures attendent, une ligne de journal par jour prévient (alerte e-mail de Google), et la lecture reprend seule le lendemain. Ce qui se lit sans IA continue.
 // « Trop de demandes » (429) : le passage s'arrête, sans modèle de secours ; l'essai est RENDU (une marque dans la réserve de fichiers : la table des essais est en ajout seul) et repris ensuite.
-// REFUS du service d'IA (clé, crédit, modèle : STATUTS_REFUS) reçu pendant la lecture, routine ou écran : l'essai est RENDU aussi, sans plafond. Sans clé ni refus passé : la facture attend, jamais un autre chemin.
+// Clé ou crédit refusé (401, 402) PENDANT la lecture, routine ou écran : l'essai est RENDU aussi, sans plafond. Les autres refus (400, 403, 404) peuvent tenir au fichier : ils comptent dans les trois essais. Sans clé ni refus passé : la facture attend, jamais un autre chemin.
 // Un appel à l'IA qui ÉCHOUE (réseau, délai, 5xx) n'écrit rien : la ligne « commencée » reste, la routine fait l'essai suivant (au bout de 8 minutes, puis 1 heure). Une lecture RATÉE (format non lu, PDF illisible,
 // réponse illisible) écrit tout de suite un scan « lecture:courrier » avec extraction_erreur : Factures garde son texte actuel (7b.2).
 // Sans base, sans les tables ou le rôle de la 058 (migration pas encore appliquée), sans modèle choisi, ou sans scan : la routine finit SANS erreur, une ligne de journal « lecture : rien à lire » (7b.16).
@@ -289,7 +289,7 @@ export function creerServiceLecture({
     }
   }
 
-  // L'essai rendu (429 ou refus) : { etat: 'rendu' | 'repris', le, rendus (tous), limites (les 429 seuls, plafonnés) }. Illisible ou absent = null (l'essai compte, comme avant).
+  // L'essai rendu (429, 401 ou 402) : { etat: 'rendu' | 'repris', le, rendus (tous), limites (les 429 seuls, plafonnés) }. Illisible ou absent = null (l'essai compte, comme avant).
   const nomMarque = (scan, essai) => `lecture-factures/essais-rendus/${scan.id}-${essai}`;
   const ecrireMarque = (config, scan, essai, etat, rendus, limites = 0) => stockage.ecrire(config.bucket, nomMarque(scan, essai), Buffer.from(JSON.stringify({ etat, le: maintenant(), rendus, limites })), { contentType: 'application/json', remplacer: true });
   async function lireMarque(config, scan, essai) {
@@ -624,16 +624,17 @@ export function creerServiceLecture({
       if (!(e instanceof ErreurIaTransitoire)) throw e;
       // Aucune lecture écrite : la ligne « commencée » reste, la routine fera l'essai suivant. Seul le coût d'un premier appel qui avait répondu est noté.
       await noterCouts(config, scan, r.essai, e.appels.slice(notes), declencheur, null);
-      const refusIa = STATUTS_REFUS.includes(e.statut);
-      if (e.statut === 429 || refusIa) {
+      // Seuls la clé et le crédit (401, 402) ne sont jamais la faute de la facture ; un 400, 403 ou 404 peut tenir à son fichier : sans plafond, elle resterait « en attente » pour toujours.
+      const sansPlafond = e.statut === 401 || e.statut === 402;
+      if (e.statut === 429 || sansPlafond) {
         const marque = await lireMarque(config, scan, r.essai);
         const rendus = (Number(marque?.rendus) || 0) + 1;
-        const limites = (Number(marque?.limites ?? marque?.rendus) || 0) + (refusIa ? 0 : 1);
-        // Un 429 n'est rendu que RENDUS_429_MAX fois ; un refus (clé, crédit, modèle) n'est pas la faute de la facture : toujours rendu.
-        if (refusIa || limites <= RENDUS_429_MAX) {
+        const limites = (Number(marque?.limites ?? marque?.rendus) || 0) + (sansPlafond ? 0 : 1);
+        // Un 429 n'est rendu que RENDUS_429_MAX fois ; la clé ou le crédit refusé : toujours rendu.
+        if (sansPlafond || limites <= RENDUS_429_MAX) {
           try { await ecrireMarque(config, scan, r.essai, 'rendu', rendus, limites); } catch { journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'essai_non_rendu' }); }
         }
-        if (!refusIa) return { resultat: 'trop_de_demandes' };
+        if (e.statut === 429) return { resultat: 'trop_de_demandes' };
       }
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
