@@ -209,7 +209,11 @@ const NOUVEL_IBAN = () => ({
   ajouts: [...IBAN_HABITUEL_6, copie('a1', 'a1b', 'FA-2026-0413', { iban_normalise: IBAN_NEUF, date_facture: '2026-11-22', lignes_etat: 'non_lues' })],
   ibansReconnus: [],
 });
-const ouvrirA1 = (page, o = {}) => ouvrirExaminer(page, 'a1', { ...NOUVEL_IBAN(), ...o });
+/** La fiche de a1, finie de dessiner : elle est redessinée en entier une fois quand les flèches « précédente / suivante » arrivent (voulu) ; les attendre évite de tenir un bloc qui va être remplacé. */
+const ouvrirA1 = async (page, o = {}) => {
+  await ouvrirExaminer(page, 'a1', { ...NOUVEL_IBAN(), ...o });
+  await expect(page.locator('[data-role="de-navigation"]')).toBeVisible();
+};
 const ligneIban = (page) => bloc(page, 'controles').locator('li.controle[data-controle="iban"]');
 const aller = async (page, id) => {
   await page.evaluate((x) => { location.hash = `#/achatsfactures/examiner/${x}`; }, id);
