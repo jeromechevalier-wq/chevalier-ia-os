@@ -20,7 +20,7 @@ import { originesAutorisees, urlMetadonneesRessource } from '../oauth/config.js'
 import { estSuperAdminEmail } from '../securite/super-admins.js';
 import { adresseSite } from '../securite/maison.js';
 import { lireReglageMaisonEcran } from '../coeur/config.js';
-import { outilsDeLaMaison, reservesDeLaMaison, malFormesDeLaMaison, modulesActifsMaison, CODE_RESERVES_MAL_FORMES, MODULE_TRESORERIE_ASSISTANT } from './outils-maison.js';
+import { outilsDeLaMaison, reservesDeLaMaison, malFormesDeLaMaison, modulesActifsMaison, CODE_RESERVES_MAL_FORMES, MODULE_TRESORERIE_ASSISTANT, visitesReservees } from './outils-maison.js';
 import { comptesJeromeSeul, comptesTresorerie as listeTresorerie, emailDans } from '../securite/reglages-maison.js';
 
 // Les clients MCP (Hermes, Claude Code) n'envoient pas d'en-tête Origin. Un navigateur, si : on n'accepte que l'appli (origines calculées à partir du projet).
@@ -87,6 +87,7 @@ function messageEcriture(e) {
  * `outilsTresorerie` / `tresorerie` (M1, 24/12/2026) : catalogue À PART des 4 outils Trésorerie en LECTURE SEULE (mcp/outils/tresorerie.js), proposé seulement si le module `tresorerie` est actif ET si
  *   l'appelant voit l'écran : connexion Google (e-mail vérifié) présente dans `comptesTresorerie` ou `comptesTitulaires`, comparée comme le fait le service (minuscules). Jamais un jeton statique ; le profil
  *   ne compte pas ; fiche illisible = non. Les listes ne sont lues que si le module est actif. `tresorerie` : le service de l'écran (base/tresorerie-base.js, qui recontrôle la personne) ou fonction qui le rend.
+ * `outilsVisites` / `visites` (26/12/2026) : catalogue À PART des outils Visites (mcp/outils/visites.js) ; `visites` : base/visites-assistant.js ou fonction qui le rend.
  * `outilsEcheances` / `echeances` (E5) : catalogue À PART (mcp/outils/echeances.js), proposé seulement si le module `echeances` est actif et pour une connexion Google avec e-mail (jamais un jeton fixe) ;
  *   `echeances` : les gestes fermés de base/echeances-assistant.js (ou fonction qui les rend). Sans lui (clients de la plateforme), aucun outil n'est proposé.
  * Tri par module (26/11/2026) : sans champ `modules` dans reglages_maison/ecran, `outils` est proposé tel quel (comportement d'avant) ; avec le champ, seulement les outils des modules listés.
@@ -106,7 +107,7 @@ export function erreurLisible(e) {
   return e.name === 'Error' && e.code === undefined && e.errno === undefined && e.syscall === undefined;
 }
 
-export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], tresorerie = null, outilsTresorerie = [], echeances = null, outilsEcheances = [], comptesTitulaires = comptesJeromeSeul, comptesTresorerie = listeTresorerie, journal = journaliser, maintenant = () => Date.now() }) {
+export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], tresorerie = null, outilsTresorerie = [], visites = null, outilsVisites = [], echeances = null, outilsEcheances = [], comptesTitulaires = comptesJeromeSeul, comptesTresorerie = listeTresorerie, journal = journaliser, maintenant = () => Date.now() }) {
   const noterDemarrage = creerSuiviDemarrage();
   return async function gestionnaire(req, res) {
     const debut = maintenant();
@@ -145,18 +146,18 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     const malFormes = malFormesDeLaMaison(reglage); // champ modules_jerome_seul mal formé : une ligne SANS valeur (code + nombre), le module reste visible
     if (malFormes) journal({ code: CODE_RESERVES_MAL_FORMES, reservesMalFormes: malFormes });
     // Titulaire contrôlé SEULEMENT si un module est réservé (zéro lecture de la fiche de la maison sinon).
-    const titulaire = reservesDeLaMaison(reglage).length > 0 && parOauth && typeof jeton.email === 'string' && await emailDans(comptesTitulaires, jeton.email, 'normalisee');
+    const titulaire = (reservesDeLaMaison(reglage).length > 0 || visitesReservees(reglage)) && parOauth && typeof jeton.email === 'string' && await emailDans(comptesTitulaires, jeton.email, 'normalisee');
     // Qui voit l'écran Trésorerie : lu SEULEMENT si le module est actif (aucune lecture en plus ailleurs) ; toute panne = non.
     let tresorier = false;
     if (outilsTresorerie.length && parOauth && typeof jeton.email === 'string' && reglage.etat === 'present' && modulesActifsMaison(reglage.brut).includes(MODULE_TRESORERIE_ASSISTANT)) {
       const email = jeton.email.trim();
       try { tresorier = (await emailDans(comptesTresorerie, email, 'minuscules')) || (await emailDans(comptesTitulaires, email, 'minuscules')); } catch { tresorier = false; }
     }
-    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, outilsTresorerie, outilsEcheances, reglage, titulaire, tresorier, personne: parOauth && typeof jeton.email === 'string' && jeton.email.includes('@') });
+    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, outilsTresorerie, outilsVisites, outilsEcheances, reglage, titulaire, tresorier, personne: parOauth && typeof jeton.email === 'string' && jeton.email.includes('@') });
     Object.assign(infos, { jeton: jeton.jeton, acteur: jeton.acteur, profil: jeton.profil }, descriptionAppel(req.body, outilsMaison));
     infos.dureeAuthMs = maintenant() - debut;
 
-    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, tresorerie, echeances, baseLien, lienDepot });
+    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, tresorerie, visites, echeances, baseLien, lienDepot });
   };
 }
 
@@ -172,7 +173,7 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
  */
 export const estSuperAdmin = async ({ jeton }, comptes) => estSuperAdminEmail(jeton?.email, comptes);
 
-export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, tresorerie = null, echeances = null, baseLien = null, lienDepot = false }) {
+export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, tresorerie = null, visites = null, echeances = null, baseLien = null, lienDepot = false }) {
   baseLien ??= baseLienMaison(); // sans adresse donnée (serveur de Jérôme) : le site de la maison, calculé à partir du projet
   const limites = limitesDuJeton(jeton);
   // Mesure : lectures de base faites par CETTE requête (hors authentification et plafonds). Aucune erreur de mesure ne casse l'appel.
@@ -249,6 +250,8 @@ export async function servirMcp({ req, res, infos, jeton, outils, donnees, limit
         courrier: () => (typeof courrier === 'function' ? courrier() : courrier) ?? null,
         // Trésorerie d'une maison (M1, lecture seule) : le service de l'écran, ou null là où il n'est pas branché (espaces clients).
         tresorerie: () => (typeof tresorerie === 'function' ? tresorerie() : tresorerie) ?? null,
+        // Visites d'une maison (base/visites-assistant.js) : la même porte que l'écran, ou null là où elle n'est pas branchée (espaces clients).
+        visites: () => (typeof visites === 'function' ? visites() : visites) ?? null,
         // Échéances (E5) : les gestes fermés de l'assistant, ou null là où ils ne sont pas branchés (espaces clients).
         echeances: () => (typeof echeances === 'function' ? echeances() : echeances) ?? null,
         baseLien, // adresse de l'application (liens rendus à l'assistant : jamais de secret, jamais de lien signé)

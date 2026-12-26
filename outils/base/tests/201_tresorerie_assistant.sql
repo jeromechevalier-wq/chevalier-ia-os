@@ -142,9 +142,17 @@ do $$
 begin
   perform pg_temp.egal((select string_agg(tablename, ',' order by tablename) from pg_policies where schemaname = 'public' and qual like '%tresorerie_acces_assistant%'),
     'tresorerie_echeances,tresorerie_lignes,tresorerie_repetitions,tresorerie_societes,tresorerie_soldes', 'M1.33 : la lecture de 5 tables s''ouvre, pas une de plus');
-  perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and with_check like '%assistant%'), 0, 'M1.33 : aucune règle d''écriture ne cite l''assistant');
+  -- 218 (postérieure) : ses trois règles des visites sont les SEULES règles d'écriture qui citent l'assistant, nommées une à une.
+  perform pg_temp.egal((select string_agg(tablename || '.' || policyname, ',' order by tablename) from pg_policies where schemaname = 'public' and with_check like '%assistant%'),
+    'crmsql_affaires.visites_voies,visites.visites_voies,visites_elements.visites_voies', 'M1.33 : aucune autre règle d''écriture ne cite l''assistant');
 end $$;
 begin;
+-- La nouvelle migration est retirée avant de comparer (annulé à la fin) : sans 218, aucune règle d'écriture ne cite l'assistant.
+\ir ../scripts/218-revenir.sql
+do $$
+begin
+  perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and with_check like '%assistant%'), 0, 'M1.33 : aucune règle d''écriture ne cite l''assistant');
+end $$;
 \ir ../scripts/201-revenir.sql
 do $$
 begin

@@ -93,6 +93,8 @@ import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
 import { creerVisitesBase, creerVisitesOuvertes } from './base/visites-base.js';
 import { creerAppelVisitesBase, ligneDeJournalVisites } from './visitesbase-appel.js';
+import { creerAssistantVisites } from './base/visites-assistant.js';
+import { OUTILS_VISITES } from './mcp/outils/visites.js';
 import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
@@ -159,7 +161,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, echeances: () => gestesEcheances, outilsEcheances: OUTILS_ECHEANCES, lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, visites: () => assistantVisites, outilsVisites: OUTILS_VISITES, echeances: () => gestesEcheances, outilsEcheances: OUTILS_ECHEANCES, lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -802,6 +804,13 @@ export const basePorteTest = SERVEUR_TEST_EN_SERVICE ? onRequest(
   }),
 ) : undefined;
 
+/** L'adresse de la base de la maison (base_parametres/connexion) : sert aux liens signés rendus à l'assistant. */
+async function lireConnexionBase() {
+  if (!getApps().length) initializeApp();
+  const doc = await getFirestore().collection('base_parametres').doc('connexion').get();
+  return doc.exists ? doc.data() : null;
+}
+
 // Service des achats d'une maison pour l'assistant (outils MCP *_facture_achat, et dépôt d'une facture par lien d'envoi) : il ouvre lui-même la base (rôle `porte`, voie interne,
 // même configuration que la porte ci-dessus) et passe par n8n pour les autres écritures (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url) ; les gestes sur une facture
 // passent par le service des Achats (base/achats-base.js, le même que la route /action de la porte), dans ce processus, avec la voie de l'assistant (PR A6). Inerte sans base
@@ -811,11 +820,7 @@ const assistantAchats = creerAssistantAchats({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-  lireConnexion: async () => {
-    if (!getApps().length) initializeApp();
-    const doc = await getFirestore().collection('base_parametres').doc('connexion').get();
-    return doc.exists ? doc.data() : null;
-  },
+  lireConnexion: lireConnexionBase,
   lireIdentite: () => lireIdentiteAchats(donnees),
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,
@@ -965,7 +970,7 @@ export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
 });
 
 // `visitesBase` (module « Visites », PR 1) : demandes, visites et comptes rendus dans la base de la maison (migration 214). Module éteint par défaut : le service refuse tant que
-// « visites » n'est pas listé dans reglages_maison/ecran (lu à chaque appel). Les photos sont rangées dans la réserve de l'espace. Aucun outil MCP pour l'instant : ils passeront par cette même porte (décision 48).
+// « visites » n'est pas listé dans reglages_maison/ecran (lu à chaque appel). Les photos sont rangées dans la réserve de l'espace. Les outils MCP passent par cette même porte (décision 48, base/visites-assistant.js).
 // Absente de la plateforme annexe (pas de Cloud SQL de ce côté).
 const serviceVisitesBase = creerVisitesBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
@@ -973,9 +978,15 @@ const serviceVisitesBase = creerVisitesBase({
   // Module listé, et répertoire réservé au titulaire = visites réservées aussi (lu à chaque appel).
   moduleAllume: creerVisitesOuvertes({ lireReglageModules: () => lireReglageMaisonEcran(donnees), comptesTitulaires: comptesJeromeSeul, journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`) }),
   stockage: creerStockageGcs(),
+  lireConnexion: lireConnexionBase, // le lien d'une photo rendu à l'assistant
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   comptesEssaiABlanc: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`),
+});
+// Les Visites par l'assistant (outils MCP et lien des photos) : la même porte, plus la réserve au titulaire et la création d'un client par le répertoire (fonction fermée).
+const assistantVisites = creerAssistantVisites({
+  service: serviceVisitesBase, repertoire: serviceCrmsqlBase, lireReglage: () => lireReglageMaisonEcran(donnees),
+  estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee'),
 });
 export const visitesBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
@@ -1090,7 +1101,7 @@ export const documentLien = appelDocument('lien', OPTIONS_DEVIS);
 export const documentRenommer = appelDocument('renommer', OPTIONS_DEVIS);
 export const documentSupprimer = appelDocument('supprimer', OPTIONS_DEVIS);
 // Lien d'envoi temporaire (17/11/2026) : l'assistant demande un lien (outil MCP `demander_lien_depot`), le fichier arrive ICI (adresse /depot/<lien> du site, réécrite par firebase.json vers ce service ; le nom du
-// service est le nom de la fonction en minuscules). Invocation publique côté Google : la vraie porte est le lien (256 bits, 10 minutes, un seul usage, une seule fiche) ; sans lien valable, rien n'est dit.
+// service est le nom de la fonction en minuscules). Invocation publique côté Google : la vraie porte est le lien (256 bits, 10 minutes, un seul usage, une seule fiche ; les photos d'une visite : 30 au plus, une seule visite) ; sans lien valable, rien n'est dit.
 // Même compte et mêmes contrôles que `documentDeposer` ; le contenu et le lien ne sont jamais écrits dans les journaux. Absent des espaces de la plateforme pour l'instant (tests/ecarts-fonctions.test.js).
 let gestionnaireDepot = null;
 export const depotdocument = onRequest(
@@ -1100,6 +1111,7 @@ export const depotdocument = onRequest(
     gestionnaireDepot ??= creerGestionnaireDepot({
       donnees: () => creerAccesFirestore(), stockage: stockageDevis, journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'depot_lien', ...e })}\n`),
       deposerAchat: (demande) => assistantAchats.deposerFacture(demande), // lien d'une facture d'achat (outil ajouter_facture_achat)
+      deposerPhotoVisite: (demande) => assistantVisites.deposerPhoto(demande), // lien des photos d'une visite (outil demander_lien_photos_visite)
       deposerEcheance: (demande) => gestesEcheances.deposer(demande), // lien du PDF d'une échéance (outil demander_lien_depot_echeance)
     });
     return gestionnaireDepot(req, res);
