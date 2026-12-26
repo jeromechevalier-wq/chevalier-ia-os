@@ -39,7 +39,7 @@ for (const sombre of [false, true]) {
     await ouvrirSectionReglages(page, 'Trésorerie');
     const section = page.locator('#reglages-export-tresorerie');
     await expect(section).toBeVisible();
-    await expect(section).toContainText('les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis');
+    await expect(section).toContainText('les lignes retirées, l’historique des modifications, les sociétés, les dépenses récurrentes et les soldes saisis');
     await expect(section).not.toContainText('n’y sont pas');
     await capturer(page, section, `T1.E1-section-sauvegarde-${theme}`);
     const [complet] = await Promise.all([page.waitForEvent('download'), section.locator('[data-action="exporter-excel"]').click()]);

@@ -214,6 +214,12 @@ function carteContrainte(c, { relancer, creer, creneau = null }) {
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tirer-encore' }, onclick: relancer }, icone('refresh-cw', { taille: 16 }), 'Tirer à nouveau')));
 }
 
+/** « + Nouveau › Idée » (25/12/2026) : la fenêtre « Nouvelle idée », là où l'on est. */
+export async function creerIdeeDepuisLeMenu() {
+  ajouterFeuille();
+  if (await ouvrirIdee()) (await import('../../os/apres-creation.js')).direAjout('Idée ajoutée', 'reseauxsociaux/idees');
+}
+
 // ---------------------------------------------------------------- écran
 
 export function rendreIdees(conteneur) {
@@ -224,7 +230,6 @@ export function rendreIdees(conteneur) {
   const zonePastilles = h('div', { class: 'pastilles-actives' });
 
   const nouvelle = (prerempli = null) => ouvrirIdee({ prerempli });
-  const boutonIdee = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvelle-idee' }, onclick: () => nouvelle() }, icone('plus', { taille: 16 }), 'Idée');
   const boutonTirer = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tirer-contrainte' }, onclick: () => { creneauDemande = null; lancerTirage(); } }, icone('sparkles', { taille: 16 }), 'Tirer une contrainte');
 
   async function lancerTirage() {
@@ -265,7 +270,7 @@ export function rendreIdees(conteneur) {
   }
 
   conteneur.append(h('div', { class: 'page page-liste page-reseauxsociaux page-idees' },
-    enteteListe({ titre: 'Idées', compteur, actions: [boutonTirer, boutonIdee] }),
+    enteteListe({ titre: 'Idées', compteur, actions: [boutonTirer] }),
     ongletsReseauxSociaux('reseauxsociaux/idees'), zoneContrainte, barre.element, zone));
 
   function rendre() {

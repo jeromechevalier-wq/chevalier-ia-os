@@ -1,4 +1,4 @@
-// Les articles de l'aide (Achats, Trésorerie, Prévisionnel). Chargé seulement à l'ouverture de l'aide (js/aide/ecran.js).
+// Les articles de l'aide (Achats, Comptabilité, Prévisionnel). Chargé seulement à l'ouverture de l'aide (js/aide/ecran.js).
 // Chaque article décrit ce qui est à l'écran : quand un écran change, son article et ses images changent aussi.
 // Images : assets/aide/<nom>.webp, recadrées dans des captures à facture INVENTÉE (aucune donnée réelle, le dépôt est public).
 // Le serveur les garde un an en mémoire : une image refaite change de nom.
@@ -7,16 +7,18 @@ import { ACTIONS_PAR_LA_PORTE } from '../os/actions-metier.js';
 /** Largeur et hauteur de chaque image (évite que la page saute pendant le chargement). */
 export const IMAGES = Object.freeze({
   'agence-choisie': [1000, 400], 'agence-fenetre': [572, 602], 'agence-liste': [690, 330], 'ajouter-menu': [540, 150], 'bl-etape': [690, 210], 'bl-valide': [690, 200],
-  'chantier-bon': [690, 590], 'chantier-fiche': [1000, 450], 'chantier-liste': [690, 620], 'chantiers-bouton': [1000, 550], 'chantiers-menu': [720, 240], 'chantiers-nouveau': [572, 554],
+  'chantier-bon': [690, 590], 'chantier-fiche-factures': [1000, 469], 'chantier-liste': [690, 620], 'chantiers-liste-bouton': [1000, 547], 'chantiers-menu': [720, 240], 'chantiers-nouveau': [572, 554],
   controles: [1000, 633], 'courrier-bl': [1000, 383], decaissement: [712, 658], echeancier: [1000, 667], encaissement: [712, 658], 'facture-bouton': [1000, 158],
   'facture-choix': [572, 181], 'facture-doublon': [572, 330], 'facture-fenetre': [572, 280], 'facture-fichier': [572, 280], 'facture-lue': [1000, 217], ligne: [712, 719],
   'main-remplie': [632, 348], payee: [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
   'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], repetitions: [1000, 183], 'solde-calcule': [1000, 600], 'solde-vide': [1000, 350], 'test-menu': [209, 80],
+  'article-fiche': [800, 515], 'article-groupe': [800, 292], 'article-rapprochement': [800, 498], 'articles-coches': [800, 262], 'articles-liste': [800, 458], 'fournisseur-fiche': [800, 400],
+  'fournisseur-nouveau': [572, 417], 'fournisseur-resume': [588, 625], 'fournisseurs-liste': [800, 339], 'tdb-detail': [800, 307], 'tdb-page': [800, 487],
 });
 
 export const SECTIONS = Object.freeze([
-  { id: 'achats', titre: 'Achats', intro: 'Les factures d’achat, les bons de livraison et les chantiers.' },
-  { id: 'tresorerie', titre: 'Trésorerie', intro: 'Ce que tu dois payer, ce qu’on te doit, et le solde à venir.' },
+  { id: 'achats', titre: 'Achats', intro: 'Les factures d’achat, les bons de livraison, les chantiers, les fournisseurs, les articles et le tableau de bord.' },
+  { id: 'tresorerie', titre: 'Comptabilité', intro: 'Ce que tu dois payer, ce qu’on te doit, et le solde à venir.' },
   { id: 'previsionnel', titre: 'Prévisionnel', intro: 'Ton tableau Excel prévisionnel, mois par mois.' },
 ]);
 
@@ -42,7 +44,7 @@ export const ARTICLES = Object.freeze([
     intro: 'Tu envoies le PDF. La facture est lue toute seule, puis tu la vérifies.',
     parties: [
       { titre: 'Envoyer le PDF', etapes: [
-        ['Dans le menu **Achats**, clique sur **Toutes**, puis sur le bouton **+ Facture**.', 'facture-bouton'],
+        ['Dans le menu **Achats**, clique sur **Toutes**, puis à gauche sur **+ Nouveau** et **Facture**.', 'facture-bouton'],
         ['Choisis **J’ai le PDF**.', 'facture-choix', avecSaisieMain],
         ['La fenêtre te demande le fichier. Il doit faire 10 Mo au plus.', 'facture-fenetre'],
         ['Choisis le fichier. Son nom et sa taille s’affichent. Clique sur **Envoyer**.', 'facture-fichier'],
@@ -60,7 +62,7 @@ export const ARTICLES = Object.freeze([
     id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', si: avecSaisieMain, titre: 'Saisir une facture à la main',
     intro: 'Pour noter une facture que tu n’as pas encore.',
     parties: [{ titre: 'La saisie', etapes: [
-      ['Clique sur **+ Facture**, puis sur **Je la saisis à la main**.', 'facture-choix'],
+      ['À gauche, clique sur **+ Nouveau**, puis **Facture**, puis **Je la saisis à la main**.', 'facture-choix'],
       ['Remplis le fournisseur, la date et le montant TTC. Avec un chantier, le montant HT est obligatoire.', 'main-remplie'],
       ['Clique sur **Enregistrer**.'],
     ], savoir: 'Tant qu’un champ obligatoire manque, **Enregistrer** reste gris.' }],
@@ -97,7 +99,7 @@ export const ARTICLES = Object.freeze([
     parties: [{ titre: 'Choisir le chantier', etapes: [
       ['Ouvre la facture, puis le rond **3 · Chantier**. Ouvre la case **Chantier** (toute la facture, ou un seul bon).', 'chantier-liste'],
       ['Choisis le chantier, puis la **Catégorie**. Les lignes du bon suivent.', 'chantier-bon'],
-      ['Sur la fiche du chantier, le montant HT apparaît dans **Compté HT**.', 'chantier-fiche'],
+      ['Sur la fiche du chantier, le montant HT apparaît dans **Compté HT**.', 'chantier-fiche-factures'],
     ], savoir: 'Tu peux aussi choisir **Stock** ou **Aucun chantier**.' }],
     lies: ['creer-un-chantier', 'bons-de-livraison'],
   },
@@ -106,12 +108,22 @@ export const ARTICLES = Object.freeze([
     intro: 'Un chantier rassemble les achats et les compare à son budget.',
     parties: [
       { titre: 'Créer', etapes: [
-        ['Dans **Achats**, clique sur **Chantiers**, puis sur **+ Chantier**.', 'chantiers-bouton'],
+        ['Dans le menu **Chantier**, clique sur **Chantiers**, puis à gauche sur **+ Nouveau** et **Chantier**.', 'chantiers-liste-bouton'],
         ['Donne un nom, et un budget HT si tu veux (par exemple 5 000 €). Clique sur **Créer le chantier**.', 'chantiers-nouveau'],
       ], savoir: 'Le code du chantier est facultatif : sans code, il est donné tout seul. Il ne pourra plus être changé.' },
       { titre: 'Archiver', etapes: [['Sur la carte du chantier, ouvre le menu **…**, puis **Archiver**.', 'chantiers-menu']] },
     ],
     lies: ['mettre-sur-un-chantier'],
+  },
+  {
+    id: 'voir-la-rentabilite', section: 'achats', module: 'rentabilite', titre: 'Voir la rentabilité d’un chantier',
+    intro: 'Ce que le chantier a vendu, ce qu’il a coûté, et ce qui reste.',
+    parties: [{ titre: 'Ouvrir la rentabilité', etapes: [
+      ['Dans le menu **Chantier**, clique sur **Chantiers**. Si tu as les deux vues, clique sur le titre et choisis **Rentabilité des chantiers**.'],
+      ['Clique sur un chantier. Depuis la fiche de suivi, clique sur **Rentabilité** dans la barre du chantier.'],
+      ['Pour changer le montant vendu, clique sur le stylo de la carte **Vendu HT**, ou sur **Modifier**.'],
+    ], savoir: 'Quand le vendu vient de ton logiciel de chantier, il ne se change pas ici.' }],
+    lies: ['creer-un-chantier'],
   },
   {
     id: 'rejeter-une-facture', section: 'achats', module: 'achatsfactures', titre: 'Rejeter une facture',
@@ -139,6 +151,79 @@ export const ARTICLES = Object.freeze([
     lies: ['rejeter-une-facture'],
   },
   {
+    id: 'lire-le-tableau-de-bord', section: 'achats', module: 'tableauachats', titre: 'Lire le tableau de bord des achats',
+    intro: 'Une page pour voir ce qui attend, tes achats, le coût des hausses et tes budgets.',
+    parties: [
+      { titre: 'Les cinq cases', etapes: [
+        ['Dans **Achats**, clique sur **Tableau de bord des achats**.', 'tdb-page'],
+        ['En haut, sous **Aujourd’hui** : **À contrôler**, **Hausses de prix** et **Budgets des chantiers**.'],
+        ['En dessous, sur le dernier mois complet : **Achats HT** et **Factures rangées**.'],
+      ], savoir: 'Une barre hachurée montre les factures encore à contrôler. Un « – » veut dire que le chiffre ne se calcule pas encore.' },
+      { titre: 'Voir le détail', etapes: [
+        ['Clique sur une case, par exemple **Hausses de prix**. Le détail s’affiche, avec des liens vers les listes.', 'tdb-detail'],
+        ['Pour revenir, clique sur **Tableau de bord** au-dessus du détail.'],
+        ['Le bouton **Actualiser** relit les chiffres.'],
+      ] },
+    ],
+    lies: ['retrouver-un-fournisseur', 'suivre-le-prix-dun-article'],
+  },
+  {
+    id: 'retrouver-un-fournisseur', section: 'achats', module: 'achatsfournisseurs', titre: 'Retrouver ou ajouter un fournisseur',
+    intro: 'La liste montre tes fournisseurs, ce que tu leur achètes et ce que leurs hausses te coûtent.',
+    parties: [
+      { titre: 'Chercher dans la liste', etapes: [
+        ['Dans **Achats**, clique sur **Fournisseurs**.', 'fournisseurs-liste'],
+        ['Tape un nom dans **Rechercher un fournisseur**, ou utilise **Filtres**. **Trier par** change l’ordre.'],
+        ['**Colonnes** choisit ce qui s’affiche. **Exporter** télécharge la liste.'],
+      ], savoir: '**Total dépensé** compte les 12 derniers mois, sauf si tu changes la période dans **Filtres**. La colonne **Factures** reste « – » quand aucune facture avec un IBAN n’a été lue : le vrai nombre est dans la fiche.' },
+      { titre: 'Ajouter un fournisseur', etapes: [
+        ['Clique sur **+ Fournisseur**. Remplis le SIREN ou le SIRET, le nom et la ville, puis **Créer le fournisseur**.', 'fournisseur-nouveau'],
+        ['« Ce fournisseur existe déjà » : clique sur **Ouvrir sa fiche**.'],
+      ], savoir: 'Un fournisseur arrive aussi tout seul quand une de ses factures est lue.' },
+    ],
+    lies: ['lire-la-fiche-fournisseur', 'ajouter-une-facture'],
+  },
+  {
+    id: 'lire-la-fiche-fournisseur', section: 'achats', module: 'achatsfournisseurs', titre: 'Lire la fiche d’un fournisseur',
+    intro: 'Tout ce que tu sais d’un fournisseur, avec ses factures.',
+    parties: [{ titre: 'La fiche', etapes: [
+      ['Dans la liste, clique sur la ligne du fournisseur. La fiche montre ses négociations, le coût de ses hausses et ses factures.', 'fournisseur-fiche'],
+      ['Ouvre **Résumé** : nom, SIREN, SIRET, agences, contacts et IBAN. Le crayon corrige, **+ Ajouter** ajoute une agence.', 'fournisseur-resume'],
+      ['Ouvre **Détails** : nombre de factures, dernière facture et dépense.'],
+    ], savoir: 'Dans **Résumé**, **Ce fournisseur vend** dit si ses lignes de facture sont **Des articles** ou **Autre chose**. Avec **Autre chose**, elles n’apparaissent pas dans les articles.' }],
+    lies: ['retrouver-un-fournisseur', 'suivre-le-prix-dun-article'],
+  },
+  {
+    id: 'suivre-le-prix-dun-article', section: 'achats', module: 'achatsarticles', titre: 'Suivre le prix d’un article',
+    intro: 'Les articles viennent des lignes de tes factures. Tu vois leur dernier prix et comment il bouge.',
+    parties: [
+      { titre: 'Trouver l’article', etapes: [
+        ['Dans **Achats**, sous **Articles**, clique sur **Liste**.', 'articles-liste'],
+        ['Seuls les articles de **Poids : Fort** s’affichent. Clique sur ce bouton et coche **Moyen** et **Faible** pour voir les autres.'],
+        ['Tape un nom dans **Rechercher un article**.'],
+      ], savoir: '**Fort** : les articles qui font les premiers 80 % de tes achats en euros sur 12 mois.' },
+      { titre: 'Lire sa fiche', etapes: [['Clique sur l’article : la courbe **Évolution des prix** et les **Factures où il apparaît**.', 'article-fiche']] },
+    ],
+    lies: ['rapprocher-des-articles', 'lire-le-tableau-de-bord'],
+  },
+  {
+    id: 'rapprocher-des-articles', section: 'achats', module: 'achatsarticles', titre: 'Rapprocher des articles',
+    intro: 'Réunis le même produit vendu par plusieurs fournisseurs, pour comparer les prix.',
+    parties: [
+      { titre: 'Rapprocher', etapes: [
+        ['Dans la liste des articles, coche les articles qui sont le même produit. En bas, clique sur **Rapprocher ces 2 articles** (le nombre suit tes cases).', 'articles-coches'],
+        ['Vérifie le nom de l’article interne et la case **Contenu** de chaque ligne.', 'article-rapprochement'],
+        ['Clique sur **Enregistrer le rapprochement**.'],
+        ['La liste montre **Article interne**. Clique dessus : **Comparaison des fournisseurs** dit lequel est le moins cher.', 'article-groupe'],
+      ], savoir: '« Écart élevé » : vérifie que c’est le même produit et la même quantité par unité avant d’enregistrer.' },
+      { titre: 'Revenir en arrière', etapes: [
+        ['Sur la fiche de l’article interne, clique sur **Gérer les articles du groupe**.'],
+        ['Décoche l’article à sortir, clique sur **Enregistrer**, puis confirme.'],
+      ] },
+    ],
+    lies: ['suivre-le-prix-dun-article'],
+  },
+  {
     id: 'echeancier', section: 'tresorerie', module: 'tresorerie', titre: 'Lire l’échéancier',
     intro: 'Un tableau comme Excel, avec un onglet par mois.',
     parties: [{ titre: 'Le tableau', etapes: [
@@ -152,7 +237,7 @@ export const ARTICLES = Object.freeze([
     id: 'ajouter-un-mouvement', section: 'tresorerie', module: 'tresorerie', titre: 'Ajouter un décaissement ou un encaissement',
     intro: 'Un décaissement est une somme à payer. Un encaissement est une somme à recevoir.',
     parties: [{ titre: 'Ajouter', etapes: [
-      ['Clique sur **+ Ajouter**, puis **Un décaissement** ou **Un encaissement**.', 'ajouter-menu'],
+      ['À gauche, clique sur **+ Nouveau**, puis **Décaissement** ou **Encaissement**.', 'ajouter-menu'],
       ['Pour payer : écris le bénéficiaire, le montant et l’échéance. S’il n’existe pas, remplis **Créer une fiche**.', 'decaissement'],
       ['Pour recevoir : écris le payeur, le montant et l’échéance.', 'encaissement'],
       ['Clique sur **Enregistrer**. La ligne apparaît dans le tableau.'],
@@ -178,11 +263,11 @@ export const ARTICLES = Object.freeze([
     lies: ['echeancier'],
   },
   {
-    id: 'societes-et-depenses', section: 'tresorerie', module: 'tresorerie', titre: 'Sociétés et dépenses qui reviennent',
+    id: 'societes-et-depenses', section: 'tresorerie', module: 'tresorerie', titre: 'Sociétés et dépenses récurrentes',
     intro: 'Les fiches des payeurs et des bénéficiaires, et les dépenses régulières comme un loyer.',
     parties: [{ titre: 'Les ouvrir', etapes: [
-      ['**Sociétés** liste les fiches. **+ Société** en crée une.'],
-      ['**Dépenses qui reviennent** : clique sur **+ Dépense qui revient**.', 'repetitions'],
+      ['**Sociétés** liste les fiches. À gauche, **+ Nouveau** puis **Société** en crée une.'],
+      ['**Dépenses récurrentes** : à gauche, clique sur **+ Nouveau**, puis **Dépense récurrente**.', 'repetitions'],
     ] }],
     lies: ['ajouter-un-mouvement'],
   },

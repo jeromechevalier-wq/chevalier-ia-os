@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import * as L from '../js/modules/crm/logique.js';
 import * as M from '../functions/src/coeur/metier.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
+import { brancherFicheEssai, FICHE_INVENTEE } from './_reglages-maison-essai.js';
+
+// Créer une fiche lit le propriétaire par défaut dans les réglages de la maison : fiche en mémoire, pour que l'essai passe aussi seul, sans émulateur.
+await brancherFicheEssai(FICHE_INVENTEE);
 
 describe('L3 villes regroupées', () => {
   test('L3 : casse, accents et espaces en trop forment une seule clé ; le libellé est la forme la plus fréquente, à égalité la première par ordre alphabétique', () => {

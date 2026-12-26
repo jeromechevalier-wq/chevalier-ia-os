@@ -226,6 +226,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // + 156 (machine à calculer les hausses, PR 2a ; porte seulement, écran avec la PR 3)
       'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter', // + A10 (moteur de règles « étoile IA » à l'écran ; porte seulement)
       'changer_vendu_chantier', 'regler_mode_rentabilite', // + 187 (rentabilité d'un chantier ; porte seulement, sans bouton avant l'écran)
+      'poser_taux_personne', 'enregistrer_heures_semaine', // + 208 (taux horaire et heures de la semaine ; porte seulement)
       'saisir_facture_main', // + écran « Je la saisis à la main » (facture sans PDF ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
   });

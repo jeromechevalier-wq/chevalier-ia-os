@@ -48,8 +48,8 @@ export async function exporterDetailNegociations({ lire = lireDetailNegociations
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
 export async function fichierFournisseurs({ lire = lireFournisseurs, lireCouts = lireCoutsFournisseurs, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }), lireAvoirs = lireAvoirsListe, lireOuverts = lireCarnetsOuverts, lireAnnuels = lireAnnuelsListe } = {}) {
-  const { file, fournisseurs: fiches, message, nomsCourts = null } = await lire();
-  const fournisseurs = fournisseursDepuis(lignesIban(file), fiches, nomsCourts);
+  const { file, fournisseurs: fiches, message, nomsCourts = null, comptes = null } = await lire();
+  const fournisseurs = fournisseursDepuis(lignesIban(file), fiches, nomsCourts, comptes);
   // Le coût des hausses part avec la sauvegarde, lu À PART : un échec ne fait jamais échouer la sauvegarde, « Remarque » le dit.
   let couts;
   try { couts = coutsPourCsv(await lireCouts()); } catch { couts = coutsPourCsv({ lecture: 'panne' }); }

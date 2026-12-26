@@ -81,7 +81,7 @@ export const TYPES_CHANGEMENT = Object.freeze([
   { valeur: 'dates', libelle: 'Dates', actions: ['changer_date', 'date_lue'] },
   { valeur: 'corrections', libelle: 'Corrections', actions: ['corriger', 'urgent'] },
   { valeur: 'retraits', libelle: 'Retraits et remises', actions: ['retirer', 'remettre', 'retrait_auto', 'remise_auto', 'relier', 'reporter', 'pas_doublon'] },
-  { valeur: 'societes', libelle: 'Sociétés et dépenses qui reviennent', actions: ['creer_societe', 'modifier_societe', 'fusionner_societes', 'repetition', 'arreter_repetition', 'modifier_repetition'] },
+  { valeur: 'societes', libelle: 'Sociétés et dépenses récurrentes', actions: ['creer_societe', 'modifier_societe', 'fusionner_societes', 'repetition', 'arreter_repetition', 'modifier_repetition'] },
   { valeur: 'automatique', libelle: 'Automatique', actions: [] },
   { valeur: 'autres', libelle: 'Autres', actions: [] },
 ].map((t) => Object.freeze({ ...t, actions: Object.freeze(t.actions) })));

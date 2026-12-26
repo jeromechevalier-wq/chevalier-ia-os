@@ -45,7 +45,7 @@ import { euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nom
 // Spec 10, PR 10c : « ✕ Rejeter » (fenêtre commune fenetre-rejet.js), la facture suivante et la vignette « Annuler » de 8 s.
 import { fenetreRejet } from './fenetre-rejet.js';
 import { TEXTES_REJET, PHRASE_MAX, DUREE_ERREUR_ANNULATION, corpsRejet, motifEnTexte, factureApresRejet, nomFactureRejetee, texteVignetteRejet, texteOuvrir, texteRemise } from './rejet-logique.js';
-import { ordreAutour, ouvrirParLaListe, retirerDeOrdre, annoncerFactureRemise, surFactureRemise } from './suite-factures.js';
+import { ordreAutour, encoreATraiter, ouvrirParLaListe, retirerDeOrdre, annoncerFactureRemise, surFactureRemise } from './suite-factures.js';
 import { adresseFacture } from './onglets-liens.js';
 import { TEXTES_MEME, phraseConfirmee, bilanDefaire, messageRefusDefaire } from './meme-facture-logique.js'; // 198 (R9d)
 import { adresseDeVue } from './vues.js';
@@ -1204,7 +1204,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const T = TEXTES_FICHE_COMPTE;
     const surligne = (texte, saisie) => decouperSurligne(texte, saisie).map((x) => (x.trouve ? h('b', {}, x.texte) : x.texte));
     ouvrirListe(zone, { libelle: 'Agence du fournisseur', recherche: { texte: T.chercherAgence, role: 'chercher-agence' }, aucun: T.aucuneAgence, pied, aChoisir, entrees: (saisie) => {
-      const { options } = favorisPuisAutres(optionsAgences(d.agences ?? []), GENRE_ENTREPRISE, saisie);
+      const { options } = favorisPuisAutres(optionsAgences(d.agences ?? [], d.f.statut === 'a_valider' ? d.f : null), GENRE_ENTREPRISE, saisie);
       const entree = (o, plus = {}) => ({ texte: [o.favori ? marqueFavori() : null, surligne(o.libelle, saisie)], sousTitre: o.detail, role: 'entree-agence', choisir: () => choisir({ id: o.id, libelle: o.libelle }), marque: o.id === actuelle ? TEXTES_ETOILE.choixActuel : null, roleMarque: 'choix-actuel', ...plus });
       const tete = proposee ? options.find((o) => o.id === proposee.id) : null;
       const autres = options.filter((o) => o !== tete);
@@ -1687,8 +1687,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function suiteDuRejet(f, code, phrase) {
     if (surDecision) { await decisionFaite('Facture rejetée', 'refusee', ecritRefusee(motifEnTexte(code, phrase))); return; }
     // Relecture Fable (11) : l'ordre est lu APRÈS la fenêtre (il a pu arriver pendant qu'elle était ouverte) ; d'abord celui de la vue d'où l'on a ouvert la ligne (suite-factures.js), sinon « ‹ n sur N › ».
-    const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids ?? null;
-    const suivante = factureApresRejet(ids, f.id);
+    const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids.filter((x) => x === f.id || !navInfo.finies?.has(x)) ?? null;
+    const suivante = factureApresRejet(ids && encoreATraiter(ids, f.id), f.id);
     retirerDeOrdre(f.id);
     relireCompteurMenu();
     vignetteRejet(f.id, nomFactureRejetee(nomFournisseurAffiche(f), f.numero), { avaitChoix: !!(f.etablissement_id || f.chantier_id) });
