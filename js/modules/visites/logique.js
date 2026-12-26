@@ -83,3 +83,19 @@ export function blocsDe(elements = []) {
   if (photos.length) blocs.push({ photos, texte: null });
   return blocs;
 }
+
+// ———————————————————— la lecture page par page (sans réseau : l'appel est donné)
+
+export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'corriger_texte', 'marquer_relue', 'modifier_demande']);
+export const PAGE_VISITES = 200; // le plafond du serveur
+
+/** TOUTES les visites d'une période (jours AAAA-MM-JJ, null = sans borne), lues page par page. `envoi(demande)` : l'appel au serveur (donnees.js). */
+export async function lireToutesLesVisites({ du = null, au = null } = {}, envoi) {
+  const bornes = { ...(du ? { jour_debut: du } : {}), ...(au ? { jour_fin: au } : {}) };
+  const visites = [];
+  for (;;) {
+    const r = await envoi({ action: 'lister_visites', ...bornes, limite: PAGE_VISITES, ...(visites.length ? { decalage: visites.length } : {}) });
+    visites.push(...r.visites);
+    if (!r.visites.length || visites.length >= r.total) return visites;
+  }
+}

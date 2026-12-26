@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { blocsDuMenu, moduleDeclare } from '../js/os/registre.js';
 import { modulesDeLaMaison, lireModulesJeromeSeul, modulesReservesEffectifs, sansModulesJeromeSeul } from '../js/os/maison-modules.js';
 import { visitesReservees } from '../functions/src/mcp/outils-maison.js';
-import { blocsDe, filtrer, trier, contenuTexte, bornesDe, periodeDeDates, piedTexte, compteTexte, FILTRES_VIDES, TRI_DEPART } from '../js/modules/visites/logique.js';
+import { blocsDe, filtrer, trier, contenuTexte, bornesDe, periodeDeDates, piedTexte, compteTexte, FILTRES_VIDES, TRI_DEPART, lireToutesLesVisites, ACTIONS_APPELEES } from '../js/modules/visites/logique.js';
 import { requeteDeEtat, etatDeRequete } from '../js/modules/visites/adresse.js';
-import { lireToutesLesVisites, ACTIONS_APPELEES } from '../js/modules/visites/donnees.js';
 
 const TOUS = ['affaires', 'devis', 'devisbase', 'visites'].map((id) => ({ id, seulJerome: moduleDeclare(id).seulJerome === true, surReglage: moduleDeclare(id).surReglage === true }));
 const libelles = (actifs) => blocsDuMenu(actifs).map((b) => [b.libelle, b.sections.flat().map((e) => e.libelle)]);
