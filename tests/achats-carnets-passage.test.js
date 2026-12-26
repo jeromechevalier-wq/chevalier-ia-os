@@ -56,7 +56,7 @@ describe('le passage du jour des carnets', () => {
     assert.equal(r.motif, 'budget_epuise');
     assert.ok(r.restants > 0 && m.nbLots() < 50);
     assert.deepEqual(m.lignes().map((l) => [l.severity, l.motif, l.restants, l.message]), [['ERROR', 'budget_epuise', r.restants, MESSAGE_ALERTE_CARNETS]]);
-    assert.ok(BUDGET_PASSAGE_MS + 2 * DELAI_REQUETE_PASSAGE_MS < 540_000, 'le dernier lot et la lecture tiennent dans la durée de la fonction');
+    assert.ok(BUDGET_PASSAGE_MS + 2 * DELAI_REQUETE_PASSAGE_MS < 720_000, 'le dernier lot et la lecture tiennent dans la durée de la fonction');
   });
   test('NP-23 coupure ou interblocage : rejoué, trois essais au plus ; une autre erreur n’est pas rejouée', async () => {
     const ok = monter({ lots: [erreur('40P01'), erreur('ECONNRESET'), lot(3, 3, 0)] });
@@ -127,7 +127,7 @@ describe('le passage du jour des carnets', () => {
   test('NP-23 le déclencheur : chaque nuit à 0 h 40, heure de Paris, sur le compte de la porte, un seul exemplaire ; le fichier n’écrit rien lui-même', () => {
     const m = /export const achatsCarnetsPassage = onSchedule\(\s*\{([^}]*)\}/.exec(lire('functions/src/index.js'));
     assert.ok(m);
-    for (const attendu of [/schedule: '40 0 \* \* \*'/, /timeZone: 'Europe\/Paris'/, /region: 'europe-west9'/, /timeoutSeconds: 540/, /memory: '256MiB'/, /maxInstances: 1/, /concurrency: 1/, /compteDeService\('porte-serveur'\)/]) assert.match(m[1], attendu);
+    for (const attendu of [/schedule: '40 0 \* \* \*'/, /timeZone: 'Europe\/Paris'/, /region: 'europe-west9'/, /timeoutSeconds: 720/, /memory: '256MiB'/, /maxInstances: 1/, /concurrency: 1/, /compteDeService\('porte-serveur'\)/]) assert.match(m[1], attendu);
     assert.ok(!/secrets/.test(m[1]));
     const code = lire('functions/src/base/carnets-passage.js').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
     assert.ok(!/\b(insert|update|delete)\b/i.test(code));

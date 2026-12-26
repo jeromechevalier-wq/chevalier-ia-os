@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
@@ -155,6 +155,25 @@ try {
         'la correction faite pendant le premier geste est rangée');
     });
   }
+
+  // (c) le contrôle de nuit (functions/src/base/repartition-controle.js) sur la vraie base, rôle porte, voie robot:routine.
+  await verifier('CR-1 contrôle de nuit : juste → ok ; une part rangée en moins → écart, rien de corrigé ; mêmes nombres que la vue', async () => {
+    const cr = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/repartition-controle.js')));
+    const journal = [];
+    const service = cr.creerServiceControleRepartition({
+      lireConfiguration: async () => ({ espace: 'esp-a' }),
+      ouvrirConnexion: async () => { const c = await pool.connect(); return { interroger: (s, v) => c.query(s, v), liberer: () => c.release() }; },
+      journal: (e) => journal.push(JSON.parse(cr.ligneDeJournalRepartition(e))),
+    });
+    const juste = await service.controle();
+    assert.deepEqual([juste.motif, juste.manque, juste.en_trop], ['ok', 0, 0], JSON.stringify(juste));
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'personne-a@exemple.test', false), set_config('app.par_ou', 'ecran', false), set_config('app.affectation_rangement', '1', false);
+      update public.affectations_reparties set archive_le = now() where ctid = (select ctid from public.affectations_reparties where archive_le is null order by facture_id, part_montant_ht limit 1);`);
+    const faux = await service.controle();
+    assert.deepEqual([faux.motif, faux.manque, faux.en_trop], ['ecart', 1, 0], JSON.stringify(faux));
+    assert.equal(ecarts(), 1, 'le contrôle ne corrige rien, et compte comme la vue entière');
+    assert.deepEqual(journal.map((l) => l.severity), ['INFO', 'ERROR']);
+  });
 
   await pool.end();
 } catch (e) {
