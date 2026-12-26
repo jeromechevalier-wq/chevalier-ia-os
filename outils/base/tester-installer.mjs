@@ -5,11 +5,16 @@
 // seul dossier temporaire créé. AUCUNE base réelle n'est jointe : installer.js reçoit INSTALLER_HOTE = le dossier de la prise locale du serveur jetable.
 // Tout est joué « comme Cloud SQL » : le compte qui installe (admin_cloudsql) n'est NI superutilisateur NI BYPASSRLS (createrole et createdb seulement).
 // Les refus qui ne demandent aucune base (noms, arguments, connexion) sont aussi dans tests/base-installer.test.js (coche « Tests »).
+// QUATRE GROUPES, TROIS à la fois au plus : A (I-1 à I-12), B (I-14 à I-16b), C (I-17 à I-19), D (I-20 à I-29) ; I-13 (le secret) est joué dans chacun. Seul A
+// a besoin de l'instance voisine (deux serveurs ; B, C et D un seul) : jamais plus de 4 serveurs jetables en même temps. Un seul groupe : « --groupe B ».
+// Un essai ajouté ne doit compter que sur ce que SON groupe a préparé.
+// Par la file d'attente du Mac, ajouter « --blocage 0 » : le travail est fait par les serveurs jetables, que la file ne voit pas travailler.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -20,13 +25,40 @@ if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   process.exit(2);
 }
 const ICI = path.dirname(fileURLToPath(import.meta.url));
+const TOUT_VERT = 'Tout est vert : installer.js (base d\'essai) sur base jetable, comme Cloud SQL.';
+
+// Sans « --groupe » : ce processus lance les quatre groupes (les plus longs d'abord), recopie leurs lignes et rend un échec si l'un d'eux échoue.
+const GROUPES = ['A', 'B', 'C', 'D'];
+const GROUPE = process.argv[2] === '--groupe' ? process.argv[3] : null;
+if (process.argv.length > 2 && !GROUPES.includes(GROUPE)) {
+  console.error(`Usage : node outils/base/tester-installer.mjs [--groupe ${GROUPES.join('|')}]`);
+  process.exit(2);
+}
+if (!GROUPE) {
+  const enfants = [];
+  const aJouer = ['C', 'B', 'A', 'D'];
+  const codes = {};
+  // Un signal reçu ici est passé aux groupes : chacun arrête et range SES serveurs, puis on attend leur fin. Aucun autre groupe ne démarre (il compte en échec).
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.on(signal, () => { aJouer.length = 0; for (const e of enfants) e.kill(signal); });
+  const jouerGroupe = (groupe) => new Promise((fin) => {
+    const e = spawn(process.execPath, [fileURLToPath(import.meta.url), '--groupe', groupe], { stdio: ['ignore', 'pipe', 'pipe'] });
+    enfants.push(e);
+    for (const flux of [e.stdout, e.stderr]) createInterface({ input: flux }).on('line', (ligne) => console.log(`[${groupe}] ${ligne}`));
+    e.on('close', (code) => fin(code));
+  });
+  const place = async () => { while (aJouer.length) { const groupe = aJouer.shift(); codes[groupe] = await jouerGroupe(groupe); } };
+  await Promise.all([place(), place(), place()]);
+  const rates = GROUPES.filter((groupe) => codes[groupe] !== 0);
+  console.log(rates.length ? `\nÉCHEC dans le(s) groupe(s) ${rates.join(', ')}` : `\n${TOUT_VERT}`);
+  process.exit(rates.length ? 1 : 0);
+}
 const INSTALLER = path.join(ICI, 'installer.js');
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a) => baseJetable.siInterrompu(spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV }));
 
-// DEUX serveurs jetables : l'instance d'ESSAI (elle ne contient que des bases d'essai, comme l'exige installer.js) et une instance « VOISINE » qui porte
+// DEUX serveurs jetables dans le groupe A (le seul qui joue contre la voisine ; les autres n'allument que le premier) : l'instance d'ESSAI (elle ne contient que des bases d'essai, comme l'exige installer.js) et une instance « VOISINE » qui porte
 // des bases témoins qui ne sont PAS des bases d'essai (« achats », « chevalier_ia_demo_db »…) : rien ne doit jamais y être touché.
 const jetable = baseJetable.creer('pi-', { bin: BIN });
 const racine = jetable.dossier;
@@ -35,6 +67,7 @@ const port = 55001 + Math.floor(Math.random() * 2400);
 const jetableT = baseJetable.creer('pt-', { bin: BIN });
 const racineT = jetableT.dossier;
 const portT = port + 2450;
+const AVEC_VOISINE = GROUPE === 'A';
 const { ecrireScript } = createRequire(import.meta.url)('./installer.js');
 const ADMIN = 'admin_cloudsql';
 const BASE = 'chevalier_ia_demoessai_db';
@@ -54,10 +87,12 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_connections=on`]);
   if (r.status) throw new Error(r.stderr);
-  r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
-  if (r.status) throw new Error(r.stderr);
-  r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off`]);
-  if (r.status) throw new Error(r.stderr);
+  if (AVEC_VOISINE) {
+    r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
+    if (r.status) throw new Error(r.stderr);
+    r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off`]);
+    if (r.status) throw new Error(r.stderr);
+  }
   const psqlSur = (ou, p) => (qui, base, args) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', ou, '-p', String(p), '-U', qui, '-d', base, ...args]);
   const psqlEn = psqlSur(racine, port);
   const psqlEnT = psqlSur(racineT, portT);
@@ -70,7 +105,7 @@ try {
   const sqlT = sqlPar(psqlEnT);
   // Le compte d'administration « comme Cloud SQL », et le compte de connexion de la porte : un compte ordinaire, SANS « noinherit » (c'est le « grant … with
   // inherit false » d'installer.js qui doit l'empêcher d'hériter), sans aucun droit propre. Les mêmes comptes dans l'instance voisine.
-  for (const outil of [sql, sqlT]) {
+  for (const outil of AVEC_VOISINE ? [sql, sqlT] : [sql]) {
     outil('postgres', `create role ${ADMIN} login createrole createdb nosuperuser nobypassrls noreplication`, 'plan_admin');
     outil('postgres', `create role ${COMPTE} login`, 'plan_admin');
   }
@@ -86,7 +121,7 @@ try {
   }
   // Dans l'instance VOISINE : trois bases qui NE SONT PAS des bases d'essai, avec un témoin : aucune ne doit être touchée, quoi qu'on demande.
   const INTERDITES = ['achats', 'chevalier_ia_demo_db', 'chevalier_ia_demoessai'];
-  for (const b of INTERDITES) { sqlT('postgres', `create database ${b}`); sqlT(b, "create table temoin (v text); insert into temoin values ('intact')"); }
+  if (AVEC_VOISINE) for (const b of INTERDITES) { sqlT('postgres', `create database ${b}`); sqlT(b, "create table temoin (v text); insert into temoin values ('intact')"); }
   const temoinsIntacts = () => {
     for (const b of INTERDITES) {
       assert.equal(sqlT(b, 'select v from temoin'), 'intact', `témoin de ${b}`);
@@ -100,7 +135,12 @@ try {
   const ENV_VOISINE = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racineT, INSTALLER_PORT: String(portT), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
 
   const ENV_INSTALLER = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racine, INSTALLER_PORT: String(port), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
+  // « vacuum analyze » avant chaque passage sur une base d'essai de l'instance d'essai (ce qu'autovacuum fait sur une vraie base). Sans lui, le planificateur
+  // croit minuscules les tables que la base vient de remplir, les lignes mortes s'entassent, et chaque rejeu dure plusieurs fois plus. Ne change ni schéma ni donnée ;
+  // si la base n'existe pas encore, psql échoue et rien d'autre ne se passe.
+  const analyser = (base) => { if (/^chevalier_ia_[a-z0-9]+essai_db$/.test(base || '')) psqlEn('plan_admin', base, ['-c', 'vacuum analyze']); };
   const installer = (args, env = ENV_INSTALLER) => {
+    if (env.INSTALLER_PORT === String(port) && args.includes('--base')) analyser(args[args.indexOf('--base') + 1]);
     const x = baseJetable.siInterrompu(spawnSync(process.execPath, [INSTALLER, ...args], { encoding: 'utf8', env }));
     sorties.push(x.stdout, x.stderr);
     return x;
@@ -110,6 +150,43 @@ try {
   const membre = (role) => sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'member')`) === 't';
   const COMMUN = ['--base', BASE, '--espace', ESPACE, '--compte', COMPTE];
 
+  // La voisine « achats » (témoin), les appartenances de rôles et le script joué à blanc : servent aux groupes B et C.
+  const creerVoisineAchats = () => {
+    sql('postgres', 'create database achats');
+    sql('achats', "create table temoin (v text); insert into temoin values ('intact')");
+  };
+  const appartenances = () => sql('postgres', "select coalesce(string_agg(x, ',' order by x), '') from (select roleid::regrole || '>' || member::regrole || '/' || grantor::regrole || ':' || admin_option || inherit_option || set_option as x from pg_auth_members) t");
+  const voisineIntacte = (quand) => {
+    assert.equal(sql('achats', 'select v from temoin'), 'intact', `${quand} : témoin d'achats`);
+    assert.equal(sql('achats', "select count(*) from pg_tables where schemaname = 'public'"), '1', `${quand} : achats n'a aucune table en plus`);
+  };
+  // Les cas qu'on ne peut pas provoquer par installer.js (un geste ajouté à la fin des migrations) : le MÊME script que celui d'installer.js, joué à blanc,
+  // avec un fichier de plus après les vraies migrations.
+  const jouerAvecEnPlus = (sqlEnPlus, { avecCompte }) => {
+    const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort().map((f) => path.join(ICI, 'migrations', f));
+    if (sqlEnPlus) { const en = path.join(racine, 'z-en-plus.sql'); fs.writeFileSync(en, sqlEnPlus); migrations.push(en); }
+    const script = path.join(racine, 'avec-en-plus.sql');
+    fs.writeFileSync(script, ecrireScript(migrations, { avecCompte, fin: 'rollback', protegerAppartenances: true }));
+    analyser(BASE);
+    return psqlEn(ADMIN, BASE, ['-v', `base=${BASE}`, '-v', `espace=${ESPACE}`, '-v', `compte=${COMPTE}`, '-f', script]);
+  };
+
+  // Pour les groupes B, C et D : la base d'essai installée, là où A l'a laissée après ses remises à zéro.
+  const installerLaBase = () => {
+    sql('postgres', `create database ${BASE}`);
+    const x = installer([...COMMUN, '--pour-de-bon']);
+    if (x.status !== 0) throw new Error(`préparation : installation impossible\n${x.stdout}${x.stderr}`);
+  };
+
+  // La référence : la base « plan », où les migrations sont jouées une par une, comme le fait tester.js (aucune transaction commune). Groupes A et C.
+  const jouerFichierParFichier = () => {
+    for (const f of fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort()) {
+      const x = psqlEn(ADMIN, 'plan', ['-f', path.join(ICI, 'migrations', f)]);
+      if (x.status) throw new Error(`${f} : ${x.stderr}`);
+    }
+  };
+
+  if (GROUPE === 'A') {
   // ---------------------------------------------------------------- 1. Refus AVANT toute connexion (les bases interdites existent et sont joignables)
   verifier('I-1 refus des noms qui ne sont pas une base d\'essai (code 2, rien de touché)', () => {
     const noms = ['achats', 'postgres', 'chevalier_ia_maison01_db', 'chevalier_ia_demo_db', 'chevalier_ia_demoessai', '', 'essai_db', 'chevalier_ia_essai_db',
@@ -267,13 +344,6 @@ try {
     empreinteInstallee = empreinte(BASE);
   });
 
-  // La référence : la base « plan », où les migrations sont jouées une par une, comme le fait tester.js (aucune transaction commune).
-  const jouerFichierParFichier = () => {
-    for (const f of fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort()) {
-      const x = psqlEn(ADMIN, 'plan', ['-f', path.join(ICI, 'migrations', f)]);
-      if (x.status) throw new Error(`${f} : ${x.stderr}`);
-    }
-  };
   verifier('I-8 même schéma qu\'une base installée fichier par fichier (empreinte identique)', () => {
     sql('postgres', 'create database plan');
     jouerFichierParFichier();
@@ -346,16 +416,14 @@ try {
     }
   });
 
+  }
+
+  if (GROUPE === 'B') {
+  installerLaBase();
   // ---------------------------------------------------------------- 5 bis. Instance PARTAGÉE avec une vraie base (--voisine-reelle, choix M1 du 05/12/2026)
   // Ici « achats » est créée dans l'instance jetable d'essai : une voisine témoin, que le programme ne doit jamais joindre ni changer.
-  const appartenances = () => sql('postgres', "select coalesce(string_agg(x, ',' order by x), '') from (select roleid::regrole || '>' || member::regrole || '/' || grantor::regrole || ':' || admin_option || inherit_option || set_option as x from pg_auth_members) t");
-  const voisineIntacte = (quand) => {
-    assert.equal(sql('achats', 'select v from temoin'), 'intact', `${quand} : témoin d'achats`);
-    assert.equal(sql('achats', "select count(*) from pg_tables where schemaname = 'public'"), '1', `${quand} : achats n'a aucune table en plus`);
-  };
   verifier('I-14 --voisine-reelle : refusée sans l\'option ; refusée si la voisine est absente, mal écrite, « postgres », une base d\'essai ou la cible ; refusée si une AUTRE vraie base existe', () => {
-    sql('postgres', 'create database achats');
-    sql('achats', "create table temoin (v text); insert into temoin values ('intact')");
+    creerVoisineAchats();
     const avant = appartenances();
     for (const plus of [[], ['--pour-de-bon'], ['--pour-de-bon', '--creer']]) {
       const x = installer([...COMMUN, ...plus]);
@@ -386,6 +454,10 @@ try {
   });
 
   verifier('I-15 --voisine-reelle achats : répétition à blanc puis installation, la voisine et les appartenances sont intactes ; rien n\'est joint à « achats »', () => {
+    // Le journal du serveur (log_connections). On note ce qu'il contient AVANT : le témoin ne porte que sur les connexions des passages de cet essai.
+    const journal = () => fs.readFileSync(path.join(racine, 'log'), 'utf8').split('\n').filter((l) => /connection authorized/.test(l));
+    const duProgramme = () => journal().filter((l) => /installer-base-essai/.test(l));
+    const dejaLues = duProgramme().length;
     const avant = appartenances();
     const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
     assert.equal(a.status, 0, a.stdout + a.stderr);
@@ -402,11 +474,16 @@ try {
     assert.equal(installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 0);
     assert.equal(appartenances(), avant);
     voisineIntacte('après le rejeu');
-    // Le journal du serveur (log_connections) : le programme (application_name installer-base-essai) s'est connecté à la base d'essai et à « postgres », JAMAIS à « achats ».
-    const journal = fs.readFileSync(path.join(racine, 'log'), 'utf8').split('\n').filter((l) => /connection authorized/.test(l) && /installer-base-essai/.test(l));
-    assert.ok(journal.some((l) => l.includes(`database=${BASE}`)), 'témoin : les connexions du programme sont bien journalisées');
-    assert.ok(journal.length > 10, `${journal.length} connexions du programme lues`);
-    assert.deepEqual(journal.filter((l) => /database=achats/.test(l)), [], 'aucune connexion du programme à achats');
+    // Le programme (application_name installer-base-essai) s'est connecté à la base d'essai et à « postgres », JAMAIS à « achats ».
+    const ici = duProgramme().slice(dejaLues);
+    const dans = (lignes, base) => lignes.filter((l) => new RegExp(`database=${base}( |$)`).test(l));
+    const vers = (base) => dans(ici, base).length;
+    // Trois passages ci-dessus : à blanc (1 connexion à la base), installation et rejeu (2 chacun) ; chacun interroge « postgres » 4 fois.
+    assert.ok(vers(BASE) >= 5, `témoin : ${vers(BASE)} connexions du programme à la base d'essai journalisées`);
+    assert.ok(vers('postgres') >= 12, `témoin : ${vers('postgres')} connexions du programme à « postgres » journalisées`);
+    // Témoin du refus : une connexion à « achats » se voit dans ce journal (celles de voisineIntacte, qui ne sont pas du programme).
+    assert.ok(dans(journal(), 'achats').length > 0, 'témoin : une connexion à achats est journalisée');
+    assert.deepEqual(dans(duProgramme(), 'achats'), [], 'aucune connexion du programme à achats');
   });
 
   verifier('I-16 --voisine-reelle : une appartenance préexistante qui hérite (celle de la vraie porte) n\'est PAS touchée : ni refus, ni regrant, options inchangées', () => {
@@ -421,16 +498,6 @@ try {
     voisineIntacte('après la préservation');
     sql('postgres', `grant porte to ${COMPTE} with inherit false, set true`);   // retour à l'état d'avant l'essai
   });
-
-  // Les cas qu'on ne peut pas provoquer par installer.js (un geste ajouté à la fin des migrations) : le MÊME script que celui d'installer.js, joué à blanc,
-  // avec un fichier de plus après les vraies migrations.
-  const jouerAvecEnPlus = (sqlEnPlus, { avecCompte }) => {
-    const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort().map((f) => path.join(ICI, 'migrations', f));
-    if (sqlEnPlus) { const en = path.join(racine, 'z-en-plus.sql'); fs.writeFileSync(en, sqlEnPlus); migrations.push(en); }
-    const script = path.join(racine, 'avec-en-plus.sql');
-    fs.writeFileSync(script, ecrireScript(migrations, { avecCompte, fin: 'rollback', protegerAppartenances: true }));
-    return psqlEn(ADMIN, BASE, ['-v', `base=${BASE}`, '-v', `espace=${ESPACE}`, '-v', `compte=${COMPTE}`, '-f', script]);
-  };
 
   verifier('I-16b appartenance posée par un AUTRE auteur du grant : respectée, sans doublon ; appartenance DISPARUE : refusée', () => {
     const lignes = () => sql('postgres', `select count(*) from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'porte' and c.rolname = '${COMPTE}'`);
@@ -450,6 +517,15 @@ try {
     assert.match(y.stderr, /a changé ou disparu/);
   });
 
+  }
+
+  if (GROUPE === 'C') {
+  installerLaBase();
+  creerVoisineAchats();   // faite par I-14 dans le groupe B
+  // « plan » remplie comme quand I-8 l'avait faite avant I-18 : robot_lecture y a ses droits réels, qu'I-18 doit retirer avant de supprimer le rôle.
+  sql('postgres', 'create database plan');
+  jouerFichierParFichier();
+  assert.ok(Number(sql('postgres', "select count(*) from pg_shdepend d join pg_database b on b.oid = d.dbid where b.datname = 'plan' and d.refobjid = 'robot_lecture'::regrole")) > 0, 'témoin : robot_lecture a des droits dans « plan »');
   verifier('I-17 --voisine-reelle : un compte qui n\'est PAS déjà membre de « porte » est refusé (code 2), aucune appartenance créée ; le script le refuse aussi', () => {
     sql('postgres', 'create role compte_neuf login', 'plan_admin');
     const avant = appartenances();
@@ -522,6 +598,10 @@ try {
     sql('postgres', 'drop database achats with (force)');
   });
 
+  }
+
+  if (GROUPE === 'D') {
+  installerLaBase();
   // ---------------------------------------------------------------- 5b. Le SUIVI DES MIGRATIONS (migration 119, décision de Jérôme du 18/12/2026)
   const migrationsDuDepot = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort();
   const sha = (f) => createHash('sha256').update(fs.readFileSync(path.join(ICI, 'migrations', f))).digest('hex');
@@ -753,9 +833,13 @@ create function public.courrier_preparer_espace(text) returns void language sql 
     assert.equal(sql(B, "select to_regclass('outillage.suivi_migrations') is null"), 't');
   });
 
+  }
+
   // ---------------------------------------------------------------- 6. Le secret
   verifier('I-13 le mot de passe n\'apparaît dans aucune sortie, ni dans les arguments de psql', () => {
-    assert.ok(sorties.length > 50, `${sorties.length} sorties lues`);
+    // Témoin : un seuil par groupe (deux sorties, stdout et stderr, par programme lancé). A en lance 127, B 24, C 7, D 37.
+    const attendues = { A: 250, B: 48, C: 14, D: 70 }[GROUPE];
+    assert.ok(sorties.length >= attendues, `${sorties.length} sorties lues, au moins ${attendues} attendues`);
     for (const s of sorties) assert.ok(!String(s).includes(FAUX_SECRET), 'mot de passe affiché');
     const source = fs.readFileSync(INSTALLER, 'utf8');
     assert.match(source, /envPsql\.PGPASSWORD = cx\.motDePasse/);
@@ -768,5 +852,5 @@ create function public.courrier_preparer_espace(text) returns void language sql 
   // Arrêt des DEUX serveurs jetables (pg_ctl stop -D, jamais de kill) puis effacement des seuls dossiers temporaires créés ci-dessus.
   for (const j of [jetable, jetableT]) if (!j.ranger()) echecs += 1;
 }
-console.log(echecs ? `\n${echecs} ÉCHEC(S)` : '\nTout est vert : installer.js (base d\'essai) sur base jetable, comme Cloud SQL.');
+console.log(echecs ? `\n${echecs} ÉCHEC(S)` : `\nGroupe ${GROUPE} vert.`);
 process.exit(echecs ? 1 : 0);
