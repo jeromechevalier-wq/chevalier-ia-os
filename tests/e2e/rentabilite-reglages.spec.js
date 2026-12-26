@@ -68,6 +68,14 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await page.screenshot({ path: join(DOSSIER, 'r2-bulle-pas-possible.png') });
 });
 
+test('223-9 la date de départ du mode, en lecture seule', async ({ page }) => {
+  await ouvrir(page, { mode: 'relie', depuisLe: '2025-01-01' }, { compte: CHARLES });
+  await expect(carte(page).locator('[data-role="mode-depuis"]')).toHaveText('Mode « Outil tiers : Suivi Chantier » en service depuis le 01/01/2025.');
+  await expect(carte(page).locator('input')).toHaveCount(0);
+  await expect(bouton(page)).toHaveCount(0);
+  await capturer(page, '223-reglages-date');
+});
+
 test('RC4-C4 et C5 mode autonome, autre compte : la phrase, aucun bouton', async ({ page }) => {
   await ouvrir(page, {}, { compte: CHARLES });
   await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(RESERVE);

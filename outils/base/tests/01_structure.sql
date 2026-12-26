@@ -162,6 +162,12 @@ begin
     end if;
   end loop;
 
+  -- 223 : tant que ses valeurs reçues existent, la vue « en vigueur » les montre (221 rejouée SEULE la referait sans elles, sans aucune erreur : l'écran perdrait en silence client, dates et adresse).
+  if to_regclass('public.v_chantiers_infos_recues') is not null
+     and position('v_chantiers_infos_recues' in pg_get_viewdef('public.v_chantiers_en_vigueur'::regclass)) = 0 then
+    raise exception '223 : v_chantiers_en_vigueur ne lit pas les informations reçues (rejouer 223)';
+  end if;
+
   -- 224 : tant que les achats du logiciel de chantier existent, la marge lit la source en vigueur (la vue de 212 ou d'avant, rejouée sans 224, remettrait nos factures à la place des leurs).
   if to_regclass('public.achats_tiers') is not null
      and position('v_achats_chantier_en_vigueur' in pg_get_viewdef('public.v_rentabilite_chantiers'::regclass)) = 0 then

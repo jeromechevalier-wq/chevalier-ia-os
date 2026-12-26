@@ -10,7 +10,7 @@ import { bulleCadenas } from './cadenas.js';
 import { champClientFige } from './chantier-client.js';
 import { PHRASE_CODE_CHANTIER, LIBELLE_CODE_CREATION } from './cles-metier.js';
 import { lireMontant, montantPourChamp, PHRASE_RELIE_VENDU, PHRASE_MODE_ILLISIBLE, PHRASE_MONTANT_INVALIDE } from './vendu-chantier.js';
-import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, libelleStatutChantier, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
+import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, libelleStatutChantier, MESSAGE_ERREUR_PAR_DEFAUT, BULLE_INFO_LOGICIEL, vientDeLaBas } from './chantiers-logique.js';
 import { BULLE_NOM_LOGICIEL } from './chantier-entete.js';
 
 /**
@@ -58,11 +58,19 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
   // Le statut d'un chantier relié vient du logiciel de chantier : il se montre, il ne se change pas ici.
   const statutDeLaBas = !creation && chantier.vient_de === 'logiciel';
   const nomDeLaBas = !creation && chantier.nom_de_la_bas === true; // 221 : le nom aussi
+  // 223 : client, adresse et dates reçus : case grisée. Leur forme (longueur, ordre des dates) ne bloque pas l'enregistrement du reste.
+  const deLaBas = (cle) => !creation && vientDeLaBas(chantier, cle);
+  const fige = (cle) => (deLaBas(cle) ? { disabled: true, class: 'champ champ-fige' } : {});
+  const aideDeLaBas = (cle) => (deLaBas(cle) ? h('span', { class: 'aide', dataset: { role: `aide-${cle}` } }, BULLE_INFO_LOGICIEL) : null);
+  const aVerifier = () => ({ ...c, ...(deLaBas('client') ? { client: '' } : {}), ...(deLaBas('adresse') ? { adresse: '' } : {}),
+    ...(deLaBas('date_debut') && deLaBas('date_fin_prevue') ? { date_debut: '', date_fin_prevue: '' } : {}) });
 
   // A42 : le client est un champ qui propose les clients déjà écrits sur les autres chantiers (dès 3 lettres) ; un nouveau nom se tape librement.
   const champClient = () => {
-    if (caseClient?.element) return h('div', { class: 'bloc-champ', dataset: { role: 'client-fiche' } }, h('span', { class: 'etiquette' }, 'Client'), caseClient.element);
+    if (caseClient?.element) return h('div', { class: 'bloc-champ', dataset: { role: 'client-fiche' } }, h('span', { class: 'etiquette' }, 'Client'), caseClient.element,
+      deLaBas('client') ? h('span', { class: 'aide', dataset: { role: 'aide-client' } }, 'Le nom affiché vient du logiciel de chantier : ici tu ne choisis que la fiche (téléphone, e-mail).') : null);
     if (caseClient?.fige) return champClientFige(c.client, caseClient.raison);
+    if (deLaBas('client')) return champClientFige(c.client, BULLE_INFO_LOGICIEL);
     const ci = champIntelligent({ etiquette: 'Client', libre: true, texteInitial: c.client, fournir: fournirClients(chantiers),
       surSaisie: (t) => { c.client = t; erreur.hidden = true; maj(); },
       surChoix: (el) => { c.client = el ? el.libelle : ci.entree.value; erreur.hidden = true; maj(); } });
@@ -71,7 +79,7 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
   };
 
   const maj = () => {
-    const p = verifierChantier(c, creation) || (venduInvalide() ? PHRASE_MONTANT_INVALIDE : null);
+    const p = verifierChantier(aVerifier(), creation) || (venduInvalide() ? PHRASE_MONTANT_INVALIDE : null);
     // Le message de forme ne s'affiche qu'une fois le nom saisi (un champ vide n'est pas une faute) ; un montant mal écrit se dit tout de suite.
     const montrer = Boolean(p) && (c.nom.trim() !== '' || venduInvalide());
     probleme.hidden = !montrer;
@@ -115,12 +123,13 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Statut'), statut,
         statutDeLaBas ? h('span', { class: 'aide', dataset: { role: 'aide-statut' } }, 'Le statut vient du logiciel de chantier : il se change là-bas.') : null)),
     champClient(),
-    champ('adresse', 'Adresse'),
+    champ('adresse', 'Adresse', fige('adresse')),
+    aideDeLaBas('adresse'),
     champ('budget_ht', 'Budget HT (€)', { inputMode: 'decimal', placeholder: 'Facultatif' }),
     champVendu,
     h('div', { class: 'groupe-deux' },
-      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date de début'), h('input', { class: 'champ', type: 'date', value: c.date_debut, dataset: { champ: 'date_debut' }, oninput: saisie('date_debut') })),
-      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date de fin prévue'), h('input', { class: 'champ', type: 'date', value: c.date_fin_prevue, dataset: { champ: 'date_fin_prevue' }, oninput: saisie('date_fin_prevue') }))),
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date de début'), h('input', { class: 'champ', type: 'date', value: c.date_debut, dataset: { champ: 'date_debut' }, oninput: saisie('date_debut'), ...fige('date_debut') }), aideDeLaBas('date_debut')),
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date de fin prévue'), h('input', { class: 'champ', type: 'date', value: c.date_fin_prevue, dataset: { champ: 'date_fin_prevue' }, oninput: saisie('date_fin_prevue'), ...fige('date_fin_prevue') }), aideDeLaBas('date_fin_prevue'))),
     !creation && chantier.date_fin_reelle ? h('p', { class: 'aide' }, `Fin réelle : ${dateFr(chantier.date_fin_reelle)} (remplie automatiquement quand le chantier passe à « Terminé »).`) : null,
     probleme, erreur);
 
@@ -134,7 +143,7 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
       {
         libelle: creation ? 'Créer le chantier' : 'Enregistrer', valeur: true, style: 'principal',
         avantFermeture: async () => {
-          if (enCours || verifierChantier(c, creation) || venduInvalide()) return false;
+          if (enCours || verifierChantier(aVerifier(), creation) || venduInvalide()) return false;
           enCours = true; erreur.hidden = true; maj();
           try {
             let liaison = null;

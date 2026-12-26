@@ -61,7 +61,7 @@ begin
   -- 3 : refus, sous la porte et sous n8n ; leur nom et les autres champs passent.
   perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, ''{"nom":"Autre"}'', ''alice@exemple.test'')', pg_temp.id()), 'chantier_nom_relie');
   perform pg_temp.doit_echouer(format('update public.chantiers set nom = ''Autre'' where id = %L', pg_temp.id()), 'chantier_nom_relie');
-  update public.chantiers set client = 'Autre client inventé' where id = pg_temp.id();
+  update public.chantiers set budget_ht = 950 where id = pg_temp.id();
   set role robot_reflets;
   perform pg_temp.doit_echouer(format('update public.chantiers set nom = ''Autre'' where id = %L', pg_temp.id()), 'chantier_nom_relie');
   perform pg_temp.egal((select nom from public.v_chantiers_en_vigueur where id = pg_temp.id()), 'Maison des Chênes', 'n8n lit leur nom');
@@ -100,4 +100,5 @@ select pg_temp.egal(pg_temp.lectrices(), '', 'vues encore sur la table');
 select pg_temp.egal(to_regclass('public.v_chantiers_en_vigueur') is null, true, 'retiré');
 select pg_temp.egal(length(pg_temp.lectrices()) > 0, true, 'vues remises sur la table');
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.lectrices(), '', 'réinstallé');

@@ -6,7 +6,7 @@ import { creerAccesBase, UTILISATEUR_ROBOT_TIERS } from './porte-base.js';
 import { ErreurPorte, relationChantiers } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ErreurAppel, ErreurBudget, creerNettoyeur, creerTransport } from './tiers-outils.js';
-import { CONNECTEURS, MODULE_TIERS, PHRASES_RAISONS, nomSecretTiers, lireReglageTiers } from './tiers-copie.js';
+import { CONNECTEURS, MODULE_TIERS, PHRASES_RAISONS, nomSecretTiers, lireReglageTiers, chantiersPourBase } from './tiers-copie.js';
 
 export const PREFIXE_CREATIONS = 'creations_';
 export const ACTIONS_CREATIONS = Object.freeze(['creations_etat', 'creations_homonymes', 'creations_envoyer', 'creations_verifier', 'creations_renvoyer', 'creations_abandonner', 'creations_fermer']);
@@ -160,7 +160,7 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
     if (echange === null) return 'injoignable';
     const nettoyer = creerNettoyeur(reglage);
     const ligne = Object.fromEntries(Object.entries(la[0]).map(([k, v]) => [k, typeof v === 'string' ? nettoyer(v) : v]));
-    await robot(config, (cx) => cx.interroger(SQL_RANGER, [echange, 'chantiers', null, JSON.stringify([ligne]), false]));
+    await robot(config, async (cx) => cx.interroger(SQL_RANGER, [echange, 'chantiers', null, JSON.stringify(await chantiersPourBase(cx, [ligne])), false]));
     await fermerEchange(config, reglage, echange, transport, null);
     await ecran(config, qui, false, (cx) => cx.interroger(SQL_ENREGISTRER, [demande.creation_id, la[0].ref, qui]));
     return 'cree';
