@@ -1,4 +1,5 @@
 // Port du test « agences.test.ts » de l'appli BTP (41 cas, mêmes règles, mêmes assertions). Données entièrement fictives : numéros dérivés de IDENT (valides, clé de Luhn), noms et villes inventés.
+import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { IDENT } from './_donnees-achatsfactures.js'
@@ -547,3 +548,17 @@ describe('AG-C : garde-fou du dépôt sur l’agence proposée', () => {
     })
   })
 })
+
+test('F1 (26/12/2026) facture à traiter : la case « Agence » ne propose que les agences de son fournisseur', () => {
+  const ag = (id, nom, siren = null) => ({ id, fournisseur_id: `fo-${id}`, nom_agence: nom, ville: '', siret: null, actif: true, fusionne_dans: null, fournisseur: { id: `fo-${id}`, nom, siren } });
+  const toutes = [ag('a', 'Bois Exemple', '900000001'), ag('b', 'Acier Démo'), ag('c', 'Sable Fictif', '900000002')];
+  const ids = (f) => optionsAgences(toutes, f).map((o) => o.id).sort();
+  const lue = (fournisseur, siren = null, plus = {}) => ({ statut: 'a_valider', fournisseur, fournisseur_siren: siren, extraction: null, etablissement_id: null, ...plus });
+  assert.deepEqual(ids(lue('Peinture Inconnue', '900000009')), []); // fournisseur pas encore connu : aucune agence d'un autre
+  assert.deepEqual(ids(lue('Peinture Inconnue')), []);
+  assert.deepEqual(ids(lue('Nom tout autre', '900000001')), ['a']); // le SIREN
+  assert.deepEqual(ids(lue('ACIER DÉMO SARL')), ['b']); // le nom, sans SIREN
+  assert.deepEqual(ids(lue('Peinture Inconnue', null, { etablissement_id: 'c' })), ['c']); // l'agence déjà enregistrée reste
+  assert.deepEqual(ids(lue(null)), ['a', 'b', 'c']); // rien de lu : la personne seule sait
+  assert.deepEqual(ids(undefined), ['a', 'b', 'c']); // facture qui compte : « changer l'agence » reste entier
+});

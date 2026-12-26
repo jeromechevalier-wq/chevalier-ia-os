@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import baseJetable from './base-jetable.js';
+import { sansCorpsPropre, ecartsDeCorps } from './corps-propre.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -289,9 +290,11 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
     });
   }
   verifier('T1-1 l\'empreinte du schéma de la base A rejouée est IDENTIQUE à celle d\'une base neuve (base B)', () => {
-    const a = empreinte('base_a');
-    if (a === empreinteB) return;
-    const sa = new Set(a.split('\n')); const sb = new Set(empreinteB.split('\n'));
+    egal(ecartsDeCorps(sql, 'base_a', 'f'), [], 'base A (qui avait des factures ou des données) : fonctions propres à la base');
+    egal(ecartsDeCorps(sql, 'base_b', 't'), [], 'base B neuve : fonctions propres à la base');
+    const a = sansCorpsPropre(empreinte('base_a')); const b = sansCorpsPropre(empreinteB);
+    if (a === b) return;
+    const sa = new Set(a.split('\n')); const sb = new Set(b.split('\n'));
     const seulA = [...sa].filter((l) => !sb.has(l)).slice(0, 15); const seulB = [...sb].filter((l) => !sa.has(l)).slice(0, 15);
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
   });
