@@ -127,6 +127,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   regles_lire: 'regles_lire', regles_regler: 'regles_regler', regles_cases_fiabilite: 'regles_cases_fiabilite', regles_exporter: 'regles_exporter',
   // 187 (rentabilité d'un chantier) : changer le vendu, régler le mode (porte seulement ; sans bouton avant l'écran).
   changer_vendu_chantier: 'changer_vendu_chantier', regler_mode_rentabilite: 'regler_mode_rentabilite',
+  // 209 : « Envoyer les achats » (porte seulement, écran seulement).
+  envois_lire: 'envois_lire', envois_recapitulatif: 'envois_recapitulatif', envois_lancer: 'envois_lancer', envois_etat: 'envois_etat', envois_verifier: 'envois_verifier', envois_historique: 'envois_historique', envois_noter: 'envois_noter', envois_regler_depart: 'envois_regler_depart',
   // 208 (L2) : le taux horaire d'un salarié et les heures de la semaine (porte seulement, à l'écran, par une personne).
   poser_taux_personne: 'poser_taux_personne', enregistrer_heures_semaine: 'enregistrer_heures_semaine',
   // 121 et 189 : la facture saisie à la main sans PDF (« Je la saisis à la main » ; porte seulement).
@@ -149,6 +151,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
   'changer_vendu_chantier', 'regler_mode_rentabilite',
+  'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart',
   'poser_taux_personne', 'enregistrer_heures_semaine', 'saisir_facture_main']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
