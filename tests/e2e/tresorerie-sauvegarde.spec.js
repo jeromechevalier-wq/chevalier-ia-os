@@ -11,7 +11,7 @@ import { ouvrirClasseur } from '../../functions/src/excel-commun/classeur.js';
 const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-sauvegarde/', import.meta.url));
 const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
-const ONGLETS_DE_PLUS = ['Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis'];
+const ONGLETS_DE_PLUS = ['Retirées', 'Historique', 'Sociétés', 'Dépenses récurrentes', 'Soldes saisis'];
 
 async function ouvrir(page, { sombre = false, route = 'reglages', ...options } = {}) {
   await page.setViewportSize({ width: 1280, height: 900 });
