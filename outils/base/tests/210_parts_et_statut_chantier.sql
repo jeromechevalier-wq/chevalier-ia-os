@@ -171,7 +171,7 @@ begin
       or has_table_privilege(r, 'public.v_chantiers_statut', 'select'), false, p_quoi || ' : ' || r || ' : rien');
   end loop;
   perform pg_temp.egal(has_table_privilege('robot_reflets', 'public.chantiers_tiers', 'select') or has_table_privilege('robot_reflets', 'public.chantiers_correspondances', 'select')
-    or has_column_privilege('robot_reflets', 'public.chantiers_tiers', 'nom', 'select') or has_column_privilege('robot_reflets', 'public.chantiers_tiers', 'vendu_ht', 'select')
+    or has_column_privilege('robot_reflets', 'public.chantiers_tiers', 'client', 'select') or has_column_privilege('robot_reflets', 'public.chantiers_tiers', 'vendu_ht', 'select')
     or has_column_privilege('robot_reflets', 'public.chantiers_correspondances', 'qui', 'select'), false, p_quoi || ' : n8n n''a que ses colonnes');
   perform pg_temp.egal(has_column_privilege('robot_reflets', 'public.chantiers_tiers', 'statut', 'select') and has_column_privilege('robot_reflets', 'public.chantiers_correspondances', 'chantier_id', 'select'),
                        true, p_quoi || ' : colonnes de n8n');
