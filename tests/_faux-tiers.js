@@ -47,12 +47,14 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
         const l = JSON.parse(lignes);
         b.heuresAppels.push({ du, au, lignes: l.length });
         let n = 0;
+        let reecrits = 0;
         for (let j = du; j <= au; j = ajouterJours(j, 1)) {
           const duJour = l.filter((x) => x.jour === j);
+          if (JSON.stringify(b.jours.get(j) ?? []) !== JSON.stringify(duJour)) reecrits += 1;
           if (duJour.length) b.jours.set(j, duJour); else b.jours.delete(j);
           n += duJour.length;
         }
-        return { rows: [{ tiers_ranger_heures: { lignes_rangees: n } }] };
+        return { rows: [{ tiers_ranger_heures: { jours_reecrits: reecrits, lignes_rangees: n } }] };
       }
       if (sql.includes('historique_complet')) { const complets = b.echanges.filter((x) => x.detail?.historique_complet === true); return { rows: [{ fait: complets.length > 0, a_jour: complets.some((x) => !x.vieux) }] }; }
       if (sql.includes('min(jour)')) return { rows: [{ jour: [...b.jours.keys()].sort()[0] ?? null }] };

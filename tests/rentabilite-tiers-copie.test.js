@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lireReglageTiers, nomSecretTiers, ligneDeJournalTiers, plagesDeRangement, CONNECTEURS, MESSAGE_ALERTE_COPIE_CHANTIER } from '../functions/src/base/tiers-copie.js';
+import { SQL_HISTORIQUE_FAIT, lireReglageTiers, nomSecretTiers, ligneDeJournalTiers, plagesDeRangement, CONNECTEURS, MESSAGE_ALERTE_COPIE_CHANTIER } from '../functions/src/base/tiers-copie.js';
 import { APPELS, APPELS_ECRITURE, creerConnecteurCle, traduireStatut } from '../functions/src/base/connecteurs/chantier-cle.js';
 import { ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { nomPourNommer } from '../functions/src/securite/nom-espace.js';
@@ -408,7 +408,7 @@ describe('formes réelles des réponses', () => {
       await assert.rejects(connecteur({ taches: [t] }).lireTaches('c1'), { raison: 'reponse_illisible' }, champ);
     }
     await assert.rejects(connecteur({ taches: [tacheTiers({ tache_id: 't1', date_fin_estimee: '02/06/2026' })] }).lireTaches('c1'), { raison: 'reponse_illisible' });
-    for (const champ of ['montant_vendu', 'statut', 'date_creation', 'date_debut']) {
+    for (const champ of ['chantier_id', 'chantier_nom', 'client_nom', 'statut', 'date_debut', 'date_fin', 'date_creation', 'montant_vendu']) {
       const c = chantierTiers('c1'); delete c[champ];
       const r = await connecteur({ chantiers: [c] }).lireChantiers();
       assert.deepEqual([r.chantiers.length, r.erreur?.raison], [0, 'reponse_illisible'], champ);
@@ -445,6 +445,45 @@ describe('le reflet : ce qu’ils disent est recopié, une panne n’efface rien
     await t.s.passage();
     assert.equal(fin(t.base).resultat, 'reussi');
     assert.ok([...t.base.jours.keys()].every((j) => j < '2026-04-01'), 'les trois mois relus sont vides');
+    assert.ok(fin(t.base).detail.notes.some((x) => x.includes('ont été vidés')));
+    assert.ok(!fin(t.base).detail.historique_complet);
+  });
+
+  test('des jours vidés pendant la relecture du mois : historique pas tenu pour lu cette nuit, il l’est la suivante', async () => {
+    const la = heures();
+    const t = service({ logiciel: fauxLogiciel({ chantiers, heures: la }) });
+    await t.s.passage();
+    for (const e of t.base.echanges) e.vieux = true;
+    la.splice(0, la.findIndex((l) => l.jour >= '2026-04-01'));
+    await t.s.passage();
+    assert.equal(fin(t.base).resultat, 'reussi');
+    assert.ok(!fin(t.base).detail.historique_complet);
+    assert.ok([...t.base.jours.keys()].every((j) => j >= '2026-04-01'));
+    await t.s.passage();
+    assert.equal(fin(t.base).detail.historique_complet, true);
+    assert.deepEqual(fin(t.base).detail.notes, []);
+  });
+
+  for (const [nom, reponse] of [['le message « aucune ligne »', AUCUNE_HEURE], ['une liste vide', { lignes_heures: [] }]]) {
+    for (const [quoi, liste] of [['ratée', () => new Response('pas du json')], ['vide', () => new Response('{"chantiers":[]}')]]) {
+      test(`liste des chantiers ${quoi}, puis ${nom} : pas cru, rien n’est effacé`, async () => {
+        let panne = false;
+        const t = service({ logiciel: fauxLogiciel({ chantiers, heures: heures(), panne: (n) => (!panne ? null : n === 'get-chantiers-list' ? liste() : new Response(JSON.stringify(reponse))) }) });
+        await t.s.passage();
+        const avant = t.base.jours.size;
+        const rangements = t.base.heuresAppels.length;
+        panne = true;
+        await t.s.passage();
+        assert.equal(t.base.jours.size, avant);
+        assert.equal(t.base.heuresAppels.length, rangements);
+        assert.equal(fin(t.base).resultat, 'echec');
+      });
+    }
+  }
+
+  test('la requête « historique à jour » jouée sur une vraie base est celle du code', () => {
+    const sql = readFileSync(new URL('../outils/base/tests/207b_relecture_historique.sql', import.meta.url), 'utf8');
+    assert.ok(sql.includes(`${SQL_HISTORIQUE_FAIT};`));
   });
 
   for (const [nom, reponse] of [['clé refusée', { status: 'success', response: {} }], ['autre refus', { response: { success: false, error: 'autre chose' } }], ['réponse illisible', { rien: 1 }]]) {

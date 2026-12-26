@@ -48,7 +48,7 @@ const SQL_RANGER_OBJETS = 'select * from public.tiers_ranger_objets($1, $2, $3, 
 const SQL_RANGER_HEURES = 'select * from public.tiers_ranger_heures($1, $2, $3, $4)';
 // `fait` : l'historique a été lu en entier au moins une fois ; `a_jour` : il y a moins d'un mois (sinon la nuit le relit : une correction tardive chez eux est alors reprise).
 const COMPLET = 'from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb';
-const SQL_HISTORIQUE_FAIT = `select exists (select 1 ${COMPLET}) as fait, exists (select 1 ${COMPLET} and quand > clock_timestamp() - interval '1 month') as a_jour`;
+export const SQL_HISTORIQUE_FAIT = `select exists (select 1 ${COMPLET}) as fait, exists (select 1 ${COMPLET} and quand > clock_timestamp() - interval '1 month') as a_jour`;
 const SQL_PREMIER_JOUR = 'select min(jour)::text as jour from public.heures_tiers_jours where source_nom = $1';
 const SQL_TEST_RECENT = 'select exists (select 1 from public.tiers_echanges where genre = \'connexion\' and cree_le > clock_timestamp() - interval \'10 seconds\') as recent';
 const SQL_ETAT = 'select * from public.v_tiers_connexion';
@@ -200,6 +200,8 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     };
     // « Aucune ligne » ne se croit que si les chantiers viennent d'être lus sans erreur.
     let chantiersLus = false;
+    // Des jours qui avaient des heures vidés par « aucune ligne » : noté, et l'historique n'est pas tenu pour lu cette nuit.
+    let videsNotes = false;
     const rangerHeures = async (du, au) => {
       const lu = await connecteur.lireHeures(du, au);
       if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
@@ -216,10 +218,16 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       }
       if (sansChantier) notes.push(`${sansChantier} lignes avec des heures mais sans chantier, à regarder (du ${du} au ${au})`);
       if (anormales) notes.push(`${anormales} lignes anormales (sans personne, ou heures ou coût négatifs) écartées, à regarder (du ${du} au ${au})`);
+      let joursReecrits = 0;
       // Du plus récent au plus ancien : une coupure entre deux paquets ne laisse jamais de trou sous le plus ancien jour rangé (la remontée reprend de là).
       for (const p of plagesDeRangement(du, au, gardees).reverse()) {
         const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_HEURES, [id, p.du, p.au, JSON.stringify(p.lignes)])));
         nombres.nb_ajoutes += Number(c.lignes_rangees ?? c.lignes) || 0;
+        joursReecrits += Number(c.jours_reecrits) || 0;
+      }
+      if (lu.aucune && joursReecrits) {
+        videsNotes = true;
+        notes.push(`« aucune ligne » reçue : ${joursReecrits} jours qui avaient des heures ont été vidés, à regarder (du ${du} au ${au})`);
       }
     };
 
@@ -290,7 +298,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
           entier = await etape(() => rangerHeures(du, au), { du, au });
           haut = ajouterJours(du, -1);
         }
-        historiqueComplet = entier;
+        historiqueComplet = entier && !videsNotes;
       }
     } catch (e) {
       // Temps ou appels épuisés : arrêt propre. Toute autre erreur vient de la base ou du code.

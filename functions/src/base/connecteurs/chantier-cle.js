@@ -199,15 +199,18 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
    */
   async function lireHeures(du, au) {
     const params = { date_debut: ajouterJours(du, -1), date_fin: ajouterJours(au, 1) };
+    let recu = null;
     const lues = await lire('get-lignes-heures', params, (corps, r) => {
+      recu = { statut: r.statut, essais: r.essais };
       const refus = corps?.response;
       if (r.statut === 200 && objet(refus) && refus.success === false && refus.error === MESSAGE_AUCUNE_HEURE && corps.lignes_heures === undefined) {
         return { appel: 'get-lignes-heures', params, statut: r.statut, message: refus.error, essais: r.essais };
       }
       return liste('lignes_heures')(corps);
     });
-    // « Aucune ligne » : dit à part, la partie commune décide si elle y croit.
+    // « Aucune ligne » (le message, ou une liste vide) : dit à part, la partie commune décide si elle y croit.
     if (!Array.isArray(lues)) return { lignes: [], du, au, aucune: lues };
+    if (!lues.length) return { lignes: [], du, au, aucune: { appel: 'get-lignes-heures', params, message: '', ...recu } };
     const lignes = [];
     for (const l of lues) {
       const illisible = () => new ErreurAppel('reponse_illisible', { appel: 'get-lignes-heures', params });
