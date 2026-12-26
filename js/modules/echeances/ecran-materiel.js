@@ -13,6 +13,7 @@ import { TYPES_OBJETS, COLONNES_MATERIEL, FILTRES_MATERIEL_VIDES, TRI_MATERIEL, 
 import { requeteDeMateriel, etatDeMateriel } from './adresse.js';
 import { fenetreFiltresMateriel } from './filtres.js';
 import { fenetreObjetNeuf } from './fenetres.js';
+import { objet, rangerFavoris, avisFavoris, suivreFavoris, lireFavoris } from './favoris.js';
 import { entetesListe, optionsTri, avecInfoColonnes, chargement, carteErreur, carteAcces, champ, direErreur } from './commun.js';
 
 export const VUES_MATERIEL = Object.freeze([
@@ -47,6 +48,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
     lireEtat: () => ({ typeListe: 'echeances-materiel', vue: vueCourante, filtresAjoutes: { ...filtres }, recherche, tri: { ...tri }, page: null }),
   });
   prefs.ecouter(() => { if (vivant) dessiner(); });
+  const finFavoris = suivreFavoris(page, () => dessiner());
 
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonPlus = () => (compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-materiel' }, onclick: async () => { if (await fenetreObjetNeuf()) await charger(); } }, icone('plus', { taille: 16 }), 'Véhicule ou matériel'));
@@ -94,7 +96,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
   }
 
   const deLaVue = () => (objets ?? []).filter((o) => (vueCourante === 'desactives' ? !o.actif : o.actif && (vueCourante !== 'a-traiter' || o.a_traiter.length > 0)));
-  const lignes = () => trierObjets(filtrerObjets(deLaVue(), filtres, recherche), tri);
+  const lignes = () => rangerFavoris(trierObjets(filtrerObjets(deLaVue(), filtres, recherche), tri), filtres, objet.est);
 
   function exporter() {
     const l = lignes();
@@ -134,7 +136,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
   }
 
   const cellules = {
-    nom: (o) => h('button', { type: 'button', class: 'ech-lien cellule-nom', occupe: false, onclick: () => ouvrirObjet(o) }, o.nom),
+    nom: (o) => h('div', { class: 'ech-nom-etoile' }, h('button', { type: 'button', class: 'ech-lien cellule-nom', occupe: false, onclick: () => ouvrirObjet(o) }, o.nom), objet.etoile(o)),
     type: (o) => TYPES_OBJETS[o.type],
     plaque: (o) => o.plaque ?? h('span', { class: 'aide' }, 'Sans'),
     prochaine: (o) => (o.prochaine ? dateFr(o.prochaine.date_fin) : h('span', { class: 'aide' }, 'Aucune')),
@@ -149,7 +151,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
         choixTri.maj(optionsTri(COLONNES_MATERIEL), tri.critere, tri.sens);
         changer();
       } }))),
-      h('tbody', {}, l.map((o) => h('tr', { class: 'ligne-liste ligne-ouvrable', dataset: { id: o.id }, onclick: (e) => { if (!e.target.closest('button')) void ouvrirObjet(o); } },
+      h('tbody', {}, l.map((o) => h('tr', { class: `ligne-liste ligne-ouvrable${o.finFavoris ? ' ech-fin-favoris' : ''}`, dataset: { id: o.id }, onclick: (e) => { if (!e.target.closest('button')) void ouvrirObjet(o); } },
         colonnes.map((c) => h('td', { dataset: { colonne: c.id } }, cellules[c.id](o))))))));
   }
 
@@ -159,11 +161,11 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
     if (!vivant || !objets) return;
     majTitre();
     const l = lignes();
-    filtresBouton.majCompte(colonnesFiltreesMateriel(filtres).length);
+    filtresBouton.majCompte(colonnesFiltreesMateriel(filtres).length + (filtres.favoris ? 1 : 0));
     boutonExport.disabled = !l.length;
     const n = l.length;
     const colonne = COLONNES_MATERIEL.find((c) => c.id === tri.critere);
-    remplir(phrase, phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` ligne${n > 1 ? 's' : ''} · trié par ` }, { texte: colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueFournie(vueCourante).phrase}` }] }));
+    remplir(phrase, phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` ligne${n > 1 ? 's' : ''} · trié par ` }, { texte: colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueFournie(vueCourante).phrase}${avisFavoris(filtres)}` }] }));
     if (l.length) { remplir(zone, tableau(l)); return; }
     if (deLaVue().length) {
       remplir(zone, vide('sans-resultat', h('p', {}, 'Aucun véhicule ou matériel ne correspond à ta recherche.'), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => {
@@ -187,6 +189,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
       const r = await donnees.objets();
       if (!vivant || n !== numero) return;
       objets = r.objets;
+      lireFavoris();
     } catch (e) {
       if (vivant && n === numero) { objets = null; boutonExport.disabled = true; remplir(page, entete(), carteErreur(e, 'Le matériel n’a pas pu être lu.', () => charger())); }
       return;
@@ -199,7 +202,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
   void charger();
   return {
     page,
-    arreter: () => { vivant = false; prefs.arreter(); },
+    arreter: () => { vivant = false; finFavoris(); prefs.arreter(); },
     requeteEcrite: () => requeteEcrite,
     recharger: () => charger(),
     regler(nouvelle, nouvelleRequete) {

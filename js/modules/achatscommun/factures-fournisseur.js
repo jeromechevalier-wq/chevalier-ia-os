@@ -6,7 +6,7 @@ import { lireEssais, lireFacturesTest } from './essai.js';
 
 export const COLONNES_FACTURES_DU_FOURNISSEUR = ['id', 'fournisseur_siren', 'etablissement_id', 'numero', 'date_facture', 'montant_ttc', 'statut', 'type_document', 'acceptee_malgre_alerte', 'created_at', 'extraction_erreur'];
 export const MAXIMUM_FACTURES_LUES = 10000;
-export const LIBELLE_STATUT_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' });
+export const LIBELLE_STATUT_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Rejetée' });
 export const BULLE_NON_LU = 'Non lu sur la facture.';
 
 /** Le montant TTC écrit comme dans la liste : un avoir s'affiche en négatif. null s'il manque. */

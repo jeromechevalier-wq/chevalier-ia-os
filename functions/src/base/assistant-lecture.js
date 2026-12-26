@@ -11,7 +11,8 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
 
 /**
- * Les vues que « /assistant » peut lire : TOUTES déjà ouvertes à l'assistant d'avant (LECTURES_ASSISTANT). Jamais les achats ligne par ligne de tous les articles.
+ * Les vues que « /assistant » peut lire : toutes déjà ouvertes à l'ÉCRAN (LECTURES_NAVIGATEUR) ; la plupart aussi à l'assistant d'avant (LECTURES_ASSISTANT).
+ * Jamais les achats ligne par ligne de tous les articles.
  * Ce qui est lu en dehors de cette liste, dans la même transaction « lecture seule » : HORS_LISTE_ASSISTANT, plus bas.
  */
 export const LECTURES_ASSISTANT_V2 = Object.freeze([
@@ -27,6 +28,14 @@ export const LECTURES_ASSISTANT_V2 = Object.freeze([
   // articles
   'articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'v_articles_nature', 'v_articles_rejetes_seulement', 'v_td_articles_poids', 'v_refus_rapprochements',
   'v_suggestions_ia_raisons',
+  // PR 3 « porte ouverte » (lectures de la PR 4 : A1, A2, A18, A23, A24, A36, A42, A43), ouvertes à l'écran mais pas à l'assistant d'avant : par facture, par chantier,
+  // par fournisseur ou par bon de livraison, jamais par ligne d'achat (v_td_prix_lignes, v_td_prix_evolution et v_comptes_montants restent fermées).
+  // tableau de bord, dépenses et chantiers
+  'v_td_factures', 'v_td_factures_chantiers', 'v_td_chantiers', 'v_chantiers_statut', 'v_factures_avancement', 'v_factures_points_acquittes', 'v_hausses_a_traiter',
+  // fournisseurs
+  'v_td_fournisseurs_fiches', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures',
+  // bons de livraison
+  'v_bl_facture', 'v_bl_rapprochement', 'v_bl_recus', 'v_bl_types', 'v_bl_ecritures_main',
 ]);
 /**
  * Ce que la fiche et les listes lisent EN DEHORS de la liste ci-dessus, par les requêtes SELECT écrites dans les lectures partagées avec « /mcp » :

@@ -19,7 +19,7 @@ import { viderCacheConfigurationMaison } from '../functions/src/coeur/config.js'
 import { creerRouteurOauth } from '../functions/src/oauth/routeur.js';
 import { creerBranchementAssistant, modulesDeLAssistant, identiteEnCache } from '../functions/src/assistant-branchement.js';
 import { creerServiceLectureAssistant, LECTURES_ASSISTANT_V2, MESSAGE_PAS_BRANCHEE, MESSAGE_SOUCI } from '../functions/src/base/assistant-lecture.js';
-import { LECTURES_ASSISTANT, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
+import { LECTURES_ASSISTANT, LECTURES_NAVIGATEUR, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { ACTIONS, actionsPermises } from '../functions/src/mcp/assistant/actions.js';
 import { INSTRUCTIONS } from '../functions/src/mcp/assistant/instructions.js';
 import { nettoyerNomEspace, nomDeLEspace } from '../functions/src/mcp/assistant/espace.js';
@@ -420,8 +420,8 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     assert.ok(pg.sql.includes('begin read only'));
     assert.ok(!pg.sql.includes('begin'));
     assert.ok(pg.sql.some((s) => s === 'set local role porte'));
-    assert.equal(new Set(LECTURES_ASSISTANT_V2).size, 54); // la liste exacte est dans mcp-assistant-achats.test.js
-    assert.ok(LECTURES_ASSISTANT_V2.every((v) => LECTURES_ASSISTANT.includes(v)), 'PR 1 et PR 2 : aucune vue nouvelle pour l’assistant');
+    assert.equal(new Set(LECTURES_ASSISTANT_V2).size, 69); // la liste exacte est dans mcp-assistant-achats.test.js
+    assert.ok(LECTURES_ASSISTANT_V2.every((v) => LECTURES_ASSISTANT.includes(v) || LECTURES_NAVIGATEUR.includes(v)), 'PR 3 : une vue nouvelle pour l’assistant est déjà ouverte à l’écran');
   });
   test('compte non autorisé : refus avant d’ouvrir la base', async () => {
     const pg = fauxPg();

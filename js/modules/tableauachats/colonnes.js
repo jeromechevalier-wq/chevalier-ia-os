@@ -127,5 +127,6 @@ export async function lireDestinations(base) {
 /** Message commun des lectures qui ont atteint le plafond de pages (jamais une liste coupée présentée comme complète). */
 export const messages = (...reponses) => [...new Set(reponses.map((r) => r.message).filter(Boolean))].join(' ');
 
-/** Interrupteur éteint : la vue de la base dit encore « Acceptée » ; à l'écran, « Comptée » (liste, filtre, export). La base ne change pas. */
-export const motCompte = (f) => (f.statut_fr === 'Acceptée' ? { ...f, statut_fr: 'Comptée' } : f);
+/** Interrupteur éteint : la vue de la base dit encore « Acceptée » et « Refusée » ; à l'écran, « Comptée » et « Rejetée » (liste, filtre, export). La base ne change pas. */
+const MOTS_ECRAN = Object.freeze({ 'Acceptée': 'Comptée', 'Refusée': 'Rejetée' });
+export const motCompte = (f) => (MOTS_ECRAN[f.statut_fr] ? { ...f, statut_fr: MOTS_ECRAN[f.statut_fr] } : f);

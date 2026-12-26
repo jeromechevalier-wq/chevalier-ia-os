@@ -707,6 +707,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/csv.js',
     'js/modules/achatscommun/essai.js',
     'js/modules/achatscommun/etat.js',
+    'js/modules/achatscommun/favoris-partages.js',
     'js/modules/achatscommun/fenetre-action.js',
     'js/modules/achatscommun/fenetre-fournisseur.js',
     'js/modules/achatscommun/feuille-commune.js',
@@ -723,6 +724,7 @@ export const PRECHARGEMENT = {
     'js/modules/echeances/ecran-liste.js',
     'js/modules/echeances/ecran-materiel.js',
     'js/modules/echeances/ecrans.js',
+    'js/modules/echeances/favoris.js',
     'js/modules/echeances/fenetres.js',
     'js/modules/echeances/fiche-salarie.js',
     'js/modules/echeances/fiche.js',
@@ -740,6 +742,7 @@ export const PRECHARGEMENT = {
     'js/os/bloc-repliable.js',
     'js/os/crmsql-appel.js',
     'js/os/etat-adresse.js',
+    'js/os/favoris.js',
   ] },
   mcp: { modules: [
     'js/modules/mcp/donnees.js',
