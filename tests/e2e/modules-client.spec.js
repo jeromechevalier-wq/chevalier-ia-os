@@ -534,7 +534,7 @@ test.describe('R14 Devis seul (sans Affaires ni Projets) : le socle commun porte
     if (!estTelephone(page)) { // la touche « n » (raccourci de « Personne ») ouvre la même fenêtre
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.press('n');
-      await expect(page.getByRole('dialog')).toContainText('Ajouter une personne');
+      await expect(page.getByRole('dialog')).toContainText('Ajouter un client');
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }

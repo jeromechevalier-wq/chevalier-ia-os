@@ -526,7 +526,10 @@ export async function ouvrirResumeFiche(racine, selecteur = '[data-action="modif
 
 /** « + Nouveau » (25/12/2026, « bouton unique ») : la seule porte pour créer. Ouvre le menu du module affiché et choisit `libelle` ; une seule entrée : le bouton l'ouvre tout de suite. */
 export async function creer(page, libelle) {
-  await page.locator('[data-role="bouton-plus"], .bouton-plus-mobile').filter({ visible: true }).first().click();
+  const bouton = page.locator('[data-role="bouton-plus"], .bouton-plus-mobile').filter({ visible: true }).first();
+  await bouton.click();
+  if (await bouton.getAttribute('aria-haspopup') === null) return; // une seule entrée : déjà ouverte
   const menu = page.locator('.menu-pop');
-  if (await menu.count()) await menu.getByRole('menuitem', { name: libelle, exact: true }).click();
+  await expect(menu).toBeVisible();
+  await menu.getByRole('menuitem', { name: libelle, exact: true }).click();
 }

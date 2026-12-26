@@ -19,7 +19,7 @@ import { creerDonnees, avecStatutEnVigueur } from './donnees.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { infoStatut } from '../achatscommun/chantier-entete.js';
 import { titreDesVues, prendreChangementDeVue } from '../achatscommun/chantiers-vues.js';
-import { lesDeuxMontes, rentabiliteMontee } from '../achatscommun/module-voisin.js';
+import { lesDeuxMontes, rentabiliteMontee, noterModeRelie } from '../achatscommun/module-voisin.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { lireModeChantier, PHRASE_RELIE_CHANTIERS } from '../achatscommun/vendu-chantier.js';
 import { EVENEMENT_CHANTIERS } from '../achatscommun/chantier-creation.js';
@@ -362,6 +362,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     // « + Chantier » : jamais pour un compte lecteur, ni en mode relié (les chantiers viennent alors du logiciel de chantier, dit sous l'en-tête).
     phraseRelie.hidden = mode !== 'relie';
+    if (mode !== null) noterModeRelie(mode === 'relie');
     barre.element.hidden = !(pret && chantiers.length > 0);
     avis.hidden = !(pret && avertissement) && !(pret && !favorisDispo) && !(pret && relectureRatee);
     // PERF1 · P1 : la phrase de la relecture ratée porte data-role="relecture-impossible" (le même repère sur tous les écrans).

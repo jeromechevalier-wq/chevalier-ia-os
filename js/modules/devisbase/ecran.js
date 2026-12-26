@@ -130,7 +130,7 @@ export function rendreEcran(conteneur) {
     } finally { ficheOuverte = false; }
   }
   const boutonAjout = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => creerArticleCatalogue() }, icone('plus', { taille: 16 }), 'Article');
-  const sansAjout = surArticleCree(() => charger(), obtenirUnites);
+  const sansAjout = surArticleCree(() => charger(), obtenirUnites, () => donnees);
 
   async function reverifier() {
     await D.espaceDuBadge(true); // badge neuf (accès donné entre-temps)

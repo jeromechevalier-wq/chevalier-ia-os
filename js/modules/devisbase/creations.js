@@ -7,22 +7,26 @@ import { classerErreurAppel, preparerArticle, preparerFamille } from './logique.
 
 let ecouteurs = [];
 /** Le catalogue affiché s'abonne : un article créé par le menu le relit. Rend la fonction pour se désabonner. */
-export function surArticleCree(f, obtenirUnites = null) {
+export function surArticleCree(f, obtenirUnites = null, lireAffiche = null) {
   ecouteurs = [...ecouteurs, f];
   unitesEcran = obtenirUnites; // les unités restent lues une fois par ouverture de l'écran, d'où que vienne la création
-  return () => { ecouteurs = ecouteurs.filter((x) => x !== f); if (unitesEcran === obtenirUnites) unitesEcran = null; };
+  catalogueAffiche = lireAffiche; // le catalogue à l'écran n'est pas relu
+  return () => { ecouteurs = ecouteurs.filter((x) => x !== f); if (unitesEcran === obtenirUnites) unitesEcran = null; if (catalogueAffiche === lireAffiche) catalogueAffiche = null; };
 }
 let unitesEcran = null;
+let catalogueAffiche = null;
 
 let ouverte = false; // jamais deux fiches à la fois
 export async function creerArticleCatalogue() {
   if (ouverte) return;
   ouverte = true;
   try {
-    let lu;
-    try { lu = await D.chargerTout(); } catch (e) { toast(classerErreurAppel(e).message, { type: 'erreur' }); return; }
-    const familles = lu.familles.map(preparerFamille);
-    const articles = lu.articles.map(preparerArticle);
+    let lu = catalogueAffiche?.() ?? null; // déjà prêt ; sinon lu ici
+    if (!lu) {
+      try { const brut = await D.chargerTout(); lu = { familles: brut.familles.map(preparerFamille), articles: brut.articles.map(preparerArticle) }; }
+      catch (e) { toast(classerErreurAppel(e).message, { type: 'erreur' }); return; }
+    }
+    const { familles, articles } = lu;
     let cree = false;
     await ouvrirFicheArticle({ familles, obtenirUnites: unitesEcran ?? chargeurUnites(), obtenirArticles: () => articles, recharger: () => { cree = true; for (const f of ecouteurs) f(); } });
     if (cree) direAjout('Article ajouté', 'devisbase/catalogue');

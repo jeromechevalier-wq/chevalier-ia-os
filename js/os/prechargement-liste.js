@@ -112,6 +112,8 @@ export const PRECHARGEMENT = {
   ] },
   achatschantiers: { modules: [
     'js/modules/achatschantiers/index.js',
+    'js/modules/achatscommun/compte-lecteur.js',
+    'js/modules/achatscommun/module-voisin.js',
     'js/modules/achatscommun/recherche-achats.js',
   ], ecrans: [
     'js/modules/achatschantiers/composants.js',
@@ -134,7 +136,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/chantiers-vues.js',
     'js/modules/achatscommun/cles-metier.js',
     'js/modules/achatscommun/clients-chantiers.js',
-    'js/modules/achatscommun/compte-lecteur.js',
     'js/modules/achatscommun/courbe-groupe.js',
     'js/modules/achatscommun/courbe-prix.js',
     'js/modules/achatscommun/crayon.js',
@@ -150,7 +151,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/graphique.js',
     'js/modules/achatscommun/instantanes.js',
     'js/modules/achatscommun/lettres.js',
-    'js/modules/achatscommun/module-voisin.js',
     'js/modules/achatscommun/onglet-chantier-liens.js',
     'js/modules/achatscommun/onglets-possibles.js',
     'js/modules/achatscommun/periode.js',
@@ -772,6 +772,7 @@ export const PRECHARGEMENT = {
   ] },
   rentabilite: { modules: [
     'js/modules/achatscommun/compte-lecteur.js',
+    'js/modules/achatscommun/module-voisin.js',
     'js/modules/rentabilite/index.js',
   ], ecrans: [
     'js/modules/achatscommun/cadenas.js',
@@ -791,7 +792,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/fenetre-chantier.js',
     'js/modules/achatscommun/feuille-commune.js',
     'js/modules/achatscommun/fiche-fournisseur-logique.js',
-    'js/modules/achatscommun/module-voisin.js',
     'js/modules/achatscommun/onglet-chantier-liens.js',
     'js/modules/achatscommun/onglets-possibles.js',
     'js/modules/achatscommun/qui-quand.js',

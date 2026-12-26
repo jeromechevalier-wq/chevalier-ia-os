@@ -2,7 +2,7 @@
 // Captures dans CAPTURES_RENTABILITE, sinon tests/e2e/captures/rentabilite/ (jamais commitées).
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxRentabilite, CHANTIERS, idDe, ID, couleurTheme } from './_faux-rentabilite.js';
 
@@ -168,6 +168,9 @@ test('L3-C lecture du mode en panne : « + Chantier » caché, l’écran le dit
   await expect(role(page, 'mode-illisible')).toBeVisible();
   await expect(action(page, 'nouveau-chantier')).toBeHidden();
   await capturer(page, 'l3c-mode-illisible');
+  await creer(page, 'Chantier'); // mode illisible : « + Nouveau › Chantier » dit pourquoi et n'ouvre rien
+  await expect(page.locator('.toast')).toContainText('Le mode n’a pas pu être lu');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 for (const [action, vues] of [['action_inconnue', 'lecture_refusee'], ['pas_installe', 'relation_inconnue']]) {

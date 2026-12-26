@@ -118,3 +118,30 @@ test('7 menu replié : un petit « + » ouvre le menu du module de la page, à l
   await page.keyboard.press('n');
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ajouter une personne' })).toBeVisible();
 });
+
+test('9 plus aucun « qui revient » à l’écran pour une dépense', async ({ page }) => {
+  await ouvrir(page, { route: 'tresorerie/repetitions' });
+  const mot = /d[ée]penses? qui revi(ent|ennent)/i;
+  for (const route of ['tresorerie/repetitions', 'tresorerie/societes', 'tresorerie/historique', 'tresorerie/tableau']) {
+    await page.evaluate((r) => { location.hash = `#/${r}`; }, route);
+    await expect(page.locator('[data-module="tresorerie"] h1, [data-module="tresorerie"] [data-action="ouvrir-vues"]').first()).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(mot);
+  }
+  await plus(page).click();
+  await entrees(page).filter({ hasText: 'Dépense récurrente' }).click();
+  await expect(page.getByRole('dialog')).toContainText(/dépense récurrente/i);
+  await expect(page.locator('body')).not.toContainText(mot);
+});
+
+test('10 une fiche créée depuis un autre écran est dans sa liste quand on y va', async ({ page }) => {
+  await ouvrir(page, { route: 'crm/personnes' });
+  await expect(page.locator('.etat-vide')).toBeVisible(); // la liste a déjà été vue, vide
+  await page.evaluate(() => { location.hash = '#/crm/organisations'; });
+  await plus(page).click();
+  await entrees(page).filter({ hasText: 'Personne' }).click();
+  await page.getByRole('dialog').locator('#creation-nom').fill('Camille Exemple');
+  await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/crm/personnes'; });
+  await expect(page.locator('#contenu')).toContainText('Camille Exemple');
+});

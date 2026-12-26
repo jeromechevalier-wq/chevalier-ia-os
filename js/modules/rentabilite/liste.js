@@ -13,7 +13,7 @@ import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { titreDesVues } from '../achatscommun/chantiers-vues.js';
-import { lesDeuxMontes } from '../achatscommun/module-voisin.js';
+import { lesDeuxMontes, noterModeRelie } from '../achatscommun/module-voisin.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { adresseRentabiliteChantier, posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { EVENEMENT_CHANTIERS } from '../achatscommun/chantier-creation.js';
@@ -223,6 +223,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }
+    if (modeLu && (mode !== null || relie)) noterModeRelie(relie);
     const avisMode = modeLu && mode === null && !relie ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'mode-illisible' } }, TEXTES_TIERS.modeIllisible) : null;
     if (!avecChantiers) {
       const vide = etatPlein('vide', relie ? TEXTES_LISTE.videRelie : compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide);

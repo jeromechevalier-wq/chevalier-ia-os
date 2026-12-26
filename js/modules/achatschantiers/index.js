@@ -3,24 +3,23 @@
 // Routes : achatschantiers/liste, et achatschantiers/liste/<id>. Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien.
 import { rechercherAchats } from '../achatscommun/recherche-achats.js';
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
+import { noterCompte, compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { noterModeRelie, modeRelieConnu } from '../achatscommun/module-voisin.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
 export const reglages = E.reglages;
 export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
-// Le rôle du compte pour le « + Nouveau » ci-dessous, gardé ici : pas de fichier de plus au démarrage (les écrans le notent eux-mêmes, ecrans.js).
-let lecteur = false;
-
 export const actionsRapides = []; // rien dans la liste commune à l'espace : la création de chantier est celle du menu « Chantier », ci-dessous
 /** « + Nouveau » du menu « Chantier » (L6) : la grande fenêtre d'un chantier. Le module Rentabilité propose la même (même `id` : une seule entrée). */
 export const creationsDuModule = [{
-  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !lecteur, // un compte lecteur ne crée pas
+  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !compteLecteur() && !modeRelieConnu(), // ni compte lecteur, ni espace relié (comme l'ancien bouton)
   action: () => import('../achatscommun/chantier-creation.js').then((m) => m.creerDepuisLeMenu()),
 }];
 
 // Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. Le compte est retenu (lecteur ou non).
-export function demarrer({ compte = null } = {}) { lecteur = compte?.role === 'lecteur'; }
+export function demarrer({ compte = null } = {}) { noterCompte(compte); noterModeRelie(false); }
 
 export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert

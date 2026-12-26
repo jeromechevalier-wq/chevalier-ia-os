@@ -174,6 +174,7 @@ test('MU10 B-S3 B-H2 relié : « + Chantier » caché sur les deux vues, la phra
   await expect(visible(page, '[data-action="nouveau-chantier"]')).toHaveCount(0);
   await expect(page.locator(`[data-colonne="termine"] [data-chantier="${ID}"]`)).toBeVisible(); // B-S1
   await expect.poll(async () => (await entreesMenu(page)).includes('rentabilite/heures')).toBe(false);
+  await expect(page.locator('[data-role="bouton-plus"]')).toBeHidden(); // « + Nouveau » : relié, pas de « Chantier »
   await capturer(page, 'mu10-relie-suivi');
   await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
@@ -194,6 +195,7 @@ test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
   await expect(visible(page, `[data-chantier="${ID}"]`).first()).toBeVisible();
   await expect(visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`)).toHaveCount(0);
   await expect(visible(page, '[data-action="nouveau-chantier"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="bouton-plus"]')).toBeHidden(); // « + Nouveau » : un lecteur ne crée pas
   await ouvrirChantier(page);
   await expect(lignes(page)).toHaveCount(3);
   await expect(visible(page, '[aria-label="Plus d’actions"]')).toHaveCount(0);

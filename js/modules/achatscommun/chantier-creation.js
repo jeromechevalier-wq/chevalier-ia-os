@@ -7,8 +7,20 @@ import { DUREE_MESSAGE } from './dates.js';
 import { creerDonnees } from './chantiers-donnees.js';
 import { ouvrirFenetreChantier } from './chantier-gestes.js';
 import { adresseRentabiliteChantier } from './onglet-chantier-liens.js';
-import { lireModeChantier, PHRASE_RELIE_CHANTIERS } from './vendu-chantier.js';
-import { chantiersMontes, rentabiliteMontee } from './module-voisin.js';
+import { FONCTION_MODE, PHRASE_RELIE_CHANTIERS, PHRASE_MODE_ILLISIBLE } from './vendu-chantier.js';
+import { chantiersMontes, rentabiliteMontee, noterModeRelie } from './module-voisin.js';
+
+/** Le mode lu au clic. Base sans la rentabilité : rien ne peut être relié. Illisible (null) : on ne crée pas, jamais deviné. */
+async function lireMode() {
+  try {
+    const r = await clientBase().appeler(FONCTION_MODE, {});
+    return r === 'autonome' || r === 'relie' ? r : null;
+  } catch (e) {
+    if (e?.code === 'fonction_inconnue') return 'autonome';
+    console.warn('Mode de la rentabilité non lu', e?.code ?? e?.message);
+    return null;
+  }
+}
 
 /** Annonce aux listes de chantiers qu'un chantier vient d'être créé (elles se relisent). */
 export const EVENEMENT_CHANTIERS = 'chantiers-changes';
@@ -21,7 +33,12 @@ export async function creerDepuisLeMenu() {
   try {
     const acces = (await verifierAcces(false)).etat;
     if (acces !== 'connecte') { toast(texteAcces(acces), { type: 'erreur' }); return; }
-    if (rentabiliteMontee() && (await lireModeChantier(clientBase)) === 'relie') { toast(PHRASE_RELIE_CHANTIERS, { duree: DUREE_MESSAGE }); return; }
+    if (rentabiliteMontee()) {
+      const mode = await lireMode();
+      if (mode === null) { toast(PHRASE_MODE_ILLISIBLE, { type: 'erreur' }); return; }
+      noterModeRelie(mode === 'relie');
+      if (mode === 'relie') { toast(PHRASE_RELIE_CHANTIERS, { duree: DUREE_MESSAGE }); return; }
+    }
     let chantiers = [];
     try { chantiers = (await creerDonnees({ client: clientBase(), actions: actionsBase() }).chargerChantiers()).chantiers; } catch (e) { console.warn('Chantiers non lus : pas de clients proposés', e?.code ?? e?.message); }
     const r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantiers });
