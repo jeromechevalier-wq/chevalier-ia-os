@@ -538,6 +538,16 @@ Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coû
 - Absent chez les clients de la plateforme (pas de base SQL) : les outils y répondent « Les achats ne sont pas branchés sur ce serveur. »
 - Code : `functions/src/base/cout-hausses-assistant.js`, `functions/src/base/assistant-achats.js`, `functions/src/mcp/outils/achats.js`. Tests : `tests/mcp-achats-cout-hausses.test.js`.
 
+## Le bon de livraison de chaque ligne : la base et la porte (rapprochement des BL, PR 1a, 26/12/2026, migration 222 pas installée, rien à l'écran)
+
+- **Le choix** : sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : le numéro lu sur la facture (au départ), un autre numéro, ou « Pas de BL ». Un geste porte sur une ligne ou sur toutes les lignes d'un bon. Les choix s'ajoutent, rien n'est effacé.
+- **Faite** : une ligne dont le numéro a un lien validé, ou « Pas de BL ». Un choix ne valide jamais le lien. Changer le choix d'un bon validé est refusé : « Défais d'abord le lien. »
+- **Les bons d'une facture** : un numéro choisi compte comme cité ; un bon cité que toutes ses lignes ont quitté (sans lien validé) disparaît ; une facture dont tous les bons sont « Pas de BL » le dit.
+- **Relecture** : une ligne dont une personne a choisi le bon est gardée, comme pour un chantier ou un compte.
+- **Qui** : une personne (écran ou assistant), jamais n8n ni un robot. Base sans la 222 : « pas encore installé », le reste ne change pas. Absent chez les clients de la plateforme.
+- **Lecture** : `v_bl_lignes` (facture par facture), `v_bl_factures_avancement` (une rangée par facture ; le pourcentage est fait par l'écran).
+- **Pas encore** : l'écran (PR 2), les outils de l'assistant (PR 1b). Tests : `outils/base/tests/222_bl_choix.sql`, `tests/bl-liens-porte.test.js`.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :

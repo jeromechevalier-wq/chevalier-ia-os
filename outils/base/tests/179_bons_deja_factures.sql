@@ -146,6 +146,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ LC7 : rejeu, retour arrière, réinstallation
+-- 222 redéfinit v_bons_facture et v_bl_facture : elle est retirée avant la photo, comme avant tout rejeu de 157 ou 179.
+\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 create or replace function pg_temp.photo179() returns text language sql as $$
   select md5(string_agg(x, '|' order by x)) from (
     select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as x from pg_proc p where p.pronamespace = 'public'::regnamespace
@@ -162,7 +164,6 @@ select pg_temp.entrer(null, 'migration');
 \ir ../migrations/179_bons_deja_factures.sql
 \ir ../migrations/179_bons_deja_factures.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo179(), (select avant from photo_179), 'LC7 : 138, 139, 142 et 157 rejouées puis 179 : rien n''a changé'); end $$;
-\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 \ir ../scripts/179-revenir.sql
 \ir ../scripts/179-revenir.sql
 select pg_temp.devant('espace-a');

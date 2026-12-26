@@ -125,7 +125,13 @@ select f.id as facture_id, b.numero as bon_numero, public.cle_bl_comparee(b.nume
        min(b.rang) as rang, min(b.premiere_ligne) as premiere_ligne, max(b.derniere_ligne) as derniere_ligne,
        public.fournisseur_facture_ia(f.id) as fournisseur_id, f.date_facture
   from public.factures f
- cross join lateral public.bl_bons_en_vigueur(f.id) b
+ cross join lateral (   -- sans choix (le cas courant) : bl_bons_de_facture (157), que PostgreSQL déplie ; la fonction avec choix n'est lancée que pour une facture qui en a un (vitesse)
+   select a.numero, a.premiere_ligne, a.derniere_ligne, a.rang from public.bl_bons_de_facture(f.id) a
+    where not exists (select 1 from public.achats_bl_choix c where c.facture_id = f.id)
+   union all
+   select z.numero, z.premiere_ligne, z.derniere_ligne, z.rang from public.bl_bons_en_vigueur(f.id) z
+    where exists (select 1 from public.achats_bl_choix c where c.facture_id = f.id)
+ ) b
  where f.statut <> 'refusee' and f.archivee_le is null
    and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id)
  group by f.id, f.date_facture, b.numero;

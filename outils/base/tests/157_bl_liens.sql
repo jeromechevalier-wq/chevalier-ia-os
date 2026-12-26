@@ -368,6 +368,8 @@ create or replace function pg_temp.voisines157() returns text language sql as $$
   select md5(string_agg(pg_get_functiondef(p.oid), '|' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('affecter_facture', 'bons_de_facture', 'bons_de_extraction', 'valider_cases_ia', 'decider_facture', 'bl_raison_texte', 'cle_bl', 'module_bl_actif', 'statut_de_facture', 'fournisseur_facture_ia')
 $$;
+-- 222 redéfinit des vues de 157 et 179 : elle est retirée avant la photo, comme avant tout rejeu de 157 ou 179.
+\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 create temp table photo_157 as select pg_temp.photo157() as avant, pg_temp.voisines157() as voisines, (select md5(string_agg(to_jsonb(l)::text, '|' order by l.ordre)) from public.achats_bl_liens l) as liens;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/157_bl_liens.sql
@@ -378,7 +380,6 @@ do $$ begin
   perform pg_temp.egal(pg_temp.photo157(), (select avant from photo_157), 'LB20 : rejouée deux fois, aucune différence');
 end $$;
 select pg_temp.entrer(null, 'migration');
-\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 \ir ../scripts/179-revenir.sql
 \ir ../scripts/157-revenir.sql
 \ir ../scripts/157-revenir.sql

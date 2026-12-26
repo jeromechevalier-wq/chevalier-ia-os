@@ -55,6 +55,8 @@ begin
 end $f$;
 grant execute on function pg_temp.chrono(text, text) to porte;
 set local role porte;
+select pg_temp.chrono('v_bons_facture en entier (un choix par facture)', 'select * from public.v_bons_facture');
+select pg_temp.chrono('v_bl_facture en entier (un choix par facture)', 'select * from public.v_bl_facture');
 select pg_temp.chrono('v_bl_factures_avancement en entier', 'select * from public.v_bl_factures_avancement');
 select pg_temp.chrono('v_bl_factures_avancement, une page de 1000', 'select * from public.v_bl_factures_avancement order by facture_id limit 1000');
 select pg_temp.chrono('v_bl_factures_avancement, une facture', 'select * from public.v_bl_factures_avancement where facture_id = ''10000000-0000-4000-8000-000000000050''');
