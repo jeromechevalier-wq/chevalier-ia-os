@@ -162,6 +162,7 @@ select pg_temp.entrer(null, 'migration');
 \ir ../migrations/179_bons_deja_factures.sql
 \ir ../migrations/179_bons_deja_factures.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo179(), (select avant from photo_179), 'LC7 : 138, 139, 142 et 157 rejouées puis 179 : rien n''a changé'); end $$;
+\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 \ir ../scripts/179-revenir.sql
 \ir ../scripts/179-revenir.sql
 select pg_temp.devant('espace-a');

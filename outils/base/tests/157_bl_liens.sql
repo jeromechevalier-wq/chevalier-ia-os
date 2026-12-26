@@ -378,6 +378,7 @@ do $$ begin
   perform pg_temp.egal(pg_temp.photo157(), (select avant from photo_157), 'LB20 : rejouée deux fois, aucune différence');
 end $$;
 select pg_temp.entrer(null, 'migration');
+\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 \ir ../scripts/179-revenir.sql
 \ir ../scripts/157-revenir.sql
 \ir ../scripts/157-revenir.sql

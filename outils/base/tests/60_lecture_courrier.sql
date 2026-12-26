@@ -214,6 +214,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       ('affectations_achats', 'SELECT'),
       -- 181 : comptes_factures lue par la même garde (facture_a_lignes_affectees : le compte choisi sur une ligne), lecture seulement.
       ('comptes_factures', 'SELECT'),
+      -- 222 : achats_bl_choix lue par la même garde (le bon de livraison choisi sur une ligne), lecture seulement.
+      ('achats_bl_choix', 'SELECT'),
       -- 108 (AF3a, décision de Jérôme du 16/12/2026) : la lecture IA range la répartition d'une facture affectée quand elle écrit un scan ou des lignes (déclencheurs) :
       -- elle lit les vues de la répartition (aucune information nouvelle : elle lit déjà les tables de dessous) et range dans affectations_reparties (le cadenas refuse
       -- toute écriture hors de la fonction de rangement).
@@ -311,7 +313,7 @@ set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'comptes_factures', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'comptes_factures', 'achats_bl_choix', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
                      'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_a_la_main', 'factures_meme_defaits' /* 198 : cinq colonnes */, 'factures_meme_confirmes' /* 191 : trois colonnes, vérifié plus bas */, 'achats_suppressions', 'v_achats_supprimes' /* 206 */, 'factures_pdf_joints' /* 194 : trois colonnes (droits listés un par un plus haut) */];  -- 140 : la marque « saisie à la main » (lecture seule)  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
   v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
