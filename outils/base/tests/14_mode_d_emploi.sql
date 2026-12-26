@@ -564,6 +564,20 @@ begin
   v_p := public.crmsql_creer_personne('Personne du mode d''emploi', v_o, null, null, null, null, null, null, array[v_f], false, 'personne-a@exemple.test');
   perform set_config('app.par_ou', v_avant, false);
 end $$;
+-- 214 : les visites (crmsql_affaires, visites, visites_elements) : une ligne de chaque, PAR LA FONCTION (seule façon d'y écrire), rôle porte, voie « écran » ; puis le rôle et la voie d'avant.
+select current_user as role_214 \gset
+set role porte;
+do $$
+declare v_e uuid; v_p uuid; v_par text := coalesce(current_setting('app.par_ou', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform public.crmsql_poser_etiquettes_protegees();
+  select e.id into v_e from public.crmsql_etiquettes e where e.code = 'client_particulier';
+  v_p := public.crmsql_creer_personne('Client visité du mode d''emploi', null, null, null, null, null, null, null, array[v_e], false, 'alice@exemple.test');
+  perform public.visite_envoyer(gen_random_uuid(), 'personne', v_p, gen_random_uuid(), '1 rue Essai', gen_random_uuid(), 'texte', 'Visite du mode d''emploi', null, null, null, null, null, 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+end $$;
+set role :"role_214";
 select current_user as role_208 \gset
 set role porte;
 -- 208 : un taux et une case d'heures, écrits par leurs fonctions (le cadenas refuse tout insert direct), sur un salarié inventé ; voie « écran », puis la voie et la personne d'avant.
