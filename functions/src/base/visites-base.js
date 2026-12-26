@@ -6,10 +6,10 @@
 // Clients de la plateforme : absent (pas de Cloud SQL).
 import { creerAccesBase, ConfigurationAbsente, essaiABlancPermis, comptesEssaiABlancPropres, MESSAGE_ESSAI_A_BLANC_REFUSE } from './porte-base.js';
 import { traduireRefusCrmsql } from './crmsql-base.js';
-import { visitesAllumees, visitesReservees } from '../mcp/outils-maison.js';
+import { visitesAllumees, visitesReservees, visitesReserveMalFormee, MODULE_VISITES_ASSISTANT, CODE_RESERVES_MAL_FORMES } from '../mcp/outils-maison.js';
 import { emailDans } from '../securite/reglages-maison.js';
 
-export const MODULE_VISITES = 'visites';
+export const MODULE_VISITES = MODULE_VISITES_ASSISTANT;
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_MODULE_ETEINT = 'Le module « Visites » n\'est pas allumé dans cet espace.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -189,11 +189,13 @@ const PORTES = Object.freeze({
 /**
  * « Les visites sont-elles ouvertes à ce compte ? » : module listé, et, si le répertoire ou les visites sont réservés au titulaire, compte titulaire (comme les Échéances).
  * Fiche illisible : faux (le service refuse). La liste des titulaires n'est lue que s'il y a une réserve ; illisible = non titulaire.
+ * Champ des réserves mal formé : réservé, avec une ligne de journal qui ne porte que le code.
  */
-export function creerVisitesOuvertes({ lireReglageModules, comptesTitulaires }) {
+export function creerVisitesOuvertes({ lireReglageModules, comptesTitulaires, journal = () => {} }) {
   return async (email) => {
     const reglage = await lireReglageModules();
     if (!visitesAllumees(reglage)) return false;
+    if (visitesReserveMalFormee(reglage)) journal({ statut: 'refus_non_titulaires', code: CODE_RESERVES_MAL_FORMES });
     return !visitesReservees(reglage) || (await emailDans(comptesTitulaires, email, 'normalisee')) === true;
   };
 }

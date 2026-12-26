@@ -930,7 +930,7 @@ const serviceVisitesBase = creerVisitesBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
   // Module listé, et répertoire réservé au titulaire = visites réservées aussi (lu à chaque appel).
-  moduleAllume: creerVisitesOuvertes({ lireReglageModules: () => lireReglageMaisonEcran(donnees), comptesTitulaires: comptesJeromeSeul }),
+  moduleAllume: creerVisitesOuvertes({ lireReglageModules: () => lireReglageMaisonEcran(donnees), comptesTitulaires: comptesJeromeSeul, journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`) }),
   stockage: creerStockageGcs(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   comptesEssaiABlanc: COMPTES_BASE,

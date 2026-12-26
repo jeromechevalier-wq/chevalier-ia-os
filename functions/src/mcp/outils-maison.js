@@ -39,8 +39,11 @@ export const MODULE_VISITES_ASSISTANT = 'visites';
 // « visites » n'est pas au registre des modules : lu dans la liste brute.
 const RESERVENT_LES_VISITES = Object.freeze(['affaires', MODULE_VISITES_ASSISTANT]);
 export const visitesAllumees = (reglage) => reglage?.etat === 'present' && Array.isArray(reglage.brut) && reglage.brut.includes(MODULE_VISITES_ASSISTANT);
-export const visitesReservees = (reglage) => visitesAllumees(reglage) && Array.isArray(reglage.jeromeSeul)
-  && reglage.jeromeSeul.some((id) => typeof id === 'string' && RESERVENT_LES_VISITES.includes(id.trim()));
+/** Champ présent mais mal formé (pas une liste, ou une entrée qui n'est pas un texte) : pour les visites, compté comme réservé (fermé par défaut, relecture Fable du 26/12). */
+export const visitesReserveMalFormee = (reglage) => visitesAllumees(reglage) && reglage.jeromeSeul !== undefined && reglage.jeromeSeul !== null
+  && !(Array.isArray(reglage.jeromeSeul) && reglage.jeromeSeul.every((id) => typeof id === 'string'));
+export const visitesReservees = (reglage) => visitesReserveMalFormee(reglage)
+  || (visitesAllumees(reglage) && Array.isArray(reglage.jeromeSeul) && reglage.jeromeSeul.some((id) => RESERVENT_LES_VISITES.includes(id.trim())));
 
 /** Modules réellement actifs pour le réglage brut (liste d'identifiants), dans l'ordre de démarrage. */
 export function modulesActifsMaison(brut) {

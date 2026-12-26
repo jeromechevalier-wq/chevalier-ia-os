@@ -224,7 +224,7 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
       assert.ok(bloc, `${service} est branché`);
       assert.match(bloc[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/, service);
     }
-    assert.match(idx, /moduleAllume: creerVisitesOuvertes\(\{ lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\), comptesTitulaires: comptesJeromeSeul \}\)/, 'Visites');
+    assert.match(idx, /moduleAllume: creerVisitesOuvertes\(\{ lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\), comptesTitulaires: comptesJeromeSeul, journal: /, 'Visites');
   });
 
   /** Les modules allumés, lus EXACTEMENT comme index.js (lireModulesActifsCourrier : verrouillé par le test statique ci-dessus). */
