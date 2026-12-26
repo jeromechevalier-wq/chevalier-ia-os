@@ -17,7 +17,7 @@ import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { viderCacheConfigurationMaison } from '../functions/src/coeur/config.js';
 import { creerRouteurOauth } from '../functions/src/oauth/routeur.js';
-import { creerBranchementAssistant, modulesDeLAssistant } from '../functions/src/assistant-branchement.js';
+import { creerBranchementAssistant, modulesDeLAssistant, identiteEnCache } from '../functions/src/assistant-branchement.js';
 import { creerServiceLectureAssistant, LECTURES_ASSISTANT_V2, MESSAGE_PAS_BRANCHEE, MESSAGE_SOUCI } from '../functions/src/base/assistant-lecture.js';
 import { LECTURES_ASSISTANT, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { ACTIONS, actionsPermises } from '../functions/src/mcp/assistant/actions.js';
@@ -78,7 +78,7 @@ async function monter({ ecran = { modules: SIX }, identite = { raison_sociale: '
   const verifierIdToken = async (j) => { if (!IDENTITES[j]) throw new Error('jeton'); return IDENTITES[j]; };
   const oauth = creerRouteurOauth({ donnees, verifierIdToken, maintenant, limitePostParMinute: 1_000_000 });
   const lecture = lire ?? service(pg);
-  let assistant = sansAssistant ? null : creerBranchementAssistant({ donnees, verifierIdToken, maintenant, lire: () => lecture, comptesAutorises: async () => etat.comptes, comptesOauth: [ADMIN, BOT], titulaires: [ADMIN], limitePostParMinute: 1_000_000 });
+  let assistant = sansAssistant ? null : creerBranchementAssistant({ donnees, verifierIdToken, maintenant, lire: () => lecture, comptesAutorises: async () => etat.comptes, comptesOauth: [ADMIN, BOT], titulaires: [ADMIN], journal: (e) => etat.journal.push(e), limitePostParMinute: 1_000_000 });
   if (actions) {
     const { creerPorteAssistant } = await import('../functions/src/mcp/assistant/porte.js');
     assistant = creerPorteAssistant({ oauth: assistant.oauth, lire: () => lecture, maintenant, actions, adresseApplication: () => SITE, urlMetadonnees: () => `${SITE}/.well-known/oauth-protected-resource/assistant`, lecteurs: { modules: (e) => modulesDeLAssistant(donnees, e, [ADMIN]), identite: async () => identite, repliEspace: () => 'demo-espace-essai' } });
@@ -380,6 +380,24 @@ describe('S2, S4, S5, S7, S10, S11 : ce que « /assistant » sert', () => {
     }
     for (const module of SIX) assert.ok((await vus({ modules: SIX.filter((x) => x !== module) }, ADMIN)).every((x) => x !== module), module);
   });
+  test('modules réservés mal formés : une trace sans valeur sur /assistant aussi', async () => {
+    const m = await monter({ ecran: { modules: SIX, modules_jerome_seul: 'achatsfactures' } });
+    await appel(m);
+    assert.ok(m.journal.some((l) => l.adresse === 'assistant' && l.code === 'modules_reserves_mal_formes' && l.reservesMalFormes > 0));
+    assert.doesNotMatch(JSON.stringify(m.journal), /achatsfactures/);
+    m.fermer();
+  });
+  test('fiche Identité légale : gardée 60 s, un échec jamais gardé', async () => {
+    let t = 0;
+    let lectures = 0;
+    let panne = true;
+    const lire = identiteEnCache(async () => { lectures += 1; if (panne) throw new Error('panne'); return { n: lectures }; }, () => t);
+    await assert.rejects(lire());
+    panne = false;
+    assert.deepEqual([await lire(), await lire()], [{ n: 2 }, { n: 2 }]);
+    t = 60_000;
+    assert.deepEqual(await lire(), { n: 3 });
+  });
   test('S11 journal : l’adresse est notée, ni paramètre ni réponse', async () => {
     const m = await monter();
     await appel(m);
@@ -413,7 +431,7 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
   test('statique : dans les fichiers neufs, aucune écriture, aucune base en direct, aucun import d’un module d’écriture', () => {
     const fichiers = [...readdirSync(new URL('functions/src/mcp/assistant/', RACINE)).map((f) => `functions/src/mcp/assistant/${f}`), 'functions/src/base/assistant-lecture.js', 'functions/src/assistant-branchement.js', 'functions/src/adresses.js'];
     const permis = {
-      'porte.js': ['zod', '@modelcontextprotocol/sdk/server/mcp.js', '@modelcontextprotocol/sdk/server/streamableHttp.js', '../../securite/jetons.js', '../../securite/limites.js', '../../oauth/magasin.js', '../../version.js', '../voie-assistant.js', './actions.js', './erreurs.js', './espace.js', './instructions.js', './reponses.js'],
+      'porte.js': ['zod', '@modelcontextprotocol/sdk/server/mcp.js', '@modelcontextprotocol/sdk/server/streamableHttp.js', '../../securite/jetons.js', '../../securite/journaux.js', '../../securite/limites.js', '../../oauth/magasin.js', '../../version.js', '../voie-assistant.js', './actions.js', './erreurs.js', './espace.js', './instructions.js', './reponses.js'],
       'adresses.js': ['./oauth/config.js', './securite/journaux.js'],
       'actions.js': ['./qui-suis-je.js'], 'qui-suis-je.js': ['./erreurs.js'],
       'assistant-lecture.js': ['./porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js'],

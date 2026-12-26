@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { extraireBearer } from '../../securite/jetons.js';
+import { journaliser } from '../../securite/journaux.js';
 import { ErreurLimite, limitesDuJeton } from '../../securite/limites.js';
 import { FORMATS } from '../../oauth/magasin.js';
 import { VERSION_SERVEUR } from '../../version.js';
@@ -32,7 +33,7 @@ const schema = (parametres) => z.strictObject(parametres, {
  * `lecteurs` : { modules() → { etat: 'present' | 'indisponible', actifs: [] }, pour l'appelant donné ; identite() → fiche Identité légale ; repliEspace() → texte } ;
  * `lire` : fonction qui rend le service de lecture (base/assistant-lecture.js) ; `adresseApplication` : () → https://…
  */
-export function creerPorteAssistant({ oauth, limiteur = null, lecteurs, lire, adresseApplication, urlMetadonnees, actions = ACTIONS, maintenant = () => Date.now() }) {
+export function creerPorteAssistant({ oauth, limiteur = null, lecteurs, lire, adresseApplication, urlMetadonnees, actions = ACTIONS, journal = journaliser, maintenant = () => Date.now() }) {
   async function servir(req, res, infos) {
     if (req.method !== 'POST') { infos.code = 'methode'; return refuser(res, 405, 'methode_refusee', { Allow: 'POST' }); }
     const defi = { 'WWW-Authenticate': `Bearer resource_metadata="${urlMetadonnees()}"` };
@@ -52,6 +53,7 @@ export function creerPorteAssistant({ oauth, limiteur = null, lecteurs, lire, ad
     }
     const etat = await lecteurs.modules(jeton.email);
     if (etat.etat === 'indisponible') { infos.code = 'modules_illisibles'; return refuser(res, 503, 'indisponible'); }
+    if (etat.trace) journal({ adresse: 'assistant', ...etat.trace });
     const modules = Object.freeze([...etat.actifs]);
     const permises = actionsPermises(actions, modules);
     const message = Array.isArray(req.body) ? req.body[0] : req.body;
