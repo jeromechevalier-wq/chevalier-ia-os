@@ -24,7 +24,7 @@ test('RC4-C4 la phrase de réserve est celle du serveur, mot pour mot', () => {
 
 test('RC4-C2 à C5 la phrase sous les blocs : l’administrateur en autonome lit que le relié n’est pas possible ; sinon la réserve', () => {
   const phrase = (mode, administrateur) => R.phraseSousLesBlocs({ mode, administrateur });
-  assert.equal(phrase('autonome', true), 'Le mode relié n\'est pas encore possible.');
+  assert.equal(phrase('autonome', true), 'Le mode « Outil tiers : Suivi Chantier » n\'est pas encore possible.');
   for (const [mode, administrateur] of [['autonome', false], ['relie', true], ['relie', false]]) assert.equal(phrase(mode, administrateur), R.TEXTES_MODE.reserve);
 });
 
@@ -56,7 +56,8 @@ test('RC4-C11 le mode est lu par la seule fonction `rentabilite_mode` ; une rép
 });
 
 test('RC4-C12 textes : aucun nom d’outil, pas « CRM »', () => {
-  assert.doesNotMatch(Object.values(R.TEXTES_MODE).join(' '), /suivi ?chantier|\bCRM\b/i);
+  // 26/12, propriétaire : le nom de l'outil ne paraît que dans le nom du mode.
+  assert.doesNotMatch(Object.values(R.TEXTES_MODE).join(' ').replaceAll('Outil tiers : Suivi Chantier', ''), /suivi ?chantier|\bCRM\b/i);
 });
 
 test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.7.0, aucun outil d’assistant', () => {

@@ -25,7 +25,7 @@ export async function ouvrirFicheSociete({ donnees, societe = null, liste = [], 
   const selectFournisseur = champEcrire(h('select', { class: 'champ', dataset: { role: 'saisie-fournisseur' }, onchange: (e) => { f.fournisseurId = e.target.value; majBouton(); } }, choix(reliables, f.fournisseurId, TS.aucunFournisseur)));
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: societe ? 'fiche-societe' : 'nouvelle-societe' } },
     ligneChamp(TS.nom, champNom), proche,
-    h('section', { class: 'tresorerie-question' }, h('h3', {}, TS.sens), pastilles({ nom: 'tresorerie-fiche-sens', options: SENS_CHOIX, valeur: f.sens, role: 'sens', surChoix: (v) => { f.sens = v; majBouton(); } })),
+    h('section', { class: 'tresorerie-question' }, h('h3', {}, TS.sens), pastilles({ nom: 'tresorerie-fiche-sens', libelle: TS.sens, options: SENS_CHOIX, valeur: f.sens, role: 'sens', surChoix: (v) => { f.sens = v; majBouton(); } })),
     h('section', { class: 'tresorerie-question' },
       h('label', { class: 'tresorerie-case-a-cocher' }, h('input', { type: 'checkbox', checked: f.salaires, dataset: { role: 'saisie-salaires' }, onchange: (e) => { f.salaires = e.target.checked; majBouton(); } }), TS.salaires)),
     h('section', { class: 'tresorerie-question' }, ligneChamp(TS.fournisseur, selectFournisseur), h('p', { class: 'tresorerie-aide' }, TS.fournisseurAide)));
@@ -63,7 +63,7 @@ export async function ouvrirReunir({ donnees, societe, liste, surFait }) {
     const absorbe = garde.id === societe.id ? autre : societe;
     zone.replaceChildren(
       h('h3', {}, TS.garderNom),
-      pastilles({ nom: 'tresorerie-fusion-garde', options: [{ valeur: societe.id, libelle: societe.nom }, { valeur: autre.id, libelle: autre.nom }], valeur: e.gardeId, role: 'garde', surChoix: (v) => { e.gardeId = v; dessinerZone(); majBouton(); } }),
+      pastilles({ nom: 'tresorerie-fusion-garde', libelle: TS.garderNom, options: [{ valeur: societe.id, libelle: societe.nom }, { valeur: autre.id, libelle: autre.nom }], valeur: e.gardeId, role: 'garde', surChoix: (v) => { e.gardeId = v; dessinerZone(); majBouton(); } }),
       ...phrasesFusion(garde, absorbe).map((p, i) => h('p', { class: `tresorerie-aide${i > 0 ? ' tresorerie-aide-attention' : ''}` }, p)));
   }
   const selectAutre = champEcrire(h('select', { class: 'champ', dataset: { role: 'choix-autre-societe' }, onchange: (ev) => { e.autreId = ev.target.value; e.gardeId = societe.id; dessinerZone(); majBouton(); } },
@@ -93,7 +93,7 @@ export async function ouvrirFicheRepetition({ donnees, repetition = null, societ
     h('option', { value: '' }, TR.choisirSociete), societes.map((s) => h('option', { value: s.id, selected: s.id === f.societeId }, s.nom))));
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: repetition ? 'fiche-repetition' : 'nouvelle-repetition' } },
     ligneChamp(TR.societe, selectSociete),
-    h('section', { class: 'tresorerie-question' }, h('h3', {}, TR.rythme), pastilles({ nom: 'tresorerie-rep-rythme', options: PERIODICITES, valeur: f.periodicite, role: 'rythme', surChoix: (v) => { f.periodicite = v; majBouton(); } })),
+    h('section', { class: 'tresorerie-question' }, h('h3', {}, TR.rythme), pastilles({ nom: 'tresorerie-rep-rythme', libelle: TR.rythme, options: PERIODICITES, valeur: f.periodicite, role: 'rythme', surChoix: (v) => { f.periodicite = v; majBouton(); } })),
     h('section', { class: 'tresorerie-question' },
       ligneChamp(TR.jour, saisie(h('input', { type: 'number', min: 1, max: 31, step: 1, class: 'champ', value: f.jour ?? '', dataset: { role: 'saisie-jour' } }), 'jour', (el) => (el.value === '' ? null : Number(el.value)))),
       h('p', { class: 'tresorerie-aide' }, TR.jourAide),
