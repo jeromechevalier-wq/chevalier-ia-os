@@ -18,6 +18,8 @@ const CODE = code(MIGRATION);
 function fichiers(dossier, sortie = []) {
   for (const n of readdirSync(dossier)) {
     if (n === 'node_modules' || n === '.git' || n === 'captures') continue;
+    // Copie générée (ignorée par git) de functions/ et js/, déjà parcourus : un autre fichier de la même série l'efface et la refait pendant ce parcours (ENOENT sur GitHub).
+    if (n === 'serveur' && dossier.pathname.endsWith('/functions-plateforme/')) continue;
     const p = new URL(n + (statSync(new URL(n, dossier)).isDirectory() ? '/' : ''), dossier);
     if (statSync(p).isDirectory()) fichiers(p, sortie); else sortie.push(p);
   }
