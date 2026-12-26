@@ -40,6 +40,10 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import { MESSAGE_ACHATS_RESERVES } from './echeances-erreurs.js';
 import {
+  MESSAGE_PERSONNES_RESERVEES, MESSAGE_PERSONNES_PAS_INSTALLEES, ACTIONS_QUI_CHOISISSENT_UN_CHANTIER, ACTIONS_SUR_UN_LIEN, personnesInstallees, lienDePersonne, marquerPropositionVue,
+  lirePersonnesFacture, lirePersonnesRetenues,
+} from './achats-personnes.js';
+import {
   essayerDeCompter, compterApresSaisie, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage, agenceRefusee,
   MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
 } from './compter-facture.js';
@@ -897,6 +901,15 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
   }),
+  // 220 (26/12/2026) : « Qui est-ce ? » : les personnes des heures. Réservées au module « rentabilite » (allumé ; titulaire s'il est réservé), contrôlé ICI par l'identité à chaque appel
+  // (`heuresReservees`). Le geste : écran seulement (absent de l'assistant). Les deux lectures ne passent que par ces actions, jamais par une lecture directe.
+  dire_personne_lue: Object.freeze({
+    fonction: 'dire_personne_lue', heuresReservees: true, personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_PERSONNES_PAS_INSTALLEES,
+    cles: Object.freeze({ facture_id: 'uuid', endroit: 'court', source: 'court', ref: 'court', lien_vu: 'uuid?' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_endroit: d.endroit, p_source: d.source, p_ref: d.ref, p_lien_vu: d.lien_vu ?? null }),
+  }),
+  personnes_lues_facture: Object.freeze({ lecturePersonnes: 'facture', heuresReservees: true, personne: true, lectureSeule: true, cles: Object.freeze({ facture_id: 'uuid' }) }),
+  personnes_lues_retenues: Object.freeze({ lecturePersonnes: 'retenues', heuresReservees: true, personne: true, ecranSeulement: true, lectureSeule: true, messageEcran: MESSAGE_LIEN_IA_PAR_ECRAN, cles: Object.freeze({}) }),
   // 181 (23/12/2026) : l'étape « Comptes » : choisir le compte de toute la facture ou d'une ligne, l'étoile d'un lien du carnet, retirer un lien du carnet. Une personne, à l'écran seulement (pas encore
   // l'assistant, jamais n8n) ; la base refait tout. L'étoile est partagée : tout compte qui écrit peut la changer (décision du propriétaire du 23/12/2026).
   affecter_compte: Object.freeze({
@@ -1157,6 +1170,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_facture', // 100 (AF1)
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
+  'dire_personne_lue', 'personnes_lues_facture', 'personnes_lues_retenues', // 220
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
   'regler_mode_categorie', 'supprimer_lien_categorie', // 190
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
@@ -1311,6 +1325,15 @@ export const REFUS_LIEN_IA = Object.freeze({
   mode_invalide: [400, 'Ce réglage n’existe pas.'],
   voie_refusee: [403, MESSAGE_LIEN_IA_PAR_ECRAN],
 });
+/** 220 : les refus de dire_personne_lue. */
+export const REFUS_PERSONNE_LUE = Object.freeze({
+  a_change: [409, 'Ce lien vient de changer. Recharge la page.'],
+  texte_introuvable: [409, 'Ce texte n’est plus sur la facture. Recharge la page.'],
+  pas_une_personne: [409, 'Ce texte ne désigne pas une personne.'],
+  personne_introuvable: [409, 'Cette personne n’est plus dans la liste. Recharge la page.'],
+  fournisseur_inconnu: [409, 'Le fournisseur de cette facture n’est pas reconnu.'],
+  voie_refusee: [403, 'Qui est ce texte se dit à l’écran, par une personne.'],
+});
 /** 181 : les refus des trois gestes des comptes. */
 export const REFUS_COMPTES = Object.freeze({
   a_change: [409, 'Ce choix vient de changer. Recharge la page.'],
@@ -1372,6 +1395,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   regler_mode_categorie: REFUS_CATEGORIES, supprimer_lien_categorie: REFUS_CATEGORIES, // 190
   affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
+  dire_personne_lue: REFUS_PERSONNE_LUE, // 220
   affecter_facture: REFUS_AFFECTATION,
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   completer_siren_fournisseur: REFUS_COMPLETER_SIREN, // 159
@@ -1662,6 +1686,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
  * Jamais une valeur inventée.
  */
 function reponseDe(def, rendu) {
+  if (def.lecturePersonnes) return rendu; // 220 : déjà mise en forme (liste fermée de clés), achats-personnes.js
   if (def.comptage === 'choisir') return reponseComptage(rendu); // 145
   if (def.comptage === 'essai') return reponseEssaiComptage(rendu); // 145
   if (def.rendHeures) return reponseHeures(rendu); // 208
@@ -1976,7 +2001,7 @@ export function reponseAnnuaire(r) {
 // (assistant-achats.js, contexteComptage) et l'identité de l'espace pour l'essai chiffré. Absent : `choisir_agence_facture` et `compter_essai` répondent « pas encore branché »
 // (503), avant la base ; rien d'autre ne change.
 export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {},
-  controlesFacture = null, fournisseursFermes = null }) {
+  controlesFacture = null, fournisseursFermes = null, personnesFermees = null }) {
   const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesEssai });
   const reperesVus = new Set(); // 100 : les bases où la fonction repère a été vue (on ne garde que le « oui »)
@@ -2037,6 +2062,13 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       try { ferme = await fournisseursFermes(qui); } catch { refuser(new ErreurPorte(503, 'modules_illisibles', MESSAGE_SOUCI_MODULES)); }
       if (ferme) refuser(new ErreurPorte(403, 'achats_reserves', MESSAGE_ACHATS_RESERVES));
     }
+    // 220 : les personnes des heures : ouvertes seulement si le contrôle est branché ET dit « ouvert » (fermé par défaut). Réglage illisible = lève.
+    const personnesOuvertes = async () => typeof personnesFermees === 'function' && (await personnesFermees(qui)) === false;
+    if (def.heuresReservees) {
+      let ouvertes;
+      try { ouvertes = await personnesOuvertes(); } catch { refuser(new ErreurPorte(503, 'modules_illisibles', MESSAGE_SOUCI_MODULES)); }
+      if (!ouvertes) refuser(new ErreurPorte(403, 'personnes_reservees', MESSAGE_PERSONNES_RESERVEES));
+    }
     // A41 : la case « fournisseur d'essai » : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout (ni plafond consommé, ni base ouverte).
     if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
     // 138 : la source des contrôles des factures : même règle (écran ET compte du titulaire).
@@ -2085,6 +2117,20 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     let rendu = null;
     const unEssai = () => acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const parQui = def.sansQui ? {} : { p_qui: qui };
+        if (def.lecturePersonnes === 'facture') return lirePersonnesFacture(cx, cat, d.facture_id);
+        if (def.lecturePersonnes === 'retenues') return lirePersonnesRetenues(cx, cat);
+        // 220 : retirer un lien ou régler son étoile, quand il désigne une personne : la même réserve.
+        if (ACTIONS_SUR_UN_LIEN.includes(action) && await lienDePersonne(cx, cat, d.id)) {
+          let ouvertes;
+          try { ouvertes = await personnesOuvertes(); } catch { throw new RefusComptage(503, 'modules_illisibles', MESSAGE_SOUCI_MODULES); }
+          if (!ouvertes) throw new RefusComptage(403, 'personnes_reservees', MESSAGE_PERSONNES_RESERVEES);
+        }
+        // 220 : les compteurs d'une personne ne comptent que si l'appelant voyait la proposition. Dit par le serveur, jamais lu dans la demande ; un doute = rien n'est compté.
+        if (ACTIONS_QUI_CHOISISSENT_UN_CHANTIER.includes(action) && appelant.voie !== 'n8n' && personnesInstallees(cat)) {
+          let ouvertes = false;
+          try { ouvertes = await personnesOuvertes(); } catch { /* rien n'est compté */ }
+          if (ouvertes) await marquerPropositionVue(cx);
+        }
         // 145 : rouvrir est refusé ICI quand l'interrupteur « plus de validation » est allumé (aucune requête de plus sur une base sans 145 : vu dans le catalogue).
         if (def.retiree && await sansValidationActif(cx, cat)) {
           throw new RefusComptage(409, def.retiree, MESSAGE_REOUVERTURE_RETIREE);

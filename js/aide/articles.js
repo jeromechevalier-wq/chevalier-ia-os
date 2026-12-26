@@ -6,12 +6,12 @@ import { ACTIONS_PAR_LA_PORTE } from '../os/actions-metier.js';
 
 /** Largeur et hauteur de chaque image (évite que la page saute pendant le chargement). */
 export const IMAGES = Object.freeze({
-  'agence-choisie': [1000, 400], 'agence-fenetre': [572, 602], 'agence-liste': [690, 330], 'ajouter-menu': [540, 150], 'bl-etape': [690, 210], 'bl-valide': [690, 200],
+  'agence-choisie': [1000, 400], 'agence-fenetre': [572, 602], 'agence-liste': [690, 330], 'ajouter-menu-v2': [420, 230], 'bl-etape': [690, 210], 'bl-valide': [690, 200],
   'chantier-bon': [690, 590], 'chantier-fiche-factures': [1000, 469], 'chantier-liste': [690, 620], 'chantiers-liste-bouton': [1000, 547], 'chantiers-menu': [720, 240], 'chantiers-nouveau': [572, 554],
-  controles: [1000, 633], 'courrier-bl': [1000, 383], decaissement: [712, 658], echeancier: [1000, 667], encaissement: [712, 658], 'facture-bouton': [1000, 158],
-  'facture-cadre': [620, 316], 'facture-lien': [620, 346], 'facture-liste': [620, 404], 'facture-refus': [620, 290], 'facture-lue': [1000, 217], ligne: [712, 719],
-  'main-remplie': [632, 348], payee: [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
-  'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], repetitions: [1000, 183], 'solde-calcule': [1000, 600], 'solde-vide': [1000, 350], 'test-menu': [209, 80],
+  controles: [1000, 633], 'courrier-bl': [1000, 383], 'decaissement-v2': [712, 662], 'echeancier-v2': [1000, 667], 'encaissement-v2': [712, 662], 'facture-bouton': [1000, 158],
+  'facture-cadre': [620, 316], 'facture-lien': [620, 346], 'facture-liste': [620, 404], 'facture-refus': [620, 290], 'facture-lue': [1000, 217], 'ligne-v2': [712, 719],
+  'main-remplie': [632, 348], 'payee-v2': [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
+  'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], 'repetitions-v2': [1000, 333], 'solde-calcule-v2': [1000, 600], 'solde-vide-v2': [1000, 350], 'test-menu': [209, 80],
   'article-fiche': [800, 515], 'article-groupe': [800, 292], 'article-rapprochement': [800, 498], 'articles-coches': [800, 262], 'articles-liste': [800, 458], 'fournisseur-fiche': [800, 400],
   'fournisseur-nouveau': [572, 417], 'fournisseur-resume': [588, 625], 'fournisseurs-liste': [800, 339], 'tdb-detail': [800, 307], 'tdb-page': [800, 487],
 });
@@ -230,7 +230,7 @@ export const ARTICLES = Object.freeze([
     id: 'echeancier', section: 'tresorerie', module: 'tresorerie', titre: 'Lire l’échéancier',
     intro: 'Un tableau comme Excel, avec un onglet par mois.',
     parties: [{ titre: 'Le tableau', etapes: [
-      ['Dans **Comptabilité**, clique sur **Échéancier**. Les factures ajoutées dans les Achats arrivent toutes seules.', 'echeancier'],
+      ['Dans **Comptabilité**, clique sur **Échéancier**. Les factures ajoutées dans les Achats arrivent toutes seules.', 'echeancier-v2'],
       ['Change de mois avec les onglets du bas. Les totaux de l’onglet sont en dessous.'],
       ['Le bouton avec le nom du fichier **.xlsx** télécharge le tableau.'],
     ], savoir: '**IMPAYÉ** veut dire que la date est passée. Le menu **Historique** liste les gestes faits.' }],
@@ -240,9 +240,9 @@ export const ARTICLES = Object.freeze([
     id: 'ajouter-un-mouvement', section: 'tresorerie', module: 'tresorerie', titre: 'Ajouter un décaissement ou un encaissement',
     intro: 'Un décaissement est une somme à payer. Un encaissement est une somme à recevoir.',
     parties: [{ titre: 'Ajouter', etapes: [
-      ['À gauche, clique sur **+ Nouveau**, puis **Décaissement** ou **Encaissement**.', 'ajouter-menu'],
-      ['Pour payer : écris le bénéficiaire, le montant et l’échéance. S’il n’existe pas, remplis **Créer une fiche**.', 'decaissement'],
-      ['Pour recevoir : écris le payeur, le montant et l’échéance.', 'encaissement'],
+      ['À gauche, clique sur **+ Nouveau**, puis **Décaissement** ou **Encaissement**.', 'ajouter-menu-v2'],
+      ['Pour payer : écris le bénéficiaire, le montant et l’échéance. S’il n’existe pas, clique sur **+ Créer**, puis choisis son **Type** dans **Créer une fiche**.', 'decaissement-v2'],
+      ['Pour recevoir : écris le payeur, le montant et l’échéance. S’il n’existe pas, fais pareil avec **+ Créer**.', 'encaissement-v2'],
       ['Clique sur **Enregistrer**. La ligne apparaît dans le tableau.'],
     ] }],
     lies: ['marquer-payee', 'societes-et-depenses'],
@@ -251,8 +251,8 @@ export const ARTICLES = Object.freeze([
     id: 'marquer-payee', section: 'tresorerie', module: 'tresorerie', titre: 'Noter qu’une ligne est payée',
     intro: 'Tu cliques sur la ligne et tu dis ce que tu veux faire.',
     parties: [{ titre: 'Payer', etapes: [
-      ['Dans l’échéancier, clique sur la ligne.', 'ligne'],
-      ['Choisis **Elle est payée**, vérifie la date du paiement, puis **Enregistrer**.', 'payee'],
+      ['Dans l’échéancier, clique sur la ligne.', 'ligne-v2'],
+      ['Choisis **Elle est payée** (pour un encaissement : **Elle est encaissée**), vérifie la date du paiement, puis **Enregistrer**.', 'payee-v2'],
     ], savoir: 'La même fenêtre sert à changer la date, payer en plusieurs fois ou retirer la ligne.' }],
     lies: ['echeancier', 'solde-a-venir'],
   },
@@ -260,8 +260,8 @@ export const ARTICLES = Object.freeze([
     id: 'solde-a-venir', section: 'tresorerie', module: 'tresorerie', titre: 'Voir le solde à venir',
     intro: 'Tu tapes le solde lu à la banque. L’appli calcule la suite.',
     parties: [{ titre: 'Le calcul', etapes: [
-      ['Clique sur **Solde à venir**, puis sur **Saisir le solde**.', 'solde-vide'],
-      ['Tape le solde d’aujourd’hui (par exemple 5 000 €), puis **Enregistrer le solde**. Le solde de fin de mois et la courbe s’affichent.', 'solde-calcule'],
+      ['Clique sur **Solde à venir**, puis sur **Saisir le solde**.', 'solde-vide-v2'],
+      ['Tape le solde d’aujourd’hui (par exemple 5 000 €), puis **Enregistrer le solde**. Le solde de fin de mois et le graphique s’affichent.', 'solde-calcule-v2'],
     ], savoir: 'Le calcul compte le pire : les paiements du jour passent avant les encaissements.' }],
     lies: ['echeancier'],
   },
@@ -270,7 +270,7 @@ export const ARTICLES = Object.freeze([
     intro: 'Les fiches des payeurs et des bénéficiaires, et les dépenses régulières comme un loyer.',
     parties: [{ titre: 'Les ouvrir', etapes: [
       ['**Sociétés** liste les fiches. À gauche, **+ Nouveau** puis **Société** en crée une.'],
-      ['**Dépenses récurrentes** : à gauche, clique sur **+ Nouveau**, puis **Dépense récurrente**.', 'repetitions'],
+      ['**Dépenses récurrentes** : à gauche, clique sur **+ Nouveau**, puis **Dépense récurrente**.', 'repetitions-v2'],
     ] }],
     lies: ['ajouter-un-mouvement'],
   },
