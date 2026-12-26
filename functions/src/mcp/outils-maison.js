@@ -13,7 +13,8 @@
 //  - Source des données du Devis (30/11/2026, PR 2 « Devis, un seul module ») : module `devis` actif avec la source réglée sur SQL (devisSurSql, même règle que l'écran
 //    et que la porte devisBase) : les 8 outils du catalogue Firestore (OUTILS_CATALOGUE_FIREBASE) sont retirés et les outils `*_vente` (`outilsDevisBase`) ajoutés, une seule fois.
 //    Source absente ou autre valeur : rien ne change.
-// L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`, puis celui de `outilsCourrier`, puis celui de `outilsTresorerie`.
+//  - Visites (26/12/2026) : `outilsVisites`, seulement si `visites` est dans la liste brute des modules, à une connexion avec e-mail (`personne`) ; réservé : titulaire seul.
+// L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`, puis celui de `outilsCourrier`, puis celui de `outilsTresorerie`, puis celui de `outilsVisites`.
 //  - Modules réservés au titulaire (16/12/2026, champ facultatif `modules_jerome_seul`, valeur `reglage.jeromeSeul` de lireReglageMaisonEcran) : pour un appelant qui n'est PAS
 //    `titulaire`, les outils des modules réservés effectifs (réservés + modules allumés qui en dépendent) sont retirés ; si UN des cinq modules Achats est réservé, TOUS les outils
 //    Achats le sont. Champ absent, [] ou sans le champ `modules` : rien ne change. `titulaire` vaut faux par défaut (fermé) ; il n'agit que si quelque chose est réservé.
@@ -85,7 +86,7 @@ export function malFormesDeLaMaison(reglage) {
  * `titulaire` : l'appelant est-il titulaire de la maison (comptes_jerome_seul, contrôlé par le serveur) ; sert seulement si `reglage.jeromeSeul` réserve un module.
  * Rend la liste des outils à proposer (avant le filtre par profil, fait par servirMcp).
  */
-export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], outilsTresorerie = [], outilsEcheances = [], reglage, titulaire = false, tresorier = false, personne = false }) {
+export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], outilsTresorerie = [], outilsVisites = [], outilsEcheances = [], reglage, titulaire = false, tresorier = false, personne = false }) {
   if (!reglage || reglage.etat !== 'present') return outils;
   const reserves = titulaire === true ? [] : reservesDeLaMaison(reglage);
   const actifs = modulesActifsMaison(reglage.brut).filter((id) => !reserves.includes(id));
@@ -96,7 +97,9 @@ export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = 
   if (actifs.some((id) => MODULES_DIAGNOSTIC.includes(id))) noms.add('diagnostiquer_fichiers');
   const gardes = outils.filter((o) => noms.has(o.nom) && !(sql && OUTILS_CATALOGUE_FIREBASE.includes(o.nom)));
   const vente = actifs.includes(MODULE_DEVISBASE_ASSISTANT) || sql;
+  // Les Visites : module allumé, connexion Google avec e-mail (jamais un jeton fixe), et pas réservé à un autre.
+  const visites = personne === true && visitesAllumees(reglage) && (titulaire === true || !visitesReservees(reglage));
   const echeances = actifs.includes(MODULE_ECHEANCES_ASSISTANT) && personne === true
     ? outilsEcheances.filter((o) => !(achatsReserves(reserves) && OUTILS_ECHEANCES_FOURNISSEURS.includes(o.nom))) : [];
-  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) && !achatsReserves(reserves) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : []), ...(actifs.includes(MODULE_TRESORERIE_ASSISTANT) && tresorier === true ? outilsTresorerie : []), ...echeances];
+  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) && !achatsReserves(reserves) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : []), ...(actifs.includes(MODULE_TRESORERIE_ASSISTANT) && tresorier === true ? outilsTresorerie : []), ...(visites ? outilsVisites : []), ...echeances];
 }

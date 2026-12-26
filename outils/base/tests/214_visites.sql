@@ -106,7 +106,7 @@ begin
     end loop;
   end loop;
 end $$;
--- Après un rejeu de 007 (droits de lecture redonnés) : n8n lit 0 ligne ; porte par une autre voie aussi ; porte à l'écran lit toujours.
+-- Après un rejeu de 007 (droits de lecture redonnés) : n8n lit 0 ligne ; porte par une autre voie aussi ; porte à l'écran lit toujours. L'assistant lit depuis 218 (décision 48).
 \ir ../migrations/007_droits_et_registre.sql
 set role robot_reflets;
 do $$
@@ -125,7 +125,7 @@ begin
   perform set_config('app.par_ou', 'robot:routine', false);
   perform pg_temp.verifier('007 : autre voie', (select count(*)::text from public.visites_elements), '0');
   perform set_config('app.par_ou', 'assistant:claude', false);
-  perform pg_temp.verifier('007 : assistant (rien d''ouvert)', (select count(*)::text from public.visites_elements), '0');
+  perform pg_temp.verifier('007 : assistant (ouvert par 218)', (select count(*) > 0 from public.visites_elements)::text, 'true');
   perform pg_temp.entrer('espace-a', 'alice@exemple.test');
   perform set_config('app.par_ou', 'ecran', false);
   perform pg_temp.verifier('007 : écran', (select count(*) > 0 from public.visites_elements)::text, 'true');

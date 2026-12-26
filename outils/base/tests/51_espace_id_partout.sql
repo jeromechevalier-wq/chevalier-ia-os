@@ -86,13 +86,13 @@ begin
                                             and p.polroles = '{0}'::oid[]
                                             and pg_get_expr(p.polqual, p.polrelid) ~ 'echeances_acces_(personne|courriel)\(\)'
                                             and pg_get_expr(p.polwithcheck, p.polrelid) ~ '^echeances_acces_(personne|envoi)\(\)$')
-                        -- 214 : les visites en ont exactement deux, espace_courant et visites_voies (restrictive, rôle porte et voie écran).
+                        -- 214 puis 218 : les visites en ont exactement deux, espace_courant et visites_voies (restrictive, rôle porte, écran et assistant, lue mot pour mot).
                         when c.relname in ('crmsql_affaires', 'visites', 'visites_elements')
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'visites_voies' and p.polcmd = '*' and not p.polpermissive
                                             and p.polroles = '{0}'::oid[]
-                                            and pg_get_expr(p.polqual, p.polrelid) ~ 'porte.*par_ou.*ecran' and pg_get_expr(p.polqual, p.polrelid) !~ 'assistant'
-                                            and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'porte.*par_ou.*ecran' and pg_get_expr(p.polwithcheck, p.polrelid) !~ 'assistant')
+                                            and pg_get_expr(p.polqual, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ANY (ARRAY[''ecran''::text, ''assistant''::text, ''assistant:claude''::text, ''assistant:chatgpt''::text])))'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ANY (ARRAY[''ecran''::text, ''assistant''::text, ''assistant:claude''::text, ''assistant:chatgpt''::text])))')
                         -- 207 : les heures et les personnes du logiciel de chantier en ont exactement deux, espace_courant (inchangée) et tiers_lecture_reservee
                         --       (restrictive, pour tous les rôles : porte et robot_tiers seulement, lue mot pour mot).
                         when c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers')

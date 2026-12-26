@@ -1,10 +1,11 @@
 // Module « Visites » (spec du 25/12/2026, PR 1) : le service qui LIT et ÉCRIT les demandes, les visites et les éléments du compte rendu dans la base Cloud SQL d'une maison (migration 214).
-// La même porte pour l'écran (à venir) et, plus tard, pour l'assistant (aucun outil MCP dans cette version). Même transaction que la porte (creerAccesBase) : l'espace vient du SECRET, l'identité de l'e-mail vérifié.
+// La même porte pour l'écran (à venir) et pour l'assistant (outils mcp/outils/visites.js, décision 48). Même transaction que la porte (creerAccesBase) : l'espace vient du SECRET, l'identité de l'e-mail vérifié.
 // Les règles (client, demande, numéro de visite, renvois, cadenas) sont DANS la base : ce service contrôle la forme, range la photo dans le stockage et traduit les refus.
 // Garde-fous (tests/visites-service.test.js) : voies fermées (n8n et robots refusés), module éteint = refus AVANT la configuration et la base, listes fermées, SQL constant,
 // chemin de fichier fabriqué ICI (jamais reçu), journal sans e-mail, nom, texte ni identifiant.
 // Clients de la plateforme : absent (pas de Cloud SQL).
-import { creerAccesBase, ConfigurationAbsente, essaiABlancPermis, comptesEssaiABlancPropres, MESSAGE_ESSAI_A_BLANC_REFUSE } from './porte-base.js';
+import { creerAccesBase, jetonLien, ConfigurationAbsente, essaiABlancPermis, comptesEssaiABlancPropres, MESSAGE_ESSAI_A_BLANC_REFUSE, DUREE_LIEN_MAX_S } from './porte-base.js';
+import { encoderChemin } from './porte-requetes.js';
 import { traduireRefusCrmsql } from './crmsql-base.js';
 import { visitesAllumees, visitesReservees, visitesReserveMalFormee, MODULE_VISITES_ASSISTANT, CODE_RESERVES_MAL_FORMES } from '../mcp/outils-maison.js';
 import { emailDans } from '../securite/reglages-maison.js';
@@ -17,11 +18,15 @@ export const MESSAGE_PAS_INSTALLE = 'Les visites ne sont pas encore installées 
 export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
 export const MESSAGE_PHOTO_REFUSEE = 'Cette photo n\'est pas lisible (JPEG, PNG ou WebP, 5 Mo au plus).';
 
-export const ACTIONS_LECTURE_VISITES = Object.freeze(['lister_clients', 'lister_demandes', 'lister_visites', 'lire_visite', 'lire_photo']);
+export const MESSAGE_TEXTE_CHANGE = 'Ce texte a changé entre-temps : rien n\'a été écrit.';
+export const MESSAGE_LIEN_IMPOSSIBLE = 'Le lien de la photo n\'a pas pu être fabriqué (adresse de la base non réglée) : ouvre la visite à l\'écran.';
+
+export const ACTIONS_LECTURE_VISITES = Object.freeze(['lister_clients', 'lister_demandes', 'lister_visites', 'lire_visite', 'lire_photo', 'lire_texte_origine']);
 export const ACTIONS_ECRITURE_VISITES = Object.freeze(['envoyer', 'corriger_texte', 'retirer_element', 'marquer_relue', 'modifier_demande', 'changer_demande']);
 export const ACTIONS_VISITES = Object.freeze([...ACTIONS_LECTURE_VISITES, ...ACTIONS_ECRITURE_VISITES]);
-/** Décision 48 (MCP complet) : la spec reste à compléter ; en attendant, RIEN n'est ouvert à la voie assistant. La porte est prête : ouvrir = ajouter des actions à cette liste. */
-export const ACTIONS_ASSISTANT_VISITES = Object.freeze([]);
+/** Décision 48 (MCP complet) : ce que l'assistant peut faire. `retirer_element` reste fermé (aucune porte ne remet un élément retiré). */
+export const ACTIONS_ASSISTANT_VISITES = Object.freeze([...ACTIONS_LECTURE_VISITES, 'envoyer', 'corriger_texte', 'marquer_relue', 'modifier_demande', 'changer_demande']);
+export const PROFILS_ECRITURE_VISITES = Object.freeze(['ecriture', 'complet']);
 const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', 'assistant_chatgpt']);
 export const VOIES_VISITES = Object.freeze(['navigateur', ...VOIES_ASSISTANT]);
 
@@ -32,13 +37,14 @@ export const LIMITE_DEFAUT = 50;
 export const LIMITE_MAX = 200;
 
 export const CLES_DEMANDE_VISITES = Object.freeze({
-  lister_clients: ['texte', 'limite'],
+  lister_clients: ['texte', 'limite', 'client_id'],
   lister_demandes: ['client_genre', 'client_id'],
   lister_visites: ['texte', 'jour_debut', 'jour_fin', 'limite', 'decalage'],
   lire_visite: ['visite_id'],
   lire_photo: ['element_id'],
-  envoyer: ['visite_id', 'element_id', 'genre', 'client_genre', 'client_id', 'demande_id', 'adresse', 'texte', 'latitude', 'longitude', 'photo'],
-  corriger_texte: ['element_id', 'texte'],
+  lire_texte_origine: ['element_id'],
+  envoyer: ['visite_id', 'element_id', 'genre', 'client_genre', 'client_id', 'demande_id', 'adresse', 'texte', 'texte_origine', 'latitude', 'longitude', 'photo'],
+  corriger_texte: ['element_id', 'texte', 'texte_avant'],
   retirer_element: ['element_id'],
   marquer_relue: ['visite_id', 'relue'],
   modifier_demande: ['demande_id', 'adresse', 'etat'],
@@ -77,13 +83,18 @@ export const SQL_VISITES = Object.freeze({
   // Les derniers clients visités d'abord, puis par nom. Seules les fiches « client » (décision 38).
   lister_clients: `select genre, id, nom from (${CLIENTS('personne', 'crmsql_personnes', 'crmsql_personnes_etiquettes', 'personne_id', 'client_particulier')} union all `
     + `${CLIENTS('organisation', 'crmsql_organisations', 'crmsql_organisations_etiquettes', 'organisation_id', 'client_entreprise')}) c`
-    + ' order by derniere desc nulls last, public.tresorerie_reprise_nom(nom), id limit $2::int',
+    + ' where ($3::uuid is null or id = $3::uuid) order by derniere desc nulls last, public.tresorerie_reprise_nom(nom), id limit $2::int',
   lister_demandes: `select demande_id, adresse, etat, nb_visites from public.v_visites_demandes where espace_id = ${ESPACE} and client_genre = $1::text and client_id = $2::uuid and etat = 'en_cours' and nb_visites > 0 order by demande_id`,
   lister_visites: `select ${COLONNES_VISITE}, count(*) over ()::int as total ${FILTRE_VISITES} order by jour desc, cree_le desc, visite_id limit $4::int offset $5::int`,
   visite: `select ${COLONNES_VISITE} from public.v_visites where espace_id = ${ESPACE} and visite_id = $1::uuid`,
-  elements: 'select e.id as element_id, e.genre, e.texte, e.latitude::float8 as latitude, e.longitude::float8 as longitude, e.cree_le, e.cree_par as auteur'
+  elements: 'select e.id as element_id, e.genre, e.texte, (e.texte_origine is not null and e.texte_origine is distinct from e.texte) as corrige, e.latitude::float8 as latitude, e.longitude::float8 as longitude, e.cree_le, e.cree_par as auteur'
     + ` from public.visites_elements e where e.espace_id = ${ESPACE} and e.visite_id = $1::uuid and e.archive_le is null order by e.ordre`,
   photo: `select chemin, type_mime from public.visites_elements where espace_id = ${ESPACE} and id = $1::uuid and genre = 'photo' and archive_le is null`,
+  // Le texte d'origine (218) : rien pour un élément retiré ni pour une visite archivée.
+  texte_origine: 'select e.texte, e.texte_origine from public.visites_elements e join public.visites v on v.espace_id = e.espace_id and v.id = e.visite_id'
+    + ` where e.espace_id = ${ESPACE} and e.id = $1::uuid and e.genre = 'texte' and e.archive_le is null and v.archive_le is null`,
+  ouvrir_ecriture: 'select public.visites_ouvrir_ecriture($1::text)',
+  texte_verrouille: `select texte from public.visites_elements where espace_id = ${ESPACE} and id = $1::uuid and genre = 'texte' and archive_le is null for update`,
   envoyer: 'select public.visite_envoyer($1::uuid, $2::text, $3::uuid, $4::uuid, $5::text, $6::uuid, $7::text, $8::text, $9::numeric, $10::numeric, $11::text, $12::text, $13::integer, $14::text) as r',
   corriger_texte: 'select public.visite_corriger_texte($1::uuid, $2::text, $3::text)',
   retirer_element: 'select public.visite_retirer_element($1::uuid, $2::text)',
@@ -121,12 +132,12 @@ export function photoRecue(base64) {
 export function controlerDemandeVisites(action, d) {
   if (Object.keys(d).some((k) => k !== 'action' && !CLES_DEMANDE_VISITES[action].includes(k))) throw invalide();
   switch (action) {
-    case 'lister_clients': return { texte: (texte(d.texte, 100) ?? '').trim(), limite: entier(d.limite, 1, LIMITE_MAX, 20) };
+    case 'lister_clients': return { texte: (texte(d.texte, 100) ?? '').trim(), limite: entier(d.limite, 1, LIMITE_MAX, 20), client_id: idFacultatif(d.client_id) };
     case 'lister_demandes': return { client_genre: parmi(d.client_genre, ['personne', 'organisation']), client_id: id(d.client_id) };
     case 'lister_visites': return { texte: (texte(d.texte, 100) ?? '').trim(), jour_debut: jour(d.jour_debut), jour_fin: jour(d.jour_fin), limite: entier(d.limite, 1, LIMITE_MAX, LIMITE_DEFAUT), decalage: entier(d.decalage, 0, 100_000, 0) };
     case 'lire_visite': return { visite_id: id(d.visite_id) };
-    case 'lire_photo': case 'retirer_element': return { element_id: id(d.element_id) };
-    case 'corriger_texte': return { element_id: id(d.element_id), texte: texte(d.texte, TEXTE_MAX) };
+    case 'lire_photo': case 'lire_texte_origine': case 'retirer_element': return { element_id: id(d.element_id) };
+    case 'corriger_texte': return { element_id: id(d.element_id), texte: texte(d.texte, TEXTE_MAX), texte_avant: texte(d.texte_avant, TEXTE_MAX) };
     case 'marquer_relue': { if (!absent(d.relue) && typeof d.relue !== 'boolean') throw invalide(); return { visite_id: id(d.visite_id), relue: d.relue !== false }; }
     case 'modifier_demande': {
       const a = { demande_id: id(d.demande_id), adresse: texte(d.adresse, ADRESSE_MAX), etat: absent(d.etat) ? null : parmi(d.etat, ['en_cours', 'acceptee', 'sans_suite']) };
@@ -137,10 +148,11 @@ export function controlerDemandeVisites(action, d) {
     case 'envoyer': {
       const genre = parmi(d.genre, ['texte', 'photo', 'localisation']);
       // Un champ d'un autre genre est une erreur de l'appareil : refusé plutôt qu'ignoré.
-      if ((genre !== 'texte' && !absent(d.texte)) || (genre !== 'photo' && !absent(d.photo)) || (genre !== 'localisation' && (!absent(d.latitude) || !absent(d.longitude)))) throw invalide();
+      if ((genre !== 'texte' && (!absent(d.texte) || !absent(d.texte_origine))) || (genre !== 'photo' && !absent(d.photo)) || (genre !== 'localisation' && (!absent(d.latitude) || !absent(d.longitude)))) throw invalide();
       return {
         visite_id: id(d.visite_id), element_id: id(d.element_id), genre, ...clientFacultatif(d), demande_id: idFacultatif(d.demande_id), adresse: texte(d.adresse, ADRESSE_MAX),
         texte: genre === 'texte' ? texte(d.texte, TEXTE_MAX) : null,
+        texte_origine: genre === 'texte' ? texte(d.texte_origine, TEXTE_MAX) : null,
         latitude: genre === 'localisation' ? nombre(d.latitude, 90) : null, longitude: genre === 'localisation' ? nombre(d.longitude, 180) : null,
         photo: genre === 'photo' ? photoRecue(d.photo) : null,
       };
@@ -149,11 +161,18 @@ export function controlerDemandeVisites(action, d) {
   }
 }
 
+/** Les mêmes espaces retirés que la base (`btrim`) : les espaces seuls, au début et à la fin. */
+export const sansEspaces = (v) => String(v ?? '').replace(/^ +| +$/g, '');
+const adresseHttps = (brute) => {
+  try { const u = new URL(String(brute ?? '').trim()); return u.protocol === 'https:' && !u.username && !u.password ? u : null; } catch { return null; }
+};
+const introuvable = () => new ErreurVisites('element_introuvable', REFUS_VISITES.element_introuvable.message);
+
 export const cheminPhoto = (espace, visiteId, elementId, extension) => `visites/${espace}/${visiteId}/${elementId}.${extension}`;
 const isoHeure = (v) => (v instanceof Date ? v.toISOString() : (v ?? null));
 
 const PORTES = Object.freeze({
-  lister_clients: async (cx, a) => ({ clients: (await cx.interroger(SQL_VISITES.lister_clients, [a.texte, a.limite])).rows }),
+  lister_clients: async (cx, a) => ({ clients: (await cx.interroger(SQL_VISITES.lister_clients, [a.texte, a.limite, a.client_id])).rows }),
   lister_demandes: async (cx, a) => ({ demandes: (await cx.interroger(SQL_VISITES.lister_demandes, [a.client_genre, a.client_id])).rows }),
   lister_visites: async (cx, a) => {
     const lignes = (await cx.interroger(SQL_VISITES.lister_visites, [a.texte, a.jour_debut, a.jour_fin, a.limite, a.decalage])).rows;
@@ -162,24 +181,61 @@ const PORTES = Object.freeze({
   lire_visite: async (cx, a) => {
     const visite = (await cx.interroger(SQL_VISITES.visite, [a.visite_id])).rows[0];
     if (!visite) throw new ErreurVisites('visite_introuvable', REFUS_VISITES.visite_introuvable.message);
-    const elements = (await cx.interroger(SQL_VISITES.elements, [a.visite_id])).rows.map(({ cree_le: le, ...e }) => ({ ...e, le: isoHeure(le) }));
+    const elements = (await cx.interroger(SQL_VISITES.elements, [a.visite_id])).rows.map(({ cree_le: le, corrige, ...e }) => ({ ...e, ...(corrige === true ? { corrige: true } : {}), le: isoHeure(le) }));
     return { visite, elements };
   },
-  lire_photo: async (cx, a, { config, stockage }) => {
+  lire_texte_origine: async (cx, a) => {
+    const ligne = (await cx.interroger(SQL_VISITES.texte_origine, [a.element_id])).rows[0];
+    if (!ligne) throw introuvable();
+    return { texte: ligne.texte, texte_origine: ligne.texte_origine ?? null };
+  },
+  lire_photo: async (cx, a, { config, stockage, assistant, lireConnexion, maintenant }) => {
     const ligne = (await cx.interroger(SQL_VISITES.photo, [a.element_id])).rows[0];
+    // L'assistant ne reçoit pas les octets : un lien signé de 10 minutes, servi par la porte. Jamais journalisé.
+    if (assistant) {
+      if (!ligne) throw introuvable();
+      let connexion = null;
+      try { connexion = await lireConnexion?.(); } catch { connexion = null; }
+      const base = adresseHttps(connexion?.adresseBase);
+      if (!base) throw new ErreurVisites('lien_impossible', MESSAGE_LIEN_IMPOSSIBLE);
+      const expiration = Math.floor(maintenant() / 1000) + DUREE_LIEN_MAX_S;
+      return {
+        type_mime: ligne.type_mime, lienValableMinutes: DUREE_LIEN_MAX_S / 60,
+        lien: `${base.origin}/storage/v1/object/sign/${encoderChemin(ligne.chemin)}?token=${jetonLien(config.cle_liens, ligne.chemin, expiration)}`,
+      };
+    }
     const fichier = ligne ? await stockage.lire(config.bucket, ligne.chemin) : null;
     if (!fichier) throw new ErreurVisites('element_introuvable', REFUS_VISITES.element_introuvable.message);
     return { type_mime: ligne.type_mime, photo: fichier.contenu.toString('base64') };
   },
   envoyer: async (cx, a, { qui, config, stockage, aBlanc }) => {
     const chemin = a.photo ? cheminPhoto(config.espace, a.visite_id, a.element_id, a.photo.extension) : null;
-    const r = (await cx.interroger(SQL_VISITES.envoyer, [a.visite_id, a.client_genre, a.client_id, a.demande_id, a.adresse, a.element_id, a.genre, a.texte, a.latitude, a.longitude,
+    // Texte remis au propre avant son premier enregistrement : on enregistre d'abord les mots de la personne, puis le texte propre, dans la MÊME transaction.
+    const original = a.texte_origine === null || a.texte_origine === undefined ? null : sansEspaces(a.texte_origine);
+    const remis = original !== null && original !== sansEspaces(a.texte);
+    const r = (await cx.interroger(SQL_VISITES.envoyer, [a.visite_id, a.client_genre, a.client_id, a.demande_id, a.adresse, a.element_id, a.genre, remis ? original : a.texte, a.latitude, a.longitude,
       chemin, a.photo?.type ?? null, a.photo?.contenu.length ?? null, qui])).rows[0].r;
+    // « Déjà là » : rien n'est corrigé (un renvoi n'annule jamais une correction plus récente).
+    if (remis && !r.deja) {
+      await cx.interroger(SQL_VISITES.corriger_texte, [a.element_id, a.texte, qui]);
+      const relu = (await cx.interroger(SQL_VISITES.texte_origine, [a.element_id])).rows[0];
+      if (relu?.texte_origine !== original) throw new ErreurVisites('original_non_garde', 'Le texte d\'origine n\'a pas pu être gardé : rien n\'a été écrit.');
+    }
     // La photo est rangée DANS la transaction, après l'accord de la base : un échec du stockage annule la ligne (jamais de ligne sans fichier).
     if (a.photo && !r.deja && !aBlanc) await stockage.ecrire(config.bucket, chemin, a.photo.contenu, { contentType: a.photo.type, remplacer: true });
     return r;
   },
-  corriger_texte: async (cx, a, { qui }) => { await cx.interroger(SQL_VISITES.corriger_texte, [a.element_id, a.texte, qui]); return { element_id: a.element_id }; },
+  corriger_texte: async (cx, a, { qui }) => {
+    if (a.texte_avant !== null) {
+      // Le verrou des écritures d'abord (même ordre que les fonctions de la base : pas d'interblocage), puis la ligne, relue sous verrou.
+      await cx.interroger(SQL_VISITES.ouvrir_ecriture, [qui]);
+      const ligne = (await cx.interroger(SQL_VISITES.texte_verrouille, [a.element_id])).rows[0];
+      if (!ligne) throw introuvable();
+      if (ligne.texte !== a.texte_avant) throw new ErreurVisites('texte_change', MESSAGE_TEXTE_CHANGE);
+    }
+    await cx.interroger(SQL_VISITES.corriger_texte, [a.element_id, a.texte, qui]);
+    return { element_id: a.element_id };
+  },
   retirer_element: async (cx, a, { qui }) => { await cx.interroger(SQL_VISITES.retirer_element, [a.element_id, qui]); return { element_id: a.element_id }; },
   marquer_relue: async (cx, a, { qui }) => { await cx.interroger(SQL_VISITES.marquer_relue, [a.visite_id, a.relue, qui]); return { visite_id: a.visite_id }; },
   modifier_demande: async (cx, a, { qui }) => { await cx.interroger(SQL_VISITES.modifier_demande, [a.demande_id, a.adresse, a.etat, qui]); return { demande_id: a.demande_id }; },
@@ -202,9 +258,10 @@ export function creerVisitesOuvertes({ lireReglageModules, comptesTitulaires, jo
 
 /**
  * Le service. Tout est injecté : lireConfiguration, ouvrirConnexion, moduleAllume(email) (creerVisitesOuvertes ; FERMÉ par défaut), stockage (photos),
- * estCompteAutorise(email) (voies d'assistant, fermé par défaut), comptesEssaiABlanc, journal, maintenant. `executer({ voie, email, mentions, aBlanc? }, demande)`.
+ * estCompteAutorise(email) (voies d'assistant, fermé par défaut), lireConnexion (adresse de la base, pour le lien
+ * d'une photo rendu à l'assistant), comptesEssaiABlanc, journal, maintenant. `executer({ voie, email, mentions, profil, aBlanc? }, demande)` : une écriture d'assistant exige le profil.
  */
-export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAllume = null, stockage = null, estCompteAutorise = null, comptesEssaiABlanc = [], journal = () => {}, maintenant = Date.now }) {
+export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAllume = null, stockage = null, lireConnexion = null, estCompteAutorise = null, comptesEssaiABlanc = [], journal = () => {}, maintenant = Date.now }) {
   const titulaires = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulaires });
   const oui = async (f) => { try { return typeof f === 'function' && (await f()) === true; } catch { return false; } };
@@ -221,6 +278,10 @@ export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAll
     if (!email) echouer('acces_refuse', MESSAGE_ACCES_REFUSE);
     if (VOIES_ASSISTANT.includes(appelant.voie)) {
       if (!ACTIONS_ASSISTANT_VISITES.includes(action)) echouer('voie_refusee', MESSAGE_ACCES_REFUSE);
+      if (ACTIONS_ECRITURE_VISITES.includes(action) && !PROFILS_ECRITURE_VISITES.includes(appelant.profil)) echouer('acces_refuse', MESSAGE_ACCES_REFUSE);
+      // La localisation vient de l'appareil sur place ; une correction d'assistant dit toujours le texte qu'elle remplace.
+      if (action === 'envoyer' && d.genre === 'localisation') echouer('voie_refusee', MESSAGE_ACCES_REFUSE);
+      if (action === 'corriger_texte' && typeof d.texte_avant !== 'string') echouer('demande_invalide', MESSAGE_DEMANDE_INVALIDE);
       if (!(await oui(estCompteAutorise && (() => estCompteAutorise(email))))) echouer('acces_refuse', MESSAGE_ACCES_REFUSE);
     }
     if (!(await oui(moduleAllume && (() => moduleAllume(email))))) echouer('module_eteint', MESSAGE_MODULE_ETEINT);
@@ -234,7 +295,7 @@ export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAll
     const identite = { voie: appelant.voie, utilisateur: email, ...(aBlanc ? { aBlanc: true } : {}) };
     let resultat;
     try {
-      resultat = await acces.dansTransaction(config, identite, ACTIONS_LECTURE_VISITES.includes(action), (cx) => PORTES[action](cx, a, { qui: email, config, stockage, aBlanc }));
+      resultat = await acces.dansTransaction(config, identite, ACTIONS_LECTURE_VISITES.includes(action), (cx) => PORTES[action](cx, a, { qui: email, config, stockage, aBlanc, assistant: VOIES_ASSISTANT.includes(appelant.voie), lireConnexion, maintenant }));
     } catch (e) {
       let t;
       if (e instanceof ErreurVisites) t = { code: e.code, message: e.message, journal: e.code };

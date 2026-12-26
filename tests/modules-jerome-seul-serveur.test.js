@@ -220,8 +220,9 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     const idx = lire('functions/src/index.js');
     assert.match(idx, /const lireModulesActifsCourrier = async \(\) => \{\n  const r = await lireReglageDevisEcran\(donnees\);/);
     assert.match(idx, /lireReglage: \(\) => lireReglageDevisEcran\(donnees\)/);
-    // Quatre lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5) et les Visites, qui appliquent la même réserve au titulaire.
-    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 4, 'index.js : lireReglageMaisonEcran( quatre fois (compteurs du menu, Échéances, gestes de l\'assistant et Visites)');
+    // Cinq lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5), le service des Visites et les Visites par l'assistant (même réserve au titulaire, rejouée à chaque appel et au dépôt).
+    assert.match(idx, /repertoire: serviceCrmsqlBase, lireReglage: \(\) => lireReglageMaisonEcran\(donnees\),/);
+    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 5, 'index.js : lireReglageMaisonEcran( cinq fois (compteurs du menu, Échéances, gestes de l\'assistant, Visites et Visites par l\'assistant)');
     for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances', 'creerGestesEcheances']) {
       const bloc = new RegExp(`= ${service}\\(\\{([\\s\\S]*?)\\n\\}\\);`).exec(idx);
       assert.ok(bloc, `${service} est branché`);
