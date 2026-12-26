@@ -311,7 +311,7 @@ describe('S2, S4, S5, S7, S10, S11 : ce que « /assistant » sert', () => {
     assert.deepEqual(Object.keys(vu).sort(), ['acteur', 'args', 'baseLien', 'email', 'espace', 'lire', 'maintenant', 'modules', 'voie']);
     assert.equal(vu.voie, 'assistant_claude');
     assert.ok(Object.isFrozen(vu));
-    assert.deepEqual(Object.keys(vu.lire), ['periodeComparaison', 'chercher', 'factures', 'facture', 'affectation', 'supprimes', 'hausses', 'surcoutFournisseurs', 'coutHausses', 'negociations', 'contacts', 'articles']);
+    assert.deepEqual(Object.keys(vu.lire), ['periodeComparaison', 'chercher', 'factures', 'facture', 'affectation', 'supprimes', 'hausses', 'surcoutFournisseurs', 'coutHausses', 'negociations', 'contacts', 'articles', 'chantiers', 'chantier', 'bons']);
     m.fermer();
   });
   test('S5 nom de l’espace : borné, filtré, repli sur le projet, jamais dans les instructions', async () => {
@@ -429,15 +429,16 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     assert.equal(pg.sql.length, 0);
   });
   test('statique : dans les fichiers neufs, aucune écriture, aucune base en direct, aucun import d’un module d’écriture', () => {
-    const fichiers = [...readdirSync(new URL('functions/src/mcp/assistant/', RACINE)).map((f) => `functions/src/mcp/assistant/${f}`), 'functions/src/base/assistant-lecture.js', 'functions/src/assistant-branchement.js', 'functions/src/adresses.js'];
+    const fichiers = [...readdirSync(new URL('functions/src/mcp/assistant/', RACINE)).map((f) => `functions/src/mcp/assistant/${f}`), 'functions/src/base/assistant-lecture.js', 'functions/src/base/assistant-lecture-chantiers.js', 'functions/src/assistant-branchement.js', 'functions/src/adresses.js'];
     const permis = {
       'porte.js': ['zod', '@modelcontextprotocol/sdk/server/mcp.js', '@modelcontextprotocol/sdk/server/streamableHttp.js', '../../securite/jetons.js', '../../securite/journaux.js', '../../securite/limites.js', '../../oauth/magasin.js', '../../version.js', '../voie-assistant.js', './actions.js', './erreurs.js', './espace.js', './instructions.js', './reponses.js'],
       'adresses.js': ['./oauth/config.js', './securite/journaux.js'],
-      'actions.js': ['./qui-suis-je.js', './factures.js', './prix.js', './articles.js', './chercher.js'], 'qui-suis-je.js': ['./erreurs.js'],
+      'actions.js': ['./qui-suis-je.js', './factures.js', './prix.js', './articles.js', './chercher.js', './chantiers.js', './bons.js'], 'chantiers.js': ['zod', './noms.js'], 'bons.js': ['zod', './noms.js', './factures.js'], 'qui-suis-je.js': ['./erreurs.js'],
       'factures.js': ['zod', './erreurs.js', './periodes.js', './noms.js', './qui-suis-je.js'], 'prix.js': ['zod', './erreurs.js', './noms.js'],
       'articles.js': ['zod', './noms.js'], 'chercher.js': ['zod', './noms.js'], 'noms.js': ['./erreurs.js'], 'periodes.js': ['./erreurs.js'],
       // PR 2 : les fonctions de lecture des Achats et la recherche, réutilisées sur la transaction « lecture seule » de ce service (creerLecturesAchats ne rend que des lectures).
-      'assistant-lecture.js': ['./assistant-achats.js', './recherche-achats.js', './porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js'],
+      'assistant-lecture.js': ['./assistant-achats.js', './recherche-achats.js', './porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js', './assistant-lecture-chantiers.js'],
+      'assistant-lecture-chantiers.js': ['../../partage/achats-fiche-logique.js', '../mcp/assistant/erreurs.js'],
       'assistant-branchement.js': ['./mcp/assistant/porte.js', './mcp/assistant/qui-suis-je.js', './mcp/outils-maison.js', '../partage/maison-modules.js', './oauth/routeur.js', './oauth/magasin.js', './oauth/config.js', './coeur/config.js', './securite/maison.js', './securite/reglages-maison.js'],
     };
     for (const f of fichiers) {

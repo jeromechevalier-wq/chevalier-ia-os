@@ -15,6 +15,9 @@ export const CHAMPS_TEXTE_LECTURES = Object.freeze([
   'commande', 'chantier', 'libelleChantier', 'valeur', 'valeurLue', 'propositionIa', 'interimaire', 'vehicule', 'carte', 'nomFichier', 'texteLuSurLaFacture', 'fournisseurMoinsCher',
   'fournisseurMoinsCherMoyen',
   'phrase', 'raison', 'natureRaison', 'numeroNormalise', 'nomAgence',
+  // PR 4 : bons de livraison, ce qui est écrit à la main, motifs et constats libres.
+  'numeroBon', 'autreNumero', 'texteManuscrit', 'ligneReference', 'ligneDesignation', 'raisonTexte', 'alerteTexte',
+  'texte', 'ligne_reference', 'ligne_designation', 'motif_refus', 'motif_acceptation', 'constat',
 ]);
 
 // ————— IBAN : masqué dans TOUTES les réponses (données, textes lus, phrases) —————
