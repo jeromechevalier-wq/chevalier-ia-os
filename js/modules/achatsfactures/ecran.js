@@ -370,8 +370,11 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const ouvrirExaminer = (f) => { purgerAdresse(); if (typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues, ordre: affichesVue }); else naviguer(`achatsfactures/examiner/${f.id}`); };
   const surOuverture = (f) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirExaminer(f); };
 
+  /** Nom lu d'une facture : deux factures du même fournisseur se distinguent par leur numéro et leur date. */
+  const nomPrecis = (f) => [nomFournisseurAffiche(f), f.numero ? `n° ${f.numero}` : null, f.date_facture ? `du ${dateFr(f.date_facture)}` : null].filter(Boolean).join(' ');
+
   function boutonMenu(f) {
-    const titre = nomFournisseurAffiche(f);
+    const titre = nomPrecis(f);
     return h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
       onclick: (e) => {
@@ -458,7 +461,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
         : pastilleDe(f)),
       pourquoi: caseDePourquoi(f, p),
     };
-    return h('tr', { class: `ligne-liste${rejetee ? ' ligne-rejetee' : ''}`, tabIndex: 0, dataset: { facture: f.id, ...(rejetee ? { rejetee: 'oui' } : {}) }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
+    return h('tr', { class: `ligne-liste${rejetee ? ' ligne-rejetee' : ''}`, tabIndex: 0, dataset: { facture: f.id, ...(rejetee ? { rejetee: 'oui' } : {}) }, 'aria-label': `Examiner la facture : ${nomPrecis(f)}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
       colonnesAffichees().map((c) => cases[c.id]),
       h('td', { class: 'col-actions' }, boutonMenu(f)));
   }

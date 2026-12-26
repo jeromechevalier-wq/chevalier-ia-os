@@ -225,7 +225,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function ouvrirMenuFiltres() {
     if (!reponse) return;
     const { colonnes } = lireEtat();
-    ouvrirMenu(boutonFiltres, [{ texte: 'Filtrer la colonne' }, ...COLONNES_FILTRE.map((d) => ({ libelle: d.libelle, icone: filtreColonneActif(colonnes[d.id]) ? 'funnel' : null, action: () => basculerFenetre(d.id) }))], { id: 'menu-filtres' });
+    ouvrirMenu(boutonFiltres, [{ texte: 'Filtrer la colonne' }, ...COLONNES_FILTRE.map((d) => ({ libelle: d.libelle, nomAccessible: filtreColonneActif(colonnes[d.id]) ? `${d.libelle} (filtre actif)` : null, icone: filtreColonneActif(colonnes[d.id]) ? 'funnel' : null, action: () => basculerFenetre(d.id) }))], { id: 'menu-filtres' });
   }
 
   // Les pastilles des filtres de colonne, sous la recherche (emplacement « pastilles » de la barre commune) : « Fourn. / client : Société A ✕ », « Réglé par : VIR ✕ », puis « Tout effacer » dès

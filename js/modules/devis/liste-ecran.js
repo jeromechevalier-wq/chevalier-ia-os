@@ -118,7 +118,7 @@ export function rendreListeDevis(conteneur) {
   } });
   const boutonNouveau = h('button', {
     type: 'button', class: `bouton ${Li.EDITEUR_DISPONIBLE ? 'bouton-principal' : 'bouton-secondaire'}`, disabled: !Li.EDITEUR_DISPONIBLE, title: Li.EDITEUR_DISPONIBLE ? null : Li.MESSAGE_BIENTOT,
-    dataset: { action: 'nouveau-devis' }, onclick: () => creerDevisSansAffaire(),
+    'aria-label': Li.EDITEUR_DISPONIBLE ? 'Nouveau devis' : null, dataset: { action: 'nouveau-devis' }, onclick: () => creerDevisSansAffaire(),
   }, icone('plus', { taille: 16 }), 'Devis', Li.EDITEUR_DISPONIBLE ? null : h('span', { class: 'bientot' }, ' (bientôt disponible)'));
   const pastilleBouton = h('span', { class: 'pastille-a-traiter', 'aria-hidden': 'true' });
   const boutonATraiter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-a-traiter', hidden: true, dataset: { action: 'a-traiter' },

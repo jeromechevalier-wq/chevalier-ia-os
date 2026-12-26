@@ -149,6 +149,7 @@ test('T-PR5.14 nouvelle société : le bouton reste grisé sans nom, puis écrit
 
 test('T-PR5.15 réunir deux sociétés : phrases (déplacé, archivé, sens différent), nom gardé au choix, puis écrit', async ({ page }) => {
   await ouvrir(page, 'tresorerie/societes');
+  await expect(ligneS(page, 'Société B').locator('[data-role="reunir"]')).toHaveAttribute('aria-label', 'Réunir… : Société B'); // pilotabilité : un nom par ligne
   await ligneS(page, 'Société B').locator('[data-role="reunir"]').click();
   const fen = fenetre(page);
   const reunir = fen.getByRole('button', { name: 'Réunir les deux' });

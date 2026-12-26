@@ -43,7 +43,7 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
       h('td', { dataset: { libelle: T.colonnes.fournisseur, role: 'fournisseur' } }, s.fournisseur_nom ? s.fournisseur_nom : valeurManquante(BULLES_SOCIETES.fournisseur, T.colonnes.fournisseur)),
       h('td', { class: 'tresorerie-montant', dataset: { libelle: T.colonnes.lignes, role: 'nb-lignes' } }, String(s.nb_lignes)),
       h('td', { dataset: { libelle: T.colonnes.activite, role: 'activite' } }, s.derniere_activite ? dateCourte(s.derniere_activite) : valeurManquante(BULLES_SOCIETES.activite, T.colonnes.activite)),
-      h('td', { dataset: { libelle: T.colonnes.actions, role: 'actions' } }, h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'reunir' },
+      h('td', { dataset: { libelle: T.colonnes.actions, role: 'actions' } }, h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': `${T.reunir} : ${s.nom}`, dataset: { role: 'reunir' },
         onclick: (e) => { e.stopPropagation(); ouvrirReunir({ donnees, societe: s, liste: reponse.societes, surFait: rechargerApresEcriture }); } }, T.reunir)));
   }
 

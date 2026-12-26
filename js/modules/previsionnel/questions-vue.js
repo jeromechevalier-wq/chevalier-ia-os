@@ -7,14 +7,14 @@ import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
 import { TEXTES, ROLES_RUBRIQUES, lignesPourCompte, questionsDuMois, titreQuestionsMois } from './logique.js';
 
 // Un seul bouton jaune par écran (« Valider le mois ») : les réponses sont des boutons secondaires.
-const bouton = (libelle, action, qid, onclick, occupe) => h('button', {
-  type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action, question: qid }, onclick,
+const bouton = (libelle, action, qid, onclick, occupe, nom = null) => h('button', {
+  type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': nom, disabled: occupe, dataset: { action, question: qid }, onclick,
 }, libelle);
 
 /** Les boutons de réponse d'une question, selon son type. */
 function reponses(q, rep, { occupe, surRepondre, brouillon, surBrouillon }) {
   if (q.type === 'rubrique-renommee' || q.type === 'meme-ligne') {
-    return [bouton(TEXTES.oui, 'repondre-oui', q.id, () => surRepondre(q, 'oui'), occupe), bouton(TEXTES.non, 'repondre-non', q.id, () => surRepondre(q, 'non'), occupe)];
+    return [bouton(TEXTES.oui, 'repondre-oui', q.id, () => surRepondre(q, 'oui'), occupe, `${TEXTES.oui} : ${q.texte}`), bouton(TEXTES.non, 'repondre-non', q.id, () => surRepondre(q, 'non'), occupe, `${TEXTES.non} : ${q.texte}`)];
   }
   if (q.type === 'compte') {
     const choix = h('select', { class: 'champ', 'aria-label': `${TEXTES.libelleLigneChoisie} ${q.objet ?? ''}`.trim(), dataset: { champ: 'ligne-du-compte', question: q.id } },

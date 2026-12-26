@@ -38,7 +38,7 @@ export function creerCaseAvecQui({ sens, donnees, surChange }) {
   let redessine = false;   // vrai le temps de remplacer la liste (le focusout de la rangée des types ne ferme alors rien)
 
   const saisie = h('input', { type: 'text', class: 'champ champ-intelligent-saisie tresorerie-case-ecrire', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': `${id}-liste`, 'aria-autocomplete': 'list',
-    'aria-required': 'true', autocomplete: 'off', maxlength: NOM_MAX, placeholder: T.tapeUnNom, dataset: { role: 'saisie-avec-qui' } });
+    'aria-required': 'true', 'aria-label': libelleAvecQui(sens), autocomplete: 'off', maxlength: NOM_MAX, placeholder: T.tapeUnNom, dataset: { role: 'saisie-avec-qui' } });
   const marque = h('span', { class: 'tresorerie-avec-qui-pastilles', dataset: { role: 'choisi' }, hidden: true });
   const liste = h('ul', { class: 'suggestions', id: `${id}-liste`, role: 'listbox', hidden: true, dataset: { role: 'liste-avec-qui' } });
   const zoneBloc = h('div', { class: 'pile', dataset: { role: 'zone-creation' } });
