@@ -1,12 +1,14 @@
 -- 222 : RETOUR ARRIÈRE (pas une migration ; joué par le test 222). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), avec
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : la table des choix et ses lignes restent.
 --   Retire les trois vues neuves et les gestes, remet v_bons_facture (179), v_bl_facture (157) et les deux gardes de la relecture (181). DONC, tant que 222 n'est pas rejouée, une relecture
---   ne voit plus les choix « BL » posés sur les lignes.
+--   ne voit plus les choix « BL » (lignes, « reste », facture entière).
 --   ORDRE : AVANT 181-revenir, 179-revenir, 157-revenir et 141-revenir (ils refusent tant que 222 est là). Pour tout remettre : migrations/222_bl_choix_par_ligne.sql.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.achats_bl_choix') is null then raise exception '222-revenir : la migration 222 n''est pas installée'; end if;
 end $$;
+drop trigger if exists achats_bl_choix_relecture_garde on public.lignes_facture_lues;
+drop function if exists public.achats_bl_choix_relecture_garde();
 drop view if exists public.v_bl_factures_avancement;
 drop view if exists public.v_bl_lignes;
 drop view if exists public.v_bl_endroits;
@@ -78,5 +80,7 @@ set search_path = public, pg_temp as $$
   end
 $$;
 comment on function public.ligne_lue_touchee(uuid) is 'Relecture par le code (141, complétée par 181) : la raison pour laquelle une ligne lue porte un geste d''une personne (correction, reponse_ligne, reponse_bon, hausse, compte), ou vide. Lecture seule, droits de l''appelant.';
+
+drop function if exists public.bl_choix_hors_ligne(uuid);   -- après les gardes remises à 181, qui ne l'appellent plus
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;
