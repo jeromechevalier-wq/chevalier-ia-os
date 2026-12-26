@@ -46,7 +46,9 @@ const SQL_COMMENCER = 'select public.tiers_commencer_echange($1, $2, $3, $4) as 
 const SQL_FINIR = 'select public.tiers_finir_echange($1, $2, $3, $4, $5)';
 const SQL_RANGER_OBJETS = 'select * from public.tiers_ranger_objets($1, $2, $3, $4, $5)';
 const SQL_RANGER_HEURES = 'select * from public.tiers_ranger_heures($1, $2, $3, $4)';
-const SQL_HISTORIQUE_FAIT = 'select exists (select 1 from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb) as fait';
+// `fait` : l'historique a été lu en entier au moins une fois ; `a_jour` : il y a moins d'un mois (sinon la nuit le relit : une correction tardive chez eux est alors reprise).
+const COMPLET = 'from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb';
+const SQL_HISTORIQUE_FAIT = `select exists (select 1 ${COMPLET}) as fait, exists (select 1 ${COMPLET} and quand > clock_timestamp() - interval '1 month') as a_jour`;
 const SQL_PREMIER_JOUR = 'select min(jour)::text as jour from public.heures_tiers_jours where source_nom = $1';
 const SQL_TEST_RECENT = 'select exists (select 1 from public.tiers_echanges where genre = \'connexion\' and cree_le > clock_timestamp() - interval \'10 seconds\') as recent';
 const SQL_ETAT = 'select * from public.v_tiers_connexion';
@@ -193,8 +195,11 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       nombres.nb_ajoutes += Number(c.ajoutes) || 0;
       nombres.nb_retires += Number(c.retires) || 0;
     };
+    // « Aucune ligne » ne se croit que si les chantiers viennent d'être lus sans erreur.
+    let chantiersLus = false;
     const rangerHeures = async (du, au) => {
       const lu = await connecteur.lireHeures(du, au);
+      if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
       nombres.nb_lus += lu.lignes.length;
       const gardees = [];
       let sansChantier = 0;
@@ -218,6 +223,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     try {
       // 1. Les chantiers.
       const lus = await connecteur.lireChantiers();
+      chantiersLus = !lus.erreur && lus.chantiers.length > 0;
       nombres.nb_lus += lus.chantiers.length;
       if (lus.erreur) rate(lus.erreur);
       // Clé refusée ou introuvable dès la première page : rien d'autre ne marchera.
@@ -234,13 +240,15 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       const debutRecent = ajouterMois(aujourdhui, -2);
       const demain = ajouterJours(aujourdhui, 1);
       let fait = false;
+      let aJour = false;
       let premier = null;
       let recentesLues = false;
       if (!refusee) {
-        ({ fait, premier } = await robot(config, async (cx) => ({
-          fait: (await un(cx, SQL_HISTORIQUE_FAIT, [connecteur.code], 'fait')) === true,
-          premier: (await un(cx, SQL_PREMIER_JOUR, [source], 'jour')) ?? null,
-        }), true));
+        ({ fait, aJour, premier } = await robot(config, async (cx) => {
+          const h = (await cx.interroger(SQL_HISTORIQUE_FAIT, [connecteur.code])).rows[0];
+          const jour = (await un(cx, SQL_PREMIER_JOUR, [source], 'jour')) ?? null;
+          return { fait: h?.fait === true, aJour: h?.a_jour === true, premier: jour };
+        }, true));
         if (mode !== 'nuit' && !fait && !premier) {
           heuresRemises = true;
         } else {
@@ -261,14 +269,16 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
           if (taches.length) await ranger('taches', c.ref, taches, true);
         }, { quoi: 'taches', chantier: c.ref });
       }
-      // 4. L'historique (la nuit seulement, tant qu'il n'est pas complet) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
-      if (mode === 'nuit' && !fait && recentesLues && lus.complet && lus.chantiers.length) {
+      // 4. L'historique (la nuit seulement, tant qu'il n'est pas complet, puis une fois par mois) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
+      if (mode === 'nuit' && !aJour && recentesLues && lus.complet && lus.chantiers.length) {
         const plancherMax = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
         // Le plus ancien jour connu d'un chantier (création OU début), moins un mois.
         const dates = lus.chantiers.flatMap((c) => [c.cree_le, c.date_debut]).filter(Boolean).sort();
         const avant = dates[0] ? ajouterMois(dates[0], -1) : plancherMax;
-        const plancher = avant > plancherMax ? avant : plancherMax;
-        let haut = ajouterJours(premier && premier < debutRecent ? premier : debutRecent, -1);
+        const depuis = fait && premier && premier < avant ? premier : avant;
+        const plancher = depuis > plancherMax ? depuis : plancherMax;
+        // La première copie reprend sous le plus ancien jour rangé ; la relecture du mois repart du haut (un jour inchangé n'est pas réécrit).
+        let haut = ajouterJours(!fait && premier && premier < debutRecent ? premier : debutRecent, -1);
         let entier = true;
         while (entier && haut >= plancher) {
           const bas = ajouterJours(haut, 1 - connecteur.fenetreMaxJours);
