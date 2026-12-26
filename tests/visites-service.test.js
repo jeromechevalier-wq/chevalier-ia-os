@@ -58,13 +58,18 @@ test('stockage en panne : la transaction est annulée (aucune ligne sans fichier
   assert.equal(m.requetes.at(-1).sql, 'rollback');
 });
 
-test('voie assistant : aucune écriture aujourd\'hui, compte autorisé exigé', async () => {
+test('voie assistant : rien d\'ouvert aujourd\'hui, pas même une lecture', async () => {
   const m = monter();
   const voie = { voie: 'assistant', email: 'alice@exemple.test' };
-  await assert.rejects(m.service.executer(voie, envoi({ genre: 'texte', texte: 'a' })), code('voie_refusee'));
-  await assert.rejects(m.service.executer({ ...voie, email: 'inconnu@exemple.test' }, { action: 'lister_visites' }), code('acces_refuse'));
+  for (const d of [envoi({ genre: 'texte', texte: 'a' }), { action: 'lister_visites' }, { action: 'lire_visite', visite_id: V }]) await assert.rejects(m.service.executer(voie, d), code('voie_refusee'));
   assert.equal(m.requetes.length, 0);
-  assert.deepEqual(await m.service.executer(voie, { action: 'lister_visites' }), { ok: true, visites: [], total: 0 });
+});
+
+test('journal d\'un refus : l\'action vient d\'une liste fermée, jamais du texte reçu', async () => {
+  const notes = [];
+  const appel = creerAppelVisitesBase({ service: monter().service, comptes: ['alice@exemple.test'], journal: (e) => notes.push(e) });
+  await assert.rejects(appel({ data: { action: 'texte libre venu du navigateur' } }));
+  assert.deepEqual(notes, [{ action: 'inconnue', statut: 'refus', code: 'compte' }]);
 });
 
 test('fonction appelable : compte refusé, puis le refus du service traduit', async () => {

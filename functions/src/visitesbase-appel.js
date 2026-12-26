@@ -3,7 +3,7 @@
 // La voie est TOUJOURS « navigateur » : jamais lue dans la demande. Journal : liste blanche de champs.
 import { HttpsError } from 'firebase-functions/v2/https';
 import { exigerCompteAutorise } from './devis-appel.js';
-import { ErreurVisites, REFUS_VISITES } from './base/visites-base.js';
+import { ErreurVisites, REFUS_VISITES, ACTIONS_VISITES } from './base/visites-base.js';
 import { demandeEssaiABlanc, MESSAGE_ESSAI_A_BLANC_INVALIDE } from './base/porte-base.js';
 
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
@@ -28,11 +28,12 @@ export const CODES_APPEL_VISITES = Object.freeze({
 export function creerAppelVisitesBase({ service, comptes, journal = () => {} }) {
   return async function appel(requete) {
     const demande = requete?.data && typeof requete.data === 'object' && !Array.isArray(requete.data) ? requete.data : {};
+    const action = ACTIONS_VISITES.includes(demande.action) ? demande.action : 'inconnue';   // liste fermée : jamais un texte de la demande au journal
     let jeton;
     try {
       jeton = comptes === undefined ? await exigerCompteAutorise(requete) : await exigerCompteAutorise(requete, comptes);
     } catch (e) {
-      journal({ action: typeof demande.action === 'string' ? demande.action : 'inconnue', statut: 'refus', code: 'compte' });
+      journal({ action, statut: 'refus', code: 'compte' });
       if (e?.code === 'permission-denied') throw new HttpsError('permission-denied', 'Ce compte n\'a pas accès à cet espace.');
       throw e;
     }
@@ -42,7 +43,7 @@ export function creerAppelVisitesBase({ service, comptes, journal = () => {} }) 
       return await service.executer({ voie: 'navigateur', email: jeton.email, mentions: jeton, ...(aBlanc ? { aBlanc: true } : {}) }, demande);
     } catch (e) {
       if (e instanceof ErreurVisites) throw new HttpsError(Object.hasOwn(CODES_APPEL_VISITES, e.code) ? CODES_APPEL_VISITES[e.code] : 'failed-precondition', e.message, { code: e.code });
-      journal({ action: typeof demande.action === 'string' ? demande.action : 'inconnue', statut: 'erreur', code: String(e?.name ?? 'inconnue').slice(0, 30) });
+      journal({ action, statut: 'erreur', code: String(e?.name ?? 'inconnue').slice(0, 30) });
       throw new HttpsError('internal', 'Une erreur est survenue. Réessaie.');
     }
   };

@@ -18,8 +18,8 @@ export const MESSAGE_PHOTO_REFUSEE = 'Cette photo n\'est pas lisible (JPEG, PNG 
 export const ACTIONS_LECTURE_VISITES = Object.freeze(['lister_clients', 'lister_demandes', 'lister_visites', 'lire_visite', 'lire_photo']);
 export const ACTIONS_ECRITURE_VISITES = Object.freeze(['envoyer', 'corriger_texte', 'retirer_element', 'marquer_relue', 'modifier_demande', 'changer_demande']);
 export const ACTIONS_VISITES = Object.freeze([...ACTIONS_LECTURE_VISITES, ...ACTIONS_ECRITURE_VISITES]);
-/** Décision 48 (MCP complet) : la spec reste à compléter, aucun outil MCP ici. La porte est prête : les écritures de l'assistant s'ouvriront en élargissant cette liste. */
-export const ACTIONS_ASSISTANT_VISITES = Object.freeze(['lister_visites', 'lire_visite']);
+/** Décision 48 (MCP complet) : la spec reste à compléter ; en attendant, RIEN n'est ouvert à la voie assistant. La porte est prête : ouvrir = ajouter des actions à cette liste. */
+export const ACTIONS_ASSISTANT_VISITES = Object.freeze([]);
 const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', 'assistant_chatgpt']);
 export const VOIES_VISITES = Object.freeze(['navigateur', ...VOIES_ASSISTANT]);
 
@@ -76,7 +76,7 @@ export const SQL_VISITES = Object.freeze({
   lister_clients: `select genre, id, nom from (${CLIENTS('personne', 'crmsql_personnes', 'crmsql_personnes_etiquettes', 'personne_id', 'client_particulier')} union all `
     + `${CLIENTS('organisation', 'crmsql_organisations', 'crmsql_organisations_etiquettes', 'organisation_id', 'client_entreprise')}) c`
     + ' order by derniere desc nulls last, public.tresorerie_reprise_nom(nom), id limit $2::int',
-  lister_demandes: `select demande_id, adresse, etat, nb_visites from public.v_visites_demandes where espace_id = ${ESPACE} and client_genre = $1::text and client_id = $2::uuid and etat = 'en_cours' order by demande_id`,
+  lister_demandes: `select demande_id, adresse, etat, nb_visites from public.v_visites_demandes where espace_id = ${ESPACE} and client_genre = $1::text and client_id = $2::uuid and etat = 'en_cours' and nb_visites > 0 order by demande_id`,
   lister_visites: `select ${COLONNES_VISITE}, count(*) over ()::int as total ${FILTRE_VISITES} order by jour desc, cree_le desc, visite_id limit $4::int offset $5::int`,
   visite: `select ${COLONNES_VISITE} from public.v_visites where espace_id = ${ESPACE} and visite_id = $1::uuid`,
   elements: 'select e.id as element_id, e.genre, e.texte, e.latitude::float8 as latitude, e.longitude::float8 as longitude, e.cree_le, e.cree_par as auteur'

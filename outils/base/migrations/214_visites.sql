@@ -11,6 +11,8 @@
 --   - le numéro de visite est compté par la base, par demande, dans l'ordre de création ; changer de demande renumérote les deux ;
 --   - jamais de vraie suppression : un élément retiré est archivé.
 -- Rien ne s'écrit hors des fonctions ci-dessous (cadenas « app.visites_porte »). Droits : porte seul ; rien pour n8n, les indicateurs ni les robots.
+-- PAS DE JOURNAL (modèle 211) : journal_modifications est lu par d'autres rôles (dont n8n) et y copierait les textes dictés, les adresses et les positions. Chaque ligne garde qui, quand, par où.
+-- Une règle de sécurité par ligne RESTRICTIVE, « visites_voies » : rôle porte ET voie « écran » ou « assistant » ; n8n et les robots ne lisent rien, même après un rejeu de 007.
 -- APRÈS TOUT REJEU DE 007 : rejouer 214 (007 redonne des droits sur toutes les tables).
 -- Retour arrière : scripts/214-revenir.sql (retire les droits de porte ; tables et lignes restent). Prouvée par le test 214_visites.sql.
 
@@ -54,7 +56,10 @@ create table if not exists public.visites_elements (
   type_mime text,
   taille_octets integer
 );
-select public.poser_socle(t) from unnest(array['crmsql_affaires', 'visites', 'visites_elements']) t;
+select public.poser_socle(t, true, false) from unnest(array['crmsql_affaires', 'visites', 'visites_elements']) t;
+drop trigger if exists zz_socle_journal on public.crmsql_affaires;
+drop trigger if exists zz_socle_journal on public.visites;
+drop trigger if exists zz_socle_journal on public.visites_elements;
 
 alter table public.crmsql_affaires drop constraint if exists crmsql_affaires_personne_fk;
 alter table public.crmsql_affaires add constraint crmsql_affaires_personne_fk foreign key (espace_id, personne_id) references public.crmsql_personnes (espace_id, id);
@@ -107,6 +112,17 @@ begin
   foreach t in array array['crmsql_affaires', 'visites', 'visites_elements'] loop
     execute format('drop trigger if exists ab_visites_garde on public.%I', t);
     execute format('create trigger ab_visites_garde before insert or update on public.%I for each row execute function public.visites_garde()', t);
+  end loop;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['crmsql_affaires', 'visites', 'visites_elements'] loop
+    execute format('drop policy if exists visites_voies on public.%I', t);
+    execute format($p$create policy visites_voies on public.%I as restrictive for all to public
+      using (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt'))
+      with check (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt'))$p$, t);
   end loop;
 end $$;
 

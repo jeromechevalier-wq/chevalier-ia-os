@@ -40,6 +40,7 @@ do $$
 declare v_part uuid; v_four uuid; v_r jsonb; v_chemin text;
 begin
   perform pg_temp.entrer('espace-a', 'alice@exemple.test');
+  perform set_config('app.par_ou', 'ecran', false);
   perform public.crmsql_poser_etiquettes_protegees();
   select e.id into v_part from public.crmsql_etiquettes e where e.code = 'client_particulier';
   select e.id into v_four from public.crmsql_etiquettes e where e.code = 'fournisseur';
@@ -84,6 +85,9 @@ begin
   perform pg_temp.verifier('cadenas', pg_temp.detail_de('update public.visites set numero = 9'), 'visite_par_ecran');
   perform pg_temp.verifier('suppression', case when pg_temp.detail_de('delete from public.visites') <> 'ok' then 'refus' else 'ok' end, 'refus');
 
+  -- aucun journal commun : ni textes, ni adresses, ni positions
+  perform pg_temp.verifier('journal', (select count(*)::text from public.journal_modifications where table_nom in ('crmsql_affaires', 'visites', 'visites_elements')), '0');
+
   -- l'autre espace ne voit ni ne touche rien
   perform pg_temp.entrer('espace-b', 'bob@exemple.test');
   perform pg_temp.verifier('isolement', (select count(*)::text from public.v_visites) || (select count(*)::text from public.visites_elements), '00');
@@ -102,5 +106,30 @@ begin
     end loop;
   end loop;
 end $$;
+-- Après un rejeu de 007 (droits de lecture redonnés) : n8n lit 0 ligne ; porte par une autre voie aussi ; porte à l'écran lit toujours.
+\ir ../migrations/007_droits_et_registre.sql
+set role robot_reflets;
+do $$
+begin
+  perform pg_temp.entrer('espace-a', 'n8n');
+  perform set_config('app.par_ou', 'n8n', false);
+  perform pg_temp.verifier('007 : droit redonné', has_table_privilege('public.visites_elements', 'select')::text, 'true');
+  perform pg_temp.verifier('007 : n8n lit', (select count(*)::text from public.crmsql_affaires) || (select count(*)::text from public.visites) || (select count(*)::text from public.visites_elements)
+    || (select count(*)::text from public.v_visites), '0000');
+end $$;
+reset role;
+set role porte;
+do $$
+begin
+  perform pg_temp.entrer('espace-a', 'robot:routine');
+  perform set_config('app.par_ou', 'robot:routine', false);
+  perform pg_temp.verifier('007 : autre voie', (select count(*)::text from public.visites_elements), '0');
+  perform pg_temp.entrer('espace-a', 'alice@exemple.test');
+  perform set_config('app.par_ou', 'ecran', false);
+  perform pg_temp.verifier('007 : écran', (select count(*) > 0 from public.visites_elements)::text, 'true');
+end $$;
+reset role;
+\ir ../migrations/214_visites.sql
+do $$ begin perform pg_temp.verifier('rejeu : n8n sans droit', has_table_privilege('robot_reflets', 'public.visites_elements', 'select')::text, 'false'); end $$;
 \ir ../scripts/214-revenir.sql
 do $$ begin perform pg_temp.verifier('retour arrière', has_table_privilege('porte', 'public.visites', 'select')::text, 'false'); end $$;
