@@ -16,7 +16,7 @@ import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achats
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees, avecStatutEnVigueur } from './donnees.js';
-import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
+import { direResultatChantier, ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { infoStatut } from '../achatscommun/chantier-entete.js';
 import { titreDesVues, prendreChangementDeVue } from '../achatscommun/chantiers-vues.js';
 import { lesDeuxMontes, rentabiliteMontee, noterModeRelie } from '../achatscommun/module-voisin.js';
@@ -440,7 +440,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     } finally { fenetreOuverte = false; }
     if (!vivant) return;
     if (!r.ecrit && !r.message) return;
-    if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
+    if (r.message) direResultatChantier(r);
     // Créé mais vendu refusé (B-D4) : le chantier s'ouvre sur son volet « Rentabilité » pour le ressaisir.
     if (r.venduRefuse && r.id !== null) { ouvrirRentabilite(r.id, r.nom); return; }
     if (!c && seul !== null) { naviguer(ROUTE); return; } // créé depuis la vue d'un seul chantier : la liste complète, pour le voir
