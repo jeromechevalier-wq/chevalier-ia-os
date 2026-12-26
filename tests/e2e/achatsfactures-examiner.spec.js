@@ -5,8 +5,9 @@
 //  E8 « + Facture » ; 2a/2b facture déjà ajoutée (message daté, lien vers la fiche existante, rien en double) ; 2c nouveau scan d'une facture « à valider » (succès « déjà connue », liste rechargée) ; E9 téléphone (une page à la fois) et thème sombre, sans défilement horizontal ; E10 séparateur au clavier.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { writeFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
@@ -42,6 +43,9 @@ const SIRET_PP = '50000000500008';
 const AGENCE_PP = { id: 'ag1', fournisseur_id: 'fo1', siret: SIRET_PP, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null };
 const FOURNISSEURS = [{ id: 'fo1', siren: SIRET_PP.slice(0, 9), nom: 'Point Q Matériaux', statut: 'actif' }, { id: 'fo2', siren: '500000013', nom: 'Loxbel Location', statut: 'actif' }];
 const AGENCES = [AGENCE_PP, { id: 'ag2', fournisseur_id: 'fo2', siret: '50000001300002', nom_agence: 'Agence Centre', ville: 'Orvaleine', actif: true, fusionne_dans: null }];
+// F1 (26/12/2026) : une facture à traiter ne propose que les agences de SON fournisseur ; ces agences-ci donnent « une autre agence » à choisir aux tests qui en ont besoin.
+const AVEC_SECONDE_PP = [...AGENCES, { id: 'ag3', fournisseur_id: 'fo1', siret: '50000000500016', nom_agence: 'Agence Loxia', ville: 'Valmoran', actif: true, fusionne_dans: null }];
+const AVEC_AGENCE_BRICOLO = [...AGENCES, { id: 'ag4', fournisseur_id: 'fo3', siret: '50000003900015', nom_agence: 'Agence Sud', ville: 'Valmoran', actif: true, fusionne_dans: null }];
 const CHANTIERS = [{ id: 'c1', nom: 'Villa Orvaline', client: 'Client fictif', adresse: '1 rue des essais 75000 Valmoran', statut: 'en_cours', code: 'CH-1', archive: false },
   { id: 'c2', nom: 'Atelier Lorvan', client: null, adresse: null, statut: 'termine', code: 'CH-2', archive: false }];
 const COURRIEL = { id: 'm1', recu_le: '2026-11-20T08:00:00Z', date_courriel: '2026-11-20T07:59:00Z', expediteur: 'compta@pointq.example', sujet: 'Votre facture FA-2026-0412', corps_texte: 'Bonjour,\n\nVeuillez trouver ci-joint la facture du mois.\n\n<b>Cordialement</b>', pieces_jointes: [{ nom: 'facture.pdf', type: 'application/pdf', taille: 2048 }], boite: 'factures', destinataire: 'factures@espace.example', resultat: 'cree' };
@@ -152,8 +156,20 @@ async function poserFauxReseau(page, options = {}) {
       // A64 : marquer une facture de test (porte, 036). `marquageTest` : 'ok' (la base sait le faire) ; absent = action inconnue (base sans 036).
       if (u.pathname === '/action/marquer_test_facture' && init.method === 'POST') return marquageTest === 'ok' ? rep({ ok: true }) : rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
       // 07/12/2026 : « + Facture » passe d'abord par la porte ; sans réglage (`porteAjout`), l'espace garde n8n (webhook ci-dessous).
-      if (u.pathname === '/action/achats_ajouter_facture') return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
-      if (u.pathname === '/ajout') return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
+      if (u.pathname === '/action/achats_ajouter_facture') {
+        // `window.__latencePorte` (ms) ; `window.__empreinteDoublon` : ce fichier-là est déjà ajouté.
+        if (window.__latencePorte) await new Promise((r) => { setTimeout(r, window.__latencePorte); });
+        if (window.__empreinteDoublon && corps.empreinte === window.__empreinteDoublon) return rep({ ok: true, doublon: true, facture_id: 'x' });
+        return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
+      }
+      if (u.pathname === '/ajout') {
+        // Plusieurs factures (25/12/2026) : `window.__suiteAjout` = les réponses dans l'ordre (`coupe` : réseau coupé) ; `window.__latenceAjout` en ms.
+        if (window.__latenceAjout) await new Promise((r) => { setTimeout(r, window.__latenceAjout); });
+        const s = window.__suiteAjout?.shift();
+        if (s?.coupe) throw new TypeError('Failed to fetch');
+        if (s) return rep(s.corps, s.statut ?? 200);
+        return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
+      }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
@@ -302,7 +318,7 @@ test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seu
   await expect(mot).not.toContainText(/[Rr]echarge/);
   await expect(mot.locator('[data-role="rond-lecture"]')).toHaveCSS('animation-name', 'rond-lecture');
   const numero = bloc(page, 'champs').locator('[data-champ="numero"]');
-  await validerLAgence(page, /Point Q/);
+  await validerLAgence(page, /Loxbel/);
   const agence = await bloc(page, 'champs').locator('[data-role="case-agence"]').innerText();
   await photo(page, '1-lecture-en-cours');
   await bloc(page, 'champs').locator('[data-role="case-agence"]').click(); // le curseur est dans la recherche de la liste ouverte
@@ -561,19 +577,22 @@ test('E7c chantiers et agences illisibles : rejeter reste possible, choisir l\'a
 
 test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\'envoi ; un PDF part en multipart (champ « fichier ») par les actions', async ({ page }, info) => {
   await ouvrirListe(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour bonjour') });
-  await expect(fenetre.locator('[data-erreur="fichier"]')).toContainText('pas un PDF');
+  const ligne = (nom) => fenetre.locator(`[data-role="ligne-depot"][data-nom="${nom}"]`);
+  await expect(ligne('note.txt')).toContainText('Ce format n’est pas accepté : choisis un PDF ou une photo.');
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await capturer(page, info, 'E8-ajout-refuse');
   // T58 : plus de 10 Mo, dit en gris (une limite n'est jamais en rouge), rien n'est envoyé.
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'gros-scan.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(14 * 1024 * 1024) });
-  await expect(fenetre.locator('[data-erreur="fichier"]')).toHaveText('Ce PDF fait 14 Mo : c’est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.');
-  await expect(fenetre.locator('[data-erreur="fichier"]')).toHaveClass('aide');
+  await expect(ligne('gros-scan.pdf').locator('.depot-etat')).toHaveText('Ce PDF fait 14 Mo : c’est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.');
+  await expect(ligne('gros-scan.pdf').locator('.depot-etat')).toHaveAttribute('data-ton', 'gris');
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await capturer(page, info, 'T58-ajout-trop-gros');
+  // Les deux fichiers refusés sont retirés : seule la bonne facture part, la fenêtre se ferme.
+  for (const nom of ['note.txt', 'gros-scan.pdf']) await fenetre.getByRole('button', { name: `Retirer ${nom}` }).click();
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'facture.pdf', mimeType: 'application/pdf', buffer: pdfFictif() });
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeEnabled();
   await fenetre.getByRole('button', { name: 'Envoyer' }).click();
@@ -592,7 +611,7 @@ const ID_EXISTANTE = '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab';
 const avecExistante = () => { const t = lignesTable(); const modele = t.find((f) => f.statut === 'acceptee') ?? t[0];
   return [...t, { ...modele, id: ID_EXISTANTE, statut: 'acceptee', created_at: '2026-11-26T13:32:00Z', archivee_le: null }]; };
 async function envoyerPdf(page) {
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   const fenetre = page.getByRole('dialog');
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'facture.pdf', mimeType: 'application/pdf', buffer: pdfFictif() });
   await fenetre.getByRole('button', { name: 'Envoyer' }).click();
@@ -603,32 +622,34 @@ test('2a même PDF envoyé deux fois (refus 409) : « déjà ajoutée le … »,
   await ouvrirListe(page, { factures: avecExistante(), reponseAjout: { statut: 409, corps: { ok: false, code: 'doublon', facture_id: ID_EXISTANTE, erreur: 'Cette facture a déjà été ajoutée.' } } });
   const avant = await page.evaluate(() => window.__faux.factures.length);
   const fenetre = await envoyerPdf(page);
-  const message = fenetre.locator('[data-erreur="fenetre"]');
+  const message = fenetre.locator('[data-role="ligne-depot"] .depot-etat');
   await expect(message).toContainText('Cette facture a déjà été ajoutée le 26/11/2026 à 14:32. Rien n’a été créé en double.');
   const lien = message.locator('[data-role="facture-existante"]');
-  await expect(lien).toHaveText('Ouvrir la facture existante');
-  await expect(lien).toHaveAttribute('href', `#/achatsfactures/examiner/${ID_EXISTANTE}`);
+  await expect(lien).toHaveText('Ouvrir');
   await expect(page.locator('.toast')).toHaveCount(0);
   expect(await page.evaluate(() => window.__faux.factures.length)).toBe(avant);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '2a-deja-ajoutee');
-  await lien.click();
+  // « Ouvrir » ouvre la fiche dans un nouvel onglet ; la fenêtre reste.
+  await expect(lien).toHaveAttribute('target', '_blank');
+  await expect(lien).toHaveAttribute('href', new RegExp(`achatsfactures/examiner/${ID_EXISTANTE}$`));
+  await fenetre.getByRole('button', { name: 'Fermer', exact: true }).last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`achatsfactures/examiner/${ID_EXISTANTE}$`));
 });
 
 test('2b / 5 réponse « ajoutée » qui désigne une fiche déjà décidée (même fournisseur et même numéro) : « existe déjà, ouvre-la », pas de « Facture ajoutée »', async ({ page }, info) => {
   await ouvrirListe(page, { factures: avecExistante(), reponseAjout: { statut: 200, corps: { ok: true, facture_id: ID_EXISTANTE, lecture: 'ok', lignes_ecrites: false } } });
   const fenetre = await envoyerPdf(page);
   // Point 5 : la base a reconnu le fournisseur et le numéro (pas le même fichier) : message distinct de 2a, qui invite à ouvrir la fiche.
-  const message = fenetre.locator('[data-erreur="fenetre"]');
+  const message = fenetre.locator('[data-role="ligne-depot"] .depot-etat');
   await expect(message).toContainText('Une facture de ce fournisseur avec ce numéro existe déjà (ajoutée le 26/11/2026 à 14:32). Ouvre-la pour vérifier.');
   await expect(message).not.toContainText('Rien n’a été créé en double');
   await expect(fenetre.locator('[data-role="facture-existante"]')).toBeVisible();
   await expect(page.locator('.toast')).toHaveCount(0);
   await capturer(page, info, '2b-deja-ajoutee-fiche-decidee');
-  // Cas d'erreur : « Annuler » ferme la fenêtre sans rien créer.
-  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  // Cas d'erreur : « Fermer » ferme la fenêtre sans rien créer ; un doublon n'offre pas « Réessayer ».
+  await expect(fenetre.locator('[data-action="reessayer"]')).toHaveCount(0);
+  await fenetre.locator('[data-action="fermer"]').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -1017,7 +1038,7 @@ const allumerModeTest = (page) => page.addInitScript((c) => { try { localStorage
 test('AJ1 « + Facture » avec notre moteur : rien ne part à n8n, le message dit que la lecture arrive', async ({ page }, info) => {
   await ouvrirListe(page, { porteAjout: { ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' } });
   await envoyerPdf(page);
-  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « À valider », sa lecture arrive dans quelques minutes' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « Factures en cours », sa lecture arrive dans quelques minutes' })).toBeVisible();
   expect(await appelsVers(page, '/ajout')).toEqual([]);
   const [question, corps] = await appelsVers(page, '/action/achats_ajouter_facture');
   expect(question.contenu).toBeUndefined(); // la question part sans le fichier
@@ -1037,7 +1058,7 @@ test('A64-7 Mode test + « + Facture » : la nouvelle facture est marquée test 
   await allumerModeTest(page);
   await ouvrirListe(page, { marquageTest: 'ok' });
   await envoyerPdf(page);
-  await expect(page.locator('.toast').filter({ hasText: 'Facture de test ajoutée : elle est dans « À valider »' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture de test ajoutée : elle est dans « Factures en cours »' })).toBeVisible();
   expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([{ facture_id: 'nouvelle' }]);
   await capturer(page, info, 'A64-7-ajout-test');
 });
@@ -1068,7 +1089,7 @@ test('A64-7 Mode test + base qui ne sait pas marquer : « Facture ajoutée, mais
   await page.evaluate((c) => localStorage.setItem(c, '0'), CLE_MODE_TEST);
   const avant = (await appelsVers(page, '/action/marquer_test_facture')).length;
   await envoyerPdf(page);
-  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « À valider »' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « Factures en cours »' })).toBeVisible();
   expect((await appelsVers(page, '/action/marquer_test_facture')).length).toBe(avant);
 });
 
@@ -1227,12 +1248,12 @@ test('5.4b agence : la dernière ligne de la liste est « Créer une agence » (
 
 test('5.5 la liste met la proposition en premier, avec sa marque ; le choix courant est dit ; « Créer » reste en dernier', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { agences: AVEC_SECONDE_PP });
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   const champ = cadre(page, 'agence').locator('[data-role="case-agence"]');
   await champ.click();
   const options = cadre(page, 'agence').getByRole('option');
-  await expect(options).toHaveCount(3); // la proposition, « À choisir » (vide la case, comme sur « Chantiers »), l'autre agence
+  await expect(options).toHaveCount(3); // la proposition, « À choisir » (vide la case, comme sur « Chantiers »), l'autre agence du même fournisseur (jamais celle de Loxbel)
   await expect(options.first()).toContainText('Point Q Matériaux'); // l'agence proposée d'après le SIRET
   await expect(options.nth(1)).toHaveText('À choisir');
   await expect(options.first().locator('[data-role="marque-proposee"]')).toHaveText('(lue sur la facture)');
@@ -1240,14 +1261,14 @@ test('5.5 la liste met la proposition en premier, avec sa marque ; le choix cour
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await capturerCadres(page, info, '5-5-liste-agence-clair');
   await options.last().click(); // un autre choix : il s'associe tout de suite
-  await expect(champ).toContainText(/Loxbel Location/);
+  await expect(champ).toContainText(/Agence Loxia/);
   await champ.click();
-  await expect(options.filter({ hasText: 'Loxbel Location' }).locator('[data-role="choix-actuel"]')).toHaveText('(choix actuel)');
+  await expect(options.filter({ hasText: 'Agence Loxia' }).locator('[data-role="choix-actuel"]')).toHaveText('(choix actuel)');
 });
 
 test('5.5c chercher filtre sans effacer le choix : la liste reste ouverte ; quitter sans choisir ne change rien', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { agences: AVEC_SECONDE_PP });
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   const champ = cadre(page, 'agence').locator('[data-role="case-agence"]');
   const chercher = cadre(page, 'agence').getByRole('searchbox', { name: 'Chercher une agence' });
@@ -1264,7 +1285,7 @@ test('5.5c chercher filtre sans effacer le choix : la liste reste ouverte ; quit
   await champ.click();
   await chercher.fill('Lox');
   await options.first().click();
-  await expect(champ).toContainText(/Loxbel Location/);
+  await expect(champ).toContainText(/Agence Loxia/);
 });
 
 test('5.9 options de champIntelligent sans effet par défaut (comportement) : ni case, ni « Créer » sans texte, libellé « Créer « texte » » conservé', async ({ page }) => {
@@ -1360,7 +1381,7 @@ async function rouvrirIci(page) {
 
 test('RP1 RP2 RP3 après « Rouvrir », l’agence d’avant est préremplie, avec la mention ; rien n’est enregistré', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'h1', { remplacements: H1_ACCEPTEE });
+  await ouvrirExaminer(page, 'h1', { remplacements: H1_ACCEPTEE, agences: AVEC_AGENCE_BRICOLO });
   await rouvrirIci(page);
   await expect(champAgenceDe(page)).toContainText(/Agence Centre/);
   await expect(mentionAgence(page)).toHaveText(MENTION);
@@ -1369,8 +1390,8 @@ test('RP1 RP2 RP3 après « Rouvrir », l’agence d’avant est préremplie, av
   await capturerCadres(page, info, 'RP1-repris');
   // Modifiable : un autre choix retire la mention du champ changé seulement.
   await champAgenceDe(page).click();
-  await page.getByRole('option', { name: /Agence Nord/ }).click();
-  await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
+  await page.getByRole('option', { name: /Agence Sud/ }).click();
+  await expect(champAgenceDe(page)).toContainText(/Agence Sud/);
   await expect(mentionAgence(page)).toHaveCount(0);
 });
 
@@ -1393,13 +1414,13 @@ test('RP5 facture jamais rouverte : agence proposée d’après la facture, comm
 
 test('RP6 deux réouvertures : la dernière décision est reprise', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'h1', { allume: true, remplacements: H1_ACCEPTEE });
+  await ouvrirExaminer(page, 'h1', { allume: true, remplacements: H1_ACCEPTEE, agences: AVEC_AGENCE_BRICOLO });
   await rouvrirIci(page);
   await champAgenceDe(page).click();
-  await page.getByRole('option', { name: /Agence Nord/ }).click();
+  await page.getByRole('option', { name: /Agence Sud/ }).click();
   await attendreComptee(page, 'h1');
   await rouvrirIci(page);
-  await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
+  await expect(champAgenceDe(page)).toContainText(/Agence Sud/);
   await expect(mentionAgence(page)).toHaveText(MENTION);
   await capturerCadres(page, info, 'RP6-derniere');
 });
@@ -2123,4 +2144,206 @@ test('AM2-e/f captures : un petit bouton et un bouton sans icône occupés (mêm
   });
   await expect(page.locator('#essai-am2 [aria-busy="true"]')).toHaveCount(2);
   await capturerAm2(page, 'AM2-e-f-petit-et-sans-icone-occupes');
+});
+
+// ---------------------------------------------------------------- Plusieurs factures et photos (spec saisie-factures, 25/12/2026). Photos d'essai FABRIQUÉES (tests/photos-essai, sips), sans position GPS.
+/** Les images de la page d'aide (assets/aide), refaites seulement si CAPTURES_AIDE désigne un dossier. */
+const capturerAide = async (fenetre, nom) => { if (process.env.CAPTURES_AIDE) await fenetre.screenshot({ path: `${process.env.CAPTURES_AIDE}/${nom}.png`, animations: 'disabled' }); };
+const PHOTOS = fileURLToPath(new URL('../photos-essai/', import.meta.url));
+const unPdf = (nom, pages = 1) => ({ name: nom, mimeType: 'application/pdf', buffer: pdfFictif(pages) });
+const troisPdf = () => [unPdf('facture-ciment.pdf', 1), unPdf('facture-sable.pdf', 2), unPdf('facture-bois.pdf', 3)];
+const heic = async (nom) => ({ name: nom, mimeType: 'image/heic', buffer: await readFile(`${PHOTOS}${nom}`) });
+async function photoDessinee(page, nom, type, couleur) {
+  const b64 = await page.evaluate(({ t, c }) => { const k = Object.assign(document.createElement('canvas'), { width: 300, height: 400 }); const x = k.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 300, 400); return k.toDataURL(t).split(',')[1]; }, { t: type, c: couleur });
+  return { name: nom, mimeType: type, buffer: Buffer.from(b64, 'base64') };
+}
+async function ouvrirDepot(page, options) {
+  await ouvrirListe(page, options);
+  await creer(page, 'Facture');
+  return page.locator('.dialogue-depot');
+}
+const choisirFichiers = (fenetre, fichiers) => fenetre.locator('[data-champ="fichier-facture"]').setInputFiles(fichiers);
+const lignesDepot = (fenetre) => fenetre.locator('[data-role="ligne-depot"]');
+const envoyer = (fenetre) => fenetre.locator('[data-action="envoyer"]');
+const NOTRE_CODE = { porteAjout: { ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' } };
+const contenusEnvoyes = async (page) => (await appelsVers(page, '/action/achats_ajouter_facture')).filter((c) => c.contenu).map((c) => ({ nom: c.nom, pdf: Buffer.from(c.contenu, 'base64').toString('latin1') }));
+
+test('DEP-0/1 le cadre à l’ouverture ; 3 PDF glissés dessus sont listés ; lâcher à côté ne fait rien ; DEP-2 « 3 factures ajoutées »', async ({ page }, info) => {
+  const fenetre = await ouvrirDepot(page);
+  await expect(fenetre.locator('h2')).toHaveText('Ajouter des factures');
+  await expect(fenetre.locator('[data-role="zone-depot"]')).toContainText('PDF ou photos · 20 fichiers au plus · 10 Mo par PDF');
+  await expect(fenetre).toContainText('Elles arriveront dans « Factures en cours » après lecture.');
+  await expect(envoyer(fenetre)).toBeDisabled();
+  await capturer(page, info, 'DEP-1-ouverture');
+  await capturerAide(fenetre, 'facture-cadre');
+  const contenu = pdfFictif().toString('latin1');
+  const lacher = (cible) => page.evaluate(({ c, ou }) => {
+    const dt = new DataTransfer();
+    for (const n of ['a.pdf', 'b.pdf', 'c.pdf']) dt.items.add(new File([`${c}\n%${n}\n%%EOF\n`], n, { type: 'application/pdf' }));
+    const e = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+    document.querySelector(ou).dispatchEvent(e);
+    return e.defaultPrevented;
+  }, { c: contenu, ou: cible });
+  expect(await lacher('.dialogue-depot h2')).toBe(true);   // à côté : le navigateur n'ouvre pas le fichier
+  await expect(lignesDepot(fenetre)).toHaveCount(0);
+  await lacher('[data-role="zone-depot"]');
+  await expect(lignesDepot(fenetre)).toHaveCount(3);
+  await expect(envoyer(fenetre)).toHaveText('Envoyer 3 factures');
+  // Un clic à côté ne ferme plus ; Échap demande confirmation.
+  await page.mouse.click(5, 5);
+  await expect(fenetre).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Fermer sans envoyer ?' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Fermer sans envoyer ?' }).getByRole('button', { name: 'Annuler' }).click();
+  await envoyer(fenetre).click();
+  await expect(page.locator('.toast').filter({ hasText: '3 factures ajoutées : elles sont dans « Factures en cours ».' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await appelsVers(page, '/ajout')).toHaveLength(3);
+});
+
+test('DEP-3/4 un JPG seul et un HEIC d’iPhone : une facture chacun, en PDF', async ({ page }) => {
+  const fenetre = await ouvrirDepot(page, NOTRE_CODE);
+  const jpg = await photoDessinee(page, 'IMG_1.jpg', 'image/jpeg', '#cde');
+  await choisirFichiers(fenetre, [jpg]);
+  await expect(envoyer(fenetre)).toHaveText('Envoyer');
+  await envoyer(fenetre).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée' })).toBeVisible();
+  await creer(page, 'Facture');
+  await choisirFichiers(fenetre, [await heic('IMG_2041.heic')]);
+  await expect(envoyer(fenetre)).toBeEnabled({ timeout: 20000 });
+  await envoyer(fenetre).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const [un, deux] = await contenusEnvoyes(page);
+  expect(un.nom).toBe('IMG_1.pdf');
+  expect(un.pdf.startsWith('%PDF-')).toBe(true);
+  expect(un.pdf).toContain(jpg.buffer.toString('latin1')); // le JPG est posé tel quel
+  expect(deux.nom).toBe('IMG_2041.pdf');
+  expect(deux.pdf).toContain('/Width 600 /Height 800'); // debout : le bon sens
+});
+
+test('DEP-5 2 photos HEIC : vignettes, agrandir ; case décochée 2 factures, cochée « page 1, page 2 » et 1 facture de 2 pages', async ({ page }, info) => {
+  const fenetre = await ouvrirDepot(page, NOTRE_CODE);
+  await choisirFichiers(fenetre, [unPdf('facture-ciment.pdf'), await heic('IMG_2042.heic'), await heic('IMG_2041.heic')]);
+  await expect(fenetre.locator('.depot-vignette img')).toHaveCount(2, { timeout: 20000 });
+  await expect(envoyer(fenetre)).toHaveText('Envoyer 3 factures');
+  await fenetre.getByRole('button', { name: 'Agrandir IMG_2041.heic' }).click();
+  await expect(page.locator('.depot-grande')).toBeVisible();
+  await capturer(page, info, 'DEP-5-agrandie');
+  await page.keyboard.press('Escape');
+  await fenetre.locator('[data-champ="une-seule-facture"]').check();
+  await expect(envoyer(fenetre)).toHaveText('Envoyer 2 factures');
+  await expect(lignesDepot(fenetre).nth(1)).toContainText('IMG_2041.heic');
+  await expect(lignesDepot(fenetre).nth(1)).toContainText('page 1');
+  await expect(lignesDepot(fenetre).nth(2)).toContainText('page 2');
+  await page.evaluate(() => Promise.all([...document.querySelectorAll('.depot-vignette img')].map((i) => i.decode())));
+  await capturer(page, info, 'DEP-2-fichiers-choisis');
+  await capturerAide(fenetre, 'facture-liste');
+  await envoyer(fenetre).click();
+  await expect(page.locator('.toast').filter({ hasText: '2 factures ajoutées' })).toBeVisible();
+  const envois = await contenusEnvoyes(page);
+  expect(envois).toHaveLength(2);
+  expect(envois[1].pdf).toContain('/Count 2');
+});
+
+test('DEP-6/8 un doublon et un fichier d’un autre format : les autres passent ; sa ligne est orange avec « Ouvrir » (nouvel onglet)', async ({ page }, info) => {
+  const fenetre = await ouvrirDepot(page, { factures: avecExistante() });
+  await page.evaluate((id) => { window.__suiteAjout = [{ corps: { ok: true, facture_id: 'n1', lecture: 'reussie' } }, { statut: 409, corps: { ok: false, code: 'doublon', facture_id: id, erreur: 'Déjà là.' } }, { corps: { ok: true, facture_id: 'n3', lecture: 'reussie' } }]; }, ID_EXISTANTE);
+  await choisirFichiers(fenetre, [...troisPdf(), { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour') }]);
+  await expect(envoyer(fenetre)).toHaveText('Envoyer 3 factures');
+  await envoyer(fenetre).click();
+  await expect(fenetre.locator('[data-action="fermer"]')).toBeVisible();
+  await expect(lignesDepot(fenetre).filter({ hasText: '✓ Ajoutée' })).toHaveCount(2);
+  await expect(lignesDepot(fenetre).nth(1).locator('.depot-etat')).toHaveAttribute('data-ton', 'orange');
+  await expect(lignesDepot(fenetre).nth(1).getByRole('link', { name: 'Ouvrir' })).toHaveAttribute('target', '_blank');
+  await expect(lignesDepot(fenetre).nth(3)).toContainText('Ce format n’est pas accepté');
+  await expect(fenetre.locator('[data-action="reessayer"]')).toHaveCount(0);
+  await capturer(page, info, 'DEP-4-resultat-doublon');
+  await capturerAide(fenetre, 'facture-refus');
+});
+
+const beaucoupDePdf = (n) => Array.from({ length: n }, (_, i) => unPdf(`facture-${i}.pdf`, i + 1));
+test('DEP-7 21 fichiers : 20 gardés, une phrase dit combien n’ont pas été pris', async ({ page }, info) => {
+  const fenetre = await ouvrirDepot(page, NOTRE_CODE);
+  await choisirFichiers(fenetre, beaucoupDePdf(21));
+  await expect(lignesDepot(fenetre)).toHaveCount(20);
+  await expect(fenetre.locator('[data-role="trop-de-fichiers"]')).toHaveText('20 fichiers au plus par envoi : 1 fichier n’a pas été pris.');
+  // en orange d'attention (variable du thème), pas en gris
+  const couleurs = await fenetre.locator('[data-role="trop-de-fichiers"]').evaluate((e) => {
+    const temoin = e.appendChild(document.createElement('span'));
+    temoin.style.color = 'var(--attention)';
+    const r = [getComputedStyle(e).color, getComputedStyle(temoin).color];
+    temoin.remove();
+    return r;
+  });
+  expect(couleurs[0]).toBe(couleurs[1]);
+  await capturer(page, info, 'DEP-7-vingt');
+});
+
+test('DEP-7b un espace qui lit par n8n : 5 fichiers au plus', async ({ page }) => {
+  const fenetre = await ouvrirDepot(page);
+  await choisirFichiers(fenetre, beaucoupDePdf(7));
+  await expect(lignesDepot(fenetre)).toHaveCount(5);
+  await expect(fenetre.locator('[data-role="trop-de-fichiers"]')).toHaveText('5 fichiers au plus par envoi : 2 fichiers n’ont pas été pris.');
+});
+
+test('DEP-7c le premier fichier est un doublon : la limite de 5 tient quand même', async ({ page }) => {
+  const fenetre = await ouvrirDepot(page);
+  const fichiers = beaucoupDePdf(7);
+  await page.evaluate((e) => { window.__empreinteDoublon = e; }, createHash('sha256').update(fichiers[0].buffer).digest('hex'));
+  await choisirFichiers(fenetre, fichiers);
+  await expect(lignesDepot(fenetre)).toHaveCount(5);
+});
+
+test('DEP-11 « Envoyer » reste éteint tant qu’un ajout de fichiers est en file', async ({ page }) => {
+  const fenetre = await ouvrirDepot(page);
+  await choisirFichiers(fenetre, beaucoupDePdf(1));
+  await expect(envoyer(fenetre)).toBeEnabled();
+  await page.evaluate(() => { window.__latencePorte = 1500; });
+  await choisirFichiers(fenetre, beaucoupDePdf(7)); // plus de 5 : la porte est interrogée, l'ajout attend
+  await expect(envoyer(fenetre)).toBeDisabled();
+  await expect(lignesDepot(fenetre)).toHaveCount(5);
+  await expect(envoyer(fenetre)).toBeEnabled();
+});
+
+test('DEP-9 mode test : chaque facture nouvelle est marquée « test » avant la suivante', async ({ page }) => {
+  await allumerModeTest(page);
+  const fenetre = await ouvrirDepot(page, { marquageTest: 'ok' });
+  await choisirFichiers(fenetre, troisPdf().slice(0, 2));
+  await envoyer(fenetre).click();
+  await expect(page.locator('.toast').filter({ hasText: '2 factures de test ajoutées' })).toBeVisible();
+  const ordre = await page.evaluate(() => window.__appels.map((a) => a.chemin).filter((c) => c === '/ajout' || c === '/action/marquer_test_facture'));
+  expect(ordre).toEqual(['/ajout', '/action/marquer_test_facture', '/ajout', '/action/marquer_test_facture']);
+});
+
+test('DEP-9bis arrêt après le 1er fichier : « Pas envoyée », « Réessayer 2 fichiers » sans renvoyer le 1er', async ({ page }, info) => {
+  const fenetre = await ouvrirDepot(page);
+  await choisirFichiers(fenetre, troisPdf());
+  await page.evaluate(() => { window.__latenceAjout = 1500; });
+  await envoyer(fenetre).click();
+  await expect(fenetre).toContainText('Garde cette fenêtre ouverte.');
+  await expect(fenetre).toContainText('Envoi en cours…');
+  await expect(fenetre.locator('[data-action="annuler"]')).toBeDisabled();
+  await capturer(page, info, 'DEP-3-pendant');
+  await page.keyboard.press('Escape');
+  await expect(fenetre).toBeVisible();
+  await fenetre.locator('[data-action="arreter"]').click();
+  await expect(lignesDepot(fenetre).filter({ hasText: 'Pas envoyée' })).toHaveCount(2);
+  await capturer(page, info, 'DEP-9-arrete');
+  await fenetre.getByRole('button', { name: 'Réessayer 2 fichiers' }).click();
+  await expect(page.locator('.toast').filter({ hasText: '3 factures ajoutées' })).toBeVisible();
+  expect(await appelsVers(page, '/ajout')).toHaveLength(3);
+});
+
+test('DEP-10 cas vide et serveur injoignable : rien de perdu, la ligne dit pourquoi et « Réessayer 1 fichier » la renvoie', async ({ page }, info) => {
+  const fenetre = await ouvrirDepot(page);
+  await expect(lignesDepot(fenetre)).toHaveCount(0);
+  await expect(envoyer(fenetre)).toBeDisabled();
+  await page.evaluate(() => { window.__suiteAjout = [{ coupe: true }]; });
+  await choisirFichiers(fenetre, [unPdf('facture-ciment.pdf')]);
+  await envoyer(fenetre).click();
+  await expect(lignesDepot(fenetre)).toContainText('peut-être en cours de lecture');
+  await expect(lignesDepot(fenetre).locator('.depot-etat')).toHaveAttribute('data-ton', 'orange');
+  await capturer(page, info, 'DEP-10-reseau');
+  await fenetre.getByRole('button', { name: 'Réessayer 1 fichier' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée' })).toBeVisible();
 });

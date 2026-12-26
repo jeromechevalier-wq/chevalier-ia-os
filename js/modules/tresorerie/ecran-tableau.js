@@ -31,6 +31,7 @@ import {
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
   nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau, TEXTES_MEME, phraseMemePayee, bulleMemePayee,
 } from './logique.js';
+import { surTresorerieAjoutee } from './creations.js';
 import { boutonAjouter, boutonReporter, ouvrirDoublons, ouvrirFenetreModifier, ouvrirRetirees, TEXTES_AJOUTER, TEXTE_ATTENTE_BASE } from './fenetres.js';
 import { TEXTES_DOUBLONS, etatBandeauDoublons } from './logique-doublons.js';
 import { boutonFichierExcel, surveillerImpression } from './export-excel.js';
@@ -123,8 +124,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   const zoneTitre = h('div', { class: 'zone-titre-vue tresorerie-zone-titre' });
   const phrase = h('p', { class: 'compteur-liste tresorerie-sous-titre', 'aria-live': 'polite', dataset: { role: 'sous-titre' } });
   const fichier = boutonFichierExcel();
-  const ajouter = boutonAjouter({ donnees, surFait: () => rechargerApresEcriture() });   // le bouton commun (fenetres.js), grisé jusqu'à l'accès confirmé (D1)
-  const entete = enteteListe({ titre: zoneTitre, compteur: phrase, actions: [fichier.element, ajouter.element] });
+  const ajouter = boutonAjouter({ donnees, surFait: () => rechargerApresEcriture() });   // le bouton commun (fenetres.js), au milieu d'un mois sans aucune ligne seulement
+  const sansAjout = surTresorerieAjoutee(() => rechargerApresEcriture());
+  const entete = enteteListe({ titre: zoneTitre, compteur: phrase, actions: [fichier.element] });   // on crée avec « + Nouveau », à gauche (25/12/2026)
   entete.classList.add('tresorerie-tete');
   const filtresBouton = boutonFiltresCommun({ auClic: () => ouvrirMenuFiltres() });   // le bouton « Filtres » commun (entonnoir, pastille de compte)
   const boutonFiltres = filtresBouton.element;
@@ -377,7 +379,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function dessinerTableau(lignes) {
     const { tri } = lireEtat();
     const filtreActif = vueCourante().id !== VUE_DEPART || filtresColonnes().length > 0 || rechercheActive();
-    const vide = lignes.length ? null : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(filtreActif && !(reponse.vue === 'mois' && !reponse.lignes.length))));   // D1 : un mois sans aucune facture n'accuse pas le filtre
+    const vide = lignes.length ? null : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(filtreActif && !(reponse.vue === 'mois' && !reponse.lignes.length))), filtreActif ? null : ajouter.element);   // D1 : un mois sans aucune facture n'accuse pas le filtre
     if (vide && !filtreActif) return zoneFeuille(null, vide);   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et ses ▾) : on peut toujours retirer le filtre.
     const avecEcart = reponse.lignes.some((l) => l.ecart_paye);
@@ -703,7 +705,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   observateur?.observe(entete);
   observateur?.observe(barre.element);
   document.fonts?.ready?.then(() => { if (vivant) ajusterHauteur(); });
-  return () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } observateur?.disconnect(); prefs.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetre, true); window.removeEventListener('resize', placerFenetre); window.removeEventListener('resize', ajusterHauteur); window.removeEventListener('resize', surRedimension); document.removeEventListener('click', clicAilleurs, true); document.removeEventListener('pointerdown', noterAppui, true); document.removeEventListener('keydown', echapListe, true); };
+  return () => { vivant = false; sansAjout(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } observateur?.disconnect(); prefs.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetre, true); window.removeEventListener('resize', placerFenetre); window.removeEventListener('resize', ajusterHauteur); window.removeEventListener('resize', surRedimension); document.removeEventListener('click', clicAilleurs, true); document.removeEventListener('pointerdown', noterAppui, true); document.removeEventListener('keydown', echapListe, true); };
 }
 
 /** Adresse de l'écran (pour les liens de retour). */

@@ -25,12 +25,29 @@ export const texteTotal = (n) => (n > 99 ? '99+' : String(n));
 /** La phrase lue par les lecteurs d'écran : « 12 en cours, 3 hausses à décider ». */
 export const phraseTotal = (nombres) => nombres.filter((x) => Number.isInteger(x.n) && x.n > 0).map((x) => `${x.n} ${x.texte ?? ''}`.trim()).join(', ');
 
-/** Le « + Nouveau » du module affiché : ses propres créations s'il en déclare (`creationsDuModule` dans son index.js), sinon toutes celles de l'espace (l'ancien « + »). */
-export function creationsDuBloc(bloc, apis, toutes) {
-  // Deux modules d'un même bloc qui proposent la même création (même `id`) : une seule entrée, la première.
-  const propres = (bloc?.modules ?? []).flatMap((id) => apis.get(id)?.creationsDuModule ?? []).filter((c, i, t) => c.id === undefined || t.findIndex((x) => x.id === c.id) === i);
-  return propres.length ? propres : toutes;
+/** Une propriété d'entrée de menu qui peut être une valeur ou une fonction, lue à chaque ouverture (`visible`, `desactive`). */
+const valeur = (x) => (typeof x === 'function' ? x() : x);
+
+/**
+ * Le « + Nouveau » d'un bloc du menu (spec « bouton unique », 25/12/2026). Les choses d'un module = sa liste propre (`creationsDuModule`), sinon ses actions rapides.
+ * Le choix se fait module par module puis on additionne (même `id` : une seule entrée). Aucun module du bloc ne déclare de création : la liste complète (`toutes`), comme avant ;
+ * sur l'Accueil (`accueil`) aussi. Des entrées déclarées mais toutes cachées : liste vide (pas de bouton). `regle` : { ordre, aussi } du bloc (registre.js, CREATIONS_DU_MENU).
+ * Rend des entrées prêtes pour le menu : `desactive` calculé, `titreInfo` = la raison.
+ */
+export function creationsDuBloc(bloc, apis, toutes, { accueil = false, regle = null } = {}) {
+  const modules = [...(bloc?.modules ?? []), ...(regle?.aussi ?? [])];
+  const declarees = accueil ? [] : modules.flatMap((id) => { const api = apis.get(id); return api?.creationsDuModule ?? api?.actionsRapides ?? []; });
+  const liste = declarees.length ? declarees : toutes;
+  const rang = (c) => { const i = regle?.ordre?.indexOf(c.id) ?? -1; return i === -1 ? Number.MAX_SAFE_INTEGER : i; };
+  const triee = declarees.length ? [...liste].sort((a, b) => rang(a) - rang(b)) : liste;
+  return triee
+    .filter((c, i, t) => c.id === undefined || t.findIndex((x) => x.id === c.id) === i)
+    .filter((c) => valeur(c.visible) !== false)
+    .map((c) => { const desactive = !!valeur(c.desactive); return { id: c.id, libelle: c.libelle, icone: c.icone, action: c.action, desactive, titreInfo: desactive ? valeur(c.raison) ?? null : null }; });
 }
+
+/** Les noms des entrées utilisables (la ligne grise sous « + Nouveau » ; précédés de « Créer : » : la description lue et le survol). */
+export const nomsCreables = (entrees) => entrees.filter((c) => !c.desactive).map((c) => c.libelle).join(', ');
 
 /** Un bouton de la colonne. Rend { element, majNombre(nombres) }. L'adresse est posée par la coque (celle de la première entrée du module). */
 export function boutonModule(bloc) {

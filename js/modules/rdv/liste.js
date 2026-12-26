@@ -171,8 +171,7 @@ export function rendreListeRdv(conteneur, { archives: surArchives = false } = {}
   }
 
   conteneur.append(h('div', { class: 'page page-affaires page-rdv' },
-    enteteListe({ titre: 'Rendez-vous', compteur, actions: [
-      h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouveau-rdv', onclick: () => naviguer('rdv/nouveau') }, icone('plus', { taille: 16 }), 'Rendez-vous')] }),
+    enteteListe({ titre: 'Rendez-vous', compteur }),
     barre.element, zone));
   const planifie = planifier(rendre);
   rendre();

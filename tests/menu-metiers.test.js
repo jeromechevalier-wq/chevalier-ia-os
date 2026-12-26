@@ -189,10 +189,10 @@ const resumeTreso = (b) => b.sections.map((l, i) => [b.titres[i], l.map((e) => [
 const ATTENDU_TRESO = [
   ['Suivre l’argent', [['Échéancier', 'tresorerie/tableau'], ['Historique', 'tresorerie/historique']]],   // H1 (17/12/2026) : « Historique » juste sous « Échéancier »
   ['Prévoir', [['Solde à venir', 'tresorerie/prevision']]],
-  ['Références', [['Sociétés', 'tresorerie/societes'], ['Dépenses qui reviennent', 'tresorerie/repetitions']]],
+  ['Références', [['Sociétés', 'tresorerie/societes'], ['Dépenses récurrentes', 'tresorerie/repetitions']]],
 ];
 
-test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévoir » (Solde à venir), « Références » (Sociétés, Dépenses qui reviennent), dans cet ordre ; chaque entrée porte le module (sinon le bloc disparaît)', () => {
+test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévoir » (Solde à venir), « Références » (Sociétés, Dépenses récurrentes), dans cet ordre ; chaque entrée porte le module (sinon le bloc disparaît)', () => {
   const b = TRESO();
   assert.ok(b, 'le bloc existe');
   assert.deepEqual(resumeTreso(b), ATTENDU_TRESO);
@@ -211,7 +211,7 @@ test('A3 chaque entrée s’allume seule sur sa page ; une adresse inconnue du m
   assert.deepEqual(allume('tresorerie/tableau'), ['Échéancier']);
   assert.deepEqual(allume('tresorerie/prevision'), ['Solde à venir']);
   assert.deepEqual(allume('tresorerie/societes'), ['Sociétés']);
-  assert.deepEqual(allume('tresorerie/repetitions'), ['Dépenses qui reviennent']);
+  assert.deepEqual(allume('tresorerie/repetitions'), ['Dépenses récurrentes']);
   assert.deepEqual(allume('tresorerie/historique'), ['Historique']);   // H1-1
   assert.deepEqual(allume('tresorerie/xyz'), ['Échéancier']);
   const titre = (route) => posteDeRoute(route, { entrees, lienDe: (x) => `#/${x}` }).titre;

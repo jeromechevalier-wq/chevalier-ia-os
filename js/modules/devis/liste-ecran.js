@@ -116,10 +116,6 @@ export function rendreListeDevis(conteneur) {
     });
     if (r) { statutsFiltres = r.statuts ?? []; periode = r.periode || 'toutes'; aTraiterFiltre = vue === 'archives' ? 'tout' : (r.aTraiter || 'tout'); affaireFiltre = D.surSocleSeul() ? 'toutes' : (r.affaire || 'toutes'); testsFiltre = r.tests || FILTRE_TESTS_DEFAUT; page = 1; rendre(); }
   } });
-  const boutonNouveau = h('button', {
-    type: 'button', class: `bouton ${Li.EDITEUR_DISPONIBLE ? 'bouton-principal' : 'bouton-secondaire'}`, disabled: !Li.EDITEUR_DISPONIBLE, title: Li.EDITEUR_DISPONIBLE ? null : Li.MESSAGE_BIENTOT,
-    dataset: { action: 'nouveau-devis' }, onclick: () => creerDevisSansAffaire(),
-  }, icone('plus', { taille: 16 }), 'Devis', Li.EDITEUR_DISPONIBLE ? null : h('span', { class: 'bientot' }, ' (bientôt disponible)'));
   const pastilleBouton = h('span', { class: 'pastille-a-traiter', 'aria-hidden': 'true' });
   const boutonATraiter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-a-traiter', hidden: true, dataset: { action: 'a-traiter' },
     onclick: () => { aTraiterFiltre = aTraiterFiltre === 'seulement' ? 'tout' : 'seulement'; page = 1; rendre(); } }, 'À traiter', pastilleBouton); // second clic : retour à « Tout »
@@ -249,7 +245,7 @@ export function rendreListeDevis(conteneur) {
   else if (vue === 'archives') vue = 'liste'; // « Archives » ne se garde pas d'un passage à l'autre
 
   conteneur.append(h('div', { class: 'page page-liste page-devis page-liste-devis' },
-    enteteListe({ titre, compteur, actions: [boutonATraiter, enModePortail ? null : h('a', { class: 'bouton bouton-secondaire', href: lien('devis/bordereau'), dataset: { action: 'ouvrir-bordereau' } }, icone('list', { taille: 16 }), 'Catalogue'), h('a', { class: 'bouton bouton-secondaire', href: lien('devis/vocabulaire'), dataset: { action: 'ouvrir-vocabulaire' } }, icone('book-open', { taille: 16 }), 'Vocabulaire'), boutonNouveau] }),
+    enteteListe({ titre, compteur, actions: [boutonATraiter, enModePortail ? null : h('a', { class: 'bouton bouton-secondaire', href: lien('devis/bordereau'), dataset: { action: 'ouvrir-bordereau' } }, icone('list', { taille: 16 }), 'Catalogue'), h('a', { class: 'bouton bouton-secondaire', href: lien('devis/vocabulaire'), dataset: { action: 'ouvrir-vocabulaire' } }, icone('book-open', { taille: 16 }), 'Vocabulaire')] }),
     barreListe({ recherche: { placeholder: D.surSocleSeul() ? 'Numéro, client ou chantier' : 'Numéro, client ou affaire', libelleAria: 'Rechercher un devis', valeur: recherche, surSaisie: (v) => { recherche = v; page = 1; rendre(); } },
       elements: { filtres: filtres.element, vues: bascule }, tri: choixTri.element }).element,
     avis, zone, pied));

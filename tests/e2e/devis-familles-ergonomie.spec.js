@@ -3,7 +3,7 @@
 // Captures dans tests/e2e/captures/devis-familles-ergonomie/ (ordinateur et téléphone, un fichier par format).
 // Le test de refus d'écriture des Réglages est dans devis-bordereau-client.spec.js (il a besoin des règles de la plateforme : un lecteur).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, lireDocument, listerDocuments } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, lireDocument, listerDocuments, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-familles-ergonomie/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -32,7 +32,7 @@ const groupe = (page, id) => page.locator(`#reglages-familles [data-groupe="${id
 
 test('P2 le champ « Famille » propose les familles avec leur chemin par groupe, filtre en tapant, se choisit au clavier ; un nom inconnu donne un message avec un lien', { tag: '@smoke' }, async ({ page }, info) => {
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   const champ = dialogue(page).locator('#article-familleId');
   await expect(champ).toHaveValue('Fournitures'); // proposée par défaut
   // Un clic ouvre toute la liste : sept groupes (une famille de premier niveau chacun), les sous-familles avec leur chemin.
@@ -60,7 +60,7 @@ test('P2 le champ « Famille » propose les familles avec leur chemin par groupe
   expect(doc).toMatchObject({ familleId: 'famille-2-2', type: 'main_oeuvre' });
   await expect(page.locator('.ligne-article', { hasText: 'Pose de carrelage' }).locator('[data-colonne="famille"]')).toHaveText('Main d’œuvre › Carreleur');
   // Aucune création depuis le champ : un nom inconnu dit où gérer les familles, avec un lien.
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).locator('#article-familleId').fill('Zinguerie');
   await expect(page.locator('.suggestions [role="option"]')).toHaveCount(0);
   await expect(dialogue(page).locator('.suggestion-vide')).toContainText('Aucune famille de ce nom. Les familles se gèrent dans Réglages > Familles d’articles.');
@@ -151,7 +151,7 @@ test('P3 désactiver une sous-famille : confirmation, puis « … · Annuler » 
   // Le champ de l'article ne la propose plus.
   await page.evaluate(() => { location.hash = '#/devis/bordereau'; });
   await expect(page.locator('.page-devis')).toBeVisible();
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).locator('#article-familleId').fill('quincaillerie');
   await expect(page.locator('.suggestions [role="option"]')).toHaveCount(0);
   await expect(dialogue(page).locator('.suggestion-vide')).toContainText('Aucune famille de ce nom');

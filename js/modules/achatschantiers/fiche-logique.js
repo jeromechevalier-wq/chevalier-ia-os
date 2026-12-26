@@ -18,12 +18,12 @@ export const niveauMauvais = (niveau) => niveau === 'a_surveiller' || niveau ===
 /** La phrase longue du niveau (infobulle) : celle de la fenêtre d'avant (« À surveiller (90 % ou plus) »). */
 export { libelleNiveau as phraseNiveau } from './logique.js';
 
-/** Les bulles « – ⓘ » de la FICHE : on est hors de la fenêtre, le champ se saisit avec « Modifier ». */
+/** Les bulles « – ⓘ » de la FICHE : on est hors de la fenêtre, le champ se saisit avec son stylo. */
 export const BULLES_FICHE = Object.freeze({
-  budget: 'Budget non renseigné : saisis-le avec « Modifier ».',
-  sansBudgetCalcul: 'Reste et part du budget ne se calculent pas sans budget : saisis le budget avec « Modifier ».',
+  budget: 'Budget non renseigné : saisis-le avec son stylo.',
+  sansBudgetCalcul: 'Reste et part du budget ne se calculent pas sans budget : saisis le budget avec son stylo.',
   pasDisponible: BULLES_CHANTIER.pasDisponible,
-  niveau: 'Niveau non calculable sans budget : saisis le budget avec « Modifier ».',
+  niveau: 'Niveau non calculable sans budget : saisis le budget avec son stylo.',
   factures: 'Les factures de ce chantier n’ont pas pu être lues. Réessaie plus tard.',
   aucuneFacture: 'Aucune facture reliée à ce chantier : relie une facture depuis sa page « Examiner ».',
   aucuneDepense: 'Aucune facture qui compte sur ce chantier : rien à répartir par mois.',
@@ -121,7 +121,7 @@ export const hauteurBarre = (total, maximum) => (maximum > 0 && total > 0 ? Math
 /** Le nom du chantier à montrer (jamais vide). */
 export const nomChantier = (c) => (typeof c?.nom === 'string' && c.nom.trim() ? c.nom.trim() : 'Chantier');
 
-/** Les lignes de « Détails » : l'identité du chantier (tout ce que la fenêtre « Modifier » montre), avec la bulle de chaque donnée manquante. */
+/** Les lignes de « Détails » : l'identité du chantier (code, client, adresse, dates), avec la bulle de chaque donnée manquante. */
 export function lignesDetails(c) {
   const pris = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   return [
@@ -134,8 +134,8 @@ export function lignesDetails(c) {
   ];
 }
 const BULLES_FICHE_DETAIL = Object.freeze({
-  client: 'Client non renseigné : saisis-le avec « Modifier ».',
-  adresse: 'Adresse non renseignée : saisis-la avec « Modifier ».',
+  client: 'Client non renseigné : saisis-le avec son stylo.',
+  adresse: 'Adresse non renseignée : saisis-la avec son stylo.',
 });
 
 /** Le statut du chantier en mots. */
