@@ -10,7 +10,7 @@
 --   4. choisir_bl (un endroit) et choisir_bl_bon (toutes les lignes d'un bon) : une personne, écran ou assistant ; jamais n8n ni un robot.
 --   5. La relecture ne fait rien perdre : facture_a_lignes_affectees et ligne_lue_touchee (corps de 181) regardent aussi ce choix (raison « bl »).
 -- APRÈS UN REJEU DE 007, 100, 141, 157, 179 OU 181 : REJOUER 222.
--- Retour arrière : scripts/222-revenir.sql (aucune ligne effacée), AVANT ceux de 181, 179 et 157. Prouvée par le test 222_bl_choix.sql.
+-- Retour arrière : scripts/222-revenir.sql (aucune ligne effacée), AVANT ceux de 181, 179, 157 et 141 (ils refusent tant que 222 est là). Prouvée par le test 222_bl_choix.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 

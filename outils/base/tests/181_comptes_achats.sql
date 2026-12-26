@@ -339,6 +339,7 @@ select pg_temp.egal(bool_or(has_table_privilege(r, 'public.' || t, 'select')), f
 -- ------------------------------------------------------------------ CO-B12 : retour arrière (deux fois), puis réinstallation : rien de perdu
 create temp table reste as select (select count(*) from public.comptes_factures) as a, (select count(*) from public.carnet_comptes) as b;
 select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/222-revenir.sql   -- 222 protège les choix « BL » : son retour arrière se joue avant
 \ir ../scripts/186-revenir.sql
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/181-revenir.sql

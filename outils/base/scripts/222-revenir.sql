@@ -2,7 +2,7 @@
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : la table des choix et ses lignes restent.
 --   Retire les trois vues neuves et les gestes, remet v_bons_facture (179), v_bl_facture (157) et les deux gardes de la relecture (181). DONC, tant que 222 n'est pas rejouée, une relecture
 --   ne voit plus les choix « BL » posés sur les lignes.
---   ORDRE : AVANT 181-revenir, 179-revenir et 157-revenir. Pour tout remettre : migrations/222_bl_choix_par_ligne.sql.
+--   ORDRE : AVANT 181-revenir, 179-revenir, 157-revenir et 141-revenir (ils refusent tant que 222 est là). Pour tout remettre : migrations/222_bl_choix_par_ligne.sql.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.achats_bl_choix') is null then raise exception '222-revenir : la migration 222 n''est pas installée'; end if;

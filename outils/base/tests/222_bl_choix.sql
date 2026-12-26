@@ -255,11 +255,54 @@ select pg_temp.entrer(null, 'migration');
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : rejouée deux fois, aucune différence'); end $$;
 \ir ../scripts/222-revenir.sql
 \ir ../scripts/222-revenir.sql
+select pg_temp.devant('espace-a');   -- les lignes se comptent dans le même contexte qu'avant (sécurité par ligne, « comme Cloud SQL »)
 do $$ begin
   perform pg_temp.egal(to_regclass('public.v_bl_endroits') is null and to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is null, true, '1.9 : retour arrière');
   perform pg_temp.egal((select count(*) from public.achats_bl_choix), (select n from photo_222), '1.9 : les lignes restent');
   perform pg_temp.egal(strpos(pg_get_viewdef('public.v_bons_facture'::regclass), 'bl_bons_en_vigueur') + strpos(pg_get_functiondef('public.ligne_lue_touchee(uuid)'::regprocedure), 'achats_bl_choix')
     + strpos(pg_get_functiondef('public.facture_a_lignes_affectees(uuid)'::regprocedure), 'achats_bl_choix'), 0, '1.9 : les textes d''avant');
 end $$;
+select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : réinstallée'); end $$;
+
+-- 179 puis 181 rejouées avec 222 installée, puis 222 : tout revient.
+\ir ../migrations/179_bons_deja_factures.sql
+\ir ../migrations/181_comptes_achats.sql
+\ir ../migrations/222_bl_choix_par_ligne.sql
+do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : 179 et 181 rejouées puis 222, photo identique'); end $$;
+
+-- Un retour arrière plus ancien joué SEUL est refusé tant que 222 est là (sinon la protection « bl » partirait sans le dire).
+begin;
+\set ON_ERROR_STOP off
+\ir ../scripts/181-revenir.sql
+select 1;
+\set refuse :ERROR
+rollback;
+\set ON_ERROR_STOP on
+select pg_temp.egal(:'refuse'::boolean, true, '181-revenir seul est refusé');
+begin;
+\set ON_ERROR_STOP off
+\ir ../scripts/179-revenir.sql
+select 1;
+\set refuse :ERROR
+rollback;
+\set ON_ERROR_STOP on
+select pg_temp.egal(:'refuse'::boolean, true, '179-revenir seul est refusé');
+begin;
+\set ON_ERROR_STOP off
+\ir ../scripts/157-revenir.sql
+select 1;
+\set refuse :ERROR
+rollback;
+\set ON_ERROR_STOP on
+select pg_temp.egal(:'refuse'::boolean, true, '157-revenir seul est refusé');
+begin;
+\set ON_ERROR_STOP off
+\ir ../scripts/141-revenir.sql
+select 1;
+\set refuse :ERROR
+rollback;
+\set ON_ERROR_STOP on
+select pg_temp.egal(:'refuse'::boolean, true, '141-revenir seul est refusé');
+do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), 'refus : rien n''a changé'); end $$;
