@@ -56,6 +56,42 @@ test('L5-03 et L5-13 récapitulatif, envoi, puis le résultat avec les problème
   await capturer(page, 'e6-resultat');
 });
 
+// Ce que la barre montre vraiment à l'écran : la couleur d'un point à 10 % et d'un point à 90 % de sa largeur.
+async function couleursBarre(page) {
+  const image = (await page.locator('[data-etape="1"] progress').screenshot()).toString('base64');
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d');
+    c.drawImage(img, 0, 0);
+    return [0.1, 0.9].map((x) => [...c.getImageData(Math.floor(img.width * x), Math.floor(img.height / 2), 1, 1).data].slice(0, 3));
+  }, image);
+}
+
+for (const theme of ['clair', 'sombre']) {
+  test(`L5-13 barre d’avancement : vide à 0 sur 3, puis remplie en jaune ; thème ${theme}`, async ({ page }) => {
+    const lot = (partis) => ({ lot_id: uid(30), termine: false, envois: [1, 2, 3].map((f) => envoi(f, f <= partis ? 'envoye' : 'prepare', 100, { parti: f <= partis })) });
+    await ouvrir(page, { etats: [lot(0)] }, { theme });
+    await bouton(page).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Oui, envoyer ces 4 lignes' }).click();
+    const barre = page.locator('[data-etape="1"] progress');
+    await expect(barre).toHaveJSProperty('value', 0);
+    const vide = await couleursBarre(page);
+    expect(vide[0]).toEqual(vide[1]);
+    // En thème clair le fond est clair ; en sombre il reste discret, proche du panneau.
+    if (theme === 'clair') expect(Math.min(...vide[0])).toBeGreaterThan(190);
+    else expect(Math.max(...vide[0])).toBeLessThan(100);
+    await capturer(page, `e5-barre-0-sur-3-${theme}`);
+    await page.evaluate((etat) => { window.__envoi.etats = [etat]; }, lot(1));
+    await expect(barre).toHaveJSProperty('value', 1);
+    const [rempli, reste] = await couleursBarre(page);
+    expect(rempli).toEqual([236, 188, 6]); // --jaune
+    expect(reste).toEqual(vide[1]);
+    await capturer(page, `e5-barre-1-sur-3-${theme}`);
+  });
+}
+
 test('L5-23 pas branché : bandeau orange, bouton grisé ; thème sombre', async ({ page }) => {
   await ouvrir(page, { lu: { branche: false } }, { theme: 'sombre' });
   await expect(page.locator('[data-role="pas-branche"]')).toContainText('n’est pas branché');

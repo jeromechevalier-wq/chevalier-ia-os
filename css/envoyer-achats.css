@@ -41,6 +41,10 @@
 .envoi-etape[data-etat="souci"] .envoi-rond { background: var(--retard); color: var(--sur-retard); }
 .envoi-etape[data-etat="fait"] .envoi-rond { color: var(--succes); }
 .envoi-etape[data-etat="cours"] .envoi-rond { background: transparent; border: 2px dashed var(--bordure-champ); }
-.envoi-barre { width: 100%; accent-color: var(--accent); }
+/* Barre d'avancement dessinée ici : avec la barre du navigateur, un accent clair (jaune) rend le fond tout sombre. */
+.envoi-barre { display: block; width: 100%; height: var(--esp-4); margin-top: var(--esp-2); overflow: hidden; appearance: none; border: 0; border-radius: 999px; background: var(--barre-fond); }
+.envoi-barre::-webkit-progress-bar { background: var(--barre-fond); }
+.envoi-barre::-webkit-progress-value { background: var(--accent); }
+.envoi-barre::-moz-progress-bar { background: var(--accent); }
 .envoi-pied { display: flex; justify-content: flex-end; }
 .envoi-avis a { color: var(--texte); text-decoration: underline; }
