@@ -24,7 +24,8 @@ export function avecStatutEnVigueur(chantiers, statuts) {
   return chantiers.map((c) => {
     const s = statuts.get(String(c.id));
     if (!s) return c;
-    const n = s.nom_de_la_bas ? { ...c, nom_de_la_bas: true } : c; // 221 : le nom lu est déjà le leur, il ne se change pas ici
+    // 221, 223 : les valeurs lues sont déjà les leurs, elles ne se changent pas ici.
+    const n = { ...c, ...(s.nom_de_la_bas ? { nom_de_la_bas: true } : {}), ...(s.recu ? { recu: s.recu, a_jour_au: s.a_jour_au } : {}) };
     if (!s.statut) return n;
     return { ...n, statut: s.statut, vient_de: s.vient_de ?? null, archive_la_bas: s.archive_la_bas === true };
   });
@@ -55,6 +56,16 @@ const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** 221 : les chantiers dont le nom vient du logiciel de chantier. Base sans 221 : la vue manque, rien n'est grisé. */
 export const VUE_NOMS_RECUS = 'v_chantiers_nom_recu';
+/** 223 : tout ce qui vient de là-bas sur un chantier relié, et de quand date la lecture. Base sans 223 : la vue manque, seul le nom (221) est grisé. */
+export const VUE_RECUS = 'v_chantiers_recus';
+export const COLONNES_RECUS = ['chantier_id', 'nom', 'client', 'date_debut', 'date_fin', 'adresse', 'a_jour_au'];
+
+/** La ligne de la vue → ce que l'écran en retient : la valeur du client, et quels champs viennent de là-bas. */
+export const recuDe = (l) => ({
+  recu: { client: l.client ?? null, date_debut: Boolean(l.date_debut), date_fin_prevue: Boolean(l.date_fin), adresse: Boolean(l.adresse) },
+  nom_de_la_bas: Boolean(l.nom),
+  a_jour_au: l.a_jour_au ?? null,
+});
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonnees({ client, actions }) {
@@ -88,20 +99,29 @@ export function creerDonnees({ client, actions }) {
     return { lignes: r.lignes, tronque: r.tronque, message: r.message };
   }
 
-  /** 221 : marque les chantiers dont le nom vient de là-bas. Ne lève jamais : sans cette lecture, la base refuse toujours de changer leur nom, avec sa phrase. */
-  async function marquerNomsRecus(statuts) {
+  /** 223 (et 221 à défaut) : marque ce qui vient de là-bas. Ne lève jamais : sans cette lecture, la base refuse toujours le changement, avec sa phrase. */
+  async function marquerRecus(statuts) {
+    const noter = (l, plus) => statuts.set(String(l.chantier_id), { ...statuts.get(String(l.chantier_id)), ...plus });
+    const dire = (e) => console.warn('Informations venues du logiciel de chantier : non lues', e?.codeServeur ?? e?.code ?? e?.message);
+    try {
+      const r = await valeur(client).lire(VUE_RECUS, { colonnes: COLONNES_RECUS, tri: ['chantier_id'] });
+      for (const l of r.lignes) noter(l, recuDe(l));
+      return statuts;
+    } catch (e) {
+      if (!vueAbsenteDeLaBase(e)) dire(e);
+    }
     try {
       const r = await valeur(client).lire(VUE_NOMS_RECUS, { colonnes: ['chantier_id'], tri: ['chantier_id'] });
-      for (const l of r.lignes) statuts.set(String(l.chantier_id), { ...statuts.get(String(l.chantier_id)), nom_de_la_bas: true });
+      for (const l of r.lignes) noter(l, { nom_de_la_bas: true });
     } catch (e) {
-      if (!vueAbsenteDeLaBase(e)) console.warn('Noms venus du logiciel de chantier : non lus', e?.codeServeur ?? e?.code ?? e?.message);
+      if (!vueAbsenteDeLaBase(e)) dire(e);
     }
     return statuts;
   }
 
   /** L6 : les statuts en vigueur (Map : identifiant -> ligne) ; vue absente : Map vide (notre statut, sans message). */
   async function chargerStatuts() {
-    return marquerNomsRecus(await lireStatuts());
+    return marquerRecus(await lireStatuts());
   }
 
   async function lireStatuts() {

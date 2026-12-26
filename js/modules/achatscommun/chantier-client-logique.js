@@ -56,6 +56,7 @@ export function lienMail(v) {
 export function blocClient({ chantier, lecture, modifiable }) {
   const nom = pris(chantier.client);
   const ligne = (cle, libelle, x = {}) => ({ cle, libelle, texte: null, sous: null, lien: null, bulle: null, stylo: null, sansStylo: false, ...x });
+  const recu = pris(chantier.recu?.client); // 223 : le nom reçu du logiciel de chantier
   const rendre = (lignes, x = {}) => ({ lignes, relier: false, retirerContact: false, phrase: null, ...x });
   if (lecture.etat === 'panne') return rendre([ligne('client', 'Client', { texte: nom })], { phrase: TEXTES_CLIENT.panne });
   const f = lecture.ligne;
@@ -72,7 +73,8 @@ export function blocClient({ chantier, lecture, modifiable }) {
     bulle: pris(valeur) ? null : BULLES_CLIENT[stylo ? type : `${type}SansStylo`], stylo: stylo ? 'coordonnee' : null,
   });
   const lignes = [
-    ligne('client', 'Client', { texte: pris(f.nom) ?? nom, sous: f.archivee ? `${NOM_DU_GENRE[f.genre]} · ${TEXTES_CLIENT.archivee}` : NOM_DU_GENRE[f.genre], stylo: modifiable ? 'case' : null }),
+    // Nom reçu : c'est lui qu'on montre ; s'il diffère de celui de la fiche, la fiche est nommée dessous. Le stylo ne change que la fiche reliée.
+    ligne('client', 'Client', { texte: recu ?? pris(f.nom) ?? nom, sous: [NOM_DU_GENRE[f.genre], f.archivee ? TEXTES_CLIENT.archivee : null, recu && pris(f.nom) && recu !== pris(f.nom) ? `fiche « ${pris(f.nom)} »` : null].filter(Boolean).join(' · '), stylo: modifiable ? 'case' : null }),
     coordonnee('client-tel', 'Téléphone', f.telephone, 'telephone', ecrire),
     coordonnee('client-mail', 'E-mail', f.email, 'email', ecrire),
   ];

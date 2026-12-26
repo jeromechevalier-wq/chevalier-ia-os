@@ -199,7 +199,7 @@ begin
   perform pg_temp.egal((select r ->> 'retires' from public.tiers_ranger_objets(v_lot, 'taches', 'c1', '[]', true) r), '0', 'L3-A18 : liste de tâches vide : rien');
   -- L3-A23 : lignes mal formées : tout l'appel est refusé, rien n'est rangé.
   perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.chantiers(%L, %L)', v_lot, l)), 'lignes_invalides', 'L3-A23 : ' || l)
-    from unnest(array['{}', '[{"ref":"z","statut":"en_cours"},{"ref":"y","statut":"en_cours","adresse":"x"}]', '[{"ref":"z","statut":"en_cours","vendu_ht":-100}]',
+    from unnest(array['{}', '[{"ref":"z","statut":"en_cours"},{"ref":"y","statut":"en_cours","champ_inconnu":"x"}]', '[{"ref":"z","statut":"en_cours","vendu_ht":-100}]',
       '[{"ref":"z","statut":"en_cours","vendu_ht":"NaN"}]', '[{"ref":"z","statut":"en_cours","vendu_ht":100.001}]', '[{"ref":"z","statut":"en_cours","date_debut":"2026-02-30"}]',
       '[{"ref":"z","statut":"en_cours","date_debut":"05/01/2026"}]', '[{"ref":"z","statut":"ouvert"}]', '[{"statut":"en_cours"}]', '[{"ref":1,"statut":"en_cours"}]',
       '[{"ref":"z","statut":"en_cours"},{"ref":"z","statut":"en_cours"}]']) l;
@@ -495,13 +495,16 @@ $$;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 create temp table schema_avant as select pg_temp.schema_207() as s;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : rejouer 207 deux fois : même base');
 \ir ../migrations/187_rentabilite_socle.sql
 -- 187 rejouée SEULE (207 oubliée) : n8n crée encore un chantier.
@@ -512,17 +515,20 @@ reset role;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 187 puis 207 : même base');
 \ir ../scripts/207-revenir.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 207-revenir puis 207 : même base');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.droits_tiers(), (select attendu from droits_207), 'L3-A21 : après un rejeu de 007');
 select pg_temp.egal(has_table_privilege('robot_reflets', 'public.chantiers_tiers', 'select, insert') or has_table_privilege('indicateurs', 'public.tiers_echanges', 'select')
   or has_table_privilege('robot_reflets', 'public.v_heures', 'select') or has_function_privilege('robot_reflets', 'public.relier_chantier_tiers(text, text, text, uuid)', 'execute'), false, 'L3-A21 : après un rejeu de 007 : n8n n''a rien');
@@ -536,4 +542,5 @@ select pg_temp.egal(to_regclass('public.v_heures') is null and to_regprocedure('
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 \echo 207 : L3-A1 à L3-A23 : vert

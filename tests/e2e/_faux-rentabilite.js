@@ -102,6 +102,7 @@ export async function poserFauxRentabilite(page, options = {}) {
           return rep({ ok: true, resultat: 'relie' });
         }
       }
+      if (u.pathname === '/rest/v1/v_rentabilite_depuis') return o.depuisLe ? rep([{ mode: o.mode, depuis_le: o.depuisLe }]) : rep({ code: 'relation_inconnue', message: 'Relation inconnue.' }, 404);
       if (u.pathname === '/rest/v1/v_rentabilite_heures') return rep((t.heures ?? []).filter((x) => !u.searchParams.get('chantier_id') || u.searchParams.get('chantier_id') === `eq.${x.chantier_id}`));
       if (u.pathname === '/rest/v1/v_chantiers_a_relier') return rep(t.aRelier ?? []);
       if (u.pathname === '/rest/v1/v_chantiers_tiers') return rep(t.relies ?? []);

@@ -23,7 +23,7 @@ import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { rentabiliteMontee } from '../achatscommun/module-voisin.js';
 import { enregistrerChampChantier, basculerArchive } from '../achatscommun/chantier-gestes.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
-import { champsDepuis } from '../achatscommun/chantiers-logique.js';
+import { champsDepuis, vientDeLaBas, BULLE_INFO_LOGICIEL } from '../achatscommun/chantiers-logique.js';
 import { lireFicheClient } from '../achatscommun/chantier-client.js';
 import { creerBlocClient } from './bloc-client.js';
 import { enteteChantier, creerStylosEntete, boutonFavori as creerBoutonFavori, majBoutonFavori, MENTION_ARCHIVE } from '../achatscommun/chantier-entete.js';
@@ -329,6 +329,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     if (!colonne) return l;
     return {
       ...l, modifiable: true, saisie: champsDepuis(c)[colonne], valeur: l.valeur === '—' && l.manque ? valeurManquante(l.manque, l.libelle) : l.valeur,
+      ...(vientDeLaBas(c, colonne) ? { desactive: BULLE_INFO_LOGICIEL } : {}), // 223 : stylo grisé, avec sa raison
       ...(colonne === 'client' ? { suggestions: fournirClients(chantiers) } : {}),
       ...(colonne.startsWith('date_') ? { type: 'date' } : {}),
     };

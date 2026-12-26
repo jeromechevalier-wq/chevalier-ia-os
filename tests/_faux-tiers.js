@@ -1,5 +1,5 @@
 // Faux pour les tests de la copie d'un logiciel de chantier (L3-B) : fausse base (les fonctions de la migration 207 en mémoire), faux logiciel (fetch), connecteur factice. Données inventées, aucun réseau.
-import { creerServiceTiers } from '../functions/src/base/tiers-copie.js';
+import { creerServiceTiers, SQL_ADRESSE_RANGEE } from '../functions/src/base/tiers-copie.js';
 import { ErreurAppel, ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -15,7 +15,7 @@ export const CONFIG = validerConfiguration(JSON.stringify({
 }));
 
 /** La fausse base. `ordre` note transactions et appels sortants ; `erreur(sql)` peut faire lever une requête. */
-export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
+export function fausseBase({ erreur = () => null, ordre = [], adresse = false } = {}) {
   const b = { journal: [], ordre, echanges: [], jours: new Map(), objets: [], heuresAppels: [], ouverte: false, roles: [] };
   b.ouvrir = async () => ({
     async interroger(sql, valeurs) {
@@ -36,6 +36,7 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
         Object.assign(b.echanges[id - 1], { resultat, raison, nombres: JSON.parse(nombres), detail: JSON.parse(detail) });
         return { rows: [{}] };
       }
+      if (sql === SQL_ADRESSE_RANGEE) return { rows: [{ oui: adresse }] }; // 223 : la base sait-elle ranger l'adresse ?
       if (sql.includes('tiers_ranger_objets')) {
         const [lot, quoi, portee, lignes, complet] = valeurs;
         const l = JSON.parse(lignes);

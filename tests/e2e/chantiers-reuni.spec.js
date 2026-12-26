@@ -25,10 +25,10 @@ const PARTS = [
 ];
 const suivi = (p) => ({ facture_id: p.facture_id, numero: p.numero, fournisseur_affiche: p.fournisseur_affiche, statut: p.compte ? 'acceptee' : 'a_valider', montant_ht: p.montant_ht, montant_facture_ht: p.montant_facture_ht, date_facture: p.date_facture, date_ref: p.date_ref, mois: `${p.date_ref.slice(0, 7)}-01` });
 
-async function ouvrir(page, { modules = LES_DEUX, route = 'achatschantiers/liste', theme = 'clair', mode = 'autonome', statuts = [], parts = PARTS, sansVueParts = false, sansFonctionParts = false, chantiers = [CHANTIER], vueStatut = null, nomsRecus = null, ...faux } = {}) {
+async function ouvrir(page, { modules = LES_DEUX, route = 'achatschantiers/liste', theme = 'clair', mode = 'autonome', statuts = [], parts = PARTS, sansVueParts = false, sansFonctionParts = false, chantiers = [CHANTIER], vueStatut = null, nomsRecus = null, recus = null, ...faux } = {}) {
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
   await poserFauxRentabilite(page, { mode, factures: parts, vendus: [venduLe(1, 12500)], ...faux });
-  await page.addInitScript(({ chantiers: liste, chiffres, parts: p, vues, statuts: st, sansVueParts: sv, sansFonctionParts: sf, vueStatut: vs, nomsRecus: nr }) => {
+  await page.addInitScript(({ chantiers: liste, chiffres, parts: p, vues, statuts: st, sansVueParts: sv, sansFonctionParts: sf, vueStatut: vs, nomsRecus: nr, recus: rc }) => {
     const avant = window.__accesBase.fetchImpl;
     window.__chantiers = structuredClone(liste);
     window.__favoris = [];
@@ -68,11 +68,12 @@ async function ouvrir(page, { modules = LES_DEUX, route = 'achatschantiers/liste
       if (u.pathname === '/rest/v1/v_td_factures_chantiers') { noter(); return sv ? absent() : rep(vues); }
       if (u.pathname === '/rest/v1/v_td_factures') { noter(); return rep(vues.map(({ montant_facture_ht, ...l }) => l)); }
       if (u.pathname === '/rest/v1/v_chantiers_statut') { noter(); return vs ? rep({ code: vs.code, message: 'Pas disponible.' }, vs.statut) : rep(st); }
+      if (u.pathname === '/rest/v1/v_chantiers_recus') { noter(); return rc ? rep(rc) : absent(); }
       if (u.pathname === '/rest/v1/v_chantiers_nom_recu') { noter(); return nr ? rep(nr) : absent(); }
       if (u.pathname === '/rest/v1/rpc/rentabilite_parts_chantier') { noter(); return sf ? rep({ code: 'fonction_inconnue', message: 'Fonction inconnue.' }, 404) : rep(p); }
       return avant(url, init);
     };
-  }, { chantiers, chiffres: CHIFFRES, parts, vues: parts.map(suivi), statuts, sansVueParts, sansFonctionParts, vueStatut, nomsRecus });
+  }, { chantiers, chiffres: CHIFFRES, parts, vues: parts.map(suivi), statuts, sansVueParts, sansFonctionParts, vueStatut, nomsRecus, recus });
   await connecter(page, JEROME, { route, attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
@@ -206,6 +207,26 @@ test('221-12 nom venu du logiciel de chantier : stylo et case grisés avec la ph
   await expect(page.locator('[data-champ="nom"]')).toBeDisabled();
   await expect(r(page, 'aide-nom')).toBeVisible();
   await capturer(page, '221-fenetre-nom-grise');
+});
+
+test('223-8 client, dates et adresse venus du logiciel de chantier : grisés, datés', async ({ page }) => {
+  const leurs = { client: 'Client de là-bas', adresse: '9 chemin Inventé', date_debut: '2026-03-02', date_fin_prevue: '2026-04-02' };
+  await ouvrir(page, { mode: 'relie', chantiers: [{ ...CHANTIER, ...leurs }],
+    recus: [{ chantier_id: ID, nom: 'Chantier A', client: leurs.client, adresse: leurs.adresse, date_debut: leurs.date_debut, date_fin: leurs.date_fin_prevue, a_jour_au: '2026-12-26T01:10:00Z' }] });
+  await ouvrirChantier(page);
+  await expect(visible(page, '[data-role="a-jour-au"]').first()).toHaveText('Du logiciel de chantier (nom, client, dates et adresse) : à jour au 26/12 à 02:10');
+  for (const champ of ['nom', 'adresse', 'date_debut', 'date_fin_prevue']) {
+    const cle = { date_debut: 'debut', date_fin_prevue: 'fin-prevue' }[champ] ?? champ;
+    await expect(visible(page, `[data-role="crayon-grise"][data-champ="${cle}"]`).first()).toBeVisible();
+  }
+  await expect(visible(page, '[data-action="modifier-champ"][data-champ="budget"]').first()).toBeVisible();
+  await capturer(page, '223-fiche-grisee');
+  await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
+  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  for (const champ of ['nom', 'adresse', 'date_debut', 'date_fin_prevue']) await expect(page.locator(`[data-champ="${champ}"]`)).toBeDisabled();
+  await expect(page.locator('[data-champ="budget_ht"]')).toBeEnabled();
+  await capturer(page, '223-fenetre-grisee');
 });
 
 test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {

@@ -454,6 +454,8 @@ export function resultatRpc(forme, lignes) {
 export const MESSAGE_CHANTIER_MODE_RELIE = 'Les chantiers viennent du logiciel de chantier : crée-le là-bas.';
 /** 221 : le nom d'un chantier relié vient du logiciel de chantier (toutes les voies). */
 export const MESSAGE_CHANTIER_NOM_RELIE = 'Le nom vient du logiciel de chantier : il se change là-bas.';
+/** 223 : client, dates et adresse d'un chantier relié aussi. */
+export const MESSAGE_CHANTIER_INFOS_RELIE = 'Le client, les dates et l’adresse viennent du logiciel de chantier : ils se changent là-bas.';
 export const MESSAGE_UNITE_INCONNUE = 'Unité inconnue : choisis-la dans la liste.';
 export const CONTRAINTE_UNITE_REFERENCE = 'articles_reference_unite_liste';
 /** Vrai pour le refus « unité inconnue » d'un article interne (23514 de la contrainte articles_reference_unite_liste). */
@@ -468,6 +470,7 @@ export function reponseErreur(e) {
   const code = typeof e?.code === 'string' ? e.code : '';
   if (code === 'P0001' && e.detail === 'chantier_mode_relie') return { statut: 409, corps: { code: 'chantier_mode_relie', message: MESSAGE_CHANTIER_MODE_RELIE, details: e.detail, hint: null } };
   if (code === 'P0001' && e.detail === 'chantier_nom_relie') return { statut: 409, corps: { code: 'chantier_nom_relie', message: MESSAGE_CHANTIER_NOM_RELIE, details: e.detail, hint: null } };
+  if (code === 'P0001' && e.detail === 'chantier_infos_relie') return { statut: 409, corps: { code: 'chantier_infos_relie', message: MESSAGE_CHANTIER_INFOS_RELIE, details: e.detail, hint: null } };
   if (code === 'P0001') return { statut: 400, corps: { code, message: String(e.message ?? '').slice(0, 500), details: typeof e.detail === 'string' ? e.detail.slice(0, 200) : null, hint: null } };
   if (code === '23505') return { statut: 409, corps: { code, message: 'Doublon refusé par la base.', details: null, hint: null } };
   if (code === '42501') return { statut: 403, corps: { code, message: 'Accès refusé par la base.', details: null, hint: null } };

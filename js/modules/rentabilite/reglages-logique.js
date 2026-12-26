@@ -46,6 +46,9 @@ export function blocsMode(mode, { possible = false } = {}) {
 /** Le bouton « Changer de mode… » : l'administrateur seulement ; vers le mode relié seulement quand la connexion a déjà réussi (`possible`). Affichage seulement : le serveur contrôle la personne. */
 export const peutChangerMode = ({ mode, administrateur, lecteur, possible = false }) => (mode === 'relie' || (mode === 'autonome' && possible)) && administrateur === true && lecteur !== true;
 
+/** 223 : la date de départ du mode en service, en LECTURE SEULE ; '' quand elle n'est pas connue. */
+export const phraseDepuisLe = (mode, depuisLe) => (depuisLe && (mode === 'relie' || mode === 'autonome') ? `Mode « ${mode === 'relie' ? NOM_MODE_TIERS : TEXTES_MODE.autonome} » en service depuis le ${dateFr(depuisLe)}.` : '');
+
 /** La phrase sous les deux blocs. */
 export const phraseSousLesBlocs = ({ mode, administrateur, possible = false }) => (mode === 'autonome' && administrateur === true ? (possible ? TEXTES_MODE.aideDate : TEXTES_MODE.relieImpossible) : TEXTES_MODE.reserve);
 

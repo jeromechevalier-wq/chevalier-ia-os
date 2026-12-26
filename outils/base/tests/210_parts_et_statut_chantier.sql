@@ -235,6 +235,7 @@ create temp table chantiers_avant as select string_agg(c::text, E'\n' order by c
 grant select on chantiers_avant to public;
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal((select string_agg(c::text, E'\n' order by c.id) from public.chantiers c), (select e from chantiers_avant), 'A-12 : la migration ne modifie aucune ligne de chantiers');
 
 -- ------------------------------------------------------------------ A-11, A-13 : le statut en vigueur
@@ -319,9 +320,11 @@ create or replace function pg_temp.schema_210() returns text language sql as $$
 $$;
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 create temp table schema_avant as select pg_temp.schema_210() as s;
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.schema_210(), (select s from schema_avant), 'A-8 : 210 deux fois : même base');
 -- 187 puis 207 rejouées après 210 ; AVANT le rejeu de 210, aucune panne : accepté, ou refusé avec la phrase.
 \ir ../migrations/187_rentabilite_socle.sql
@@ -339,6 +342,7 @@ begin
 end $$;
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.egal(pg_temp.schema_210(), (select s from schema_avant), 'A-8 : 187, 207 puis 210 : même base');
 select pg_temp.voie('robot_reflets');
 select pg_temp.egal(pg_temp.changer('A', '{"statut": "suspendu"}'), 'chantier_statut_relie', 'A-8 : le refus est revenu (n8n)');
@@ -348,6 +352,7 @@ reset role;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 select pg_temp.a7('A-7 après un rejeu de 007');
 \ir ../scripts/210-revenir.sql
 \ir ../scripts/210-revenir.sql
@@ -357,17 +362,20 @@ select pg_temp.egal(pg_temp.changer('A', '{"statut": "suspendu"}'), 'ok', 'A-8 :
 reset role;
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 \ir ../scripts/207-revenir.sql
 select pg_temp.egal(to_regclass('public.v_chantiers_statut') is null and to_regclass('public.v_chantiers_liens') is null, true, 'A-8 : 207-revenir joue 210-revenir');
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 \ir ../scripts/187-revenir.sql
 select pg_temp.egal(to_regclass('public.v_chantiers_statut') is null and to_regprocedure('public.rentabilite_parts_chantier(uuid)') is null, true, 'A-8 : 187-revenir, par la chaîne');
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 \ir ../scripts/103-revenir.sql
 select pg_temp.egal(to_regclass('public.v_chantiers_statut') is null and to_regclass('public.v_td_factures_chantiers') is null, true, 'A-8 : 103-revenir, par la chaîne');
 \ir ../migrations/103_chiffres_par_parts.sql
@@ -376,4 +384,5 @@ select pg_temp.egal(to_regclass('public.v_chantiers_statut') is null and to_regc
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/210_parts_et_statut_chantier.sql
 \ir ../migrations/221_nom_chantier_logiciel.sql
+\ir ../migrations/223_chantier_infos_logiciel.sql
 \echo 210 : A-1 à A-8, A-10 à A-13, A-16 : vert

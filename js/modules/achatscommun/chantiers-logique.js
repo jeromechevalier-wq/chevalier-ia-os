@@ -512,3 +512,22 @@ export function elementsVillage(chantiers) {
 
 /** Un seul chantier (adresse « achatschantiers/liste/<id> »), archivé ou non ; liste vide s'il n'est plus là. */
 export const chantierSeul = (chantiers, id) => chantiers.filter((c) => String(c.id) === String(id));
+
+// ---------------------------------------------------------------- ce qui vient du logiciel de chantier (221, 223)
+
+export const BULLE_INFO_LOGICIEL = 'Cette information vient du logiciel de chantier : elle se change là-bas.';
+const CHAMPS_RECUS = Object.freeze(['client', 'adresse', 'date_debut', 'date_fin_prevue']);
+
+/** Le champ (`client`, `adresse`, `date_debut`, `date_fin_prevue`) de ce chantier vient-il de là-bas ? */
+export const vientDeLaBas = (chantier, champ) => CHAMPS_RECUS.includes(champ) && Boolean(chantier?.recu?.[champ]);
+
+/** « … à jour au 26/12 à 02:10 » (heure de Paris) sous le titre d'un chantier dont des informations viennent de là-bas ; '' sinon, ou sans date de lecture. */
+export function mentionAJour(chantier) {
+  if (!chantier?.a_jour_au) return '';
+  const quoi = [chantier.nom_de_la_bas ? 'nom' : null, chantier.recu?.client ? 'client' : null, chantier.recu?.date_debut || chantier.recu?.date_fin_prevue ? 'dates' : null, chantier.recu?.adresse ? 'adresse' : null].filter(Boolean);
+  const d = new Date(chantier.a_jour_au);
+  if (!quoi.length || Number.isNaN(d.getTime())) return '';
+  const fr = (options) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', ...options }).format(d);
+  const liste = quoi.length > 1 ? `${quoi.slice(0, -1).join(', ')} et ${quoi.at(-1)}` : quoi[0];
+  return `Du logiciel de chantier (${liste}) : à jour au ${fr({ day: '2-digit', month: '2-digit' })} à ${fr({ hour: '2-digit', minute: '2-digit' })}`;
+}
