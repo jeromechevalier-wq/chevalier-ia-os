@@ -419,6 +419,17 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 219 : une demande de création chez le logiciel de chantier (données inventées).
+do $$
+declare v_id uuid := gen_random_uuid(); v_c uuid := (select c.id from public.chantiers c order by c.cree_le, c.id limit 1);
+begin
+  perform set_config('app.creation_tiers', '1', true);
+  insert into public.creations_tiers (id, connecteur, nom, client, date_debut, date_fin, adresse, vendu_ht, budget_ht, qui)
+  values (v_id, 'essai', 'Demande essai', 'Client essai', date '2027-01-11', date '2027-02-26', '1 rue des Exemples', 100, 100, 'alice@exemple.test');
+  insert into public.creations_tiers_evenements (creation_id, type, essai, chantier_ref, chantier_id, qui)
+  values (v_id, 'cree', 1, 'c1', v_c, 'alice@exemple.test');
+  perform set_config('app.creation_tiers', '', true);
+end $$;
 -- 207 : la copie du logiciel de chantier (données inventées) : les miroirs et l'historique par la voie du robot, le lien par une personne à l'écran.
 do $$
 declare v_role text := current_user; v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_lot uuid;
