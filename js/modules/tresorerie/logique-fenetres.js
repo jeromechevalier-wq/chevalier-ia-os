@@ -2,6 +2,7 @@
 // remplacée, la délégation, le doublon et les avertissements sont décidés par la base (fonctions de la migration 082), derrière les portes du serveur. Ici seulement : présenter, lire ce que
 // la personne tape (euros → centimes), proposer des parts égales et dire si leur total tombe juste (affichage seulement : la base compare aussi, et AVERTIT sans bloquer).
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur dans la réponse de la fenêtre).
+import { TEXTES_CASE } from '../../os/case-fiche/textes.js';
 import { cleNom, dateCourte, estMouvementSaisi, eurosTotal, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
 
 export const ACTIONS_ECRITURE = Object.freeze({
@@ -63,34 +64,13 @@ export const TEXTES_FENETRES = Object.freeze({
  * Le décaissement parle d'un Bénéficiaire, l'encaissement d'un Payeur (décision 61) ; seule la case change de libellé.
  */
 export const TEXTES_AJOUT = Object.freeze({
+  ...TEXTES_CASE,   // les mots de la case elle-même (js/os/case-fiche/textes.js), écrits une seule fois
   beneficiaire: 'Bénéficiaire',
   payeur: 'Payeur',
-  tapeUnNom: 'Tape un nom…',
   montant: 'Montant',   // décision 34 : « Montant », pas « Montant TTC »
   echeance: 'Échéance',
-  jeCherche: 'Je cherche un :',
-  tous: 'Tous',
-  chargement: 'Chargement…',
-  erreurListe: 'Impossible de lire la liste. Réessaie dans un instant.',
-  listeVide: 'Aucun fournisseur ni fiche pour l’instant : tape un nom pour en créer une.',
-  tapePourAffiner: 'Tape pour affiner : d’autres fiches correspondent',
-  aideFiltre: 'Taper un nom affine ensuite dans cette liste. Un clic sur « Tous » remet tout.',
-  aucunResultat: (type) => `Aucun résultat pour « ${type} ». Tape un nom pour créer une fiche de ce type.`,
-  creer: (texte) => `+ Créer « ${texte} »`,
-  survolFournisseur: 'Fournisseur des Achats',
-  survolRattachee: (organisation) => `Rattachée à ${organisation}`,
-  creerUneFiche: 'Créer une fiche',
-  nom: 'Nom',
-  type: 'Type',
-  typeUnSeulChoix: '(un seul choix)',
-  sansType: 'Type à choisir : cette fiche n’a pas encore de type.',
   sansTypeAncienModele: 'Mouvement saisi avec une société (ancien modèle) : pas de type de fiche.',
   typeDeLaFiche: 'Type de la fiche',
-  aideType: 'Le type range la fiche : il sert à filtrer la liste.',
-  nomDejaPris: 'Une fiche porte déjà ce nom.',
-  utiliserCelleCi: 'Utiliser celle-ci',
-  creerQuandMeme: 'Créer quand même',
-  fichePerdue: 'Cette fiche n’a pas pu être relue. Cherche-la dans la liste.',
   inconnuEnregistre: 'On ne sait pas si c’est enregistré : regarde le tableau avant de recommencer.',
   changerPersonne: 'Pour changer la personne : retire ce mouvement, puis crée-en un autre.',
   corrigerSaisi: 'Corriger le montant, l’échéance ou le moyen',
