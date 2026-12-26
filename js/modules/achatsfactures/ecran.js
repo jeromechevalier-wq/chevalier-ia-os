@@ -30,7 +30,7 @@ import { requeteDeEtat } from './adresse-etat.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
-import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
+import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite, PHRASES_ATTENTE } from './logique.js';
 import { surFactureAjoutee } from './ajout-facture.js';
 import { MOTS_SUPPRESSION, demanderSuppression, direSupprime, ouvrirSupprimes } from './suppression.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
@@ -541,7 +541,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     alerteListe.hidden = !(pret && !complete);
     alerteListe.textContent = pret && !complete ? [MESSAGE_LISTE_INCOMPLETE, messageLecture].filter(Boolean).join(' ') : '';
     const mots = [];
-    if (pret && limiteLecture) mots.push(texteBandeauLimite(limiteLecture.limite, limiteLecture.nombre));
+    if (pret && limiteLecture) mots.push(limiteLecture.raison ? PHRASES_ATTENTE[limiteLecture.raison] : texteBandeauLimite(limiteLecture.limite, limiteLecture.nombre));
     if (pret && !analysesLues) mots.push(MESSAGE_ANALYSES_NON_LUES);
     if (pret && peutEtreAncienne) mots.push(MESSAGE_PEUT_ETRE_ANCIENNE);
     // PERF1 · P1 : la phrase de la relecture ratée porte data-role="relecture-impossible" (le même repère sur tous les écrans).

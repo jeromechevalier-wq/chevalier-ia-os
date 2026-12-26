@@ -251,21 +251,14 @@ describe('M16 : les portes de la correction à la main', () => {
     }
   });
 
-  test('10 n8n remplace des lignes corrigées à la main : le refus de la base passe tel quel, avec son code', async () => {
-    const p = monter({ base: fausseBase(refusBase('lignes_corrigees_a_la_main')) });
+  test('10 et 10 AF1 (26/12/2026) : n8n ne remplace plus aucune ligne de facture : 403 avant la base', async () => {
+    let touche = 0;
+    const p = monter({ base: fausseBase(() => { touche += 1; return { rows: [] }; }) });
     const r = await appeler(p, '/rest/v1/rpc/remplacer_lignes_facture', { entetes: N8N, corps: { p_facture_id: F, p_lignes: [], p_qui: 'n8n' } });
-    assert.equal(r.statut, 400);
-    assert.equal(r.corps.details, 'lignes_corrigees_a_la_main');
-    const bien = monter({ base: fausseBase(() => ({ rows: [{ valeur: 2 }] })) });
-    assert.equal((await appeler(bien, '/rest/v1/rpc/remplacer_lignes_facture', { entetes: N8N, corps: { p_facture_id: F, p_lignes: [], p_qui: 'n8n' } })).statut, 200);
+    assert.equal(r.statut, 403);
+    assert.equal(touche, 0);
   });
 
-  test('10 AF1 n8n remplace des lignes affectées une par une : le refus de la base passe tel quel, avec son code', async () => {
-    const p = monter({ base: fausseBase(refusBase('lignes_affectees_a_la_main')) });
-    const r = await appeler(p, '/rest/v1/rpc/remplacer_lignes_facture', { entetes: N8N, corps: { p_facture_id: F, p_lignes: [], p_qui: 'n8n' } });
-    assert.equal(r.statut, 400);
-    assert.equal(r.corps.details, 'lignes_affectees_a_la_main');
-  });
 
   test('11 relecture par l’IA refusée tant qu’une correction est en vigueur, et pour toujours avec une ligne ajoutée à la main ; sans correction en vigueur elle continue', async () => {
     const relire = (etat, m16 = true) => {

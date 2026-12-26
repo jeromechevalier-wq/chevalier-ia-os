@@ -10,7 +10,7 @@ import {
 } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
 import { erreurLisible } from '../functions/src/mcp/gestionnaire.js';
-import { MESSAGE_ACCES_REFUSE, MESSAGE_ADRESSE, MESSAGE_DEJA_TRAITEE, MESSAGE_AGENCE_INUTILISABLE } from '../functions/src/base/assistant-achats.js';
+import { MESSAGE_ACCES_REFUSE, MESSAGE_DEJA_TRAITEE, MESSAGE_AGENCE_INUTILISABLE } from '../functions/src/base/assistant-achats.js';
 // Les fonctions de l'ÉCRAN (originaux, pas les copies du serveur) : le serveur doit trouver exactement la même chose.
 import { controlerFacture, alertesAffichees, luhnValide } from '../js/modules/achatsfactures/controles.js';
 import { alerteNomFournisseur, construireCorps } from '../js/modules/achatsfactures/decision.js';
@@ -180,7 +180,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.ok(erreurLisible(err));
   });
 
-  test('C9 (A1) adresse du service : plus nécessaire pour les gestes (seul l’ajout d’une facture l’utilise encore)', async () => {
+  test('C9 (A1) adresse du service : plus nécessaire pour les gestes (l’ajout d’une facture non plus, 26/12/2026)', async () => {
     const cas = [
       { connexion: null, n8n: N8N },
       { connexion: { ...CONNEXION, webhooks: {} }, n8n: N8N },
@@ -190,9 +190,6 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     for (const [i, c] of cas.entries()) {
       assert.equal((await service(c).s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF })).ok, true, `cas ${i}`);
       assert.equal((await service(c).s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT })).ok, true, `cas ${i}`);
-      const e = service(c);
-      await assert.rejects(e.s.verifierAjout({ email: EMAIL }), { message: MESSAGE_ADRESSE }, `cas ${i} : l’ajout garde son contrôle`);
-      assert.equal(e.reseau.appels.length, 0);
     }
   });
 

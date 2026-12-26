@@ -2,7 +2,7 @@
 // Écrite avec `dialogue` (fenetreAction ne sait pas montrer un résultat par ligne). Aucune écriture ici : l'envoi passe par envoyerFacture (upload.js).
 import { h, dialogue, confirmer, icone, remplir } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
-import { verifierFichierPdf, envoyerFacture, envoyerEnSerie, classerRefus, ErreurUpload, tailleLisibleMo, tropGros, FORMAT_REFUSE, FICHIERS_MAX, FICHIERS_MAX_N8N, TAILLE_MAX_OCTETS } from './upload.js';
+import { verifierFichierPdf, envoyerFacture, envoyerEnSerie, classerRefus, ErreurUpload, tailleLisibleMo, tropGros, FORMAT_REFUSE, FICHIERS_MAX, TAILLE_MAX_OCTETS } from './upload.js';
 import { ressemblePhoto, preparerPhoto, fichierDesPhotos, ordreNaturel } from './photos-factures.js';
 
 const TITRE = 'Ajouter des factures';
@@ -19,8 +19,6 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
   let pages = false;        // la case « les photos sont les pages d'une seule facture »
   let phase = 'choix';      // choix | envoi | resultat
   let arretDemande = false;
-  let maximum = FICHIERS_MAX;
-  let moteurDemande = false;
   let ecartes = 0;
   let numero = 0;
   let ferme = false;
@@ -56,30 +54,18 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
     return unites;
   }
 
-  /** La question porte sur une empreinte qu'aucun fichier ne peut avoir : avec un vrai fichier déjà ajouté, la porte répondrait « doublon » sans dire le moteur (limite de 5 contournée). */
-  async function savoirLeMoteur() {
-    if (moteurDemande || typeof actions?.deposerFacture !== 'function') return;
-    try {
-      const r = await actions.deposerFacture({ taille: 1000, empreinte: '0'.repeat(64) });
-      moteurDemande = true;
-      if (r?.moteur !== 'notre_code') maximum = FICHIERS_MAX_N8N;
-    } catch { /* on ne sait pas : 20 */ }
-  }
-
   function ajouter(fichiers) {
     if (phase !== 'choix' || !fichiers.length) return;
     enFile += 1; // « Envoyer » reste éteint tant qu'un ajout attend ou se fait
     rendre();
     file = file.then(async () => {
       if (ferme || phase !== 'choix') return;
-      if (lignes.length + fichiers.length > FICHIERS_MAX_N8N) await savoirLeMoteur();
-      if (lignes.length > maximum) { ecartes += lignes.length - maximum; lignes.splice(maximum).forEach(oublier); }
       const nouvelles = [];
       for (const f of fichiers) {
         let cle = null;
         try { cle = await empreinte(f); } catch { /* illisible : sa ligne le dira */ }
         if (cle && lignes.some((l) => l.cle === cle)) continue; // le même fichier deux fois : compté une fois
-        if (lignes.length >= maximum) { ecartes += 1; continue; }
+        if (lignes.length >= FICHIERS_MAX) { ecartes += 1; continue; }
         const l = { id: (numero += 1), cle, nom: f.name, fichier: f, genre: ressemblePhoto(f) ? 'photo' : /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? 'pdf' : 'autre', etat: 'preparation' };
         lignes.push(l); nouvelles.push(l);
       }
@@ -185,14 +171,14 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
     remplir(zone, lignes.length
       ? h('span', {}, 'Glisse d’autres fichiers ici ou clique')
       : [icone('upload', { taille: 28 }), h('strong', {}, 'Glisse tes factures ici'), h('span', {}, 'ou clique pour les choisir'),
-        h('span', {}, `PDF ou photos · ${maximum} fichiers au plus · ${tailleLisibleMo(TAILLE_MAX_OCTETS)} par PDF`)]);
+        h('span', {}, `PDF ou photos · ${FICHIERS_MAX} fichiers au plus · ${tailleLisibleMo(TAILLE_MAX_OCTETS)} par PDF`)]);
     zone.classList.toggle('depot-zone-reduite', lignes.length > 0);
     remplir(corps,
       phase === 'choix' ? zone : null,
       phase === 'choix' && !lignes.length ? h('p', { class: 'aide' }, `Elles arriveront dans ${allume ? 'la liste des factures' : '« Factures en cours »'} après lecture.`) : null,
       phase === 'choix' && !lignes.length && saisie ? h('button', { type: 'button', class: 'depot-lien', dataset: { action: 'saisir-a-la-main' }, onclick: () => versLaSaisie() }, 'Je n’ai pas encore la facture : la saisir à la main') : null,
       lignes.length ? h('ul', { class: 'depot-liste' }, ordre.map((l) => ligne(l, groupe.includes(l) ? groupe.indexOf(l) + 1 : 0))) : null,
-      phase === 'choix' && ecartes ? h('p', { class: 'aide depot-trop', dataset: { role: 'trop-de-fichiers' } }, `${maximum} fichiers au plus par envoi : ${ecartes} ${ecartes > 1 ? 'fichiers n’ont pas été pris' : 'fichier n’a pas été pris'}.`) : null,
+      phase === 'choix' && ecartes ? h('p', { class: 'aide depot-trop', dataset: { role: 'trop-de-fichiers' } }, `${FICHIERS_MAX} fichiers au plus par envoi : ${ecartes} ${ecartes > 1 ? 'fichiers n’ont pas été pris' : 'fichier n’a pas été pris'}.`) : null,
       phase === 'choix' && photos().length >= 2 ? h('label', { class: 'depot-case' }, h('input', { type: 'checkbox', checked: pages, dataset: { champ: 'une-seule-facture' }, onchange: (e) => { pages = e.target.checked; rendre(); corps.querySelector('[data-champ="une-seule-facture"]')?.focus(); } }), ' ', CASE) : null,
       phase === 'envoi' ? h('p', { class: 'aide' }, 'Garde cette fenêtre ouverte.') : null,
       phase === 'choix' && lignes.length && saisie ? h('button', { type: 'button', class: 'depot-lien', dataset: { action: 'saisir-a-la-main' }, onclick: () => versLaSaisie() }, 'Je n’ai pas encore la facture : la saisir à la main') : null);
