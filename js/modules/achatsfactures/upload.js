@@ -17,7 +17,8 @@ export { tropGros, tailleLisibleMo };
 export const TAILLE_MIN_OCTETS = 100;
 /** Délai d'attente de la réponse : la lecture par l'IA peut durer plusieurs dizaines de secondes. */
 export const DELAI_MS = 120_000;
-export const MESSAGE_INCERTAIN = 'La facture est peut-être en cours de lecture : regarde dans « À valider » avant de réessayer.';
+export const MESSAGE_INCERTAIN = 'La facture est peut-être en cours de lecture : regarde dans « Factures en cours » avant de réessayer.';
+export const FORMAT_REFUSE = 'Ce format n’est pas accepté : choisis un PDF ou une photo.';
 
 export class ErreurUpload extends Error {
   constructor(message, code, { factureId = null, creeLe = null } = {}) { super(message); this.name = 'ErreurUpload'; this.code = code; this.factureId = factureId; this.creeLe = creeLe; }
@@ -71,12 +72,10 @@ export function issueAjout(rep, fiche) {
   return signalee ? 'deja_connue' : 'ajoutee';
 }
 
-/** Contrôle ce qu'on sait sans lire le fichier : type, nom et taille. Renvoie un message (tutoiement) ou null si tout va bien. */
+/** Contrôle ce qu'on sait sans lire le fichier PDF : type, nom et taille (les photos sont transformées en PDF avant : photos-factures.js). Renvoie un message (tutoiement) ou null. */
 export function verifierMetadonnees(f) {
-  const estImage = /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|gif|webp|tiff?)$/i.test(f.name);
-  if (estImage) return 'Pour l’instant, seuls les PDF sont acceptés. Scanne ta facture en PDF, ou prends-la en photo avec une appli de scan qui enregistre en PDF.';
   const nomPdf = /\.pdf$/i.test(f.name);
-  if ((f.type && f.type !== 'application/pdf') || (!f.type && !nomPdf) || (f.type === '' && !nomPdf)) return 'Ce fichier n’est pas un PDF. Choisis un fichier qui se termine par « .pdf ».';
+  if ((f.type && f.type !== 'application/pdf') || (!f.type && !nomPdf)) return FORMAT_REFUSE;
   if (f.size === 0) return 'Ce fichier est vide. Choisis un autre PDF.';
   if (f.size < TAILLE_MIN_OCTETS) return 'Ce fichier est trop petit pour être une facture. Choisis un autre PDF.';
   if (tropGros(f.size)) return messagePdfTropGros(f.size);
@@ -206,4 +205,42 @@ export async function envoyerFacture(f, { delaiQuestionMs = 15_000, actions, del
   const issue = issueAjout(rep, fiche);
   if (issue === 'doublon') throw erreurDoublon(rep.facture_id, (dateValide(rep.cree_le) ? rep.cree_le : null) ?? fiche?.created_at ?? null, { parNumero: true });
   return { factureId: rep.facture_id, lectureReussie: rep.lecture !== 'a_completer', lignesEcrites: rep.lignes_ecrites !== false, dejaConnue: issue === 'deja_connue' };
+}
+
+// ------------------------------------------------------------------ plusieurs factures, l'une après l'autre
+/** Fichiers au plus par envoi ; moins dans un espace qui lit par n8n (aucun plafond côté serveur, et chaque fichier attend sa lecture). */
+export const FICHIERS_MAX = 20;
+export const FICHIERS_MAX_N8N = 5;
+
+/** Ces refus ne changeront pas si on renvoie le même fichier. */
+const SANS_REESSAI = new Set(['doublon', 'pas_un_pdf', 'pdf_vide', 'trop_gros', 'trop_d_ajouts', 'non_configure', 'demande_invalide', 'fichier_absent', 'photo']);
+/** Après eux, rien d'autre ne passerait : la série s'arrête. */
+const ARRETE_LA_SERIE = new Set(['session', 'trop_d_ajouts', 'non_configure']);
+
+/** La ligne d'un fichier refusé : couleur (orange = incertain ou doublon, gris = limite, rouge = refus), phrase, « Réessayer » ou non. */
+export function classerRefus(e) {
+  const code = e?.code ?? 'erreur';
+  const ton = ['delai', 'reseau', 'doublon', 'reponse_inattendue'].includes(code) ? 'orange' : ['trop_gros', 'trop_d_ajouts'].includes(code) ? 'gris' : 'rouge';
+  return { etat: 'refus', ton, code, texte: e?.message || MESSAGE_PAR_DEFAUT, factureId: code === 'doublon' ? e.factureId ?? null : null, reessayable: !SANS_REESSAI.has(code), arrete: ARRETE_LA_SERIE.has(code) };
+}
+
+/**
+ * Envoie les factures une par une. `envoyer(unite)` rend le résultat d'envoyerFacture (ou lève) ; `apres(unite, resultat)` (mode test) s'exécute AVANT le fichier suivant ;
+ * `arretDemande()` : bouton « Arrêter après ce fichier » ; `noter(unite, etat)` : la ligne à l'écran.
+ */
+export async function envoyerEnSerie(unites, { envoyer, apres = async () => ({}), arretDemande = () => false, noter }) {
+  let arret = null;
+  for (const u of unites) {
+    if (!arret && arretDemande()) arret = { phrase: null, reessayable: true };
+    if (arret) { noter(u, { etat: 'refus', ton: 'gris', code: 'pas_envoyee', texte: arret.phrase ? `Pas envoyée : ${arret.phrase}` : 'Pas envoyée', factureId: null, reessayable: arret.reessayable }); continue; }
+    noter(u, { etat: 'envoi' });
+    try {
+      const resultat = await envoyer(u);
+      noter(u, { etat: 'ok', resultat, ...await apres(u, resultat) });
+    } catch (e) {
+      const refus = classerRefus(e);
+      if (refus.arrete) arret = { phrase: refus.texte, reessayable: refus.reessayable };
+      noter(u, refus);
+    }
+  }
 }

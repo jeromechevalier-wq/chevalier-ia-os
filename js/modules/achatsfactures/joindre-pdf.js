@@ -2,15 +2,16 @@
 // SUR LE CADRE seulement. Contrôles du fichier, empreinte et base64 : ceux de « + Facture » (upload.js). La question (taille, empreinte) puis l'envoi (nom, contenu), par la porte.
 import { h, icone, remplir } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
-import { verifierFichierPdf, enBase64 } from './upload.js';
+import { verifierFichierPdf, enBase64, FORMAT_REFUSE } from './upload.js';
+import { ressemblePhoto, preparerPhoto, fichierDesPhotos, ordreNaturel } from './photos-factures.js';
 import { adresseFacture } from './onglets-liens.js';
 
 export const TEXTES_JOINDRE = Object.freeze({
-  vide: 'Pas encore de PDF. Glisse-le ici ou',
+  vide: 'Pas encore de PDF. Glisse ici le PDF ou la photo de la facture, ou',
   sansGeste: 'Pas encore de PDF.',
-  bouton: 'Joindre le PDF',
+  bouton: 'Joindre un PDF ou une photo',
   envoi: 'Envoi en cours…',
-  plusieurs: 'Un seul PDF par facture.',
+  plusieurs: 'Un seul PDF, ou des photos de cette facture.',
   reseau: 'La connexion a coupé. Réessaie : il ne sera pas dupliqué.',
   pasInstalle: 'Joindre le PDF n’est pas encore installé dans la base de cette maison.',
   voir: 'Voir la facture',
@@ -30,7 +31,7 @@ export function creerCadreJoindre({ factureId, actions, surJoint }) {
   let message = '';
   let autre = null;       // la facture qui porte déjà ce PDF
   let ferme = false;      // le geste n'existe pas dans cette maison
-  const choix = h('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true, dataset: { role: 'choix-pdf-joint' } });
+  const choix = h('input', { type: 'file', accept: '.pdf,application/pdf,image/jpeg,image/png,.jpg,.jpeg,.png,.heic,.heif', multiple: true, hidden: true, dataset: { role: 'choix-pdf-joint' } });
   const element = h('div', { class: 'joindre-pdf', dataset: { role: 'joindre-pdf' } });
   const actif = () => peut && !ferme;
 
@@ -51,10 +52,17 @@ export function creerCadreJoindre({ factureId, actions, surJoint }) {
 
   async function envoyer(fichiers) {
     if (!actif() || envoi || !fichiers.length) return;
-    if (fichiers.length > 1) { dire(TEXTES_JOINDRE.plusieurs); return; }
-    const f = fichiers[0];
+    const photos = fichiers.every(ressemblePhoto);
+    if (fichiers.length > 1 && !photos) { dire(TEXTES_JOINDRE.plusieurs); return; }
+    let f = fichiers[0];
     envoi = true; dire('');
     try {
+      if (photos) {
+        // Une fiche = une facture : plusieurs photos sont ses pages, dans l'ordre des noms.
+        const pretes = [];
+        for (const p of [...fichiers].sort((a, b) => ordreNaturel(a.name, b.name))) pretes.push(await preparerPhoto(p));
+        f = await fichierDesPhotos(pretes);
+      } else if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { dire(FORMAT_REFUSE); return; }
       const refus = await verifierFichierPdf(f);
       if (refus) { dire(refus); return; }
       const a = actions();

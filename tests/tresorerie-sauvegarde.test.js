@@ -93,7 +93,7 @@ describe('T1.X1 le classeur complet', () => {
   test('T1.X1 les onglets des mois, « Prévision », puis les cinq onglets dans cet ordre', () => {
     const f = complet();
     const o = ouvrir(f.octets);
-    assert.deepEqual(o.noms.slice(-6), ['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    assert.deepEqual(o.noms.slice(-6), ['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses récurrentes', 'Soldes saisis']);
     assert.equal(o.noms[0], 'Janvier 2026');
     assert.deepEqual(f.onglets.slice(-5), Object.values(ONGLETS_SAUVEGARDE));
     assert.equal(f.nom, '2026-12-15 tresorerie (sauvegarde complète).xlsx');
@@ -120,13 +120,13 @@ describe('T1.X1 le classeur complet', () => {
     assert.deepEqual([s.texte('B5'), s.texte('C5'), s.texte('D5')], ['fournisseur', 'oui', 'Fournisseur A']);
     assert.equal(jourDeSerie(s.nombre('E5')), '2026-12-01');
     assert.equal(s.texte('E6'), '–');
-    const d = o.feuille('Dépenses qui reviennent');
+    const d = o.feuille('Dépenses récurrentes');
     assert.deepEqual([d.texte('A5'), d.texte('C5'), d.texte('D5'), d.nombre('E5'), d.texte('F5'), d.texte('G5')], ['Société A', 'chaque mois', '15', 100, '–', 'prélèvement']);
     const so = o.feuille('Soldes saisis');
     assert.deepEqual([jourDeSerie(so.nombre('A5')), so.nombre('B5'), so.texte('C5'), so.texte('D5')], ['2026-12-08', 1000, 'alice@exemple.test', '08/12/2026 09:00']);
     const h = o.feuille('Historique');
     assert.deepEqual(['A', 'B', 'C', 'D', 'E', 'F'].map((c) => h.texte(`${c}5`)), ['15/12/2026 10:30', 'alice@exemple.test', 'à l’écran', 'date de paiement changée', 'Société A', 'A-1']);
-    assert.deepEqual(['C', 'D', 'E', 'G'].map((c) => h.texte(`${c}6`)), ['automatique', 'ligne créée à l’avance par une dépense qui revient', '–', '–']);
+    assert.deepEqual(['C', 'D', 'E', 'G'].map((c) => h.texte(`${c}6`)), ['automatique', 'ligne créée à l’avance par une dépense récurrente', '–', '–']);
   });
   test('SF-3 la feuille Sociétés n’a plus la colonne FAMILLE, les autres restent alignées', () => {
     const s = ouvrir(complet().octets).feuille('Sociétés');
@@ -173,7 +173,7 @@ describe('T1.X3 les onglets vides', () => {
   test('T1.X3 rien à sauvegarder : chaque onglet dit « Aucun… » (jamais un onglet vide sans phrase)', () => {
     const f = fabriquerClasseurTresorerie({ lignes: [], prevision: PREVISION(), aujourdhui: AUJ, complements: complementsDepuis({}) });
     const o = ouvrir(f.octets);
-    const attendu = { Retirées: 'Aucune ligne retirée', Historique: 'Aucun changement', Sociétés: 'Aucune société', 'Dépenses qui reviennent': 'Aucune dépense qui revient', 'Soldes saisis': 'Aucun solde saisi' };
+    const attendu = { Retirées: 'Aucune ligne retirée', Historique: 'Aucun changement', Sociétés: 'Aucune société', 'Dépenses récurrentes': 'Aucune dépense récurrente', 'Soldes saisis': 'Aucun solde saisi' };
     for (const [nom, phrase] of Object.entries(attendu)) assert.equal(o.feuille(nom).texte('A5'), phrase, nom);
   });
 });
@@ -195,7 +195,7 @@ describe('T1.X4 au-delà des bornes', () => {
     const cases = premieresCases(f.octets).slice(-5);
     const phrase = (quoi) => `Seulement les 5\u00a0000\u00a0${quoi} : le reste est dans l’application`;
     assert.deepEqual(cases.map((x) => x.a1), [phrase('lignes retirées les plus récentes'), phrase('changements les plus récents'), phrase('sociétés les plus récentes'),
-      phrase('dépenses qui reviennent les plus récentes'), 'Trésorerie : Soldes saisis']);
+      phrase('dépenses récurrentes les plus récentes'), 'Trésorerie : Soldes saisis']);
     assert.equal(cases[0].a2, 'Trésorerie : Retirées', 'le titre passe en deuxième ligne');
     assert.ok(f.octets.length < 12 * 1024 * 1024, `le fichier aux bornes tient sous 12 Mo (${f.octets.length} octets)`);
     assert.equal(TEXTES_SAUVEGARDE.tronque('soldes', 7), 'Seulement les 7\u00a0soldes saisis les plus récents : le reste est dans l’application');
@@ -374,4 +374,11 @@ describe('T1.L l\'écran envoie `complet` seulement depuis la section « Sauvega
     assert.match(section, /exporterExcel\(\{ complet: true,/);
     assert.doesNotMatch(barre, /complet/);
   });
+});
+
+test('plus aucun « dépense qui revient » dans les textes du serveur : fichier Excel, refus et descriptions de l’assistant', () => {
+  for (const f of ['base/tresorerie-excel.js', 'base/tresorerie-base.js', 'mcp/outils/tresorerie.js']) {
+    const code = readFileSync(new URL(`../functions/src/${f}`, import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n');
+    assert.doesNotMatch(code, /dépenses? qui revien/i, f);
+  }
 });

@@ -295,6 +295,8 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   let ficheMontree = null;
   const griserLignes = () => {
     for (const b of corps.querySelectorAll('.af-fiche-ligne button.af-stylo')) b.disabled = occupe || stylos.enSaisie() || Boolean(ficheMontree?.enModification());
+    // « Réessayer » (factures illisibles) redessine la fiche : grisé tant qu'une ligne est en saisie (la saisie du titre, elle, survit au dessin).
+    for (const b of corps.querySelectorAll('button[data-action="reessayer-factures"]')) b.disabled = Boolean(ficheMontree?.enModification());
   };
   const stylos = creerStylosEntete(enregistrerChamp, { autreSaisie: () => Boolean(ficheMontree?.enModification()), surSaisie: griserLignes });
 
