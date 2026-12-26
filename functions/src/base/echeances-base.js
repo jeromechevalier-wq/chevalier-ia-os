@@ -281,5 +281,7 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     return { nom: ligne.nom, contenu: Buffer.from(objet.contenu).toString('base64') };
   }
 
-  return { executer, gardeRpc, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
+  const fournisseursFermes = creerGardeFournisseurs({ lireReglageModules, modulesReserves, comptesTitulaires });
+
+  return { executer, gardeRpc, fournisseursFermes, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
 }
