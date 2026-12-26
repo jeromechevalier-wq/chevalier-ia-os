@@ -84,6 +84,11 @@ describe('220 la garde du module', () => {
     assert.equal(await garde('present', ['rentabilite', 'achatsfactures'], ['rentabilite'], ['lea@exemple.fr'])('lea@exemple.fr'), false);
     assert.equal(await garde('present', ['rentabilite', 'achatsfactures'], ['rentabilite'], ['lea@exemple.fr'])('max@exemple.fr'), true);
   });
+  test('R2-20 liste des modules réservés mal formée : fermé pour tous, titulaire compris', async () => {
+    for (const jeromeSeul of ['rentabilite', ['module-inconnu']]) {
+      assert.equal(await garde('present', ['rentabilite', 'achatsfactures'], jeromeSeul, ['lea@exemple.fr'])('lea@exemple.fr'), true, JSON.stringify(jeromeSeul));
+    }
+  });
   test('R2-20 réglage illisible : la garde lève (jamais « ouvert »)', async () => {
     await assert.rejects(garde('indisponible')('lea@exemple.fr'));
   });
@@ -97,7 +102,7 @@ describe('220 la porte', () => {
       assert.ok(!LECTURES_ASSISTANT.includes(v), `${v} : jamais lue par l'assistant en direct`);
       assert.ok(LECTURES_INTERDITES_N8N.includes(v), `${v} : interdite à n8n`);
     }
-    assert.ok(RPC_INTERDITES_N8N.includes('dire_personne_lue'));
+    for (const f of ['dire_personne_lue', 'personnes_lues_de_facture', 'personne_chantiers_du_jour']) assert.ok(RPC_INTERDITES_N8N.includes(f), f);
     assert.ok(!RPC_NAVIGATEUR.includes('dire_personne_lue'));
   });
 

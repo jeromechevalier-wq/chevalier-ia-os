@@ -185,7 +185,8 @@ do $$ declare v uuid; v_lien uuid; v_neuf uuid; begin
   perform pg_temp.egal((select count(*)::int from public.noms_chantiers_lus n where n.id = v_lien and n.archive_le is not null), 1, 'R2-3 l''ancien est archivé');
   perform pg_temp.dire(v, 'p1');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.dire_personne_lue(%L, %L, %L, %L, %L)', v, 'bon:BL-1', 'tiers', 'inconnu', pg_temp.lien(v))), 'personne_introuvable', 'personne inconnue refusée');
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.dire_personne_lue(%L, %L, %L, %L, null)', pg_temp.id('F-MOTS'), 'bon:BL-1', 'tiers', 'p1')), 'ok', 'un mot seul peut désigner une personne');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.dire_personne_lue(%L, %L, %L, %L, null)', pg_temp.id('F-MOTS'), 'bon:BL-1', 'tiers', 'p1')), 'pas_une_personne', 'un mot seul qui n''est le nom de personne est refusé');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.dire_personne_lue(%L, %L, %L, %L, null)', pg_temp.id('F-MOTS'), 'bon:BL-2', 'tiers', 'p4')), 'ok', 'un mot seul qui est un nom désigne une personne');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.dire_personne_lue(%L, %L, %L, %L, null)', pg_temp.id('F-RAMENE'), 'bon:BL-1', 'tiers', 'p1')), 'pas_une_personne', 'R2-15 ramené par refusé');
 end $$;
 
@@ -350,16 +351,270 @@ end $$;
 set role porte;
 do $$ begin
   perform pg_temp.devant('espace-220', 'alice@exemple.test', 'n8n');
+  perform pg_temp.egal(pg_temp.detail_de(format('select * from public.personne_chantiers_du_jour(%L, %L, %L)', 'tiers', 'p1', pg_temp.j(20))), 'voie_refusee', 'R2-19 heures du jour : voie n8n refusée dans la base');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.dire_personne_lue(%L, %L, %L, %L, null)', pg_temp.id('F-BRUNO'), 'bon:BL-1', 'tiers', 'p1')), 'voie_refusee', 'R2-19 n8n refusé');
   -- Le deuxième espace ne voit rien du premier.
   perform pg_temp.devant('espace-220b', 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.v_personnes_lues_retenues), 0, 'cloisonnement');
 end $$;
 
--- Puis le retour arrière et la remise en service.
+-- Rejeu complet depuis 136 (comme l'installateur, une transaction par fichier), avec des liens « personne » retenus : il passe et les liens restent.
 reset role;
+select set_config('app.espace_id', 'espace-220', false);
+create temp table avant220 as select id, case_code, cle, personne_ref, archive_le from public.noms_chantiers_lus;
+do $$ begin perform pg_temp.egal((select count(*)::int from avant220 where case_code = 'personne' and archive_le is null) > 0, true, 'rejeu : un lien « personne » existe'); end $$;
+begin;
+\ir ../migrations/136_noms_chantiers_lus.sql
+commit;
+begin;
+\ir ../migrations/137_carnets_hausses.sql
+commit;
+begin;
+\ir ../migrations/138_factures_controles.sql
+commit;
+begin;
+\ir ../migrations/139_bl_lectures.sql
+commit;
+begin;
+\ir ../migrations/140_relecture_code_toute_facture.sql
+commit;
+begin;
+\ir ../migrations/141_relecture_code_ligne_touchee.sql
+commit;
+begin;
+\ir ../migrations/142_points_acquittes.sql
+commit;
+begin;
+\ir ../migrations/143_corriger_sans_rouvrir.sql
+commit;
+begin;
+\ir ../migrations/144_corriger_ligne_sans_rouvrir.sql
+commit;
+begin;
+\ir ../migrations/145_compter_sans_valider.sql
+commit;
+begin;
+\ir ../migrations/146_carnets_reprise_par_espace.sql
+commit;
+begin;
+\ir ../migrations/147_unites_imprimees.sql
+commit;
+begin;
+\ir ../migrations/149_agence_par_le_depot.sql
+commit;
+begin;
+\ir ../migrations/150_regroupement_suit_reference.sql
+commit;
+begin;
+\ir ../migrations/151_relecture_depot.sql
+commit;
+begin;
+\ir ../migrations/152_agence_depot_suite.sql
+commit;
+begin;
+\ir ../migrations/153_reperes_bon_entier.sql
+commit;
+begin;
+\ir ../migrations/154_reperes_champs_facture.sql
+commit;
+begin;
+\ir ../migrations/155_rejetee_hors_prix_reference.sql
+commit;
+begin;
+\ir ../migrations/156_negociation_porte.sql
+commit;
+begin;
+\ir ../migrations/157_bl_liens.sql
+commit;
+begin;
+\ir ../migrations/158_noms_chantiers_par_fournisseur.sql
+commit;
+begin;
+\ir ../migrations/159_completer_siren_fournisseur.sql
+commit;
+begin;
+\ir ../migrations/160_copie_rejetee_ne_compte_plus.sql
+commit;
+begin;
+\ir ../migrations/161_negocier_facture_non_rejetee.sql
+commit;
+begin;
+\ir ../migrations/162_copie_message_enjeu_an.sql
+commit;
+begin;
+\ir ../migrations/163_proposition_negociation.sql
+commit;
+begin;
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
+commit;
+begin;
+\ir ../migrations/165_vitesse_negociation.sql
+commit;
+begin;
+\ir ../migrations/166_nom_chantier_toute_la_facture.sql
+commit;
+begin;
+\ir ../migrations/167_chantier_suit_liste.sql
+commit;
+begin;
+\ir ../migrations/169_plancher_sans_carnet.sql
+commit;
+begin;
+\ir ../migrations/170_enjeu_prix_avant_hausse.sql
+commit;
+begin;
+\ir ../migrations/173_prix_de_reference_negocie.sql
+commit;
+begin;
+\ir ../migrations/174_favoris_articles.sql
+commit;
+begin;
+\ir ../migrations/175_agence_enregistree_tout_de_suite.sql
+commit;
+begin;
+\ir ../migrations/176_regroupement_unite_retiree.sql
+commit;
+begin;
+\ir ../migrations/177_memoire_choix_ia.sql
+commit;
+begin;
+\ir ../migrations/178_etoile_par_lien.sql
+commit;
+begin;
+\ir ../migrations/179_bons_deja_factures.sql
+commit;
+begin;
+\ir ../migrations/180_bl_ecritures_main.sql
+commit;
+begin;
+\ir ../migrations/181_comptes_achats.sql
+commit;
+begin;
+\ir ../migrations/182_controles_passes_base_neuve.sql
+commit;
+begin;
+\ir ../migrations/183_nom_chantier_pas_une_personne.sql
+commit;
+begin;
+\ir ../migrations/185_etiquette_calcul.sql
+commit;
+begin;
+\ir ../migrations/186_compte_du_fournisseur.sql
+commit;
+begin;
+\ir ../migrations/187_rentabilite_socle.sql
+commit;
+begin;
+\ir ../migrations/188_courrier_motif_sans_suite.sql
+commit;
+begin;
+\ir ../migrations/189_facture_main_compte.sql
+commit;
+begin;
+\ir ../migrations/190_memoire_categories.sql
+commit;
+begin;
+\ir ../migrations/191_facture_main_oui_comptee.sql
+commit;
+begin;
+\ir ../migrations/192_corriger_premiere_facture.sql
+commit;
+begin;
+\ir ../migrations/193_meme_facture_hors_taxe.sql
+commit;
+begin;
+\ir ../migrations/194_joindre_pdf_facture_main.sql
+commit;
+begin;
+\ir ../migrations/195_rapport_achats_categories.sql
+commit;
+begin;
+\ir ../migrations/196_facture_main_controles.sql
+commit;
+begin;
+\ir ../migrations/197_automatique_categories.sql
+commit;
+begin;
+\ir ../migrations/198_deux_factures_differentes.sql
+commit;
+begin;
+\ir ../migrations/199_tresorerie_montant_paye_fige.sql
+commit;
+begin;
+\ir ../migrations/200_tresorerie_reporter_paiement.sql
+commit;
+begin;
+\ir ../migrations/201_tresorerie_assistant.sql
+commit;
+begin;
+\ir ../migrations/202_controles_agence.sql
+commit;
+begin;
+\ir ../migrations/203_rapport_categories_factures.sql
+commit;
+begin;
+\ir ../migrations/204_factures_avancement_etape.sql
+commit;
+begin;
+\ir ../migrations/205_un_passage_ou_rejeu.sql
+commit;
+begin;
+\ir ../migrations/206_supprimer_avec_trace.sql
+commit;
+begin;
+\ir ../migrations/207_logiciel_chantier.sql
+commit;
+begin;
+\ir ../migrations/208_heures_saisies.sql
+commit;
+begin;
+\ir ../migrations/209_envois_tiers.sql
+commit;
+begin;
+\ir ../migrations/210_parts_et_statut_chantier.sql
+commit;
+begin;
+\ir ../migrations/211_echeances.sql
+commit;
+begin;
+\ir ../migrations/212_marge_retour_autonome.sql
+commit;
+begin;
+\ir ../migrations/213_chantier_client_fiche.sql
+commit;
+begin;
+\ir ../migrations/214_visites.sql
+commit;
+begin;
+\ir ../migrations/215_mode_emploi_echeances.sql
+commit;
+begin;
+\ir ../migrations/216_etoile_echeances.sql
+commit;
+begin;
+\ir ../migrations/217_lecture_factures_sans_n8n.sql
+commit;
+begin;
+\ir ../migrations/218_visites_assistant.sql
+commit;
+begin;
+\ir ../migrations/219_creer_chantier_tiers.sql
+commit;
+begin;
+\ir ../migrations/220_personne_lue_sur_bon.sql
+commit;
+reset role;
+select set_config('app.espace_id', 'espace-220', false);
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from (select id, case_code, cle, personne_ref, archive_le from public.noms_chantiers_lus except select * from avant220) x), 0, 'rejeu : aucune ligne changée');
+  perform pg_temp.egal((select count(*)::int from public.noms_chantiers_lus), (select count(*)::int from avant220), 'rejeu : même nombre de lignes');
+  perform pg_temp.egal(pg_get_constraintdef((select oid from pg_constraint where conname = 'noms_chantiers_lus_un_choix' and conrelid = 'public.noms_chantiers_lus'::regclass)) like '%personne%', true, 'rejeu : la règle « un choix » reste celle de 220');
+end $$;
+
+-- Puis le retour arrière et la remise en service.
 \ir ../scripts/220-revenir.sql
 \ir ../scripts/220-revenir.sql
+select set_config('app.espace_id', 'espace-220', false);
 do $$ begin
   perform pg_temp.egal(to_regclass('public.v_personnes_lues_bons') is null, true, 'retour : vues retirées');
   perform pg_temp.egal((select count(*)::int from public.noms_chantiers_lus where case_code = 'personne' and archive_le is null), 0, 'retour : liens archivés, jamais supprimés');
