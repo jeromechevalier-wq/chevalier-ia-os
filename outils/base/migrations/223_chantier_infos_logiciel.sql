@@ -5,8 +5,9 @@
 -- Modifie des données existantes : NON à l'installation. Une colonne neuve et vide (`chantiers_tiers.adresse`). Aucune fonction « security definer ».
 --
 -- LES RÈGLES :
---   - mode « relié » aujourd'hui, chantier relié, valeur non vide dans le dernier état copié : la valeur montrée est celle de là-bas, et elle ne se change pas ici
---     (refus « chantier_infos_relie »). Sinon : la nôtre ;
+--   - MIROIR : mode « relié » aujourd'hui, chantier relié et déjà copié : client, dates et adresse montrés sont ceux de là-bas, Y COMPRIS VIDES, et ne se changent pas ici
+--     (refus « chantier_infos_relie »). Jamais copié : les nôtres. Adresse : NULL = jamais lue (la nôtre vaut), '' = lue et vide ;
+--   - au retour (autonome, délier), une valeur vide de là-bas n'écrase pas la nôtre ;
 --   - client relié à une fiche (213) : son nom reçu est montré ; `chantiers.client` reste la copie du nom de la fiche, que 213 gouverne seule ;
 --   - au geste « délier » ou « passer en autonome », les dernières valeurs reçues sont reprises UNE fois dans `chantiers` (journalisé), sauf le client d'un chantier à fiche.
 --
@@ -45,6 +46,13 @@ begin
     end if;
   else
     raise exception 'Quoi : « chantiers » (sans portée) ou « taches » (avec le chantier)' using errcode = 'P0001', detail = 'lignes_invalides';
+  end if;
+  -- Adresse : « lue et vide » ('') n'est pas « pas lue » (NULL, la clé manque).
+  if p_quoi = 'chantiers' then
+    v_l := coalesce((select jsonb_agg(case when (p_lignes -> (t.i::integer - 1)) ? 'adresse'
+                                           then t.l || jsonb_build_object('adresse', btrim(coalesce(p_lignes -> (t.i::integer - 1) ->> 'adresse', '')))
+                                           else t.l end order by t.i)
+                       from jsonb_array_elements(v_l) with ordinality t(l, i)), '[]'::jsonb);
   end if;
   v_lus := jsonb_array_length(v_l);
   if (select count(distinct x ->> 'ref') from jsonb_array_elements(v_l) x) <> v_lus then
@@ -115,7 +123,7 @@ set search_path = public, pg_temp as $$
 begin
   if not (has_column_privilege('public.chantiers_tiers', 'client', 'select') and has_column_privilege('public.chantiers_tiers', 'adresse', 'select')) then return; end if;
   return query
-    select distinct on (l.espace_id, l.chantier_id) l.espace_id::text, l.chantier_id, nullif(btrim(t.client), ''), t.date_debut, t.date_fin, nullif(btrim(t.adresse), ''), t.etat::text
+    select distinct on (l.espace_id, l.chantier_id) l.espace_id::text, l.chantier_id, coalesce(btrim(t.client), ''), t.date_debut, t.date_fin, btrim(t.adresse), t.etat::text
       from (select distinct on (x.espace_id, x.chantier_ref) x.espace_id, x.chantier_ref, x.chantier_id, x.geste
               from public.chantiers_correspondances x order by x.espace_id, x.chantier_ref, x.ordre desc) l
       cross join lateral (select e.client, e.date_debut, e.date_fin, e.adresse, e.etat from public.chantiers_tiers e
@@ -126,17 +134,17 @@ begin
 end $$;
 create or replace view public.v_chantiers_infos_recues with (security_invoker = true) as
 select f.* from public.chantier_infos_recues() f;
-comment on view public.v_chantiers_infos_recues is 'Client, dates et adresse reçus du logiciel de chantier, par chantier relié (mode relié). Une valeur vide : la nôtre vaut.';
+comment on view public.v_chantiers_infos_recues is 'Client, dates et adresse reçus du logiciel de chantier, par chantier relié et copié (mode relié). Vide : vide là-bas ; adresse NULL : jamais lue.';
 
 do $$
 declare v_colonnes text;
 begin
   select string_agg(case a.attname
                       when 'nom' then 'coalesce(r.nom, c.nom) as nom'
-                      when 'client' then 'coalesce(i.client, c.client) as client'
-                      when 'adresse' then 'coalesce(i.adresse, c.adresse) as adresse'
-                      when 'date_debut' then 'coalesce(i.date_debut, c.date_debut) as date_debut'
-                      when 'date_fin_prevue' then 'coalesce(i.date_fin, c.date_fin_prevue) as date_fin_prevue'
+                      when 'client' then 'case when i.chantier_id is null then c.client else nullif(i.client, '''') end as client'
+                      when 'adresse' then 'case when i.adresse is null then c.adresse else nullif(i.adresse, '''') end as adresse'
+                      when 'date_debut' then 'case when i.chantier_id is null then c.date_debut else i.date_debut end as date_debut'
+                      when 'date_fin_prevue' then 'case when i.chantier_id is null then c.date_fin_prevue else i.date_fin end as date_fin_prevue'
                       else format('c.%I', a.attname) end, ', ' order by a.attnum)
     into v_colonnes from pg_attribute a where a.attrelid = 'public.chantiers'::regclass and a.attnum > 0 and not a.attisdropped;
   execute format('create or replace view public.v_chantiers_en_vigueur with (security_invoker = true) as select %s from public.chantiers c '
@@ -214,10 +222,11 @@ begin
   end;
   -- Un chantier à fiche (213), avant ou après : `client` est la copie du nom de la fiche, 213 la gouverne.
   v_fiche := coalesce(to_jsonb(old) ->> 'organisation_id', to_jsonb(old) ->> 'personne_id', to_jsonb(new) ->> 'organisation_id', to_jsonb(new) ->> 'personne_id') is not null;
-  if (not v_fiche and r.client is not null and new.client is distinct from old.client and new.client is distinct from r.client)
-     or (r.adresse is not null and new.adresse is distinct from old.adresse and new.adresse is distinct from r.adresse)
-     or (r.date_debut is not null and new.date_debut is distinct from old.date_debut and new.date_debut is distinct from r.date_debut)
-     or (r.date_fin is not null and new.date_fin_prevue is distinct from old.date_fin_prevue and new.date_fin_prevue is distinct from r.date_fin) then
+  -- Écrire exactement leur valeur passe ; vide là-bas (ou autre valeur) : refusé. Notre valeur reste donc dans la table.
+  if (not v_fiche and new.client is distinct from old.client and (nullif(r.client, '') is null or new.client is distinct from r.client))
+     or (r.adresse is not null and new.adresse is distinct from old.adresse and (r.adresse = '' or new.adresse is distinct from r.adresse))
+     or (new.date_debut is distinct from old.date_debut and (r.date_debut is null or new.date_debut is distinct from r.date_debut))
+     or (new.date_fin_prevue is distinct from old.date_fin_prevue and (r.date_fin is null or new.date_fin_prevue is distinct from r.date_fin)) then
     raise exception 'Cette information vient du logiciel de chantier' using errcode = 'P0001', detail = 'chantier_infos_relie';
   end if;
   return new;
@@ -236,14 +245,14 @@ begin
   if tg_table_name = 'chantiers_correspondances' then v_chantier := new.chantier_id; end if;
   begin
     update public.chantiers c set
-      client = case when coalesce(to_jsonb(c) ->> 'organisation_id', to_jsonb(c) ->> 'personne_id') is null then coalesce(i.client, c.client) else c.client end,
-      adresse = coalesce(i.adresse, c.adresse),
+      client = case when coalesce(to_jsonb(c) ->> 'organisation_id', to_jsonb(c) ->> 'personne_id') is null then coalesce(nullif(i.client, ''), c.client) else c.client end,
+      adresse = coalesce(nullif(i.adresse, ''), c.adresse),
       date_debut = coalesce(i.date_debut, c.date_debut),
       date_fin_prevue = coalesce(i.date_fin, c.date_fin_prevue)
       from public.v_chantiers_infos_recues i
      where i.espace_id = c.espace_id and i.chantier_id = c.id and (v_chantier is null or c.id = v_chantier)
-       and ((coalesce(to_jsonb(c) ->> 'organisation_id', to_jsonb(c) ->> 'personne_id') is null and c.client is distinct from coalesce(i.client, c.client))
-            or (c.adresse, c.date_debut, c.date_fin_prevue) is distinct from (coalesce(i.adresse, c.adresse), coalesce(i.date_debut, c.date_debut), coalesce(i.date_fin, c.date_fin_prevue)));
+       and ((coalesce(to_jsonb(c) ->> 'organisation_id', to_jsonb(c) ->> 'personne_id') is null and c.client is distinct from coalesce(nullif(i.client, ''), c.client))
+            or (c.adresse, c.date_debut, c.date_fin_prevue) is distinct from (coalesce(nullif(i.adresse, ''), c.adresse), coalesce(i.date_debut, c.date_debut), coalesce(i.date_fin, c.date_fin_prevue)));
   exception when insufficient_privilege or undefined_table or undefined_function or undefined_column then
     null;   -- le geste passe quand même
   end;

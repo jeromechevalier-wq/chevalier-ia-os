@@ -229,6 +229,26 @@ test('223-8 client, dates et adresse venus du logiciel de chantier : grisés, da
   await capturer(page, '223-fenetre-grisee');
 });
 
+test('223-4 vide dans le logiciel de chantier : montré vide, non modifiable ; enregistrer le reste n’envoie rien de ces champs', async ({ page }) => {
+  await ouvrir(page, { mode: 'relie', chantiers: [{ ...CHANTIER, client: null, adresse: null, date_debut: null, date_fin_prevue: null }],
+    recus: [{ chantier_id: ID, nom: 'Chantier A', client: '', adresse: '', date_debut: null, date_fin: null, a_jour_au: '2026-12-26T01:10:00Z' }] });
+  await ouvrirChantier(page);
+  for (const cle of ['adresse', 'debut', 'fin-prevue']) await expect(visible(page, `[data-role="crayon-grise"][data-champ="${cle}"]`).first()).toBeVisible();
+  await expect(visible(page, '[data-action="modifier-champ"][data-champ="adresse"]')).toHaveCount(0);
+  await capturer(page, '223-fiche-vide');
+  await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
+  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  for (const champ of ['adresse', 'date_debut', 'date_fin_prevue']) {
+    await expect(page.locator(`[data-champ="${champ}"]`)).toBeDisabled();
+    await expect(page.locator(`[data-champ="${champ}"]`)).toHaveValue('');
+  }
+  await capturer(page, '223-fenetre-vide');
+  await page.locator('[data-champ="budget_ht"]').fill('21000');
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect.poll(() => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/modifier_chantier').map((a) => Object.keys(a.corps.champs)))).toEqual([['budget_ht']]);
+});
+
 test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
   // Le rôle vient de la coque (`ctx.compte.role`) : ici on remplace le petit fichier qui le garde, pour que chaque écran se croie chez un lecteur.
   await page.route('**/modules/achatschantiers/index.js', async (route) => { // le même rôle, gardé à part par ce module pour « + Nouveau »

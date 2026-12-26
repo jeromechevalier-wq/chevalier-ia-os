@@ -118,8 +118,8 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
     return {
       ref, nom: texte(c.chantier_nom), client: texte(c.client_nom), statut_origine: texte(c.statut), statut: traduireStatut(c.statut),
       date_debut: debut, date_fin: fin, cree_le: cree, vendu_ht: vendu > 0 ? vendu : '',
-      // Facultative (223) : absente ou vide, la clé n'est pas posée.
-      ...(texte(c.adresse) ? { adresse: texte(c.adresse) } : {}),
+      // Facultative (223) : la clé n'est posée que si leur réponse la porte (vide = vide là-bas ; absente = pas lue, la nôtre reste).
+      ...(Object.hasOwn(c, 'adresse') ? { adresse: texte(c.adresse) } : {}),
     };
   }
 

@@ -7,7 +7,7 @@ import { LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N } from '../functions/src/b
 import { traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import { chantiersPourBase } from '../functions/src/base/tiers-copie.js';
 import { creerDonnees, avecStatutEnVigueur, recuDe, VUE_RECUS, VUE_NOMS_RECUS } from '../js/modules/achatscommun/chantiers-donnees.js';
-import { vientDeLaBas, mentionAJour } from '../js/modules/achatscommun/chantiers-logique.js';
+import { vientDeLaBas, mentionAJour, BULLE_VIDE_LOGICIEL } from '../js/modules/achatscommun/chantiers-logique.js';
 import { blocClient } from '../js/modules/achatscommun/chantier-client-logique.js';
 import { phraseDepuisLe } from '../js/modules/rentabilite/reglages-logique.js';
 import { fausseBase, fauxLogiciel, chantierTiers, service } from './_faux-tiers.js';
@@ -17,7 +17,7 @@ const logiciel = () => fauxLogiciel({ chantiers: [chantierTiers('c1', { adresse:
 test('223-7 l’adresse n’est envoyée à la base que si elle sait la ranger', async () => {
   const avec = service({ base: fausseBase({ adresse: true }), logiciel: logiciel() });
   await avec.s.passage();
-  assert.deepEqual(range(avec).map((l) => l.adresse), ['9 chemin Inventé', undefined, undefined]);
+  assert.deepEqual(range(avec).map((l) => l.adresse), ['9 chemin Inventé', '', undefined]); // vide là-bas : envoyé ; champ absent : pas envoyé
   const sans = service({ logiciel: logiciel() });
   await sans.s.passage();
   assert.ok(range(sans).every((l) => !('adresse' in l)));
@@ -48,7 +48,7 @@ test('223-8 l’écran : ce qui vient de là-bas est marqué et daté ; base san
   const donnees = (lire) => creerDonnees({ actions: {}, client: { lire: async (vue) => (vue === VUE_RECUS || vue === VUE_NOMS_RECUS ? lire(vue) : { lignes: [] }) } });
   const chantiers = [{ id: 'a', nom: 'Maison' }, { id: 'b', nom: 'Atelier' }];
   const [a, b] = avecStatutEnVigueur(chantiers, await donnees(() => ({ lignes: [LIGNE] })).chargerStatuts());
-  assert.deepEqual(['client', 'adresse', 'date_debut', 'date_fin_prevue'].map((c) => vientDeLaBas(a, c)), [true, false, true, false]);
+  assert.deepEqual(['client', 'adresse', 'date_debut', 'date_fin_prevue'].map((c) => vientDeLaBas(a, c)), [true, false, true, true]); // date de fin vide là-bas : reçue quand même ; adresse jamais lue : la nôtre
   assert.equal(a.nom_de_la_bas, true);
   assert.equal(mentionAJour(a), 'Du logiciel de chantier (nom, client et dates) : à jour au 26/12 à 02:10');
   assert.equal(vientDeLaBas(b, 'client') || mentionAJour(b) !== '', false);
@@ -67,6 +67,19 @@ test('223-6 le bloc Client : leur nom, la fiche nommée quand elle diffère ; sa
   const libre = blocClient({ chantier, lecture: { etat: 'lue', ligne: null }, modifiable: true });
   assert.deepEqual([libre.lignes[0].texte, libre.lignes[0].sansStylo, libre.relier], ['Client de là-bas', true, true]);
   assert.equal(blocClient({ chantier: { client: 'X' }, lecture: { etat: 'lue', ligne: fiche }, modifiable: true }).lignes[0].texte, 'Fiche Inventée');
+});
+
+test('223-4 miroir : vide là-bas, montré vide et non modifiable ; jamais copié, comme avant', () => {
+  const vide = { ...recuDe({ ...LIGNE, client: '', date_debut: null, adresse: '' }) };
+  const chantier = { client: null, ...vide };
+  assert.deepEqual(['client', 'adresse', 'date_debut', 'date_fin_prevue'].map((c) => vientDeLaBas(chantier, c)), [true, true, true, true]);
+  const libre = blocClient({ chantier, lecture: { etat: 'lue', ligne: null }, modifiable: true });
+  assert.deepEqual([libre.lignes[0].texte, libre.lignes[0].bulle, libre.lignes[0].stylo, libre.relier], [null, BULLE_VIDE_LOGICIEL, null, true]);
+  const fiche = { genre: 'organisation', nom: 'Fiche Inventée', telephone: null, email: null, archivee: false };
+  const reliee = blocClient({ chantier, lecture: { etat: 'lue', ligne: fiche }, modifiable: true }).lignes[0];
+  assert.deepEqual([reliee.texte, reliee.sous, reliee.bulle], [null, 'Organisation · fiche « Fiche Inventée »', BULLE_VIDE_LOGICIEL]);
+  const jamais = blocClient({ chantier: { client: null }, lecture: { etat: 'lue', ligne: null }, modifiable: true });
+  assert.deepEqual([jamais.lignes[0].stylo, jamais.relier], ['case', false]);
 });
 
 test('223-9 la date de départ du mode : une phrase, rien sans date', () => {

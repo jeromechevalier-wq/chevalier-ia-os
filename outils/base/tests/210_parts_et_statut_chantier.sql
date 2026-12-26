@@ -269,7 +269,9 @@ begin
     perform pg_temp.egal(pg_temp.changer('A', '{"statut": "en_cours", "nom": "Chantier A"}'), 'ok', 'A-12 : même statut : ' || v_role);
     foreach v_champs in array array['{"nom": "Chantier A bis"}', '{"client": "Client Z"}', '{"adresse": "Autre adresse"}', '{"budget_ht": 6000}', '{"date_debut": "2026-01-05"}',
                                     '{"date_fin_prevue": "2026-06-30"}', '{"date_fin_reelle": null}', '{"archive": true}', '{"archive": false}'] loop
-      perform pg_temp.egal(pg_temp.changer('A', v_champs), 'ok', 'A-16 : ' || v_role || ' : ' || v_champs);
+      -- 223 (miroir) : client et dates d'un chantier relié et copié ne se changent plus ici, même vides là-bas ; l'adresse, jamais lue ici, reste la nôtre.
+      perform pg_temp.egal(pg_temp.changer('A', v_champs), case when v_champs::jsonb ?| array['client', 'date_debut', 'date_fin_prevue'] then 'chantier_infos_relie' else 'ok' end,
+                           'A-16 : ' || v_role || ' : ' || v_champs);
     end loop;
     -- Le code est figé par 025 : son refus reste le sien, pas celui de 210.
     select code into v_code from public.chantiers where id = pg_temp.id('A');

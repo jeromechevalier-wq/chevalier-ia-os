@@ -519,12 +519,14 @@ export const BULLE_INFO_LOGICIEL = 'Cette information vient du logiciel de chant
 const CHAMPS_RECUS = Object.freeze(['client', 'adresse', 'date_debut', 'date_fin_prevue']);
 
 /** Le champ (`client`, `adresse`, `date_debut`, `date_fin_prevue`) de ce chantier vient-il de là-bas ? */
-export const vientDeLaBas = (chantier, champ) => CHAMPS_RECUS.includes(champ) && Boolean(chantier?.recu?.[champ]);
+export const vientDeLaBas = (chantier, champ) => CHAMPS_RECUS.includes(champ)
+  && (champ === 'client' ? typeof chantier?.recu?.client === 'string' : Boolean(chantier?.recu?.[champ])); // client reçu : '' = vide là-bas
+export const BULLE_VIDE_LOGICIEL = 'Vide dans le logiciel de chantier : cela se remplit là-bas.';
 
 /** « … à jour au 26/12 à 02:10 » (heure de Paris) sous le titre d'un chantier dont des informations viennent de là-bas ; '' sinon, ou sans date de lecture. */
 export function mentionAJour(chantier) {
   if (!chantier?.a_jour_au) return '';
-  const quoi = [chantier.nom_de_la_bas ? 'nom' : null, chantier.recu?.client ? 'client' : null, chantier.recu?.date_debut || chantier.recu?.date_fin_prevue ? 'dates' : null, chantier.recu?.adresse ? 'adresse' : null].filter(Boolean);
+  const quoi = [chantier.nom_de_la_bas ? 'nom' : null, vientDeLaBas(chantier, 'client') ? 'client' : null, vientDeLaBas(chantier, 'date_debut') || vientDeLaBas(chantier, 'date_fin_prevue') ? 'dates' : null, vientDeLaBas(chantier, 'adresse') ? 'adresse' : null].filter(Boolean);
   const d = new Date(chantier.a_jour_au);
   if (!quoi.length || Number.isNaN(d.getTime())) return '';
   const fr = (options) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', ...options }).format(d);

@@ -77,11 +77,25 @@ begin
   perform pg_temp.egal((select count(*)::integer from public.v_td_chantiers where chantier_id = pg_temp.id()), 1, 'indicateurs lit encore');
   perform pg_temp.personne('espace-b');
   perform pg_temp.egal((select count(*)::integer from public.v_chantiers_recus) + (select count(*)::integer from public.v_rentabilite_depuis), 0, 'isolement');
-  -- 4 : valeur vide là-bas : la nôtre, modifiable.
+  -- 4 : MIROIR : vide là-bas, montré vide et non modifiable ; notre valeur reste dans la table.
   perform pg_temp.personne();
+  perform pg_temp.copie('{"client":"  ","adresse":""}');
+  perform pg_temp.egal(pg_temp.montre(), '', '4 : vide là-bas, montré vide');
+  perform pg_temp.egal(pg_temp.fiche(), ICI, '4 : nos valeurs restent');
+  perform pg_temp.egal((select concat_ws('|', client, adresse) from public.v_chantiers_recus where chantier_id = pg_temp.id()), '|', '4 : l’écran sait que c’est vide');
+  perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, ''{"client":"Autre"}'', ''alice@exemple.test'')', pg_temp.id()), 'chantier_infos_relie');
+  perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, ''{"client":null}'', ''alice@exemple.test'')', pg_temp.id()), 'chantier_infos_relie');
+  perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, ''{"adresse":null}'', ''alice@exemple.test'')', pg_temp.id()), 'chantier_infos_relie');
+  perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, ''{"date_debut":null}'', ''alice@exemple.test'')', pg_temp.id()), 'chantier_infos_relie');
+  -- 4 : adresse jamais lue (leur réponse ne la porte pas) : la nôtre, modifiable.
   perform pg_temp.copie('{"client":"  "}');
-  perform pg_temp.egal(pg_temp.montre(), ICI, '4 : vide là-bas');
-  perform public.modifier_chantier(pg_temp.id(), '{"client":"Client d''ici 2","adresse":"2 rue des Exemples"}', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.montre(), '1 rue des Exemples', '4 : adresse jamais lue');
+  perform public.modifier_chantier(pg_temp.id(), '{"adresse":"2 rue des Exemples"}', 'alice@exemple.test');
+  -- 5 : délier quand c'est vide là-bas : le vide n'écrase pas nos valeurs.
+  perform pg_temp.copie('{"client":"","adresse":""}');
+  perform public.delier_chantier_tiers('ref-1', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.montre(), 'Client d''ici|2 rue des Exemples|2026-01-05|2026-02-05', '5 : vide non repris');
+  perform public.relier_chantier_tiers('ref-1', pg_temp.id()::text, 'alice@exemple.test');
   -- 6 : client relié à une fiche : leur nom montré, la fiche gouverne notre copie ; renommer et retirer marchent.
   perform pg_temp.copie(LEURS);
   perform public.crmsql_poser_etiquettes_protegees();

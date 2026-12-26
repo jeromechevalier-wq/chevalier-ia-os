@@ -62,7 +62,8 @@ export const COLONNES_RECUS = ['chantier_id', 'nom', 'client', 'date_debut', 'da
 
 /** La ligne de la vue → ce que l'écran en retient : la valeur du client, et quels champs viennent de là-bas. */
 export const recuDe = (l) => ({
-  recu: { client: l.client ?? null, date_debut: Boolean(l.date_debut), date_fin_prevue: Boolean(l.date_fin), adresse: Boolean(l.adresse) },
+  // Une ligne = le chantier a été copié : ses valeurs sont les leurs, même vides. Adresse NULL = jamais lue.
+  recu: { client: l.client ?? '', date_debut: true, date_fin_prevue: true, adresse: l.adresse !== null && l.adresse !== undefined },
   nom_de_la_bas: Boolean(l.nom),
   a_jour_au: l.a_jour_au ?? null,
 });
