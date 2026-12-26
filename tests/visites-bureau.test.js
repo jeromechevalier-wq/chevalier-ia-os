@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { blocsDuMenu, moduleDeclare } from '../js/os/registre.js';
 import { modulesDeLaMaison, lireModulesJeromeSeul, modulesReservesEffectifs, sansModulesJeromeSeul } from '../js/os/maison-modules.js';
 import { visitesReservees } from '../functions/src/mcp/outils-maison.js';
-import { blocsDe, filtrer, trier, contenuTexte, bornesDe, periodeDeDates, piedTexte, compteTexte, FILTRES_VIDES, TRI_DEPART, lireToutesLesVisites, ACTIONS_APPELEES } from '../js/modules/visites/logique.js';
+import { blocsDe, filtrer, trier, contenuTexte, bornesDe, periodeDeDates, piedTexte, compteTexte, FILTRES_VIDES, TRI_DEPART, lireToutesLesVisites, ACTIONS_APPELEES, heureFr, lienCarte, libelleDemande, libelleBloc } from '../js/modules/visites/logique.js';
 import { requeteDeEtat, etatDeRequete } from '../js/modules/visites/adresse.js';
 
 const TOUS = ['affaires', 'devis', 'devisbase', 'visites'].map((id) => ({ id, seulJerome: moduleDeclare(id).seulJerome === true, surReglage: moduleDeclare(id).surReglage === true }));
@@ -84,4 +84,21 @@ test('VB-9 blocs : un texte ferme le bloc ; photos sans texte à la fin ; la loc
   const forme = (els) => blocsDe(els).map((b) => [b.photos.map((p) => p.element_id), b.texte?.element_id ?? null]);
   assert.deepEqual(forme([e('p1', 'photo'), e('l', 'localisation'), e('p2', 'photo'), e('t1', 'texte'), e('t2', 'texte'), e('p3', 'photo')]), [[['p1', 'p2'], 't1'], [[], 't2'], [['p3'], null]]);
   assert.deepEqual(forme([e('l', 'localisation')]), []);
+});
+
+test('VB-19 localisation : heure de Paris, lien de carte seulement pour un point lisible', () => {
+  assert.equal(heureFr('2026-12-25T09:52:00.000Z'), '10 h 52');
+  assert.equal(heureFr(null), '');
+  assert.equal(lienCarte(43.5, 5.25), 'https://www.google.com/maps/search/?api=1&query=43.5,5.25');
+  assert.equal(lienCarte(null, 5), null);
+  assert.equal(lienCarte('1', 2), null);
+});
+
+test('VB-11 VB-13b phrases du retrait et des demandes', () => {
+  const photo = { element_id: 'p' };
+  assert.equal(libelleBloc({ photos: [photo, photo], texte: {} }), 'Son texte et ses 2 photos seront retirés');
+  assert.equal(libelleBloc({ photos: [photo], texte: null }), 'Sa photo sera retirée');
+  assert.equal(libelleBloc({ photos: [], texte: {} }), 'Son texte sera retiré');
+  assert.equal(libelleDemande({ adresse: null, nb_visites: 1 }), 'Demande sans adresse · 1 visite');
+  for (const a of ['retirer_element', 'changer_demande', 'lister_clients', 'lister_demandes']) assert.ok(ACTIONS_APPELEES.includes(a), a);
 });

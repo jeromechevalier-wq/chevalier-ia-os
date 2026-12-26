@@ -84,9 +84,28 @@ export function blocsDe(elements = []) {
   return blocs;
 }
 
+// ———————————————————— les gestes (PR A2)
+
+/** L'heure d'une localisation, heure de Paris : « 10 h 52 » ; '' si illisible. */
+export function heureFr(iso) {
+  const d = new Date(iso ?? '');
+  if (!iso || Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(d).replace(':', ' h ');
+}
+/** L'adresse d'une carte pour ce point ; null si le point est illisible. */
+export const lienCarte = (latitude, longitude) => (Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+  ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}` : null);
+export const libelleDemande = (d) => `${d.adresse || 'Demande sans adresse'} · ${pluriel(d.nb_visites, 'visite')}`;
+/** La phrase de confirmation d'un bloc retiré. */
+export function libelleBloc({ photos, texte }) {
+  if (texte && photos.length) return `Son texte et ${photos.length > 1 ? `ses ${photos.length} photos` : 'sa photo'} seront retirés`;
+  if (texte) return 'Son texte sera retiré';
+  return photos.length > 1 ? `Ses ${photos.length} photos seront retirées` : 'Sa photo sera retirée';
+}
+
 // ———————————————————— la lecture page par page (sans réseau : l'appel est donné)
 
-export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'corriger_texte', 'marquer_relue', 'modifier_demande']);
+export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'corriger_texte', 'marquer_relue', 'modifier_demande', 'retirer_element', 'lister_clients', 'lister_demandes', 'changer_demande']);
 export const PAGE_VISITES = 200; // le plafond du serveur
 
 /** TOUTES les visites d'une période (jours AAAA-MM-JJ, null = sans borne), lues page par page. `envoi(demande)` : l'appel au serveur (donnees.js). */

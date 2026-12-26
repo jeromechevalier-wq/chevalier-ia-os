@@ -184,7 +184,7 @@ test('VB-12 demande et adresse', async ({ page }) => {
 test('VB-13a « … » : Marquer comme relue', async ({ page }) => {
   const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
   await page.locator('[data-action="plus"]').click();
-  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await expect(page.getByRole('menuitem')).toHaveText(['Marquer comme relue', 'Changer de client', 'Changer de demande']);
   await capturer(page, 'VB-13a-menu');
   await page.getByRole('menuitem', { name: 'Marquer comme relue' }).click();
   await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('Relue');
@@ -256,4 +256,118 @@ test('VB-E4 écriture refusée : le texte tapé reste, message rouge', ATTENDUES
 test('VB-E0 base pas branchée : le message du serveur, en clair', ATTENDUES, async ({ page }) => {
   await ouvrir(page, { panne: { lister_visites: { code: 'pas_branchee', message: 'La base n’est pas encore branchée.' } } });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('La base n’est pas encore branchée.');
+});
+
+// ———————————————————— PR A2 : les gestes sans dessin
+
+const appelsDe = (appels, action) => appels.filter((a) => a.action === action);
+const CLIENTS = () => [{ genre: 'organisation', id: uid(701), nom: 'Société Exemple' }, { genre: 'personne', id: uid(801), nom: 'Client A' }, { genre: 'organisation', id: uid(802), nom: 'Client B' }];
+const DEMANDES = () => ({
+  [uid(801)]: [{ demande_id: uid(601), adresse: '5 rue Neuve, Ville', etat: 'en_cours', nb_visites: 2 }],
+  [uid(701)]: [{ demande_id: uid(501), adresse: '12 rue des Lilas, Paris', etat: 'en_cours', nb_visites: 2 }, { demande_id: uid(602), adresse: null, etat: 'en_cours', nb_visites: 1 }],
+});
+
+test('VB-11 retirer une photo puis un bloc : confirmation, appel, visite relue, numéro inchangé', async ({ page }) => {
+  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  const blocs = page.locator('[data-role="bloc"]');
+  await expect(page.locator('.vis-photo img')).toHaveCount(5);
+  const photo = page.locator(`.vis-photo[data-id="${uid(902)}"]`);
+  const croix = photo.locator('[data-action="retirer-photo"]');
+  await expect(croix).toHaveCSS('opacity', '0');
+  await photo.hover();
+  await expect(croix).toHaveCSS('opacity', '1');
+  await capturer(page, 'VB-11-croix-au-survol');
+  await croix.click();
+  await capturer(page, 'VB-11-confirmation-photo');
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  expect(appelsDe(appels, 'retirer_element')).toEqual([]);
+  await photo.hover();
+  await croix.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.locator('.vis-photo img')).toHaveCount(4);
+  await expect(photo).toHaveCount(0);
+  expect(appelsDe(appels, 'retirer_element')).toEqual([{ action: 'retirer_element', element_id: uid(902) }]);
+  expect(appelsDe(appels, 'lire_visite')).toHaveLength(2);
+  expect(appelsDe(appels, 'lire_photo')).toHaveLength(5); // les photos restantes ne sont pas relues
+
+  await blocs.nth(1).locator('[data-action="plus-bloc"]').click();
+  await capturer(page, 'VB-11-menu-du-bloc');
+  await page.getByRole('menuitem', { name: 'Retirer le bloc' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Son texte et ses 2 photos seront retirés');
+  await capturer(page, 'VB-11-confirmation-bloc');
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(blocs).toHaveCount(1);
+  expect(appelsDe(appels, 'retirer_element').slice(1).map((a) => a.element_id)).toEqual([uid(905), uid(907), uid(908)]);
+  await expect(page.locator('.page-visite h1')).toHaveText('Société Exemple · visite n° 2');
+});
+
+test('VB-11 retrait refusé : message, l’élément reste, le texte pas enregistré reste', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { corriger_texte: true, retirer_element: true } });
+  await texte(page).fill('Mon texte tapé');
+  const photo = page.locator(`.vis-photo[data-id="${uid(905)}"]`);
+  await photo.hover();
+  await photo.locator('[data-action="retirer-photo"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.getByText('Pas retiré.')).toBeVisible();
+  await expect(page.locator('.vis-photo img')).toHaveCount(5);
+  await expect(texte(page)).toHaveValue('Mon texte tapé');
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
+});
+
+test('VB-13b changer de client : client connu puis demande, visite relue avec le numéro de la base', async ({ page }) => {
+  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, clients: CLIENTS(), demandes: DEMANDES() });
+  await page.locator('[data-action="plus"]').click();
+  await page.getByRole('menuitem', { name: 'Changer de client' }).click();
+  const fenetre = page.getByRole('dialog');
+  const changer = fenetre.getByRole('button', { name: 'Changer', exact: true });
+  await expect(fenetre.locator('[data-role="clients"] label')).toHaveText(['Client A', 'Client B']);
+  await expect(changer).toBeDisabled();
+  await fenetre.getByRole('searchbox', { name: 'Chercher un client' }).fill('client a');
+  await expect(fenetre.locator('[data-role="clients"] label')).toHaveText(['Client A']);
+  await fenetre.getByRole('radio', { name: 'Client A' }).check();
+  await expect(fenetre.locator('[data-role="demandes"] label')).toHaveText(['5 rue Neuve, Ville · 2 visites', 'Nouvelle demande']);
+  await expect(changer).toBeDisabled();
+  await fenetre.getByRole('radio', { name: '5 rue Neuve, Ville · 2 visites' }).check();
+  await capturer(page, 'VB-13b-changer-de-client');
+  await changer.click();
+  await expect(page.locator('.page-visite h1')).toHaveText('Client A · visite n° 3');
+  await expect(page.locator('[data-ligne="adresse"] dd')).toContainText('5 rue Neuve');
+  expect(appelsDe(appels, 'changer_demande')).toEqual([{ action: 'changer_demande', visite_id: uid(1), client_genre: 'personne', client_id: uid(801), demande_id: uid(601) }]);
+  expect(appelsDe(appels, 'lire_visite')).toHaveLength(2);
+});
+
+test('VB-13b changer de demande : la sienne n’est pas proposée ; nouvelle demande ; refus dit dans la fenêtre', ATTENDUES, async ({ page }) => {
+  const { appels, etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, clients: CLIENTS(), demandes: DEMANDES(), visites: [visite(1, { client_nom: 'Société Exemple', client_id: uid(701), numero: 2 })], panne: { changer_demande: { code: 'demande_close', message: 'Cette demande n’est plus en cours.' } } });
+  await page.locator('[data-action="plus"]').click();
+  await page.getByRole('menuitem', { name: 'Changer de demande' }).click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('[data-role="demandes"] label')).toHaveText(['Demande sans adresse · 1 visite', 'Nouvelle demande']);
+  await expect(fenetre.getByRole('searchbox')).toHaveCount(0);
+  await fenetre.getByRole('radio', { name: 'Nouvelle demande' }).check();
+  await fenetre.getByRole('button', { name: 'Changer', exact: true }).click();
+  await expect(fenetre.locator('[data-erreur="changer"]')).toHaveText('Pas changé. Cette demande n’est plus en cours.');
+  await capturer(page, 'VB-13b-changer-de-demande-refus');
+  etat.panne = {};
+  await fenetre.getByRole('button', { name: 'Changer', exact: true }).click();
+  await expect(fenetre).toHaveCount(0);
+  await expect(page.locator('.page-visite h1')).toHaveText('Société Exemple · visite n° 1');
+  const envois = appelsDe(appels, 'changer_demande');
+  expect(envois).toHaveLength(2);
+  expect(envois[1].demande_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(envois[1].demande_id).toBe(envois[0].demande_id); // un nouvel essai ne crée pas une seconde demande
+});
+
+test('VB-19 localisation : « Localisation, à … » avec « Ouvrir sur la carte », sous les blocs', async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  const lieu = page.locator('[data-role="localisation"]');
+  await expect(lieu).toHaveCount(1);
+  await expect(lieu).toContainText('Localisation, à 10 h 00');
+  const lien = lieu.getByRole('link', { name: 'Ouvrir sur la carte' });
+  await expect(lien).toHaveAttribute('href', 'https://www.google.com/maps/search/?api=1&query=1,2');
+  await expect(lien).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('[data-role="blocs"] > :last-child')).toHaveAttribute('data-role', 'localisation');
+  await lieu.scrollIntoViewIfNeeded();
+  await capturer(page, 'VB-19-localisation');
+  await theme(page, 'clair');
+  await capturer(page, 'VB-19-localisation-clair');
 });
