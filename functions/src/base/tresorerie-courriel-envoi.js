@@ -43,7 +43,7 @@ function erreurDe(e) {
  * Envoie l'e-mail. `reglage` : la valeur du secret (texte ou objet) ; `a` et `cc` : des adresses déjà contrôlées par l'appelant (personnes autorisées) ; `texte` et `html` : le contenu.
  * `nodemailer` est injecté dans les essais, chargé à l'exécution sinon (aucun poids pour les autres fonctions). Rend { acceptes, rejetes } ; lève ErreurEnvoi (code fermé).
  */
-export async function envoyerCourriel({ reglage, a, cc = [], objet, texte, html, jour, piece = null, prefixeId = PREFIXE_ID_MESSAGE, nodemailer = null }) {
+export async function envoyerCourriel({ reglage, a, cc = [], objet, texte, html, jour, piece = null, prefixeId = PREFIXE_ID_MESSAGE, marque = '', nodemailer = null }) {
   if (![PREFIXE_ID_MESSAGE, PREFIXE_ID_ECHEANCES].includes(prefixeId)) throw new ErreurEnvoi('autre');
   if (piece !== null && !(typeof piece?.nom === 'string' && Buffer.isBuffer(piece?.contenu))) throw new ErreurEnvoi('autre');
   const r = lireReglageEnvoi(reglage);
@@ -54,6 +54,8 @@ export async function envoyerCourriel({ reglage, a, cc = [], objet, texte, html,
   const bib = nodemailer ?? (await import('nodemailer')).default;
   if (!bib || typeof bib.createTransport !== 'function') throw new ErreurEnvoi('autre');
   const domaine = DOMAINE_DE.exec(r.de)[1];
+  const nette = String(marque).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const suffixe = nette ? `-${nette}` : '';   // deux espaces qui partagent un domaine n'ont pas le même identifiant
   let transport;
   try {
     transport = bib.createTransport({
@@ -69,7 +71,7 @@ export async function envoyerCourriel({ reglage, a, cc = [], objet, texte, html,
       text: texte,
       html,
       attachments: piece ? [{ filename: piece.nom, content: piece.contenu }] : undefined,
-      messageId: `<${prefixeId}${String(jour ?? '').replace(/[^0-9-]/g, '')}@${domaine}>`,   // fixe par jour : un deuxième envoi le même jour porterait le même identifiant
+      messageId: `<${prefixeId}${String(jour ?? '').replace(/[^0-9-]/g, '')}${suffixe}@${domaine}>`,   // fixe par jour : un deuxième envoi le même jour porterait le même identifiant
     });
     const acceptes = Array.isArray(info?.accepted) ? info.accepted.length : 0;
     const rejetes = Array.isArray(info?.rejected) ? info.rejected.length : 0;

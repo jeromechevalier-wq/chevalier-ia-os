@@ -1,7 +1,8 @@
 // Module « Échéances » (E4) : l'e-mail de rappel, une fois par semaine. Interrupteur ÉTEINT à l'installation (table `echeances_reglages`, réglée à l'écran seulement).
 // Toutes les heures (fonction planifiée) ; ne fait quelque chose que le lundi à 7 h de Paris, module allumé, interrupteur allumé, au moins une adresse, secret d'envoi présent et au moins une échéance à traiter.
 // La base borne ce que la routine voit (migration 211) : des nombres, et les lignes qui ne sont PAS de salariés ; aucun nom de salarié ni document du personnel ne peut entrer dans l'e-mail.
-// Un seul e-mail par semaine et par espace : la ligne de `echeances_envois` est écrite AVANT l'envoi (au pire une semaine manque, jamais deux e-mails).
+// Un seul e-mail par semaine et par espace : la ligne de `echeances_envois` est écrite AVANT l'envoi mais n'est VALIDÉE qu'APRÈS, dans la même transaction. Un second passage simultané attend ou échoue sur
+// l'unicité ; si rien n'a pu partir, la transaction est annulée : la trace ne dit jamais « parti » pour un e-mail qui n'est pas parti. Dans le doute (coupure pendant l'envoi), la ligne est gardée.
 // L'envoi passe par le seul fichier du serveur qui parle à un serveur d'envoi (tresorerie-courriel-envoi.js, injecté). Journal : des codes et des nombres, jamais une adresse ni un contenu.
 import { creerAccesBase, UTILISATEUR_ROUTINE } from './porte-base.js';
 import { momentParis } from './tresorerie-courriel.js';
@@ -12,8 +13,14 @@ export const MESSAGE_ALERTE_ECHEANCES = 'echeances courriel de la semaine : eche
 export const JOUR_ENVOI = 1;   // lundi
 export const HEURE_ENVOI = 7;
 export const ESSAIS_ENVOI = 3;
+/** La transaction reste ouverte pendant l'envoi : délai d'inactivité élargi, sous les 300 s de la fonction. */
+export const DELAI_ENVOI_MS = 280_000;
 const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
 const PAS_INSTALLE = new Set(['42883', '42P01', '3F000']);
+/** Rien n'a pu partir : la transaction (et avec elle la ligne de la semaine) doit être annulée. */
+class RienParti extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
 
 /** Le nom du secret d'envoi de l'espace. Absent = « pas branché » : rien ne part. */
 export const nomSecretEnvoiEcheances = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_ECHEANCES_SMTP`;
@@ -96,29 +103,39 @@ export function creerServiceCourrielEcheances({ lireConfiguration, ouvrirConnexi
     let contenu;
     try { contenu = construireCourrielEcheances({ comptes: lu.comptes, lignes: lu.lignes, lien: adresseApp() }); } catch { return echec('contenu'); }
 
-    // Le verrou de la semaine : écrit AVANT d'envoyer.
+    // La ligne de la semaine (le verrou) et l'envoi dans UNE transaction : validée si l'e-mail est parti (ou a pu partir), annulée sinon.
+    let issue = null;
     try {
       await acces.dansTransaction(config, ROUTINE, false, async (cx) => {
+        await cx.interroger("select set_config('idle_in_transaction_session_timeout', $1, true)", [String(DELAI_ENVOI_MS)]);
         await cx.interroger('select public.echeances_noter_envoi($1::date, $2::integer, $3::integer)', [semaine, lu.adresses.length, lu.comptes.a_traiter]);
-      });
+        issue = await expedier({ reglage, a: lu.adresses, ...contenu, jour: semaine, prefixeId: PREFIXE_ID_ECHEANCES, marque: config.espace });
+        if (issue.rienParti) throw new RienParti(issue.code);
+      }, null, { sansSuite: true });
     } catch (e) {
+      if (e instanceof RienParti) return echec(e.code, { destinataires: lu.adresses.length });
       if (e?.detail === 'deja_envoye') return dire('deja_envoye');
-      return echec('verrou');
+      return echec(issue ? 'trace_non_ecrite' : 'verrou');
     }
+    if (issue.code) return echec(issue.code, { destinataires: lu.adresses.length });
+    dire('envoye', 'INFO', { destinataires: lu.adresses.length, a_traiter: lu.comptes.a_traiter, acceptes: issue.acceptes, rejetes: issue.rejetes });
+    return issue.rejetes > 0 ? echec('smtp_refuse', { rejetes: issue.rejetes }) : { motif: 'envoye' };
+  }
 
-    for (let essai = 1; essai <= ESSAIS_ENVOI; essai += 1) {
+  /** L'envoi et ses nouveaux essais (seulement si rien n'a pu partir). Ne lève jamais : { acceptes, rejetes } ou { code, rienParti }. */
+  async function expedier(args) {
+    for (let essai = 1; ; essai += 1) {
       try {
-        const r = await envoyer({ reglage, a: lu.adresses, ...contenu, jour: semaine, prefixeId: PREFIXE_ID_ECHEANCES });
-        const rejetes = Number.isInteger(r?.rejetes) ? r.rejetes : 0;
-        dire('envoye', 'INFO', { destinataires: lu.adresses.length, a_traiter: lu.comptes.a_traiter, acceptes: Number.isInteger(r?.acceptes) ? r.acceptes : 0, rejetes });
-        return rejetes > 0 ? echec('smtp_refuse', { rejetes }) : { motif: 'envoye' };
+        const r = await envoyer(args);
+        return { acceptes: Number.isInteger(r?.acceptes) ? r.acceptes : 0, rejetes: Number.isInteger(r?.rejetes) ? r.rejetes : 0 };
       } catch (e) {
-        // Un nouvel essai seulement si rien n'a pu partir.
-        if (e?.avantContenu !== true || essai === ESSAIS_ENVOI) return echec(CODES_ENVOI.includes(e?.code) ? e.code : 'autre', { destinataires: lu.adresses.length });
+        const code = CODES_ENVOI.includes(e?.code) ? e.code : 'autre';
+        // Avant le contenu, ou refus du serveur d'envoi : rien n'est parti. Toute autre panne : le doute.
+        if (e?.avantContenu !== true) return { code, rienParti: code === 'smtp_refuse' || code === 'reglage_smtp' };
+        if (essai >= ESSAIS_ENVOI) return { code, rienParti: true };
         await dormir(2000 * essai);
       }
     }
-    return echec('autre');
   }
 
   return { passage };

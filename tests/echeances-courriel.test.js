@@ -15,6 +15,7 @@ function monter({ actif = true, adresses = ['bureau@exemple.fr'], comptes = { a_
   const partis = [];
   const journal = [];
   const semaines = new Set();
+  let enAttente = null;
   let ouvertures = 0;
   const service = creerServiceCourrielEcheances({
     lireConfiguration: async () => ({ espace: 'esp-a' }),
@@ -28,8 +29,10 @@ function monter({ actif = true, adresses = ['bureau@exemple.fr'], comptes = { a_
           if (sql.includes('echeances_lignes_courriel')) return { rows: lignes };
           if (sql.includes('echeances_noter_envoi')) {
             if (semaines.has(v[0])) throw Object.assign(new Error('refus'), { code: 'P0001', detail: 'deja_envoye' });
-            semaines.add(v[0]);
+            enAttente = v[0];
           }
+          if (sql === 'commit' && enAttente) { semaines.add(enAttente); enAttente = null; }
+          if (sql === 'rollback') enAttente = null;
           return { rows: [] };
         },
         liberer() {},
@@ -60,6 +63,7 @@ describe('E4-1 et E4-2 : quand l\'e-mail part', () => {
     assert.equal((await p.service.passage()).motif, 'deja_envoye');
     assert.equal(p.partis.length, 1);
     assert.deepEqual([p.partis[0].a, p.partis[0].jour, p.partis[0].prefixeId], [['bureau@exemple.fr'], '2026-12-28', PREFIXE_ID_ECHEANCES]);
+    assert.equal(p.partis[0].marque, 'esp-a');
   });
   test('autre heure, aucune adresse, rien à traiter : ni e-mail ni semaine notée', async () => {
     for (const cas of [{ maintenant: LUNDI_7H + 3_600_000 }, { adresses: [] }, { comptes: { a_traiter: 0, dont_salarie: 0 } }]) {
@@ -107,6 +111,13 @@ describe('E4-4 : les pannes', () => {
       assert.doesNotMatch(lignes, /exemple\.fr|Utilitaire|technique/);
     }
   });
+  test('la trace n\'est gardée que si l\'e-mail est parti ou a pu partir', async () => {
+    for (const [code, avant, gardee] of [['smtp_injoignable', true, 0], ['smtp_refuse', false, 0], ['smtp_injoignable', false, 1]]) {
+      const p = monter({ envoi: async () => { throw new ErreurEnvoi(code, avant); } });
+      await p.service.passage();
+      assert.equal(p.semaines.size, gardee, `${code} ${avant}`);
+    }
+  });
   test('« branché » suit le secret de l\'espace', async () => {
     assert.equal(nomSecretEnvoiEcheances('espa'), 'ESPA_ECHEANCES_SMTP');
     assert.equal(await courrielEcheancesBranche({ lireSecret: async () => SECRET, espace: 'espa' }), true);
@@ -117,5 +128,7 @@ describe('E4-4 : les pannes', () => {
     const nodemailer = { createTransport: () => ({ sendMail: async (m) => { message = m; return { accepted: ['a'], rejected: [] }; } }) };
     await envoyerCourriel({ reglage: SECRET, a: ['bureau@exemple.fr'], objet: 'o', texte: 't', html: 'h', jour: '2026-12-28', prefixeId: PREFIXE_ID_ECHEANCES, nodemailer });
     assert.equal(message.messageId, '<echeances-semaine-2026-12-28@exemple.fr>');
+    await envoyerCourriel({ reglage: SECRET, a: ['bureau@exemple.fr'], objet: 'o', texte: 't', html: 'h', jour: '2026-12-28', prefixeId: PREFIXE_ID_ECHEANCES, marque: 'esp-b', nodemailer });
+    assert.equal(message.messageId, '<echeances-semaine-2026-12-28-espb@exemple.fr>');
   });
 });

@@ -198,6 +198,13 @@ try {
       lireSecret: async () => JSON.stringify({ hote: 'envoi.exemple.fr', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'robot@exemple.fr' }),
       envoyer: async (x) => { partis.push(x); return { acceptes: 1, rejetes: 0 }; }, maintenant: () => Date.parse('2030-01-07T06:05:00Z'),
     });
+    const enPanne = mail.creerServiceCourrielEcheances({
+      lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['echeances'],
+      lireSecret: async () => JSON.stringify({ hote: 'envoi.exemple.fr', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'robot@exemple.fr' }),
+      envoyer: async () => { throw Object.assign(new Error('refus'), { code: 'smtp_refuse' }); }, maintenant: () => Date.parse('2030-01-07T06:05:00Z'),
+    });
+    assert.equal((await enPanne.passage()).motif, 'echec');
+    assert.equal(compter('echeances_envois'), 0, 'rien parti : aucune trace');
     assert.deepEqual(await routine.passage(), { motif: 'envoye' });
     assert.deepEqual(await routine.passage(), { motif: 'deja_envoye' });
     assert.equal(partis.length, 1);
