@@ -20,7 +20,7 @@ import { moyensSurLEcran } from './connexion-ecrans.js';
 import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats, texteAucunResultat, ordonnerGroupes, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
 /** Les parties de l'aide : identifiant de section, et les modules (ou préfixes de route) qui y mènent. */
-const SECTIONS_AIDE = [['achats', /^(achats(factures|chantiers)|rentabilite)$/], ['tresorerie', /^tresorerie$/], ['previsionnel', /^previsionnel$/]];
+const SECTIONS_AIDE = [['achats', /^(achats(factures|chantiers|fournisseurs|articles)|tableauachats|rentabilite)$/], ['tresorerie', /^tresorerie$/], ['previsionnel', /^previsionnel$/]];
 const segmentCourant = () => routeDeLAdresse().split('/')[0];
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).

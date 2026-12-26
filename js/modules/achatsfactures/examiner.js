@@ -1203,7 +1203,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const T = TEXTES_FICHE_COMPTE;
     const surligne = (texte, saisie) => decouperSurligne(texte, saisie).map((x) => (x.trouve ? h('b', {}, x.texte) : x.texte));
     ouvrirListe(zone, { libelle: 'Agence du fournisseur', recherche: { texte: T.chercherAgence, role: 'chercher-agence' }, aucun: T.aucuneAgence, pied, aChoisir, entrees: (saisie) => {
-      const { options } = favorisPuisAutres(optionsAgences(d.agences ?? []), GENRE_ENTREPRISE, saisie);
+      const { options } = favorisPuisAutres(optionsAgences(d.agences ?? [], d.f.statut === 'a_valider' ? d.f : null), GENRE_ENTREPRISE, saisie);
       const entree = (o, plus = {}) => ({ texte: [o.favori ? marqueFavori() : null, surligne(o.libelle, saisie)], sousTitre: o.detail, role: 'entree-agence', choisir: () => choisir({ id: o.id, libelle: o.libelle }), marque: o.id === actuelle ? TEXTES_ETOILE.choixActuel : null, roleMarque: 'choix-actuel', ...plus });
       const tete = proposee ? options.find((o) => o.id === proposee.id) : null;
       const autres = options.filter((o) => o !== tete);

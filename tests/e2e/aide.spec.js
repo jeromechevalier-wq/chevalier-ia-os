@@ -54,3 +54,22 @@ test('aide : sans aucun des trois modules, pas de bouton « Aide »', async ({ p
   await connecter(page, JEROME);
   await expect(bouton(page)).toHaveCount(0);
 });
+
+test('aide : Fournisseurs, Articles et Tableau de bord ont leurs articles et leurs images ; « Aide » depuis le tableau de bord ouvre les Achats', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
+  await semerModules(['achatsfournisseurs', 'achatsarticles', 'tableauachats']);
+  await connecter(page, JEROME, { route: 'tableauachats/tableau' });
+  await bouton(page).click();
+  await expect(page).toHaveURL(/#\/aide\/achats$/);
+  await expect(aide(page).getByRole('link', { name: 'Retrouver ou ajouter un fournisseur' })).toBeVisible();
+  await expect(aide(page).getByRole('link', { name: 'Ajouter une facture d’achat' })).toHaveCount(0);
+  await aide(page).getByRole('link', { name: 'Rapprocher des articles' }).click();
+  const images = aide(page).locator('img');
+  await expect(images).toHaveCount(3);
+  for (let i = 0; i < 3; i += 1) {
+    await images.nth(i).scrollIntoViewIfNeeded();
+    await expect.poll(() => images.nth(i).evaluate((im) => im.complete && im.naturalWidth > 0)).toBe(true);
+  }
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
+  await page.screenshot({ path: `${DOSSIER}article-rapprocher.png`, fullPage: true, animations: 'disabled' });
+});

@@ -115,7 +115,7 @@ test('F2 les lectures nomment leurs colonnes, sont triées, ne contiennent aucun
   await ouvrir(page);
   const lectures = (await requetes(page)).filter((r) => r.chemin.startsWith('/rest/v1/') && !r.chemin.includes('/rpc/'));
   const de = (nom) => lectures.find((r) => r.chemin === `/rest/v1/${nom}` && (nom !== 'factures' || String(r.requete.select).includes('iban_normalise')));
-  expect(de('factures').requete.select).toBe('id,fournisseur_siren,iban_normalise,statut,date_facture,created_at');
+  expect(de('factures').requete.select).toBe('id,fournisseur_siren,iban_normalise,statut,date_facture,created_at,etablissement_id'); // F2 (26/12/2026)
   expect(de('factures').requete.order).toBe('created_at.desc,id.asc');
   expect(de('fournisseurs').requete.select).toBe('id,siren,nom'); // A35 : le SIREN des fournisseurs qui n'ont encore aucun IBAN
   expect(de('fournisseurs').requete.order).toBe('id.asc');
@@ -276,8 +276,8 @@ test('A35-3 B7-liste un fournisseur sans IBAN est visible : « – » suivi d’
   await expect(bois).toContainText('SIREN 900000009');
   // Règle du 02/12/2026 : « – » suivi d'un ⓘ qui dit pourquoi, jamais une case vide.
   await attendreTiretInfo(bois.locator('td.col-iban'), 'Aucun IBAN lu sur les factures de ce fournisseur.');
-  // « Factures » : le nombre est inconnu parce qu'aucune facture portant un IBAN n'a été lue (jamais « les factures n'ont pas pu être lues », qui serait faux ici).
-  await attendreTiretInfo(bois.locator('td.col-factures'), 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.');
+  // « Factures » : aucune facture n'est rattachée à ce fournisseur (jamais « les factures n'ont pas pu être lues », qui serait faux ici).
+  await attendreTiretInfo(bois.locator('td.col-factures'), 'Aucune facture lue pour ce fournisseur.');
   expect(await bois.innerText()).not.toContain('—');
   // Le ⓘ ouvre sa bulle, jamais la fiche ; la recherche ne lit pas le texte des bulles.
   await bois.locator('td.col-iban button[data-role="info"]').click();

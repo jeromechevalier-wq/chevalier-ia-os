@@ -1,4 +1,4 @@
-// Les articles de l'aide (Achats, Trésorerie, Prévisionnel). Chargé seulement à l'ouverture de l'aide (js/aide/ecran.js).
+// Les articles de l'aide (Achats, Comptabilité, Prévisionnel). Chargé seulement à l'ouverture de l'aide (js/aide/ecran.js).
 // Chaque article décrit ce qui est à l'écran : quand un écran change, son article et ses images changent aussi.
 // Images : assets/aide/<nom>.webp, recadrées dans des captures à facture INVENTÉE (aucune donnée réelle, le dépôt est public).
 // Le serveur les garde un an en mémoire : une image refaite change de nom.
@@ -12,11 +12,13 @@ export const IMAGES = Object.freeze({
   'facture-choix': [572, 181], 'facture-doublon': [572, 330], 'facture-fenetre': [572, 280], 'facture-fichier': [572, 280], 'facture-lue': [1000, 217], ligne: [712, 719],
   'main-remplie': [632, 348], payee: [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
   'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], repetitions: [1000, 183], 'solde-calcule': [1000, 600], 'solde-vide': [1000, 350], 'test-menu': [209, 80],
+  'article-fiche': [800, 515], 'article-groupe': [800, 292], 'article-rapprochement': [800, 498], 'articles-coches': [800, 262], 'articles-liste': [800, 458], 'fournisseur-fiche': [800, 400],
+  'fournisseur-nouveau': [572, 417], 'fournisseur-resume': [588, 625], 'fournisseurs-liste': [800, 339], 'tdb-detail': [800, 307], 'tdb-page': [800, 487],
 });
 
 export const SECTIONS = Object.freeze([
-  { id: 'achats', titre: 'Achats', intro: 'Les factures d’achat, les bons de livraison et les chantiers.' },
-  { id: 'tresorerie', titre: 'Trésorerie', intro: 'Ce que tu dois payer, ce qu’on te doit, et le solde à venir.' },
+  { id: 'achats', titre: 'Achats', intro: 'Les factures d’achat, les bons de livraison, les chantiers, les fournisseurs, les articles et le tableau de bord.' },
+  { id: 'tresorerie', titre: 'Comptabilité', intro: 'Ce que tu dois payer, ce qu’on te doit, et le solde à venir.' },
   { id: 'previsionnel', titre: 'Prévisionnel', intro: 'Ton tableau Excel prévisionnel, mois par mois.' },
 ]);
 
@@ -147,6 +149,79 @@ export const ARTICLES = Object.freeze([
       ['Pour la faire revenir, ouvre **Supprimés** dans la liste des factures, puis **Remettre**.'],
     ], savoir: 'Si tu ne vois pas **Supprimer**, ce n’est pas encore installé chez toi.' }],
     lies: ['rejeter-une-facture'],
+  },
+  {
+    id: 'lire-le-tableau-de-bord', section: 'achats', module: 'tableauachats', titre: 'Lire le tableau de bord des achats',
+    intro: 'Une page pour voir ce qui attend, tes achats, le coût des hausses et tes budgets.',
+    parties: [
+      { titre: 'Les cinq cases', etapes: [
+        ['Dans **Achats**, clique sur **Tableau de bord des achats**.', 'tdb-page'],
+        ['En haut, sous **Aujourd’hui** : **À contrôler**, **Hausses de prix** et **Budgets des chantiers**.'],
+        ['En dessous, sur le dernier mois complet : **Achats HT** et **Factures rangées**.'],
+      ], savoir: 'Une barre hachurée montre les factures encore à contrôler. Un « – » veut dire que le chiffre ne se calcule pas encore.' },
+      { titre: 'Voir le détail', etapes: [
+        ['Clique sur une case, par exemple **Hausses de prix**. Le détail s’affiche, avec des liens vers les listes.', 'tdb-detail'],
+        ['Pour revenir, clique sur **Tableau de bord** au-dessus du détail.'],
+        ['Le bouton **Actualiser** relit les chiffres.'],
+      ] },
+    ],
+    lies: ['retrouver-un-fournisseur', 'suivre-le-prix-dun-article'],
+  },
+  {
+    id: 'retrouver-un-fournisseur', section: 'achats', module: 'achatsfournisseurs', titre: 'Retrouver ou ajouter un fournisseur',
+    intro: 'La liste montre tes fournisseurs, ce que tu leur achètes et ce que leurs hausses te coûtent.',
+    parties: [
+      { titre: 'Chercher dans la liste', etapes: [
+        ['Dans **Achats**, clique sur **Fournisseurs**.', 'fournisseurs-liste'],
+        ['Tape un nom dans **Rechercher un fournisseur**, ou utilise **Filtres**. **Trier par** change l’ordre.'],
+        ['**Colonnes** choisit ce qui s’affiche. **Exporter** télécharge la liste.'],
+      ], savoir: '**Total dépensé** compte les 12 derniers mois, sauf si tu changes la période dans **Filtres**. La colonne **Factures** reste « – » quand aucune facture avec un IBAN n’a été lue : le vrai nombre est dans la fiche.' },
+      { titre: 'Ajouter un fournisseur', etapes: [
+        ['Clique sur **+ Fournisseur**. Remplis le SIREN ou le SIRET, le nom et la ville, puis **Créer le fournisseur**.', 'fournisseur-nouveau'],
+        ['« Ce fournisseur existe déjà » : clique sur **Ouvrir sa fiche**.'],
+      ], savoir: 'Un fournisseur arrive aussi tout seul quand une de ses factures est lue.' },
+    ],
+    lies: ['lire-la-fiche-fournisseur', 'ajouter-une-facture'],
+  },
+  {
+    id: 'lire-la-fiche-fournisseur', section: 'achats', module: 'achatsfournisseurs', titre: 'Lire la fiche d’un fournisseur',
+    intro: 'Tout ce que tu sais d’un fournisseur, avec ses factures.',
+    parties: [{ titre: 'La fiche', etapes: [
+      ['Dans la liste, clique sur la ligne du fournisseur. La fiche montre ses négociations, le coût de ses hausses et ses factures.', 'fournisseur-fiche'],
+      ['Ouvre **Résumé** : nom, SIREN, SIRET, agences, contacts et IBAN. Le crayon corrige, **+ Ajouter** ajoute une agence.', 'fournisseur-resume'],
+      ['Ouvre **Détails** : nombre de factures, dernière facture et dépense.'],
+    ], savoir: 'Dans **Résumé**, **Ce fournisseur vend** dit si ses lignes de facture sont **Des articles** ou **Autre chose**. Avec **Autre chose**, elles n’apparaissent pas dans les articles.' }],
+    lies: ['retrouver-un-fournisseur', 'suivre-le-prix-dun-article'],
+  },
+  {
+    id: 'suivre-le-prix-dun-article', section: 'achats', module: 'achatsarticles', titre: 'Suivre le prix d’un article',
+    intro: 'Les articles viennent des lignes de tes factures. Tu vois leur dernier prix et comment il bouge.',
+    parties: [
+      { titre: 'Trouver l’article', etapes: [
+        ['Dans **Achats**, sous **Articles**, clique sur **Liste**.', 'articles-liste'],
+        ['Seuls les articles de **Poids : Fort** s’affichent. Clique sur ce bouton et coche **Moyen** et **Faible** pour voir les autres.'],
+        ['Tape un nom dans **Rechercher un article**.'],
+      ], savoir: '**Fort** : les articles qui font les premiers 80 % de tes achats en euros sur 12 mois.' },
+      { titre: 'Lire sa fiche', etapes: [['Clique sur l’article : la courbe **Évolution des prix** et les **Factures où il apparaît**.', 'article-fiche']] },
+    ],
+    lies: ['rapprocher-des-articles', 'lire-le-tableau-de-bord'],
+  },
+  {
+    id: 'rapprocher-des-articles', section: 'achats', module: 'achatsarticles', titre: 'Rapprocher des articles',
+    intro: 'Réunis le même produit vendu par plusieurs fournisseurs, pour comparer les prix.',
+    parties: [
+      { titre: 'Rapprocher', etapes: [
+        ['Dans la liste des articles, coche les articles qui sont le même produit. En bas, clique sur **Rapprocher ces 2 articles** (le nombre suit tes cases).', 'articles-coches'],
+        ['Vérifie le nom de l’article interne et la case **Contenu** de chaque ligne.', 'article-rapprochement'],
+        ['Clique sur **Enregistrer le rapprochement**.'],
+        ['La liste montre **Article interne**. Clique dessus : **Comparaison des fournisseurs** dit lequel est le moins cher.', 'article-groupe'],
+      ], savoir: '« Écart élevé » : vérifie que c’est le même produit et la même quantité par unité avant d’enregistrer.' },
+      { titre: 'Revenir en arrière', etapes: [
+        ['Sur la fiche de l’article interne, clique sur **Gérer les articles du groupe**.'],
+        ['Décoche l’article à sortir, clique sur **Enregistrer**, puis confirme.'],
+      ] },
+    ],
+    lies: ['suivre-le-prix-dun-article'],
   },
   {
     id: 'echeancier', section: 'tresorerie', module: 'tresorerie', titre: 'Lire l’échéancier',

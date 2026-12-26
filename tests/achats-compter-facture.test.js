@@ -9,8 +9,7 @@ import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/s
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_AFFECTATION, ligneDeJournalAchatsBase, NOMBRES_JOURNAL, traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import {
   SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, MESSAGES_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE,
-  MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_LECTURE_PARTIELLE, MESSAGE_CONTROLE_NON_FAIT, reponseComptage, reponseEssaiComptage, regleAgence, POINT_INTERRUPTEUR,
-} from '../functions/src/base/compter-facture.js';
+  MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_LECTURE_PARTIELLE, MESSAGE_CONTROLE_NON_FAIT, reponseComptage, reponseEssaiComptage, regleAgence, POINT_INTERRUPTEUR, SQL_FOURNISSEUR_DE_L_AGENCE, SQL_SIREN_AFFICHE } from '../functions/src/base/compter-facture.js';
 import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS as FONCTIONS_ASSISTANT, CONFIG as CONFIG_ASSISTANT, EMAIL, F1, F2, AG_ACTIVE, id as idEssai } from './_achats-essai.js';
 import { MESSAGES_CASES } from '../functions/src/base/regles-ia-cases.js';
 import { ErreurLecturePartielle } from '../functions/partage/modules/achatsfactures/statut-controles.js';
@@ -65,6 +64,7 @@ function base({ installe = true, sans142 = false, allume = true, rendu = { compt
         if (sql === SQL_INTERRUPTEUR && interrupteurEnPanne) throw Object.assign(new Error('texte interne de pg : ne sort jamais'), { code: interrupteurEnPanne });
         if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: allume }] };
         if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+        if (sql === SQL_FOURNISSEUR_DE_L_AGENCE || sql === SQL_SIREN_AFFICHE) return { rows: [] };
         if (sql === SQL_POINTS_ACQUITTES) return { rows: acquittes };
         if (/"factures_compter"/.test(sql)) return { rows: [{ valeur: rendu }] };
         if (/"(decider_facture|rouvrir_facture)"/.test(sql)) return { rows: [{ valeur: null }] };
@@ -250,6 +250,7 @@ describe('C16 la VRAIE lecture de la fiche (contexteComptage de assistant-achats
       panne: (sql) => {
         if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
         if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+        if (sql === SQL_FOURNISSEUR_DE_L_AGENCE || sql === SQL_SIREN_AFFICHE) return { rows: [] };
         if (sql === SQL_POINTS_ACQUITTES) return { rows: [] };
         if (/"factures_compter"/.test(sql)) return { rows: [{ valeur: rendu }] };
         return null;
@@ -316,6 +317,7 @@ describe('C16 la VRAIE lecture de la fiche (contexteComptage de assistant-achats
       panne: (sql) => {
         if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
         if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+        if (sql === SQL_FOURNISSEUR_DE_L_AGENCE || sql === SQL_SIREN_AFFICHE) return { rows: [] };
         if (/from public\."factures"/.test(sql) && !/count\(\*\)/.test(sql)) throw Object.assign(new Error('texte interne de pg'), { code: '57014' });
         return null;
       },
@@ -534,6 +536,18 @@ describe('C19 l’alerte « nom différent » ne bloque pas', () => {
     const non = await service(base({ rendu: { comptee: false, deja: false, raison: 'agence_inactive' } }),
       { contexte: contexteDe('a12', { agence: { id: AG, fournisseur: { nom: 'Un tout autre fournisseur inventé' } } }) }).executer(ECRAN, CHOISIR);
     assert.deepEqual([non.comptee, non.avertissements], [false, []]);
+  });
+});
+
+describe('F1 (26/12/2026) une agence d’un autre fournisseur est refusée par le serveur', () => {
+  test('F1 SIREN de la facture et de l’agence différents, noms différents : rien n’est compté', async () => {
+    const b = base();
+    const ouvrir = b.ouvrir;
+    const ligne = { fournisseur: 'Fournisseur inventé A', fournisseur_siren: '987654324', etablissement_id: null, extraction: null, nom: 'Un tout autre fournisseur inventé', siren: '987654332', siret: null };
+    b.ouvrir = async () => { const cx = await ouvrir(); return { ...cx, interroger: (sql, v) => (sql === SQL_FOURNISSEUR_DE_L_AGENCE ? { rows: [ligne] } : cx.interroger(sql, v)) }; };
+    const r = await service(b, { contexte: contexteDe('a12') }).executer(ECRAN, CHOISIR);
+    assert.deepEqual([r.comptee, r.raison, r.message], [false, 'agence_autre_fournisseur', MESSAGES_PAS_COMPTEE.agence_autre_fournisseur]);
+    assert.equal(b.comptages().length, 0);
   });
 });
 
