@@ -2,6 +2,8 @@
 // AUCUNE règle de rapprochement ici : la base (vues v_bl_facture et v_bl_rapprochement, migration 157) dit ce qui est lié, proposé, attendu, et pourquoi ;
 // ce fichier range les bons en quatre groupes, compte et prépare le corps des gestes.
 import { titreBon } from './lignes-facture.js';
+import { pourcentDeSommes, centimes } from './logique.js';
+import { correspondSaisie } from '../crm/recherche-texte.js';
 
 /** Les raisons de la base qui parlent d'un BL PRÉSENT mais pas proposé (même numéro, un doute) : à regarder, jamais validées en groupe. */
 const DOUTES = Object.freeze(['fournisseur_different', 'fournisseur_non_lu', 'bl_posterieur']);
@@ -37,9 +39,15 @@ export const MOTS_BL = Object.freeze({
   lu: 'Ce qui a été lu sur le BL', luNumero: 'Numéro', luFournisseur: 'Fournisseur', luDate: 'Date', nonLu: 'Pas lu sur ce BL.',
   ecrit: 'Écrit à la main', ecritSurBl: 'Écrit à la main sur le BL', choisir: 'Choisir',
   revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
+  // Rapprochement des BL, PR 2 (26/12/2026) : la liste « BL » de chaque ligne.
+  colLigne: 'Ligne · Total HT', colBl: 'BL', caseNom: 'BL de la ligne', pasDeBl: 'Pas de BL', aChoisir: 'À choisir', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
+  revenirLu: 'Revenir au numéro lu', enleverChoix: 'Enlever ce choix', recusChargement: 'Recherche des BL reçus sans facture…', recusErreur: 'Les BL reçus sans facture n’ont pas pu être lus.',
+  aValider: 'à valider', aRegarder: 'à regarder', ecartTotal: 'Écart avec le total HT', aucuneLigne: 'Aucune ligne lue', sansPourcent: 'Aucun montant : le pourcentage ne peut pas être calculé.',
+  montantLigneNonLu: 'Le montant de cette ligne n’a pas été lu.',
   blIllisible: 'Ce BL n’a pas pu être ouvert. Réessaie.', numeroCorrige: 'Le numéro du BL est corrigé, mais le lien n’est pas fait.',
 });
 
+const propre = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
 const entier = (v) => { const n = Number(v); return v !== null && v !== undefined && v !== '' && Number.isSafeInteger(n) ? n : null; };
 /** « 2026-11-12 » (ou une date avec l'heure) → « 12/11/2026 », sinon null. */
@@ -70,19 +78,22 @@ export function groupeDuBon(r, aVerifier = false, explique = false) {
  * `explique` : voir groupeDuBon. `avis` : la phrase sur le type (aVerifierType), pour un bon proposé.
  * Chaque bon : { cle, numero, bon, titre, montant (null : non calculable), nbLignes, rangee }. Un numéro présent deux fois sur la facture = UN bon (somme des deux blocs).
  */
-export function rangerBons(rangees, bons, lignes, { avoir = false, explique = false } = {}) {
+export function rangerBons(rangees, bons, lignes, { avoir = false, explique = false, endroits = null } = {}) {
   const parNumero = new Map();
   (bons ?? []).forEach((b, i) => { const n = String(b.numero); parNumero.set(n, [...(parNumero.get(n) ?? []), { b, i }]); });
   const groupes = { regarder: [], valider: [], attendus: [], valides: [] };
   const liste = (rangees ?? []).filter((r) => r?.bon_numero).map((r) => {
     const numero = String(r.bon_numero);
     const blocs = parNumero.get(numero) ?? [];
-    const dedans = blocs.flatMap(({ b }) => (lignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne));
+    // Avec la vue par ligne (222), elle fait foi : une ligne passée sur un autre bon, ou « Pas de BL », n'est plus dans celui-ci.
+    const choisies = endroits ? endroits.filter((e) => e.rangee === 'ligne' && String(e.numero) === numero) : null;
+    const dedans = choisies ?? blocs.flatMap(({ b }) => (lignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne));
+    const aLaMain = !blocs.length && Boolean(choisies?.some((e) => e.origine === 'choisi')); // choisi dans la liste, sans bloc lu : ce n'est pas un « type inconnu »
     const montants = dedans.map((l) => (l.montant_ht === null || l.montant_ht === undefined || l.montant_ht === '' ? NaN : Math.round(Number(l.montant_ht) * 100)));
     const bon = blocs[0]?.b ?? null;
     const blocRetour = blocs.find(({ b }) => b.type === 'AV')?.b ?? null; // UN bloc « AV » suffit, même si le numéro est aussi celui d'une livraison
     const retour = avoir || blocRetour !== null;
-    const inconnu = !retour && (!blocs.length || blocs.some(({ b }) => !b.type)); // bon non retrouvé dans la lecture, ou sans type : on ne sait pas si c'est un retour
+    const inconnu = !retour && !aLaMain && (!blocs.length || blocs.some(({ b }) => !b.type)); // bon non retrouvé dans la lecture, ou sans type : on ne sait pas si c'est un retour
     const nomme = blocRetour ?? bon;
     return { cle: `bon:${numero}`, numero, bon, titre: nomme?.type && nomme.type !== 'BL' ? titreBon(nomme) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, inconnu, avis: r.sens === 'propose' ? aVerifierType({ retour, inconnu }, r.type_bl) : null, explique, rang: blocs[0]?.i ?? Infinity,
       montant: montants.length && montants.every(Number.isFinite) ? montants.reduce((t, m) => t + m, 0) / 100 : null, nbLignes: dedans.length, rangee: r };
@@ -96,8 +107,13 @@ export function rangerBons(rangees, bons, lignes, { avoir = false, explique = fa
  * Le bouton de l'étape, d'après v_bl_facture : { pct, complet, raison } ; `pct` null : rien à faire, `raison` dit pourquoi. Arrondi en dessous, jamais 100 tant qu'un bon manque.
  * `complet` (la coche) : tout est validé ET rien n'est à regarder.
  */
-export function etatDuBouton(compte, groupes) {
+export function etatDuBouton(compte, groupes, endroits = null) {
   if (!compte) return { pct: null, complet: false, raison: MOTS_BL.hors };
+  // 222 : la part du montant HT des lignes faites (LA règle de la liste des factures). Sans la vue par ligne : le compte des bons, comme avant.
+  if (endroits?.length) {
+    const r = sommesBl(endroits);
+    return r.pct === null ? { pct: null, complet: false, raison: MOTS_BL.sansPourcent } : { pct: r.pct, complet: r.pct === 100 && !(groupes?.regarder?.length), raison: null };
+  }
   const cites = entier(compte.cites) ?? 0;
   const recus = entier(compte.recus) ?? 0;
   if (!cites) return { pct: null, complet: false, raison: compte.raison_texte || 'Cette facture ne cite aucun bon de livraison.' };
@@ -106,7 +122,13 @@ export function etatDuBouton(compte, groupes) {
 }
 
 /** « Reste : 11 bons à valider ou à regarder · 5 pas reçus », ou null s'il ne reste rien. */
-export function phraseResteBons(groupes) {
+export function phraseResteBons(groupes, aChoisir = 0) {
+  const lignes = aChoisir ? `BL à choisir sur ${pluriel(aChoisir, 'ligne', 'lignes')}` : null;
+  const bons = resteDesBons(groupes);
+  if (!bons) return lignes ? `Reste : ${lignes}` : null;
+  return lignes ? `${bons} · ${lignes}` : bons;
+}
+function resteDesBons(groupes) {
   const aFaire = groupes.regarder.length + groupes.valider.length;
   const attendus = groupes.attendus.length;
   if (!aFaire && !attendus) return null;
@@ -138,13 +160,82 @@ export function corpsCorriger(bl, numero) {
   return { bl_recu_id: bl.bl_recu_id, numero, ...(ordre === null ? {} : { ordre_vu: ordre }) };
 }
 
-const propre = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** Les BL reçus sans facture : ceux dont le fournisseur lu porte le même nom d'abord (tri d'affichage seulement), puis les plus récents. */
 export function trierSansFacture(rangees, nomsFournisseur) {
   const noms = new Set((nomsFournisseur ?? []).map(propre).filter(Boolean));
   const meme = (r) => (noms.has(propre(r.fournisseur_bl)) ? 0 : 1);
   return [...(rangees ?? [])].sort((a, b) => meme(a) - meme(b) || String(b.recu_le ?? '').localeCompare(String(a.recu_le ?? '')));
 }
+
+// ------------------------------------------------------------------ PR 2 (26/12/2026, migration 222) : le BL de chaque ligne (vue v_bl_endroits)
+// La base dit le numéro en vigueur et « fait » ; rien n'est décidé ici.
+const nombreOuNul = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+
+/** Le pourcentage du rond : le même calcul que la colonne « BL » de la liste (v_bl_factures_avancement, puis pourcentDeSommes). */
+export function sommesBl(endroits) {
+  const avec = endroits.filter((e) => centimes(e.montant_ht) !== null);
+  const somme = (liste) => liste.reduce((t, e) => t + centimes(e.montant_ht), 0);
+  return pourcentDeSommes({ nombre: endroits.length, reste: endroits.filter((e) => !e.fait).length, montants: avec.length, total: somme(avec), fait: somme(avec.filter((e) => e.fait)) });
+}
+
+/** Ce qui est écrit à côté du montant d'une ligne pas faite, d'après le rapprochement déjà lu : { texte, ton } ou null. */
+function etatDeLaLigne(e, rangees) {
+  if (!e.numero || e.fait) return null;
+  const r = (rangees ?? []).find((x) => String(x.bon_numero) === String(e.numero));
+  if (!r || r.sens === 'lie') return null;
+  if (r.sens === 'propose') return { texte: MOTS_BL.aValider, ton: 'attention' };
+  return DOUTES.includes(r.raison) && r.bl_recu_id ? { texte: MOTS_BL.aRegarder, ton: 'attention' } : { texte: MOTS_BL.pasRecu, ton: 'retard' };
+}
+
+/** Une rangée par ligne de la facture (et l'écart avec le total, ou la facture sans ligne), dans l'ordre de la facture. `lignes` : les lignes lues de la fiche (désignation). */
+export function lignesBl(endroits, rangees, lignes) {
+  const parId = new Map((lignes ?? []).filter((l) => l.id).map((l) => [String(l.id), l]));
+  return [...(endroits ?? [])].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)).map((e) => {
+    const ligne = e.ligne_id ? parId.get(String(e.ligne_id)) ?? null : null;
+    const titre = e.rangee === 'reste' ? MOTS_BL.ecartTotal : e.rangee === 'toute_la_facture' ? MOTS_BL.aucuneLigne : ligne?.designation || null;
+    return { cle: e.ligne_id ? String(e.ligne_id) : e.rangee, rangee: e.rangee, ligneId: e.ligne_id ?? null, ligne, titre, montant: nombreOuNul(e.montant_ht),
+      numero: e.numero ?? null, bonLu: e.bon_lu ?? null, choix: e.choix && e.choix !== 'defaut' ? e.choix : null, ordre: entier(e.ordre_vu), etat: etatDeLaLigne(e, rangees) };
+  });
+}
+
+/** Les lignes d'un bon entier, comme la base les prend (choisir_bl_bon) : { nb, ordre } ; `ordre` : le plus grand « ordre vu », ou null. */
+export function lignesDuBonEntier(endroits, numero) {
+  const l = (endroits ?? []).filter((e) => e.rangee === 'ligne' && (String(e.numero) === numero || (e.choix === 'pas_de_bl' && String(e.bon_lu) === numero)));
+  const ordres = l.map((e) => entier(e.ordre_vu)).filter((v) => v !== null);
+  return { nb: l.length, ordre: ordres.length ? Math.max(...ordres) : null };
+}
+
+/** Les bons cités que TOUTES leurs lignes ont quittés en « Pas de BL » : ils ne sont plus dans les groupes, l'écran garde « Défaire ». */
+export function bonsSansBl(endroits, rangees) {
+  const presents = new Set((rangees ?? []).map((r) => String(r.bon_numero)));
+  return [...new Set((endroits ?? []).filter((e) => e.choix === 'pas_de_bl' && e.bon_lu).map((e) => String(e.bon_lu)))].filter((n) => !presents.has(n));
+}
+
+/**
+ * La liste d'une ligne, après « Pas de BL » : les bons de la facture, puis les BL reçus sans facture du même fournisseur (SIREN, sinon nom mis au propre), puis ceux dont le
+ * fournisseur n'est pas lu. Un BL reçu sans numéro lu n'est pas proposé. `recus` : les rangées « recu_sans_cite » (avec `siren` quand il est connu).
+ */
+export function choixDeBons({ endroits, rangees, recus }, { noms = [], sirens = [] } = {}) {
+  const facture = [...new Set([...(endroits ?? []).flatMap((e) => [e.bon_lu, e.numero]), ...(rangees ?? []).map((r) => r.bon_numero)].filter(Boolean).map(String))]
+    .sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+  const nomsSurs = new Set(noms.map(propre).filter(Boolean));
+  const sirensSurs = new Set(sirens.filter(Boolean).map(String));
+  const vus = new Set(facture);
+  const meme = [];
+  const nonLu = [];
+  for (const r of recus ?? []) {
+    const numero = String(r.numero_bl ?? '').trim();
+    if (!numero || vus.has(numero)) continue;
+    const inconnu = !r.siren && !propre(r.fournisseur_bl);
+    if (!inconnu && !(r.siren && sirensSurs.has(String(r.siren))) && !nomsSurs.has(propre(r.fournisseur_bl))) continue;
+    vus.add(numero);
+    (inconnu ? nonLu : meme).push({ numero, recuLe: r.recu_le ?? null });
+  }
+  return { facture, meme, nonLu };
+}
+
+/** La recherche de la liste : sur le numéro, sans casse ni ponctuation. */
+export const numeroCorrespond = (numero, saisie) => correspondSaisie(saisie, [`BL ${numero}`], { colle: 'tout' });
 
 // ------------------------------------------------------------------ T57 (23/12/2026, migration 180) : ce qui est écrit au stylo sur le BL
 // AUCUNE règle de chantier ici : la base dit le chantier proposé, ou pourquoi il n'y en a pas. Un indice : seule la personne choisit.

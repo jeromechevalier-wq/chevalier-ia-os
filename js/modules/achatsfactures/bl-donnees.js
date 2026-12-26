@@ -9,6 +9,9 @@ export const VUE_BL_RECUS = 'v_bl_recus';
 /** 179 : le type de chaque BL scanné ({ bl_recu_id, type_bon: 'livraison' | 'retour' | null }). */
 export const VUE_TYPES_BL = 'v_bl_types';
 const PAQUET_TYPES = 80;
+/** 222 : une rangée par ligne de la facture (numéro de bon en vigueur, « fait »). Base sans 222 : l'étape reste celle d'avant. */
+export const VUE_BL_ENDROITS = 'v_bl_endroits';
+export const COLONNES_BL_ENDROITS = ['facture_id', 'rangee', 'ligne_id', 'position', 'montant_ht', 'bon_lu', 'choix', 'numero', 'origine', 'ordre_vu', 'fait'];
 export const COLONNES_COMPTE_BL = ['facture_id', 'cites', 'recus', 'raison', 'raison_texte'];
 export const COLONNES_RAPPROCHEMENT = ['sens', 'facture_id', 'bon_numero', 'bl_recu_id', 'bon_cite', 'fournisseur_bl', 'date_bon', 'recu_le', 'ordre_vu', 'geste_vu', 'numero_bl', 'raison', 'raison_texte',
   'alerte', 'alerte_texte', 'autre_facture_id', 'autre_facture_numero'];
@@ -67,15 +70,32 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
     }
     return rangees.map((r) => (parBl.has(r.bl_recu_id) ? { ...r, ecritures: parBl.get(r.bl_recu_id) } : r));
   }
-  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou de test), rangees }. */
+  /** 222 : les lignes de la facture, ou null (base sans 222). Une panne est une erreur, comme pour les bons. */
+  async function lireEndroits(filtres) {
+    try {
+      const l = await lireTout(VUE_BL_ENDROITS, { colonnes: COLONNES_BL_ENDROITS, filtres, tri: ['position'] }, clientPage);
+      return l.length ? l : null;
+    } catch (e) { if (vueAbsente(e)) return null; throw e; }
+  }
+  /** Les BL reçus sans facture, avec le SIREN lu sur chacun (la liste d'une ligne les range par fournisseur). Lu seulement à l'ouverture d'une liste. */
+  async function lireRecusPourListe() {
+    const recus = await lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: [['sens', 'eq', 'recu_sans_cite']], tri: ['recu_le', 'bl_recu_id'] });
+    const sirens = new Map();
+    try {
+      for (const ids of parPaquets(recus, PAQUET_TYPES)) for (const b of await lireTout(VUE_BL_RECUS, { colonnes: ['bl_recu_id', 'siren'], filtres: [['bl_recu_id', 'in', ids]], tri: ['bl_recu_id'] })) sirens.set(b.bl_recu_id, b.siren ?? null);
+    } catch (e) { console.warn('Facture : SIREN des BL illisible', e?.code ?? e?.message); }
+    return recus.map((r) => ({ ...r, siren: sirens.get(r.bl_recu_id) ?? null }));
+  }
+  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou de test), rangees, endroits? (222) }. */
   async function lireBons(factureId) {
     const filtres = [['facture_id', 'eq', factureId]];
     try {
-      const [compte, rangees] = await Promise.all([
+      const [compte, rangees, endroits] = await Promise.all([
         lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }, clientPage),
         lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }, clientPage),
+        lireEndroits(filtres),
       ]);
-      return { absente: false, compte: compte[0] ?? null, rangees: await avecEcritures(await avecTypes(rangees, clientPage), clientPage) };
+      return { absente: false, compte: compte[0] ?? null, rangees: await avecEcritures(await avecTypes(rangees, clientPage), clientPage), ...(endroits ? { endroits } : {}) };
     } catch (err) {
       if (vueAbsente(err)) return { absente: true, compte: null, rangees: [] };
       throw err;
@@ -92,5 +112,5 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
   };
   const supprimer = (id, corps = {}) => valeur(actions).appelerActionMetier('supprimer_bl', { bl_recu_id: id, ...corps });
   const remettre = (id) => valeur(actions).appelerActionMetier('remettre_bl', { bl_recu_id: id });
-  return { suppressionPossible, supprimer, remettre, lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
+  return { lireRecusPourListe, choisir: geste('choisir_bl'), choisirBon: geste('choisir_bl_bon'), suppressionPossible, supprimer, remettre, lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
 }

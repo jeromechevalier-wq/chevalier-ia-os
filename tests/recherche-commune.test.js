@@ -18,6 +18,7 @@ import { chercher as chercherEnvois } from '../js/modules/rentabilite/envoyer-lo
 import { filtrerOptions, decouperSurligne } from '../js/modules/achatsfactures/agences.js';
 import { comptesDuMenu } from '../js/modules/achatsfactures/comptes-logique.js';
 import { chantiersOuverts } from '../js/modules/achatsfactures/affectation-logique.js';
+import { numeroCorrespond } from '../js/modules/achatsfactures/bl-logique.js';
 import * as Fournisseurs from '../js/modules/achatsfournisseurs/logique.js';
 import * as Articles from '../js/modules/achatsarticles/logique.js';
 import { filtrerNegociations } from '../js/modules/tableauachats/negociations-logique.js';
@@ -116,6 +117,7 @@ const LISTES = [
   ['Rentabilité chantier', (n, s) => Rentabilite.filtrer([{ nom: n, code: '', client: '', statut: 'en_cours' }], { recherche: s }).length === 1],
   ['Rentabilité chantier, filtre Client', (n, s) => Rentabilite.filtrer([{ nom: 'Villa', code: '', client: n, statut: 'en_cours' }], { client: s }).length === 1],
   ['Envoyer les achats', (n, s) => chercherEnvois([{ fournisseur_nom: n }], s).length === 1],
+  ['BL d’une ligne', (n, s) => numeroCorrespond(n, s)],
   ['Affectation : chantiers', (n, s) => chantiersOuverts([chantier(n)], s).length === 1],
   ['Comptes d’une facture', (n, s) => comptesDuMenu([{ id: 'c', numero: '601000', libelle: n, utile: true, archive: false }], { saisie: s }).utiles.length === 1],
   ['Clients proposés', (n, s) => clientsSuggeres([{ client: n }], s).length === 1 || n === s],
@@ -254,6 +256,7 @@ const CHAMPS = {
   'js/modules/achatscommun/negociation-fournisseur-simple-vue.js': 'Négociations d’un fournisseur',
   'js/modules/achatscommun/nouveau-chantier.js': 'Clients proposés',
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
+  'js/modules/achatsfactures/bl-etape.js': 'BL d’une ligne',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
   'js/modules/achatsfactures/comptes-reglages.js': '= correspondSaisie',

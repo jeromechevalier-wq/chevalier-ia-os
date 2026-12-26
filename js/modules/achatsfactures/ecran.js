@@ -80,7 +80,8 @@ export const BULLE_AVANCEMENT_NON_LU = 'Avancement pas encore calculé pour cett
 export const BULLE_AVANCEMENT_ABSENT = 'Avancement pas encore disponible sur cette base : ouvre la facture pour le voir.';
 export const BULLE_AVANCEMENT_PANNE = 'Avancement indisponible pour l\u2019instant';
 export const BULLE_BL_PAS_DANS_LA_LISTE = 'La liste n’affiche pas encore l’avancement des bons.';
-const BULLES_AVANCEMENT = { bons: BULLE_BL_PAS_DANS_LA_LISTE, sans_montant: MOTS_ETAPE.bulleSansMontant, sans_ligne: MOTS_ETAPE.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU, panne: BULLE_AVANCEMENT_PANNE };
+export const BULLE_BL_HORS = 'Une facture archivée ou de test ne se rapproche pas de ses bons de livraison.';
+const BULLES_AVANCEMENT = { bons: BULLE_BL_PAS_DANS_LA_LISTE, sans_montant: MOTS_ETAPE.bulleSansMontant, sans_ligne: MOTS_ETAPE.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU, panne: BULLE_AVANCEMENT_PANNE, hors_bl: BULLE_BL_HORS };
 
 /** Montre l'état de l'accès quand il n'est pas bon (connexion non réglée, badge à renouveler, réglages illisibles), avec le bouton qui convient. */
 export function dessinerEtatAcces(zone, etat, relancer) {
