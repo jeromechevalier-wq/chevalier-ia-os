@@ -216,7 +216,7 @@ export function reponseBatiments(r) {
 }
 
 /**
- * Étages de l'immeuble : « À venir » en haut, puis TOUS les appartements (le premier en bas), chacun sous son identifiant d'espace (ex. « geolucie »),
+ * Étages de l'immeuble : « À venir » en haut, puis TOUS les appartements (le premier en bas), chacun sous son identifiant d'espace (ex. « atelier »),
  * pas son nom d'affichage (demande de Jérôme du 28/11/2026, points AR6 et AR7). L'immeuble se rehausse autant qu'il faut (schema.js). Aucun appartement : null.
  */
 export function etagesImmeuble(appartements) {

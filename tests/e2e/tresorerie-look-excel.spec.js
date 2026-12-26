@@ -1,5 +1,5 @@
 // Trésorerie, look « façon Excel » (16/12/2026, dessins validés par Jérôme : la feuille en 8 pages et la version A « Excel intégré » des boutons et onglets). Un test par décision (nom : L<n>,
-// numéro de la décision du 16/12 dans specs/tresorerie-dgconcept/decisions.md), et les captures de preuve (ordinateur 1440 × 900 et portable 1280 × 800, clair et sombre ; filtre ; cadre défilé).
+// numéro de la décision du 16/12 dans la spec trésorerie du second cerveau), et les captures de preuve (ordinateur 1440 × 900 et portable 1280 × 800, clair et sombre ; filtre ; cadre défilé).
 // Ordinateur seulement (pas de version téléphone). Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js. Données inventées. Captures dans tests/e2e/captures/tresorerie-look/
 // (jamais commitées).
 import { fileURLToPath } from 'node:url';

@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { classer, classerSansEtiquette, nomClientOk } from '../functions-plateforme/src/etiquettes.js';
 
-const ctx = { connus: new Set(['audrey-charras']), actifs: new Set(['audrey-charras']) };
-const wf = (name, tags = ['client-audrey-charras']) => ({ id: 'w1', name, active: true, tags });
+const ctx = { connus: new Set(['alma-bertin']), actifs: new Set(['alma-bertin']) };
+const wf = (name, tags = ['client-alma-bertin']) => ({ id: 'w1', name, active: true, tags });
 
 test('N1 un nom « client-<identifiant>-… » est copié chez le client', () => {
-  assert.equal(nomClientOk('client-audrey-charras-lire-la-fiche', 'audrey-charras'), true);
-  assert.equal(classer([wf('client-audrey-charras-lire-la-fiche')], ctx).parClient.get('audrey-charras').length, 1);
+  assert.equal(nomClientOk('client-alma-bertin-lire-la-fiche', 'alma-bertin'), true);
+  assert.equal(classer([wf('client-alma-bertin-lire-la-fiche')], ctx).parClient.get('alma-bertin').length, 1);
 });
 
 test('N2 un nom libre ou à l\'ancienne est signalé « nom-different » et n\'est pas copié', () => {
-  for (const nom of ['PROD - Audrey suivi élève - Mon mois', 'audrey-charras-mon-mois', 'client-audrey-charrasx']) {
+  for (const nom of ['PROD - Alma suivi élève - Mon mois', 'alma-bertin-mon-mois', 'client-alma-bertinx']) {
     const r = classer([wf(nom)], ctx);
     assert.equal(r.parClient.size, 0, nom);
     assert.equal(r.signalements[0].raison, 'nom-different', nom);
@@ -23,15 +23,15 @@ test('N2 un nom libre ou à l\'ancienne est signalé « nom-different » et n\'e
 });
 
 test('N3 le nom d\'un AUTRE client reste « signes-differents »', () => {
-  const r = classer([wf('client-boris-x')], { connus: new Set(['audrey-charras', 'boris']), actifs: new Set(['audrey-charras', 'boris']) });
+  const r = classer([wf('client-boris-x')], { connus: new Set(['alma-bertin', 'boris']), actifs: new Set(['alma-bertin', 'boris']) });
   assert.equal(r.signalements[0].raison, 'signes-differents');
 });
 
-test('N5 le nom suit la porte à la lettre ; étiquette « audrey » + nom « audrey-charras » = signes différents, jamais « en règle »', () => {
-  assert.equal(nomClientOk('CLIENT-Audrey-Charras-X', 'audrey-charras'), true);
-  for (const nom of ['client-audrey-charras x', 'client_audrey-charras-x', '', undefined]) assert.equal(nomClientOk(nom, 'audrey-charras'), false, String(nom));
-  const ctx2 = { connus: new Set(['audrey', 'audrey-charras']), actifs: new Set(['audrey', 'audrey-charras']) };
-  const r = classer([wf('client-audrey-charras-x', ['client-audrey'])], ctx2);
+test('N5 le nom suit la porte à la lettre ; étiquette « alma » + nom « alma-bertin » = signes différents, jamais « en règle »', () => {
+  assert.equal(nomClientOk('CLIENT-Alma-Bertin-X', 'alma-bertin'), true);
+  for (const nom of ['client-alma-bertin x', 'client_alma-bertin-x', '', undefined]) assert.equal(nomClientOk(nom, 'alma-bertin'), false, String(nom));
+  const ctx2 = { connus: new Set(['alma', 'alma-bertin']), actifs: new Set(['alma', 'alma-bertin']) };
+  const r = classer([wf('client-alma-bertin-x', ['client-alma'])], ctx2);
   assert.equal(r.parClient.size, 0);
   assert.equal(r.signalements[0].raison, 'signes-differents');
   assert.equal(r.signalements[0].lignes.find((l) => l.signe === 'Nom').ok, false);
@@ -39,7 +39,7 @@ test('N5 le nom suit la porte à la lettre ; étiquette « audrey » + nom « au
 
 test('N4 un workflow sans étiquette de propriétaire est signalé ; interne, client et archivé ne le sont pas', () => {
   const w = (id, tags, archive = false) => ({ id, name: `x-${id}`, active: true, archive, tags });
-  const { signalements } = classerSansEtiquette([w('a', []), w('b', ['domaine-marketing']), w('c', ['interne']), w('d', ['Client-Audrey']), w('e', [], true)]);
+  const { signalements } = classerSansEtiquette([w('a', []), w('b', ['domaine-marketing']), w('c', ['interne']), w('d', ['Client-Alma']), w('e', [], true)]);
   assert.deepEqual(signalements.map((s) => s.workflowId), ['a', 'b']);
   assert.equal(signalements[0].raison, 'sans-etiquette');
   assert.equal(signalements[0].categorie, 'non-reconnu');

@@ -129,9 +129,9 @@ describe('S2 un seul lot : l\'indicateur ET l\'historique', () => {
     assert.equal(JSON.stringify([...b.docs.entries()]), apres1);
   });
   test('chez un client, le paramètre « base » place les deux documents sous clients/<id>/', async () => {
-    const b = baseEnMemoire({ 'clients/audrey/tableaudebord_indicateurs/cle_n8n': CLE_N8N });
-    await saisirAvec(b, { indicateurId: 'cle_n8n', echeance: jourDans(45) }, { base: 'clients/audrey', proprietaire: 'audrey' });
-    assert.deepEqual([...b.docs.keys()].sort(), ['clients/audrey/tableaudebord_indicateurs/cle_n8n', 'clients/audrey/tableaudebord_releves/cle_n8n_20261017T100000']);
+    const b = baseEnMemoire({ 'clients/alma/tableaudebord_indicateurs/cle_n8n': CLE_N8N });
+    await saisirAvec(b, { indicateurId: 'cle_n8n', echeance: jourDans(45) }, { base: 'clients/alma', proprietaire: 'alma' });
+    assert.deepEqual([...b.docs.keys()].sort(), ['clients/alma/tableaudebord_indicateurs/cle_n8n', 'clients/alma/tableaudebord_releves/cle_n8n_20261017T100000']);
   });
 });
 

@@ -32,7 +32,7 @@ Session du 02/10/2026, Jérôme guidé pas à pas (briefing de départ : `briefi
 | 7. Export JSON et CSV | **À faire** (le rappel de l'Accueil disparaît après le premier export) |
 | 8. Connexion avec le compte de Charles | OK (Accueil « Bonjour Charles ») |
 
-**Données de test présentes en production**, à supprimer par Jérôme dans l'appli (la liste n'est pas exhaustive) : l'affaire « Affaire reseaux sociaux » (99 €, Ingrid), l'organisation « Société de Ingrid », l'organisation « depannage Carrel » avec la personne Eliot, la personne « micheline », et toute affaire créée pour essai.
+**Données de test présentes en production**, à supprimer par Jérôme dans l'appli (la liste n'est pas exhaustive) : l'affaire « Affaire reseaux sociaux » (99 €, premier client), l'organisation « Société de test client », l'organisation « depannage Carrel » avec la personne Eliot, la personne « micheline », et toute affaire créée pour essai.
 
 ## Incident de connexion
 

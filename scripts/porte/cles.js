@@ -1,8 +1,8 @@
 // Clés de la « porte » : l'accès que les workflows n8n utilisent pour lire et écrire dans les données d'un module (veille…).
 // Une clé par propriétaire (un client, ou « interne » pour les workflows de Jérôme), commune à tous ses modules.
-// Forme : cle-n8n.<propriétaire>.<43 caractères aléatoires>   (exemple : cle-n8n.audrey.Xr4…)
+// Forme : cle-n8n.<propriétaire>.<43 caractères aléatoires>   (exemple : cle-n8n.alma.Xr4…)
 //  - le début est une ÉTIQUETTE pour les humains et les outils de détection de secrets ; le droit d'entrer vient de la partie aléatoire,
-//    retrouvée par son empreinte (SHA-256) dans la table plateforme_cles. Écrire « cle-n8n.audrey. » devant n'importe quoi n'ouvre rien ;
+//    retrouvée par son empreinte (SHA-256) dans la table plateforme_cles. Écrire « cle-n8n.alma. » devant n'importe quoi n'ouvre rien ;
 //  - la clé n'est JAMAIS enregistrée : seulement son empreinte (identifiant du document). Elle est montrée une seule fois, à sa création ;
 //  - plusieurs clés actives en même temps par propriétaire (changement de clé sans coupure), 3 au plus ; une clé reste valable jusqu'à sa révocation.
 // Ce fichier ne dépend que de node:crypto : il est copié dans functions/partage/ avant les tests et le déploiement (scripts/preparer-fonctions.js)

@@ -25,7 +25,7 @@ describe('Fonction porte du CRM (émulateur, faux n8n)', { skip: emulateur ? fal
     await db.collection(TABLE_CLES).doc(e.id).set({ ...e.donnees, creeLe: Timestamp.fromDate(e.donnees.creeLe) });
     await db.doc('veille_sources/s1').set({ nom: 'Chaîne Alpha', type: 'YouTube', actif: true });
     // Faux n8n : ne répond qu'à GET /api/v1/workflows/<id> avec la bonne clé d'API ; enregistre ce qu'il reçoit.
-    const workflows = { wOK: { id: 'wOK', name: 'interne-veille-collecte', tags: [{ id: 't1', name: 'interne' }, { id: 't2', name: 'domaine-marketing' }], nodes: [{ secret: 'ne doit jamais sortir' }] }, wClient: { id: 'wClient', name: 'client-audrey-x', tags: [{ name: 'client-audrey' }] } };
+    const workflows = { wOK: { id: 'wOK', name: 'interne-veille-collecte', tags: [{ id: 't1', name: 'interne' }, { id: 't2', name: 'domaine-marketing' }], nodes: [{ secret: 'ne doit jamais sortir' }] }, wClient: { id: 'wClient', name: 'client-alma-x', tags: [{ name: 'client-alma' }] } };
     n8n = createServer((req, res) => {
       vusParN8n.push({ methode: req.method, url: req.url, cle: req.headers['x-n8n-api-key'] });
       const id = req.url.split('/').pop();
