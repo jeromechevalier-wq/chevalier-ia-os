@@ -71,6 +71,7 @@ export async function poserFauxEcheances(page, options = {}) {
       fiche_retiree: [409, 'Cette échéance est retirée : remets-la d’abord.'], nom_obligatoire: [400, 'Donne un nom (assez court).'], famille_existe: [409, 'Une famille porte déjà ce nom : utilise-la.'],
       document_existe: [409, 'Un document porte déjà ce nom dans la famille : utilise-le.'], objet_existe: [409, 'Un élément du même type porte déjà ce nom : utilise-le.'],
       derniere_famille: [409, 'Garde au moins une famille active.'], plaque_sans_vehicule: [400, 'La plaque est réservée aux véhicules.'], fichier_refuse: [400, 'Ce fichier n’est pas un PDF lisible.'],
+      adresse_invalide: [400, 'Vérifie les adresses e-mail (10 au plus).'],
     };
     class Refus extends Error { constructor(code) { super(code); this.code = code; } }
     const non = (code) => { throw new Refus(code); };
@@ -78,6 +79,7 @@ export async function poserFauxEcheances(page, options = {}) {
     const TYPES = {
       uuid: (v) => typeof v === 'string' && UUID.test(v), bool: (v) => typeof v === 'boolean', entier: (v) => Number.isInteger(v) && v >= 0 && v <= 100000,
       date: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), texte: (v) => typeof v === 'string' && v.length <= 1000, champs: (v) => v && typeof v === 'object' && Object.keys(v).length >= 1,
+      adresses: (v) => Array.isArray(v) && v.length <= 50 && v.every((a) => typeof a === 'string' && a.length <= 1000),
     };
     // « ! » : obligatoire.
     const FORMES = {
@@ -86,9 +88,9 @@ export async function poserFauxEcheances(page, options = {}) {
       renouveler: { fiche_id: 'uuid!', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte' }, retirer: { fiche_id: 'uuid!' }, remettre: { fiche_id: 'uuid!' },
       joindre_fichier: { fiche_id: 'uuid!', nom: 'texte!', contenu: 'contenu!' }, retirer_fichier: { fichier_id: 'uuid!' }, remettre_fichier: { fichier_id: 'uuid!' }, creer_famille: { nom: 'texte!' },
       creer_document: { famille_id: 'uuid!', nom: 'texte!', sorte: 'texte!', rappel_jours: 'entier', duree_mois: 'entier', attendu_pour_tous: 'bool' }, activer: { genre: 'texte!', id: 'uuid!', actif: 'bool!' },
-      creer_objet: { nom: 'texte!', type: 'texte!', plaque: 'texte' }, regler_objet: { objet_id: 'uuid!', champs: 'champs!' },
+      lire_reglages: {}, regler_courriel: { actif: 'bool', adresses: 'adresses' }, creer_objet: { nom: 'texte!', type: 'texte!', plaque: 'texte' }, regler_objet: { objet_id: 'uuid!', champs: 'champs!' },
     };
-    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier'];
+    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier', 'lire_reglages'];
     const verifier = (nom, c) => {
       const forme = FORMES[nom];
       const ecrit = !LECTURES.includes(nom);
@@ -232,6 +234,13 @@ export async function poserFauxEcheances(page, options = {}) {
         Object.assign(b, c.champs);
         return { ecrit: true, id: c.objet_id };
       },
+      lire_reglages: () => ({ ...o.courriel }),
+      regler_courriel: (c) => {
+        const adresses = [...new Set((c.adresses ?? []).map((a) => a.trim().toLowerCase()))];
+        if (adresses.length > 10 || adresses.some((a) => !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(a))) non('adresse_invalide');
+        Object.assign(o.courriel, { courriel_actif: c.actif === true, adresses });
+        return { ecrit: true, id: neuf() };
+      },
       exporter: () => ({ ok: true, familles: o.catalogue, echeances: o.fiches.map(ligne) }),
     };
     const fetchImpl = async (url, init = {}) => {
@@ -258,6 +267,6 @@ export async function poserFauxEcheances(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(o.lecteur ? { lecture_seule: true } : {}) } };
-  }, { o: { fiches: FICHES(), catalogue: CATALOGUE(), cibles: CIBLES(), objets: OBJETS(), manquants: null, sansInstall: false, panne: [], refus: {}, lecteur: false, ...options } });
+  }, { o: { fiches: FICHES(), catalogue: CATALOGUE(), cibles: CIBLES(), objets: OBJETS(), manquants: null, sansInstall: false, panne: [], refus: {}, lecteur: false, courriel: { courriel_actif: false, adresses: [], branche: true, dernier_envoi_le: null }, ...options } });
 }
 export const appels = (page, action) => page.evaluate((a) => window.__appels.filter((x) => x.chemin === `/action/echeances_${a}`).map((x) => x.corps), action);

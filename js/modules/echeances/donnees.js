@@ -26,6 +26,8 @@ export const donnees = Object.freeze({
   creerObjet: (c) => ecrire('creer_objet', c),
   reglerObjet: (objet_id, champs) => ecrire('regler_objet', { objet_id, champs }),
   exporter: () => action('exporter'),
+  lireReglagesCourriel: () => action('lire_reglages'),
+  reglerCourriel: (actif, adresses) => ecrire('regler_courriel', { actif, adresses }),
 });
 
 export const TEXTE_PAS_INSTALLE = 'Les échéances ne sont pas encore installées dans cet espace.';
