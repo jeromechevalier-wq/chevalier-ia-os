@@ -6,7 +6,7 @@ import { creerCaseFiche } from '../../os/case-fiche/case-fiche.js';
 import { creationComplete, ligneDeFiche } from '../../os/case-fiche/logique.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './chantiers-donnees.js';
 import { DUREE_ANNULATION } from './chantiers-logique.js';
-import { ACTIONS_CLIENT, GENRE_DU_TYPE, TEXTES_CLIENT, TYPES_CONTACT, champsDuClient, classerEchecFiche, decisionCase, etatOuverture } from './chantier-client-logique.js';
+import { ACTIONS_CLIENT, GENRE_DU_TYPE, TEXTES_CLIENT, TYPES_CONTACT, champsDuClient, classerEchecFiche, decisionCase, etatOuverture, phraseEchec } from './chantier-client-logique.js';
 
 export const VUE_FICHE_CLIENT = 'v_chantiers_fiche_client';
 export const COLONNES_FICHE_CLIENT = ['chantier_id', 'organisation_id', 'personne_id', 'contact_personne_id', 'genre', 'nom', 'telephone', 'email', 'archivee', 'contact_nom', 'contact_telephone', 'contact_email', 'contact_archive'];
@@ -83,14 +83,14 @@ export function creerCaseClient({ choix = null, texteDepart = '', organisationId
         c.montrerDoublon({ ficheExistante: k.ficheExistante, creerQuandMeme: () => { confirmer = true; relancer(); } });
         return { sorte: 'arret' };
       }
-      throw new Error(k.sorte === 'inconnu' ? TEXTES_CLIENT.inconnu : e?.message || TEXTES_CLIENT.ficheIllisible);
+      throw new Error(k.sorte === 'inconnu' ? TEXTES_CLIENT.inconnu : phraseEchec(e));
     }
   }
   return { element: c.element, saisie: c.saisie, focus: () => c.saisie.focus(), resoudre };
 }
 
 /** La case d'une fenêtre : « Créer quand même » rejoue le bouton principal de la fenêtre. */
-const relancerFenetre = (element) => () => element().closest('.dialogue')?.querySelector('.dialogue-pied button:last-of-type')?.click();
+const relancerFenetre = (element) => () => element().closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click();
 
 /**
  * Le champ « Client » d'une fenêtre de chantier. Rend null = le champ libre d'aujourd'hui (base sans 213, ou création pendant une panne), { fige, raison } = lecture seule (modification pendant une panne),

@@ -27,9 +27,12 @@ export function ajouterFeuillesChantier() {
 const phrase = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT);
 
 /**
- * La grande fenêtre d'un chantier. `chantier` null = création. Rend { ecrit, message, id, cree } (plus `nom` à la création et `venduRefuse` si le vendu a été refusé) : `ecrit` vrai dès qu'une écriture est passée (même si la fenêtre est ensuite
+ * La grande fenêtre d'un chantier. `chantier` null = création. Rend { ecrit, message, id, cree } (plus `nom` à la création, `venduRefuse` si le vendu a été refusé et `nonRelie` si le client n'a pas pu être relié) : `ecrit` vrai dès qu'une écriture est passée (même si la fenêtre est ensuite
  * fermée après un refus partiel : l'écran se relit). `surRefus` : appelé quand un refus dit que le chantier a changé ailleurs.
  */
+/** Le message d'après la fenêtre : un client non relié se voit (alerte qui reste le temps de le lire). */
+export const direResultatChantier = (r) => toast(r.message, r.nonRelie ? { type: 'erreur', duree: DUREE_ANNULATION } : { duree: DUREE_MESSAGE });
+
 export async function ouvrirFenetreChantier({ client, actions, chantier = null, chantiers = [], chiffres = null, chiffresDisponibles = false, sansChiffres = false, surRefus = null }) {
   const c = typeof client === 'function' ? client : () => client;
   const a = typeof actions === 'function' ? actions : () => actions;
@@ -58,7 +61,7 @@ export async function ouvrirFenetreChantier({ client, actions, chantier = null, 
         Object.assign(res, { ecrit: true, cree: true, id: r?.chantier_id ?? null, nom: champs.nom, message: 'Chantier créé' });
         // Le client relié juste après (creer_chantier ne prend pas de fiche) : raté, le chantier existe quand même et on le dit.
         const nonRelie = liaison && res.id !== null ? await caseClient.relier(res.id, liaison.champs) : '';
-        if (nonRelie) res.message = `Chantier créé. ${nonRelie}`;
+        if (nonRelie) Object.assign(res, { nonRelie: true, message: `Chantier créé. ${nonRelie}` });
         // Le vendu en second : s'il échoue, le chantier existe (jamais créé deux fois) et on le dit.
         if (montant > 0 && res.id !== null) {
           try { await changerVenduChantier(a, res.id, montant); } catch (e) { Object.assign(res, { venduRefuse: true, message: `Chantier créé. ${nonRelie ? `${nonRelie} ` : ''}Le vendu n’a pas pu être enregistré : ${phrase(e)}` }); }

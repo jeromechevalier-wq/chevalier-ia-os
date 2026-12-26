@@ -12,6 +12,7 @@ export const TEXTES_CLIENT = Object.freeze({
   sansChoix: 'Choisis une fiche dans la liste, « + Créer », ou vide la case.',
   incomplet: 'Donne un nom et un type à la nouvelle fiche, ou vide la case.',
   panne: 'Les coordonnées du client n’ont pas pu être lues. Réessaie.',
+  echec: 'L’enregistrement n’a pas marché. Réessaie dans un instant.',
   inconnu: 'On ne sait pas si la fiche a été créée : cherche-la dans la liste.',
   ficheIllisible: 'La fiche n’a pas pu être lue. Réessaie dans un instant.',
   pasChezCeClient: 'Cette personne n’est pas rattachée à ce client.',
@@ -87,6 +88,14 @@ export function blocClient({ chantier, lecture, modifiable }) {
     lignes.push(coordonnee('contact-tel', 'Tél. contact', f.contact_telephone, 'telephone', s), coordonnee('contact-mail', 'E-mail contact', f.contact_email, 'email', s));
   }
   return rendre(lignes, { retirerContact: ecrire && parti });
+}
+
+/** Les codes d'un refus dont la phrase est écrite par notre serveur, même sans `details.code`. */
+const REFUS_ECRITS = /(permission-denied|unauthenticated|failed-precondition|resource-exhausted|invalid-argument)$/;
+/** La phrase à montrer : celle du serveur quand c'est bien un refus de sa part ; sinon une phrase à nous (jamais un texte technique en anglais). */
+export function phraseEchec(e) {
+  const refus = Boolean(e?.details?.code) || REFUS_ECRITS.test(String(e?.code ?? ''));
+  return refus && typeof e.message === 'string' && e.message ? e.message.replace(/\s*\[\d{3}\]$/, '') : TEXTES_CLIENT.echec; // la bibliothèque colle « [400] » derrière la phrase
 }
 
 /** L'état de la case à son ouverture : la fiche déjà choisie, ou le texte déjà écrit. */

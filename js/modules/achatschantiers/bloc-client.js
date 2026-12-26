@@ -3,7 +3,7 @@
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { ligneDeFiche } from '../../os/case-fiche/logique.js';
 import { creerDonnees } from '../achatscommun/chantiers-donnees.js';
-import { BULLES_CLIENT, TEXTES_CLIENT, blocClient, champsDuClient } from '../achatscommun/chantier-client-logique.js';
+import { BULLES_CLIENT, TEXTES_CLIENT, blocClient, champsDuClient, phraseEchec } from '../achatscommun/chantier-client-logique.js';
 import { appelerRepertoire, creerCaseClient, lireFiche } from '../achatscommun/chantier-client.js';
 
 /** Les refus après lesquels la fiche chantier doit être relue (l'état affiché n'est plus le bon). */
@@ -13,9 +13,9 @@ const AUCUNE_FICHE = BULLES_CLIENT.sansClient;
 
 /**
  * `lecture` : celle de lireFicheClient ('lue' ou 'panne'). `relire()` relit et redessine la fiche ; `erreur(phrase)` écrit en haut de la page ; `focus(cle)` rend le focus au stylo ;
- * `saisir(cle)` ouvre la saisie d'une ligne. Rend { lignes, pied, enregistrer(cle, valeur) }.
+ * `saisir(cle)` ouvre la saisie d'une ligne ; `direSousSaisie(cle, phrase)` la rouvre après relecture avec la phrase dessous (faux : la ligne n'a plus de saisie). Rend { lignes, pied, enregistrer(cle, valeur) }.
  */
-export function creerBlocClient({ chantier, lecture, modifiable, client, actions, relire, erreur, focus, saisir, occupe = () => false }) {
+export function creerBlocClient({ chantier, lecture, modifiable, client, actions, relire, erreur, focus, saisir, direSousSaisie = async () => false, occupe = () => false }) {
   const vue = blocClient({ chantier, lecture, modifiable });
   const f = lecture.ligne ?? null;
   const idDe = (cle) => (cle.startsWith('contact') ? { genre: 'personne', id: f.contact_personne_id } : { genre: f.genre, id: f.genre === 'organisation' ? f.organisation_id : f.personne_id });
@@ -41,7 +41,7 @@ export function creerBlocClient({ chantier, lecture, modifiable, client, actions
           const { genre, id } = idDe(l.cle);
           try {
             const fiche = await lireFiche(genre, id);
-            fiches.set(l.cle, { genre, id, modifie_le: fiche.modifie_le });
+            fiches.set(l.cle, { genre, id, modifie_le: fiche.modifie_le, valeur: String(fiche[colonne] ?? '').trim() });
             rendue.saisie = String(fiche[colonne] ?? '');
             return true;
           } catch (e) { erreur(e.message); return false; }
@@ -76,13 +76,18 @@ export function creerBlocClient({ chantier, lecture, modifiable, client, actions
     return rendue;
   }
 
-  /** Écrit le chantier ; un refus qui change ce qu'on voit : la fiche est relue et la phrase dite en haut. */
-  async function ecrireChantier(champs, prefixe = '') {
+  /** Un refus qui change ce qu'on voit : la fiche est relue, et la phrase dite sous la saisie (en haut de la page quand la ligne n'en a plus). */
+  async function relireEtDire(cle, phrase) {
+    await relire();
+    if (!(await direSousSaisie(cle, phrase))) erreur(phrase);
+  }
+
+  /** Écrit le chantier ; rend false quand le refus a fait relire la fiche (la phrase est déjà dite). */
+  async function ecrireChantier(cle, champs, prefixe = '') {
     try { await d().modifierChantier(chantier.id, champs); return true; } catch (e) {
       const phrase = prefixe ? `${prefixe} ${e?.message ?? ''}`.trim() : e?.message;
       if (!A_RELIRE.has(e?.code)) throw new Error(phrase);
-      await relire();
-      erreur(phrase);
+      await relireEtDire(cle, phrase);
       return false;
     }
   }
@@ -95,11 +100,12 @@ export function creerBlocClient({ chantier, lecture, modifiable, client, actions
       if (r.sorte === 'arret') return false;
       if (r.sorte === 'rien') { await relire(); focus(cle); return true; }
       const champs = cle === 'contact' ? { contact_personne_id: r.sorte === 'retirer' ? null : r.choix.id } : champsDuClient(r.sorte, r.choix, f?.genre ?? null);
-      if (!(await ecrireChantier(champs, r.creee ? 'La fiche est créée, mais pas reliée :' : ''))) return true;
+      if (!(await ecrireChantier(cle, champs, r.creee ? 'La fiche est créée, mais pas reliée :' : ''))) return true;
     } else {
       const lue = fiches.get(cle);
       const colonne = COLONNE[cle];
       const texte = String(saisi ?? '').trim();
+      if (texte === lue.valeur) { await relire(); focus(cle); return true; } // rien n'a changé : aucun appel au répertoire
       try {
         await appelerRepertoire({ action: 'modifier_fiche', genre: lue.genre, id: lue.id, champs: { [colonne]: texte || null }, modifie_le: lue.modifie_le });
       } catch (e) {
@@ -107,11 +113,11 @@ export function creerBlocClient({ chantier, lecture, modifiable, client, actions
         if (code === 'modifie_entre_temps') {
           const fiche = await lireFiche(lue.genre, lue.id);
           lue.modifie_le = fiche.modifie_le;
+          lue.valeur = String(fiche[colonne] ?? '').trim();
           throw new Error(`Modifié ailleurs entre-temps : la fiche dit maintenant « ${fiche[colonne] ?? 'rien'} ». Enregistre à nouveau pour garder ta saisie.`);
         }
-        if (!A_RELIRE.has(code)) throw e;
-        await relire();
-        erreur(e.message);
+        if (!A_RELIRE.has(code)) throw new Error(phraseEchec(e));
+        await relireEtDire(cle, phraseEchec(e));
         return true;
       }
     }
@@ -120,14 +126,20 @@ export function creerBlocClient({ chantier, lecture, modifiable, client, actions
     return true;
   }
 
+  let retrait = false;
   const bouton = (action, nom, texte, agir) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action }, onclick: agir }, nom ? icone(nom, { taille: 14 }) : null, texte);
   const pied = [
     vue.phrase ? h('p', { class: 'aide', role: 'status', dataset: { role: 'client-illisible' } }, vue.phrase) : null,
     vue.relier ? bouton('relier-fiche', 'search', TEXTES_CLIENT.relier, () => saisir('client')) : null,
-    vue.retirerContact ? bouton('retirer-contact', null, TEXTES_CLIENT.retirerContact, async () => {
-      if (occupe()) return;
+    vue.retirerContact ? bouton('retirer-contact', null, TEXTES_CLIENT.retirerContact, async (ev) => {
+      if (retrait || occupe()) return; // un double clic n'envoie qu'une demande
+      retrait = true;
+      const b = ev.currentTarget;
+      b.disabled = true;
       erreur(null);
-      try { if (await ecrireChantier({ contact_personne_id: null })) { await relire(); focus('contact'); } } catch (e) { erreur(e.message); }
+      try { if (await ecrireChantier('contact', { contact_personne_id: null })) { await relire(); focus('contact'); } } catch (e) { erreur(e.message); }
+      retrait = false;
+      b.disabled = false;
     }) : null,
   ].filter(Boolean);
 

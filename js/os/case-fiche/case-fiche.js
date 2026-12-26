@@ -219,6 +219,7 @@ export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null
         choisirLigne(l);
       } catch (e) {
         // Un refus qui a sa phrase (ex. : la personne n'est pas chez ce client) s'ajoute : « Créer quand même » reste.
+        zoneDoublon.querySelector(':scope > .erreur')?.remove(); // un second clic ne l'empile pas
         if (e?.messageCase) zoneDoublon.append(h('p', { class: 'erreur', role: 'alert' }, e.messageCase));
         else zoneDoublon.replaceChildren(icone('triangle-alert', { taille: 16 }), h('div', {}, T.fichePerdue));
       }

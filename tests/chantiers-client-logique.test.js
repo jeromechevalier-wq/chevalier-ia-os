@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ACTIONS_CLIENT, GENRE_DU_TYPE, blocClient, champsDuClient, classerEchecFiche, decisionCase, etatOuverture, lienMail, lienTel } from '../js/modules/achatscommun/chantier-client-logique.js';
+import { ACTIONS_CLIENT, GENRE_DU_TYPE, blocClient, champsDuClient, classerEchecFiche, decisionCase, etatOuverture, lienMail, lienTel, phraseEchec } from '../js/modules/achatscommun/chantier-client-logique.js';
 import { creationComplete } from '../js/os/case-fiche/logique.js';
 
 const ligne = { genre: 'organisation', nom: 'Entreprise Essai', telephone: null, email: 'a@essai.example', archivee: false, organisation_id: 'o', contact_personne_id: null, contact_nom: null };
@@ -62,4 +62,11 @@ test('CLC-3 le genre suit le type comme au serveur ; les actions de l’écran s
   const serveur = readFileSync(new URL('../functions/src/base/crmsql-base.js', import.meta.url), 'utf8');
   for (const [type, genre] of Object.entries(GENRE_DU_TYPE)) assert.match(serveur, new RegExp(`${type}: '${genre}'`), type);
   assert.deepEqual([...ACTIONS_CLIENT].sort(), ['choix_avec_qui', 'creer_organisation', 'creer_personne', 'lire_fiche', 'modifier_fiche']);
+});
+
+test('CLC-14 sous la saisie : la phrase du serveur, jamais un texte technique', () => {
+  assert.equal(phraseEchec({ details: { code: 'email_invalide' }, message: 'Adresse refusée.' }), 'Adresse refusée.');
+  assert.equal(phraseEchec({ code: 'functions/permission-denied', message: 'Réservé au propriétaire.' }), 'Réservé au propriétaire.');
+  assert.equal(phraseEchec({ details: { code: 'fiche_archivee' }, message: 'Cette fiche est archivée. [400]' }), 'Cette fiche est archivée.');
+  for (const e of [{ code: 'functions/internal', message: 'internal' }, new TypeError('Failed to fetch')]) assert.match(phraseEchec(e), /n’a pas marché/);
 });

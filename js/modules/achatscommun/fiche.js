@@ -39,7 +39,7 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  *   `type: 'date'` sur une ligne : la saisie est un champ de date (`saisie` au format AAAA-MM-JJ).
  * `editeur` (ligne, stylos) : `() => ({ element, focus, valeur })`, une saisie propre à l'écran (ex. la case d'un client) ; `ouvrir` : `async () => bool`, lu AVANT d'ouvrir la saisie (faux : rien ne s'ouvre) ;
  *   `sansStylo` : la ligne ne s'ouvre que par `modifierChamp` ; `aideSaisie` : une phrase sous la saisie ; `pied` (groupe) : un nœud sous les lignes du bloc.
- * Renvoie { element, modifier(), modifierChamp(cle), enModification() }.
+ * Renvoie { element, modifier(), modifierChamp(cle) (vrai si la saisie s'est ouverte), montrerErreur(phrase) (sous la saisie), enModification() (vrai aussi pendant la lecture d'ouverture) }.
  */
 export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false, surDessin = null }) {
   const creation = mode === 'creation';
@@ -184,18 +184,20 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   }
 
   /** Stylos : met la ligne `cle` seule en saisie (une ligne à la fois). */
+  let ouverture = false;
   async function modifierChamp(cle) {
     const l = modifiables.find((x) => x.cle === cle);
-    if (!stylos || modification || occupe || !l || modifierBloque || l.desactive || !surEnregistrer) return;
+    if (!stylos || modification || occupe || !l || modifierBloque || l.desactive || !surEnregistrer) return false;
     if (l.ouvrir) { // une lecture avant la saisie : ratée, rien ne s'ouvre (l'écran dit pourquoi)
-      occupe = true;
-      const ok = await l.ouvrir();
-      occupe = false;
-      if (!ok || !element.isConnected) return;
+      occupe = true; ouverture = true; surDessin?.(); // une seule saisie : les autres stylos sont grisés pendant la lecture
+      let ok = false;
+      try { ok = await l.ouvrir(); } finally { occupe = false; ouverture = false; }
+      if (!ok || !element.isConnected) { surDessin?.(); return false; }
     }
     enEdition = cle; modification = true; montrerErreur(null); dessiner();
     const champ = champs.get(cle);
     champ?.focus?.(); champ?.select?.();
+    return true;
   }
 
   function modifier() {
@@ -241,5 +243,5 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   }
 
   dessiner();
-  return { element, modifier, modifierChamp, enModification: () => modification };
+  return { element, modifier, modifierChamp, montrerErreur, enModification: () => modification || ouverture };
 }

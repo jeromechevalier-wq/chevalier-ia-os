@@ -108,7 +108,9 @@ async function demarrer(page, { route = 'achatschantiers/chantier/c1', preparer 
   await poserFauxReseau(page, { toutesAValider: true });
   await page.route('**/crmsqlBase', async (r) => {
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
-    const x = repertoire(m, r.request().postDataJSON()?.data ?? {});
+    const d = r.request().postDataJSON()?.data ?? {};
+    if (m.retard && d.action === 'lire_fiche') await new Promise((ok) => { setTimeout(ok, m.retard); });
+    const x = repertoire(m, d);
     return r.fulfill({ status: x.statut, headers: CORS, contentType: 'application/json', body: JSON.stringify(x.corps) });
   });
   await page.exposeFunction('__chantiers', () => m.chantiers);
@@ -515,7 +517,8 @@ test('CLC-14 les erreurs : phrase sous la saisie, fiche gardée, jamais un secon
   await option(page, 'Entreprise Essai B').click();
   const avant = m.actions.filter((a) => a.nom === 'creer_chantier').length;
   await principal(page).click();
-  await expect(page.locator('body')).toContainText('Chantier créé. Le client n’a pas pu être relié : La base a refusé la demande.');
+  await expect(page.locator('.toast-erreur')).toContainText('Chantier créé. Le client n’a pas pu être relié : La base a refusé la demande.');
+  await capture(page, 'CLC-14-non-relie');
   expect(m.actions.filter((a) => a.nom === 'creer_chantier').length).toBe(avant + 1);
 });
 
@@ -572,4 +575,79 @@ test('CLC-17 « Enregistrer » sans rien toucher n’envoie rien ; vider une cas
   await enregistrer(page).click();
   await expect(page.locator('[data-role="saisie-avec-qui"]')).toHaveCount(0);
   expect(m.actions).toEqual([{ nom: 'modifier_chantier', corps: { id: 'c1', champs: { organisation_id: null } } }]);
+});
+
+test('CLC-18 téléphone ou e-mail inchangé : aucun appel d’écriture', async ({ page }) => {
+  const m = await demarrer(page);
+  await pret(page);
+  for (const cle of ['client-tel', 'client-mail', 'contact-tel']) {
+    await stylo(page, cle).click();
+    await enregistrer(page).click();
+    await expect(page.locator(`input[data-champ="${cle}"]`)).toHaveCount(0);
+  }
+  expect(ecritures(m)).toEqual([]);
+});
+
+test('CLC-19 un refus qui fait relire la fiche se lit sous la saisie ; en haut seulement quand la ligne n’a plus de stylo', async ({ page }) => {
+  refusAttendus();
+  const m = await demarrer(page);
+  await pret(page);
+  m.refus.modifier_chantier = { code: 'organisation_introuvable', message: 'x' };
+  await stylo(page, 'client').click();
+  await saisie(page).fill('Essai B');
+  await option(page, 'Entreprise Essai B').click();
+  await enregistrer(page).click();
+  await expect(bloc(page).locator('.af-fiche-ligne[data-ligne="client"] [data-role="stylo-saisie"]')).toBeVisible();
+  await expect(bloc(page)).toContainText('La base a refusé la demande.');
+  await expect(page.locator('[data-erreur="action"]')).toBeHidden();
+  await capture(page, 'CLC-19-sous-la-saisie');
+  await page.locator('[data-action="annuler-fiche"]').click();
+  // La fiche est archivée pendant la saisie du téléphone : la ligne n'a plus de stylo, il ne reste que le haut de la page.
+  await stylo(page, 'client-tel').click();
+  await page.locator('input[data-champ="client-tel"]').fill('04 00 00 00 55');
+  m.fiches[O1].archivee = true;
+  m.refus.modifier_fiche = { code: 'fiche_archivee', message: 'Cette fiche est archivée.' };
+  await enregistrer(page).click();
+  await expect(page.locator('[data-erreur="action"]')).toHaveText('Cette fiche est archivée.');
+  await capture(page, 'CLC-19-ecart-en-haut');
+});
+
+test('CLC-20 une seule saisie pendant la lecture d’ouverture ; double clic sur « Retirer ce contact » : une demande', async ({ page }) => {
+  const m = await demarrer(page, { preparer: (x) => { x.fiches[P1].organisation = { id: O2 }; } });
+  await pret(page);
+  await page.locator('[data-action="retirer-contact"]').dblclick();
+  await expect(page.locator('[data-action="retirer-contact"]')).toHaveCount(0);
+  expect(m.actions).toHaveLength(1);
+  m.retard = 1500;
+  await stylo(page, 'client-tel').click();
+  await expect(stylo(page, 'client')).toBeDisabled();
+  await expect(page.locator('[data-action="modifier-champ"][data-champ="nom"]')).toBeDisabled();
+  await expect(page.locator('input[data-champ="client-tel"]')).toBeVisible();
+});
+
+test('CLC-21 « Créer quand même » depuis les deux fenêtres ; le refus de la personne d’ailleurs ne s’empile pas', async ({ page }) => {
+  refusAttendus();
+  const m = await demarrer(page, { preparer: (x) => { x.doublon = { genre: 'organisation', id: O2, nom: 'Entreprise Essai B' }; } });
+  await ouvrirCreation(page);
+  await page.locator('[data-champ="nom"]').fill('Chantier doublon');
+  await creer(page, 'Doublon Un', 'client_entreprise');
+  await principal(page).click();
+  await capture(page, 'CLC-21-fenetre');
+  await page.locator('[data-role="creer-quand-meme"]').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  expect(m.actions.map((a) => a.nom)).toEqual(['creer_chantier', 'modifier_chantier']);
+  await ouvrirModifier(page, 'c3');
+  await creer(page, 'Doublon Deux', 'client_entreprise');
+  await principal(page).click();
+  await page.locator('[data-role="creer-quand-meme"]').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  expect(m.crmsql.filter((d) => d.action === 'creer_organisation' && d.confirmer_doublon)).toHaveLength(2);
+  m.doublon = { genre: 'personne', id: P2, nom: 'Particulier Essai' };
+  await page.evaluate(() => { location.hash = '#/achatschantiers/chantier/c4'; });
+  await stylo(page, 'contact').click();
+  await creer(page, 'Particulier Essai bis', 'salarie');
+  await enregistrer(page).click();
+  await page.locator('[data-role="utiliser-celle-ci"]').click();
+  await page.locator('[data-role="utiliser-celle-ci"]').click();
+  await expect(page.locator('[data-role="doublon"] .erreur')).toHaveCount(1);
 });

@@ -264,6 +264,12 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     const bloc = ficheClient.etat === 'absente' ? null : creerBlocClient({
       chantier: c, lecture: ficheClient, modifiable: modifiable && ficheClient.etat === 'lue', client: clientBase, actions: actionsBase,
       relire: () => charger(true), erreur: (m) => { if (vivant) montrerErreurAction(m); }, focus, saisir: (cle) => { void ficheMontree?.modifierChamp(cle); }, occupe: () => occupe,
+      direSousSaisie: async (cle, phrase) => {
+        const f = ficheMontree;
+        if (!vivant || !f || !(await f.modifierChamp(cle))) return false;
+        f.montrerErreur(phrase);
+        return true;
+      },
     });
     const lignes = [...lignesDuResume(ligneChiffres), ...lignesDetails(c).filter((l) => !bloc || l.cle !== 'client').map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))]; // le code est gelé : cadenas, comme dans la fenêtre
     if (bloc) lignes.push(...bloc.lignes);
