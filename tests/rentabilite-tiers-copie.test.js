@@ -333,7 +333,7 @@ describe('relecture : coupures, lignes anormales, refus de la base', () => {
   for (const [nom, vides, attendues] of [
     ['aucune : aucune note', [], []],
     ['sans coût : une seule note', [vide('2026-06-10'), vide('2026-05-01'), vide('2026-05-01')], ['3 lignes sans chantier et sans heures ignorées']],
-    ['avec un coût : la note et une note « à regarder »', [vide('2026-06-10', 12), vide('2026-05-01')], ['2 lignes sans chantier et sans heures ignorées', '1 lignes sans chantier et sans heures mais avec un coût, à regarder']],
+    ['avec un coût : la note et une note « à regarder »', [vide('2026-06-10', 12), vide('2026-05-01')], ['2 lignes sans chantier et sans heures ignorées', '1 ligne sans chantier et sans heures mais avec un coût, à regarder']],
   ]) {
     test(`lignes sans chantier et sans heures, ${nom}`, async () => {
       const lignes = [ligne('2026-06-10'), ...vides];
@@ -345,6 +345,19 @@ describe('relecture : coupures, lignes anormales, refus de la base', () => {
       assert.deepEqual(fin(t.base).detail.notes.filter((x) => x.includes('sans chantier et sans heures')), attendues);
     });
   }
+
+  test('plus de 20 notes : les deux notes restent en tête, au singulier pour une ligne', async () => {
+    // Chaque tranche de 29 jours a une ligne anormale et une ligne sans chantier : deux notes par tranche.
+    const lignes = [vide('2026-06-10', 12)];
+    for (let j = '2025-01-01'; j <= '2026-06-10'; j = ajouterJours(j, 20)) lignes.push(ligne(j, { chantier_ref: '' }), ligne(j, { personne_ref: '' }));
+    const chantiers = [{ ...ancien[0], cree_le: '2025-01-01' }];
+    const t = service({ secret: secretFactice, connecteurs: { factice: connecteurFactice({ chantiers, lignes }) } });
+    await t.s.passage();
+    const { notes } = fin(t.base).detail;
+    assert.equal(notes.length, 20); // la limite a bien coupé
+    assert.equal(notes[0], '1 ligne sans chantier et sans heures ignorée');
+    assert.equal(notes[1], '1 ligne sans chantier et sans heures mais avec un coût, à regarder');
+  });
 
   for (const fonction of ['tiers_ranger_objets', 'tiers_ranger_heures']) {
     test(`la base refuse un rangement (${fonction}) : l’étape seule échoue, les autres continuent`, async () => {

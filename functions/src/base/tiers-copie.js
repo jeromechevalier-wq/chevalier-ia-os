@@ -312,8 +312,8 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     }
 
     // En tête : ces deux notes ne sont jamais coupées par la limite de 20.
-    if (videsAvecCout) notes.unshift(`${videsAvecCout} lignes sans chantier et sans heures mais avec un coût, à regarder`);
-    if (videsIgnorees) notes.unshift(`${videsIgnorees} lignes sans chantier et sans heures ignorées`);
+    if (videsAvecCout) notes.unshift(`${videsAvecCout} ${videsAvecCout > 1 ? 'lignes' : 'ligne'} sans chantier et sans heures mais avec un coût, à regarder`);
+    if (videsIgnorees) notes.unshift(`${videsIgnorees} ${videsIgnorees > 1 ? 'lignes' : 'ligne'} sans chantier et sans heures ${videsIgnorees > 1 ? 'ignorées' : 'ignorée'}`);
 
     const resultat = arret ? (arret === 'delai_depasse' || arret === 'trop_d_appels' || reussites ? 'partiel' : 'echec') : (raisons.length ? (reussites ? 'partiel' : 'echec') : 'reussi');
     const raison = raisons[0] ?? null;
