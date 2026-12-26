@@ -56,7 +56,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 export async function poserFauxReseau(page, options = {}) {
   if (options.comptes) await page.addInitScript(poserFauxComptes, options.comptes);
   if (options.categories) await page.addInitScript(poserFauxCategories, options.categories);
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa, personnes }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, agencePar: agencesPosees && typeof agencesPosees === 'object' ? agencesPosees : {}, reprises: reprises ?? {}, chantiersEnPanne };
@@ -302,10 +302,24 @@ export async function poserFauxReseau(page, options = {}) {
       // Les repères du PDF (cadres jaunes), seulement avec l'option `reperes` ({ <facture> : [repères] }) ; sinon la table est absente, comme avant.
       if (u.pathname === '/rest/v1/factures_reperes' && reperes) return liste(reperes[eq(u, 'facture_id')] ?? []);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
+      // 220 : les personnes écrites sur les bons, seulement avec l'option `personnes` ({ lu: { <facture> : réponse }, apresDire, panne, refus }) ; sinon la porte ne connaît pas le geste (base sans 220).
+      if (u.pathname === '/action/personnes_lues_facture') {
+        if (!personnes) return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+        if (personnes.reserve) return rep({ code: 'personnes_reservees', message: 'Réservé.' }, 403);
+        if (personnes.panne) return rep({ code: 'base_en_panne', message: 'panne' }, 500);
+        const lu = (faux.personneDite ? personnes.apresDire : personnes.lu)?.[corps.facture_id];
+        return rep({ ok: true, ...(lu ?? {}) });
+      }
+      if (personnes && u.pathname === '/action/dire_personne_lue') {
+        if (personnes.refus) return rep({ code: 'a_change', message: personnes.refus }, 409);
+        faux.personneDite = corps;
+        return rep({ ok: true, lien_id: 'lien-personne' });
+      }
+      if (personnes && u.pathname === '/action/regler_mode_choix_ia') return rep({ ok: true, lien_id: corps.id });
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(agencesPosees ? { email: 'personne@exemple.test' } : {}) } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, liensIa: null, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, liensIa: null, personnes: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 
