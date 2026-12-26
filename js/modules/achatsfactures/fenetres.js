@@ -1,14 +1,12 @@
-// Fenêtres de la page « Examiner » et de « + Facture » (PR 8b) : « Nos contrôles anti-arnaque », créer l'agence, motif (refus, acceptation malgré alerte, réouverture), relier à un chantier, ajouter une facture.
+// Fenêtres de la page « Examiner » et de (PR 8b ; « + Facture » est dans fenetre-depot.js) : « Nos contrôles anti-arnaque », créer l'agence, motif (refus, acceptation malgré alerte, réouverture), relier à un chantier.
 // Règle commune : une fenêtre qui écrit reste OUVERTE si le serveur refuse (le message du serveur est dit dans la fenêtre, la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi.
 // Aucune écriture n'est faite ici : chaque fenêtre reçoit une fonction `executer` fournie par la page (qui passe par la couche des actions métier).
 import { h, dialogue, champIntelligent, icone } from '../../os/ui.js';
 import { fenetreAction, MESSAGE_PAR_DEFAUT } from '../achatscommun/fenetre-action.js';
-import { naviguer, lien as lienRoute } from '../../os/router.js';
 import { EXPLICATIONS, ACTIFS, EN_TETE } from './explications.js';
 import { MOTIF_MIN, MOTIF_MAX, motifValide } from './decision.js';
 import { verifierChampsAgence } from './agences.js';
 import { fenetreNouveauChantier } from '../achatscommun/nouveau-chantier.js';
-import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS, tailleLisibleMo, tropGros } from './upload.js';
 
 // A53 (29/11/2026) : `fenetreAction` (et son message par défaut) est DÉPLACÉE dans achatscommun/fenetre-action.js (la fiche fournisseur commune s'en sert) ; redonnée ici à l'identique.
 export { fenetreAction, MESSAGE_PAR_DEFAUT };
@@ -101,53 +99,5 @@ export function fenetreChangementChantier({ ancien, nouveau, executer }) {
       h('p', { dataset: { role: 'nouveau-chantier' } }, h('b', {}, 'Nouveau : '), `${nouveau}.`),
       h('p', { class: 'aide' }, 'La décision sur la facture ne change pas. Le changement est noté dans le journal.')],
     executer,
-  });
-}
-
-// ------------------------------------------------------------------ « + Facture »
-/**
- * Message d'une facture déjà ajoutée : « Cette facture a déjà été ajoutée le … » puis un lien « Ouvrir la facture existante » (si son identifiant est connu),
- * qui ferme la fenêtre et ouvre la page Examiner de cette fiche. Toute autre erreur : null (message texte habituel).
- */
-export function messageAjoutDoublon(e, fermer) {
-  if (!e || e.code !== 'doublon') return null;
-  const texte = h('span', { dataset: { role: 'doublon-message' } }, e.message);
-  if (!e.factureId) return texte;
-  const route = `achatsfactures/examiner/${encodeURIComponent(e.factureId)}`;
-  const lien = h('a', { href: lienRoute(route), dataset: { role: 'facture-existante', facture: e.factureId },
-    onclick: (ev) => { ev.preventDefault(); fermer(); naviguer(route); } }, 'Ouvrir la facture existante');
-  return [texte, ' ', lien];
-}
-
-/**
- * Ajouter une facture reçue par courrier : un PDF de 10 Mo au plus. Le contrôle du fichier se fait avant l'envoi ; `actions` est la couche des actions métier (ajouterFacture) ;
- * `lireFiche(id)` (facultatif) relit la fiche rendue pour reconnaître une facture déjà ajoutée ; le résultat est { factureId, lectureReussie, lignesEcrites }.
- */
-export function fenetreAjout({ actions, lireFiche = null, allume = false }) {
-  let fichier = null;
-  const probleme = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fichier' } });
-  const nom = h('p', { class: 'aide', dataset: { role: 'fichier-choisi' } }, 'Aucun fichier choisi.');
-  let majBoutonRef = () => {};
-  const selection = suivreSelection();
-  const entree = h('input', { type: 'file', accept: 'application/pdf,.pdf', class: 'champ', dataset: { champ: 'fichier-facture' }, 'aria-label': 'Choisir un PDF',
-    onchange: async (e) => {
-      fichier = null; majBoutonRef();
-      const n = selection.nouveau(); // une vérification lente d'un fichier plus ancien est ignorée
-      const f = e.target.files?.[0];
-      if (!f) { nom.textContent = 'Aucun fichier choisi.'; probleme.hidden = true; return; }
-      nom.textContent = `${f.name} · ${tailleLisibleMo(f.size)}`;
-      const m = await verifierFichierPdf(f);
-      if (!selection.estCourant(n)) return;
-      const limite = !!m && tropGros(f.size); // T58 : une limite se dit en gris avec le « i », jamais en rouge
-      probleme.className = limite ? 'aide' : 'erreur';
-      probleme.replaceChildren(...(limite ? [icone('info', { taille: 14 }), ' '] : []), m ?? ''); probleme.hidden = !m;
-      fichier = m ? null : f; majBoutonRef();
-    } });
-  return fenetreAction({
-    titre: 'Ajouter une facture', libelle: 'Envoyer',
-    contenu: (majBouton) => { majBoutonRef = majBouton; return [h('p', {}, `Choisis le PDF de la facture (${tailleLisibleMo(TAILLE_MAX_OCTETS)} au plus). Elle arrivera dans ${allume ? 'la liste des factures' : '« À valider »'} après lecture.`), entree, nom, probleme]; },
-    pret: () => !!fichier,
-    executer: () => envoyerFacture(fichier, { actions, lireFiche }),
-    messageErreur: messageAjoutDoublon,
   });
 }

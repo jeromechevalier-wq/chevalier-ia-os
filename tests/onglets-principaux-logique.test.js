@@ -215,7 +215,7 @@ describe('Un seul onglet principal à la fois (seconde décision du 16/12/2026)'
 describe('Onglets principaux : statique', () => {
   test('chaque famille déclare ses onglets principaux ; Recherche : aucun', () => {
     const p = Object.fromEntries(FAMILLES_DE_TRAVAIL.map((f) => [f.id, (f.principaux ?? []).map((x) => x.id)]));
-    assert.deepEqual(p, { chantiers: ['chantiers'], fournisseurs: ['factures', 'fournisseurs'], articles: ['articles'], recherche: [] });
+    assert.deepEqual(p, { chantiers: ['chantiers'], fournisseurs: ['factures', 'fournisseurs'], articles: ['articles'], echeances: ['echeances', 'materiel'], recherche: [] });
   });
   test('la barre les dessine dans un conteneur frère de la barre des onglets de travail, sans croix ni classe de poste', () => {
     const src = lire('js/os/barre-postes.js');
