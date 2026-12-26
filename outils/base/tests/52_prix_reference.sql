@@ -36,6 +36,8 @@
 --          pas d'alarme, même quand la moyenne s'arrondit au prix le plus bas : 199 × 100,00 et 1 × 100,50 → 100,0025).
 -- S14    : (02/12/2026) UNE contestation par ARTICLE : le même article sur plusieurs lignes au-dessus du prix → une contestation, quantité et montant = les sommes.
 \ir aides.inc
+-- 226 (surcoût plus rapide, 26/12/2026) a refait v_hausses_cartes et v_hausses_surcout_lignes : 226-revenir d'abord (ce test rejoue 044 à 051).
+\ir ../scripts/226-revenir.sql
 -- 052 (« À négocier », 03/12/2026) refait trois vues, decider_hausse, la garde et noter_resultat_decision : ce test prouve 051 SEULE, on repart donc de la base de 051 (le comportement avec 052 est prouvé par le test 53).
 -- 053 (note de suivi, 03/12/2026) a refait la garde de decisions_hausses : 053-revenir d'abord (052-revenir refuse tant que 053 est là).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.

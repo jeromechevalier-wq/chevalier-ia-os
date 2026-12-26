@@ -38,6 +38,8 @@ create temp table p53 (nom text primary key, id uuid, txt text);
 grant select on jour to public;
 grant select, insert, update on p53 to public;
 
+-- 226 (surcoût plus rapide, 26/12/2026) a refait v_hausses_cartes et v_hausses_surcout_lignes : 226-revenir d'abord (X3 rejoue 046 et 047).
+\ir ../scripts/226-revenir.sql
 -- L'état de départ (052 installée), pour X1 (rejeu) et X3 (retour arrière).
 create or replace function pg_temp.etat_052() returns table(vues text, autres text, droits text, fonctions text) language sql as $$
   select (select string_agg(c.relname || ':' || pg_get_viewdef(c.oid), '|' order by c.relname) from pg_class c
