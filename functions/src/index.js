@@ -731,7 +731,6 @@ export const basePorte = onRequest(
       lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
       ouvrirConnexion: ouvreurPorte,
       stockage: creerStockageGcs(),
-      lireSecret: lecteurSecretsPorte,
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', ...e })}\n`),
     }),
     // Réglage de l'IA (moteur de règles, PR R0, migration 088) : `regles_lire` (écran, assistants, n8n en lecture) et `regles_regler` (écran ; n8n refusé dans le service). Réservé à la maison qui a la base.
@@ -792,7 +791,6 @@ const assistantAchats = creerAssistantAchats({
     const doc = await getFirestore().collection('base_parametres').doc('connexion').get();
     return doc.exists ? doc.data() : null;
   },
-  lireAdresseN8n: () => texteDe('n8n_url'),
   lireIdentite: () => lireIdentiteAchats(donnees),
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,

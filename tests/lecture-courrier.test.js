@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { creerServiceLecture, ligneDeJournalLecture, nomSecretLecture, ACTIONS_LECTURE, ESSAIS_MAX, LECTURES_PAR_PASSAGE, LECTURES_EN_PARALLELE } from '../functions/src/base/lecture-courrier.js';
 import { completer, completerRemplacement, remplacable } from '../functions/src/base/relecture-facture.js';
-import { creerServiceAchatsBase, MESSAGE_MOTEUR_LECTURE_RESERVE } from '../functions/src/base/achats-base.js';
+import { creerServiceAchatsBase } from '../functions/src/base/achats-base.js';
 import { ROLES, PAR_OU, UTILISATEUR_ROBOT_LECTURE, ConfigurationAbsente, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { lireFacturX } from '../functions/src/base/lecture-factures/facturx.js';
@@ -168,38 +168,70 @@ describe('PR 7b : routine inerte', () => {
   });
 });
 
-describe('PR 7b : l\'interrupteur lecture_factures_moteur (7b.6)', () => {
-  const service = (comptesEssai = ['jerome@exemple.test']) => creerServiceAchatsBase({ lireConfiguration: lireConfigurationInterdite, ouvrirConnexion: ouvrirInterdite, estCompteAutorise: async () => true, comptesEssai });
-  const demande = { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' };
+describe('Lecture des factures sans n8n (26/12/2026, migration 217)', () => {
+  const service = () => creerServiceAchatsBase({ lireConfiguration: lireConfigurationInterdite, ouvrirConnexion: ouvrirInterdite, estCompteAutorise: async () => true, comptesEssai: ['jerome@exemple.test'] });
 
-  test('7b.6 refusé AVANT la base : éditeur client, lecteur, jeton de bot (n8n), assistants (même celui de Jérôme)', async () => {
-    const s = service();
+  test('RN8N-3 le réglage du moteur n\'existe plus (même pour l\'administrateur) et reste interdit à n8n par /rpc', async () => {
     interdite.touche = 0;
-    await assert.rejects(s.executer({ voie: 'navigateur', email: 'editeur-client@exemple.test' }, demande), (e) => e.statut === 403 && e.code === 'moteur_lecture_reserve' && e.message === MESSAGE_MOTEUR_LECTURE_RESERVE, 'éditeur client');
-    await assert.rejects(s.executer({ voie: 'navigateur', email: 'lecteur@exemple.test' }, demande), (e) => e.code === 'moteur_lecture_reserve', 'lecteur');
-    await assert.rejects(s.executer({ voie: 'n8n' }, demande), (e) => e.statut === 403, 'jeton de bot');
-    for (const voie of ['assistant', 'assistant_claude', 'assistant_chatgpt']) {
-      await assert.rejects(s.executer({ voie, email: 'jerome@exemple.test' }, demande), (e) => e.statut === 403, `assistant ${voie}`);
-    }
-    await assert.rejects(service([]).executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, demande), (e) => e.code === 'moteur_lecture_reserve', 'liste vide : personne');
-    assert.equal(interdite.touche, 0, 'aucun refus n\'a ouvert la base');
-  });
-
-  test('7b.6 valeur hors liste refusée avant la base ; l\'action existe dans la liste fermée et est interdite à n8n par /rpc', async () => {
-    await assert.rejects(service().executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'autre' }), (e) => e.statut === 400);
-    await assert.rejects(service().executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur' }), (e) => e.statut === 400);
-    assert.match(lire('functions/src/base/porte-base.js'), /'regler_lecture_factures_moteur'[,\]]/); // 078 : la liste RPC_INTERDITES_N8N continue après (contacts d'un fournisseur)
+    await assert.rejects(service().executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' }), (e) => e.statut === 404 || e.statut === 400);
     assert.ok(RPC_INTERDITES_N8N.includes('regler_lecture_factures_moteur'));
+    assert.equal(interdite.touche, 0);
   });
 
-  test('7b.6 « + Facture » est câblé sur l\'interrupteur par le SERVEUR seul (07/12/2026) : l\'écran ne le lit pas', () => {
-    assert.ok(!/lecture_factures_moteur|reglages_lecture_factures|moteur_lecture/.test(lire('js/modules/achatsfactures/upload.js')));
-    const dossier = fileURLToPath(new URL('functions/src', racine));
-    const lecteurs = [];
-    const parcourir = (c) => { for (const e of readdirSync(c, { withFileTypes: true })) { const p = join(c, e.name); if (e.isDirectory()) parcourir(p); else if (e.name.endsWith('.js') && /lecture_factures_moteur|moteur_lecture_factures|reglages_lecture_factures/.test(readFileSync(p, 'utf8'))) lecteurs.push(p.slice(dossier.length + 1)); } };
-    parcourir(dossier);
-    assert.deepEqual(lecteurs.sort(), ['base/achats-base.js', 'base/ajout-facture.js', 'base/factures-reperes-rattrapage.js', 'base/porte-base.js'], 'son écriture, un lecteur : l\'ajout direct, et le rattrapage des repères (12c-1 : il lit l\'interrupteur seulement pour ne rien ranger chez une maison dont le moteur est n8n)');
-    assert.ok(!/lecture_factures_moteur/.test(lire('functions/src/base/lecture-courrier.js').replace(/\/\/.*$/gm, '')), 'la lecture venue de Courrier ne dépend pas de l\'interrupteur (7b.7)');
+  test('RN8N-4 verrou : ni l\'adresse d\'ajout ni « n8n » comme moteur de lecture ne reviennent dans l\'écran ou le serveur ; le serveur ne lit plus le réglage', () => {
+    const fautifs = [];
+    const parcourir = (c) => { for (const e of readdirSync(c, { withFileTypes: true })) { const p = join(c, e.name); if (e.isDirectory()) parcourir(p); else if (e.name.endsWith('.js') && /ajoutFacture|moteur_lecture_factures|reglages_lecture_factures|moteur[^\n]{0,40}'n8n'|'n8n'[^\n]{0,40}moteur/.test(readFileSync(p, 'utf8'))) fautifs.push(p); } };
+    parcourir(fileURLToPath(new URL('js', racine)));
+    parcourir(fileURLToPath(new URL('functions/src', racine)));
+    assert.deepEqual(fautifs, []);
+  });
+});
+
+describe('Sans n8n : la facture attend, puis est lue (26/12/2026)', () => {
+  const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });
+  const BONNE = JSON.stringify({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }] });
+  const SCAN_ATTENTE = { id: 's1', facture_id: FICHE, fichier_path: 'courrier/1', piece_jointe: 'x' };
+  const ECRAN = { voie: 'navigateur', email: 'lea@exemple.test' };
+  const monter = ({ secret, repondre = () => ({ texte: BONNE }) }) => {
+    const reserves = []; const ecrits = []; const journal = []; const fichiers = new Map();
+    const ouvrirConnexion = async () => ({ liberer() {}, async interroger(sql, v = []) {
+      if (sql.includes('order by s.rang limit $1')) return { rows: [SCAN_ATTENTE] };
+      if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+      if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+      if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
+      if (sql.includes('s.facture_id = $1') || sql.includes('courriel:courrier')) return { rows: [SCAN_ATTENTE] };
+      if (sql.includes("'commencee'")) reserves.push(v[0]);
+      if (sql.includes("'lecture:courrier', $1")) ecrits.push(v[0]);
+      return { rows: [] };
+    } });
+    const stockage = {
+      lire: async (b, nom) => (nom.startsWith('lecture-factures/') ? (fichiers.has(nom) ? { contenu: fichiers.get(nom) } : null) : { contenu: Buffer.from(octets) }),
+      ecrire: async (b, nom, contenu) => { fichiers.set(nom, contenu); },
+    };
+    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => secret(), creerClient: () => ({ completer: async () => repondre() }),
+      modele: 'exemple/m', journal: (e) => journal.push(e), delaiRepriseBaseMs: 1 });
+    return { s, reserves, ecrits, journal };
+  };
+
+  test('RN8N-9 sans clé, la facture attend (aucun essai consommé) et l\'état dit « cle_absente » ; la clé posée, elle est lue', async () => {
+    let cle = '';
+    const m = monter({ secret: () => cle });
+    await m.s.routine();
+    assert.deepEqual([m.reserves.length, m.ecrits.length], [0, 0]);
+    assert.ok(m.journal.some((e) => e.code === 'lecture_impossible' && e.motif === 'cle_absente'));
+    assert.equal((await m.s.executer(ECRAN, { action: ACTION, etat: true })).raison, 'cle_absente');
+    cle = 'x';
+    assert.equal('raison' in (await m.s.executer(ECRAN, { action: ACTION, etat: true })), false);
+    await m.s.routine();
+    assert.deepEqual([m.reserves.length, m.ecrits.length], [1, 1]);
+  });
+
+  test('RN8N-10 un refus du service pendant la lecture demandée à l\'écran : 503 « lecture_refusee », aucune lecture écrite', async () => {
+    for (const statut of [401, 402, 404]) {
+      const m = monter({ secret: () => 'x', repondre: () => { throw Object.assign(new Error('refus'), { statut }); } });
+      await assert.rejects(m.s.executer(ECRAN, { action: ACTION, fiche_id: FICHE }), (e) => e.statut === 503 && e.code === 'lecture_refusee', String(statut));
+      assert.equal(m.ecrits.length, 0);
+    }
   });
 });
 
@@ -680,6 +712,49 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
     assert.equal([...m.fichiers.keys()].filter((k) => k.startsWith('lecture-factures/essais-rendus/')).length, 10);
     assert.ok(m.journal.some((e) => e.code === 'ia_trop_de_demandes'));
     assert.equal(m.ecrits.length, 0);
+  });
+
+  /** Une facture seule, un service d'IA qui répond `statut` PENDANT la lecture, dix passages de la routine. */
+  const dixPassages = async (statut) => {
+      const essais = []; const journal = []; const fichiers = new Map(); const horloge = { t: Date.parse('2026-12-11T09:00:00Z') }; let appels = 0;
+      const ouvrirConnexion = async () => ({ liberer() {}, async interroger(sql, v = []) {
+        if (sql.includes('order by s.rang limit $1')) return { rows: [scans[0]] };
+        if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+        if (sql.includes('order by l.essai desc limit 1')) return { rows: essais.length ? [{ essai: essais.at(-1), recent: false }] : [] };
+        if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+        if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
+        if (sql.includes("'commencee'")) essais.push(v[1]);
+        return { rows: [] };
+      } });
+      const stockage = {
+        lire: async (b, nom) => (nom.startsWith('lecture-factures/') ? (fichiers.has(nom) ? { contenu: fichiers.get(nom) } : null) : { contenu: Buffer.from(octets) }),
+        ecrire: async (b, nom, contenu) => { fichiers.set(nom, contenu); },
+      };
+      const client = { completer: async () => { appels += 1; throw Object.assign(new Error('refus'), { statut }); } };
+      const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => 'x', creerClient: () => client,
+        modele: 'exemple/m', journal: (e) => journal.push(e), delaiRepriseBaseMs: 1, maintenant: () => horloge.t });
+      for (let i = 0; i < 10; i += 1) { await s.routine(); horloge.t += 9 * 60_000; }
+      const brut = fichiers.get('lecture-factures/essais-rendus/s1-1');
+      return { essais, journal, appels, marque: brut ? JSON.parse(String(brut)) : null };
+  };
+
+  test('RN8N-2 dix refus de suite (clé 401, crédit 402) reçus pendant la lecture : l’essai est rendu à chaque fois, la facture garde ses trois essais', async () => {
+    for (const statut of [401, 402]) {
+      const { essais, journal, appels, marque } = await dixPassages(statut);
+      assert.deepEqual(essais, [1], `${statut} : un seul essai réservé, toujours rendu`);
+      assert.ok(appels >= 10 && appels % 10 === 0, `${statut} : chaque passage rappelle le service (${appels})`);
+      assert.deepEqual([marque.etat, marque.limites], ['rendu', 0], String(statut));
+      assert.ok(journal.some((e) => e.code === 'lecture_impossible' && e.motif === `ia_refuse_${statut}`), String(statut));
+    }
+  });
+
+  test('RN8N-2b un 400, 403 ou 404 reçu pendant la lecture compte : après trois essais, plus aucun appel (jamais « en attente » pour toujours)', async () => {
+    for (const statut of [400, 403, 404]) {
+      const { essais, appels, marque } = await dixPassages(statut);
+      assert.deepEqual(essais, [1, 2, 3], `${statut} : trois essais, pas un de plus`);
+      assert.equal(marque, null, `${statut} : aucun essai rendu`);
+      assert.ok(appels > 0 && appels % 3 === 0, `${statut} : le service n'est plus appelé après le troisième essai (${appels})`);
+    }
   });
 
   test('la base coupe en notant le coût ou en écrivant le résultat : réessayé une fois, aucun second appel payant', async () => {

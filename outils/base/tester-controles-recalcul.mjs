@@ -186,7 +186,7 @@ try {
   await unGeste('relier_chantier', [], () => agir('relier_chantier', { facture_id: f1, chantier_id: ch1 }));
   await unGeste('changer_chantier', [], () => agir('changer_chantier', { facture_id: f1, ancien_chantier_id: ch1, chantier_id: ch2 }));
   await unGeste('affecter_facture', [], () => agir('affecter_facture', { facture_id: f1, question: 'ou', niveau: 'facture', reponse: 'chantier', chantier_id: ch1, chantier_id_vu: ch2 }));
-  await agir('regler_lecture_factures_moteur', { moteur: 'notre_code' });
+  await sql("select public.regler_lecture_factures_moteur('notre_code', 'personne@exemple.test')"); // l'action d'écran n'existe plus (26/12/2026)
   let m;
   await unGeste('saisir_facture_main', ['facture:correction:M', 'facture:facture:M', 'facture:facture_a_la_main:M'], async () => { const r = await agir('saisir_facture_main', { fournisseur_id: four, montant_ttc: 500, date_facture: '2026-05-01' }); m = r.facture_id; noms.set(m, 'M'); });
   const r1 = await facturee('R1', 'G-9', { ttc: 500, date: '2026-05-02' });

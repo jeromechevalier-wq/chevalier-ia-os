@@ -78,7 +78,7 @@ describe('E10 : ce que l’écran, l’assistant et n8n peuvent lire ou appeler'
     for (const f of ['relier_lignes_arrivee', 'relier_lignes_arrivee_si_permis', 'relier_lignes_en_attente', 'essayer_rattrapage_liens_arrivee']) {
       assert.ok(!RPC_PERMISES_N8N.includes(f), f);
     }
-    assert.ok(RPC_PERMISES_N8N.includes('remplacer_lignes_facture'), 'n8n écrit encore des lignes (la routine les relie)');
+    assert.ok(!RPC_PERMISES_N8N.includes('remplacer_lignes_facture'), '26/12/2026 : n8n n’écrit plus de lignes de facture');
   });
 });
 
