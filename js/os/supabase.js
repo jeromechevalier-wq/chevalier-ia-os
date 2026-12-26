@@ -253,6 +253,18 @@ export function etatLectures() {
   return { enCours, enAttente, identiquesEnVol: enVol.size };
 }
 
+/**
+ * Le CONTENU (Blob) d'un fichier derrière un lien signé court rendu par une de nos fonctions (PDF d'une visite), pour l'enregistrer sous un nom choisi. https seulement,
+ * sans redirection, sans badge ni clé : le lien suffit.
+ */
+export async function lireLienSigne(lien, reseau = (...a) => globalThis.fetch(...a)) {
+  const adresse = adresseHttps(lien, 'Le lien').toString();
+  let rep;
+  try { rep = await reseau(adresse, { method: 'GET', redirect: 'error' }); } catch { throw new ErreurBase('Connexion à la base impossible, réessaie.', 'reseau'); }
+  if (!rep.ok) throw new ErreurBase('Le fichier n’a pas pu être lu.', 'refus', rep.status);
+  return rep.blob();
+}
+
 /** @param {{ lireConnexion: () => object, obtenirBadge: (forcer?: boolean) => Promise<{ jeton: string, claims?: object }>, fetchImpl?: Function, modeEmulateurs?: boolean }} dep */
 export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulateurs = false }) {
   if (typeof lireConnexion !== 'function' || typeof obtenirBadge !== 'function') throw new Error('creerClient : lireConnexion et obtenirBadge sont obligatoires.');

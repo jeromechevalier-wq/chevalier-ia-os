@@ -32,3 +32,6 @@
 .vis-texte { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; padding: var(--esp-4); border: 1px solid transparent; border-radius: var(--rayon-carte); background: transparent; color: var(--texte); font: inherit; line-height: 1.5; }
 .vis-texte:hover { border-color: var(--bordure); }
 .vis-texte:focus { border-color: var(--accent); outline: 3px solid var(--accent-a33); outline-offset: 0; }
+.vis-lien { background: none; border: 0; padding: 0; margin: var(--esp-4) var(--esp-4) 0; color: var(--lien); text-decoration: underline; font: inherit; cursor: pointer; }
+.vis-citation { margin: var(--esp-4) var(--esp-4) 0; padding-left: var(--esp-5); border-left: 3px solid var(--bordure); color: var(--texte2); overflow-wrap: anywhere; }
+.vis-citation p { margin: var(--esp-2) 0 0; white-space: pre-wrap; }
