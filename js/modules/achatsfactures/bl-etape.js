@@ -10,8 +10,11 @@ import { euros, BULLES_FACTURE } from './logique.js';
 import { MOTS_SUPPRESSION, demanderSuppression, direSupprime } from './suppression.js';
 import { adresseFacture } from './onglets-liens.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
-import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl, devantLigne, lignesBl, lignesDuBonEntier, bonsSansBl, choixDeBons, numeroCorrespond } from './bl-logique.js';
+import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl, devantLigne, lignesBl, lignesDuBonEntier, bonsSansBl, choixDeBons, numeroCorrespond, liensDesPasDeBl } from './bl-logique.js';
 import { caseChoix, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
+import { creerEtoilesLiens } from '../regles/etoile-lien.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
+import { TEXTES_VALIDER } from '../regles/textes.js';
 
 const DUREE_ANNULER = 8000;
 
@@ -26,6 +29,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
   let rangees = [];
   let endroits = null; // 222 : une rangée par ligne ; null : base sans 222, l'étape d'avant
   let recus = null; // les BL reçus sans facture, lus à l'ouverture d'une liste
+  let habitudes = null; // 225 : « Pas de BL » proposé ou « première fois » ; null : base sans 225
   let factureLue = null;
   let numero = 0;
   let enCours = null; // la clé du bon (ou 'groupe') qui s'enregistre
@@ -35,18 +39,27 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
   let recherche = null; // { cle, etat: 'chargement' | 'ok' | 'erreur', liste, choisi } : « Chercher… » ouvert sous un bon
   let ouvertureBl = null; // l'identifiant du BL en cours d'ouverture
 
-  function oublier() { compte = null; rangees = []; endroits = null; recus = null; enCours = null; erreur = null; valides = false; forcer = null; recherche = null; ouvertureBl = null; }
+  // 225 : l'étoile d'un article (la même que les catégories).
+  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModePasDeBl(id, mode, modeVu), surChangement: () => charger(derniere), redessiner: () => redessiner(), lecture: () => lecture() });
+  let derniere = null; // la facture de la dernière lecture
+
+  function oublier() { compte = null; rangees = []; endroits = null; habitudes = null; recus = null; enCours = null; erreur = null; valides = false; forcer = null; recherche = null; ouvertureBl = null; }
 
   /** Lit les bons de la facture `f` ; la fiche ne l'attend jamais. Une relecture garde l'affichage. */
   async function charger(f) {
     const n = ++numero;
-    if (factureLue !== f.id) { oublier(); etat = 'chargement'; }
+    const nouvelle = factureLue !== f.id;
+    if (nouvelle) { oublier(); etat = 'chargement'; }
     factureLue = f.id;
+    derniere = f;
     try {
       const r = await donnees().lireBons(f.id);
       if (n !== numero) return;
       etat = r.absente ? 'absente' : 'ok';
       compte = r.compte; rangees = r.rangees; endroits = r.endroits ?? null; recus = null;
+      habitudes = r.habitudes ?? null;
+      if (habitudes) feuilleCommune(); // l'étoile et son menu
+      etoiles.mettre(liensDesPasDeBl(habitudes), { nouvelle });
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : bons de livraison illisibles', e?.code ?? e?.message);
@@ -265,7 +278,28 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
 
   // ------------------------------------------------------------ 222 : la liste « BL » de chaque ligne
   const ordreDe = (v) => (v === null ? {} : { ordre_vu: v });
-  const choisirLigne = (d, x, choix, numeroBl = null) => geste(d, x.cle, () => donnees().choisir({ facture_id: d.f.id, endroit: x.rangee, ...(x.ligneId ? { ligne_id: x.ligneId } : {}), choix, ...(numeroBl ? { bon_numero: numeroBl } : {}), ...ordreDe(x.ordre) }));
+  const corpsLigne = (d, x, choix, numeroBl = null) => ({ facture_id: d.f.id, endroit: x.rangee, ...(x.ligneId ? { ligne_id: x.ligneId } : {}), choix, ...(numeroBl ? { bon_numero: numeroBl } : {}), ...ordreDe(x.ordre) });
+  async function choisirLigne(d, x, choix, numeroBl = null) {
+    await geste(d, x.cle, () => donnees().choisir(corpsLigne(d, x, choix, numeroBl)));
+    // 225 : un réglage d'étoile choisi avant le premier « Pas de BL » s'applique au lien qui vient de naître.
+    if (choix === 'pas_de_bl' && !erreur && await etoiles.apresChoix([{ endroit: x.cle, choixId: 'pas_de_bl' }])) await relire(d);
+  }
+  /** 225 : « Valider les propositions (n) » : ligne par ligne ; un refus arrête la suite et le dit. */
+  async function validerPropositions(d, liste) {
+    if (enCours !== null || lecture()) return;
+    enCours = 'groupe'; erreur = null; redessiner();
+    const faites = [];
+    for (const x of liste) {
+      try { await donnees().choisir(corpsLigne(d, x, 'pas_de_bl')); faites.push(x); } catch (e) {
+        console.warn('Facture : « Pas de BL » non validé', e?.code ?? e?.message);
+        erreur = { cle: 'groupe', texte: `${faites.length ? `${TEXTES_VALIDER.echecPartiel(faites.length, liste.length)} ` : ''}${e?.message || MOTS_BL.geste}` };
+        break;
+      }
+    }
+    enCours = null;
+    await relire(d);
+    if (await etoiles.apresChoix(faites.map((x) => ({ endroit: x.cle, choixId: 'pas_de_bl' })))) await relire(d);
+  }
   const choisirBon = (d, cle, numeroBon, choix) => geste(d, cle, () => donnees().choisirBon({ facture_id: d.f.id, bon_numero: numeroBon, choix, ...ordreDe(lignesDuBonEntier(endroits, numeroBon).ordre) }));
 
   function ouvrirBls(d, x, zone) {
@@ -291,34 +325,41 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
       .then(() => liste.relister());
   }
 
-  function caseBl(d, x) {
+  function caseBl(d, x, deja) {
     const texte = x.choix === 'pas_de_bl' ? MOTS_BL.pasDeBl : x.numero ? `BL ${x.numero}` : MOTS_BL.aChoisir;
     if (!peutChoisir()) return h('span', { dataset: { role: 'bl-de-la-ligne' } }, texte);
-    return caseChoix({ style: x.choix === 'pas_de_bl' || x.numero ? 'ici' : 'afaire', texte, role: 'case-bl', cle: x.cle, nom: MOTS_BL.caseNom, desactive: occupe(), enCours: enCours === x.cle,
-      surOuvrir: (zone) => ouvrirBls(d, x, zone) });
+    const commun = { role: 'case-bl', cle: x.cle, nom: MOTS_BL.caseNom, desactive: occupe(), enCours: enCours === x.cle, surOuvrir: (zone) => ouvrirBls(d, x, zone), etoile: x.retenable ? etoiles.etoile(x.cle) : null };
+    const laCase = x.propose
+      ? caseChoix({ ...commun, etat: 'propose', texte: MOTS_BL.pasDeBl, coche: { valeur: MOTS_BL.pasDeBl, enCours: enCours === x.cle, onclick: () => choisirLigne(d, x, 'pas_de_bl') } })
+      : caseChoix({ ...commun, style: x.choix === 'pas_de_bl' || x.numero ? 'ici' : 'afaire', texte });
+    return x.retenable ? [laCase, ...etoiles.sous(x.cle, { valeurId: x.choix, deja })] : laCase;
   }
 
   /** Une ligne de la facture ; un clic (hors case) la surligne sur le PDF, comme aux autres étapes. */
-  function rangLigne(d, x) {
+  function rangLigne(d, x, deja) {
     const R = repere();
     const choix = x.ligne ? R?.choixLigne?.(x.ligne) ?? null : null;
     const voir = () => { if (blVu()) voirBl(null); R.voir(choix); };
     const montant = x.montant === null ? ouManque(null, MOTS_BL.montantLigneNonLu, 'Total HT') : euros(x.montant);
     return h('tr', { class: `bl-ligne${choix ? ` ligne-reperable${R.actif(choix) ? ' repere-actif' : ''}` : ''}`, dataset: { role: 'ligne-bl', ligne: x.cle },
-      ...(choix ? { tabIndex: 0, 'aria-label': TEXTES_REPERES.voirLigne, 'aria-current': R.actif(choix) ? 'true' : null, onclick: (e) => { if (!R.cliquable(e) && !e.target?.closest?.('.etape-case-zone')) voir(); },
+      ...(choix ? { tabIndex: 0, 'aria-label': TEXTES_REPERES.voirLigne, 'aria-current': R.actif(choix) ? 'true' : null, onclick: (e) => { if (!R.cliquable(e) && !e.target?.closest?.('.bl-case')) voir(); },
         onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); voir(); } } } : {}) },
     h('td', {}, h('b', {}, x.titre ?? ouManque(null, BULLES_FACTURE.nonLu, 'Désignation')),
-      h('small', { class: 'aide bl-detail' }, montant, x.etat ? [' · ', h('span', { class: `bl-etat bl-etat-${x.etat.ton}`, dataset: { role: 'etat-bl' } }, x.etat.texte)] : null),
+      h('small', { class: 'aide bl-detail' }, montant, x.premiere ? [' · ', h('span', { dataset: { role: 'premiere-fois' } }, MOTS_BL.premiereFois)] : null, x.etat ? [' · ', h('span', { class: `bl-etat bl-etat-${x.etat.ton}`, dataset: { role: 'etat-bl' } }, x.etat.texte)] : null),
       phraseErreur(x.cle)),
-    h('td', { class: 'bl-case' }, caseBl(d, x)));
+    h('td', { class: 'bl-case' }, caseBl(d, x, deja)));
   }
 
   function tableauLignes(d) {
     if (!endroits) return null;
-    const lignes = lignesBl(endroits, rangees, Array.isArray(d.toutesLignes) ? d.toutesLignes : []);
+    const lignes = lignesBl(endroits, rangees, Array.isArray(d.toutesLignes) ? d.toutesLignes : [], habitudes);
+    const deja = new Set(); // la question d'un article n'est posée qu'une fois
+    const proposees = peutChoisir() ? lignes.filter((x) => x.propose) : [];
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-bl', dataset: { role: 'lignes-bl' } },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, MOTS_BL.colLigne), h('th', { scope: 'col', class: 'bl-case' }, MOTS_BL.colBl))),
-      h('tbody', {}, lignes.map((x) => rangLigne(d, x)))));
+      h('tbody', {}, lignes.map((x) => rangLigne(d, x, deja)))),
+    proposees.length ? h('p', { class: 'bl-actions', dataset: { role: 'propositions-bl' } }, bt('valider-propositions-bl', enCours === 'groupe' ? TEXTES_VALIDER.enCours : TEXTES_VALIDER.bouton(proposees.length), () => validerPropositions(d, proposees), { principal: true, 'aria-busy': String(enCours === 'groupe'), delaiOccupe: 120000 }),
+      h('small', { class: 'aide' }, TEXTES_VALIDER.phrase)) : null);
   }
 
   /** « BL n : Pas de BL · Défaire » : le bon a quitté les groupes, le geste se défait au même endroit. */

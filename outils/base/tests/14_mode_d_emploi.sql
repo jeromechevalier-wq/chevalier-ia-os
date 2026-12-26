@@ -482,6 +482,12 @@ begin
     values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai', 'materiaux') returning id into v_n;
   insert into public.carnet_categories_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
   perform set_config('app.categories_porte', '', true);
+  -- 225 : un lien de la mémoire de « Pas de BL » et son verdict (données inventées), avec la marque de la porte.
+  perform set_config('app.pas_de_bl_porte', 'geste', true);
+  insert into public.carnet_pas_de_bl (fournisseur_id, cle, code, designation)
+    values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai') returning id into v_n;
+  insert into public.carnet_pas_de_bl_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
+  perform set_config('app.pas_de_bl_porte', '', true);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
