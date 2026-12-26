@@ -15,7 +15,7 @@
 //  5. journal du serveur : { evenement, action, statut, code, dureeMs } ; jamais un nom, un montant, un numéro, une phrase de motif ni un e-mail.
 // Réservé à la maison qui a la base (RESERVEES_JEROME) : rien dans functions-plateforme/ (.github/A-FAIRE.md).
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
-import { ErreurPorte } from './porte-requetes.js';
+import { ErreurPorte, VUE_CHANTIERS_EN_VIGUEUR } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { comptageInstalle } from './compter-facture.js';
 import { enCentimes } from './tresorerie-base.js';
@@ -106,7 +106,11 @@ const sqlHistorique = (journaux) => `with page as (select * from (${journaux.map
 /** Les quatre journaux d'avant (base sans 142), et les cinq. */
 export const SQL_HISTORIQUE_ACHATS = sqlHistorique(JOURNAUX);
 export const SQL_HISTORIQUE_ACHATS_142 = sqlHistorique([...JOURNAUX, JOURNAL_ACQUITTEMENTS]);
-export const sqlHistoriquePour = (cat) => (cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS) ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS);
+export const sqlHistoriquePour = (cat) => {
+  const sql = cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS) ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS;
+  // 221 : le nom en vigueur du chantier (celui du logiciel de chantier pour un chantier relié), quand la base a la vue.
+  return cat?.relations?.has?.(VUE_CHANTIERS_EN_VIGUEUR) ? sql.replace('left join public.chantiers c ', `left join public.${VUE_CHANTIERS_EN_VIGUEUR} c `) : sql;
+};
 // Lecture 2 : tout l'historique des factures de la page (décisions ; corrections par la vue de l'historique lisible, qui dit `en_vigueur`).
 export const SQL_DECISIONS_DES_FACTURES = 'select id::text as id, facture_id::text as facture_id, decision, rang::text as rang from public.factures_decisions '
   + `where facture_id = any($1::uuid[]) order by facture_id, rang desc limit ${LIGNES_MAX_HISTORIQUE + 1}`;
