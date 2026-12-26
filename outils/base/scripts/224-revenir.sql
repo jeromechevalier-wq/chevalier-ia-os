@@ -38,6 +38,7 @@ comment on view public.v_rentabilite_chantiers is 'Les quatre chiffres de chaque
 drop view if exists public.v_achats_chantier_en_vigueur;
 drop view if exists public.v_achats_tiers_chantier;
 drop function if exists public.tiers_ranger_achats(uuid, date, date, jsonb);
+drop function if exists public.rentabilite_jour_retour();
 do $$ begin
   if to_regclass('public.achats_tiers') is not null then
     revoke all on public.achats_tiers from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers;

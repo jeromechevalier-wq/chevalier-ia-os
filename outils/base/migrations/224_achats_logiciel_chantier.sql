@@ -1,7 +1,8 @@
 -- 224 : LES ACHATS AFFECTÉS DU LOGICIEL DE CHANTIER, en LECTURE : un miroir, sa fonction de rangement, deux vues, et la marge du mode « Outil tiers ».
 -- PAS INSTALLÉE. À installer APRÈS 212. Modifie des données existantes : NON. Retour arrière : scripts/224-revenir.sql.
 -- Règles : miroir écrit par le robot seul, en ajout seul ; une tranche de dates de VALIDATION lue en entier : un achat qui n'y est plus devient « retiré » ; avoirs négatifs et décimales gardés ;
--- source « tiers » si mode « Outil tiers » ET chantier relié ET achats lus une fois en entier : LEURS achats seuls entrent dans la marge. Sinon : nos factures. La date du mode ne filtre aucun achat.
+-- source « tiers » si mode « Outil tiers » ET chantier relié ET achats lus une fois en entier : LEURS achats seuls entrent dans la marge. Sinon : nos factures.
+-- Retour en autonome (comme les heures) : les achats reçus restent, plus nos factures datées à partir du retour. Chantier délié : nos factures (comme le vendu et les heures).
 -- APRÈS UN REJEU DE 187, 207, 208 OU 212 : rejouer 224.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 do $$ begin
@@ -114,23 +115,50 @@ begin
   return jsonb_build_object('lus', v_lus, 'ajoutes', v_ajoutes, 'retires', v_retires);
 end $$;
 
+-- ------------------------------------------------------------------ Le premier jour autonome après la dernière période reliée (le même « retour » que 212, en jour).
+create or replace function public.rentabilite_jour_retour() returns date
+language sql stable as $$
+  with j as (
+    select b.jour, public.rentabilite_mode_au(b.jour) as mode
+      from (select distinct m.depuis_le as jour from public.rentabilite_modes m
+             where m.espace_id = public.espace_courant() and m.depuis_le <= (now() at time zone 'Europe/Paris')::date) b
+  ), relie as (
+    select max(j.jour) as dernier from j where j.mode = 'relie'
+  )
+  select min(j.jour) from j, relie where j.jour > relie.dernier
+$$;
+comment on function public.rentabilite_jour_retour() is 'Le premier jour autonome après la dernière période reliée (vide : jamais relié, ou relié aujourd''hui).';
+revoke all on function public.rentabilite_jour_retour() from public, porte, indicateurs, robot_reflets, robot_courrier, robot_lecture, robot_tiers;
+grant execute on function public.rentabilite_jour_retour() to porte;
+
+-- Après un retour en autonome (comme les heures, 212) : les achats reçus restent, FIGÉS au moment du retour, pour les jours d'avant le retour (date de l'achat, à défaut de validation).
+-- Colonnes nommées, jamais a.* : par_ou est ajoutée plus bas, la vue serait différente au second passage (essai du renommage, A2).
 create or replace view public.v_achats_tiers_chantier with (security_invoker = true) as
 select d.espace_id, l.chantier_id, d.achat_ref, d.date_validation, d.date_achat, d.categorie, d.designation, d.quantite, d.prix_unitaire, d.total_ht
-  -- Colonnes nommées, jamais a.* : par_ou est ajoutée plus bas, la vue serait différente au second passage (essai du renommage, A2).
   from (select distinct on (a.espace_id, a.achat_ref) a.espace_id, a.achat_ref, a.etat, a.chantier_ref, a.date_validation, a.date_achat, a.categorie, a.designation, a.quantite, a.prix_unitaire, a.total_ht
-          from public.achats_tiers a order by a.espace_id, a.achat_ref, a.version desc) d
+          from public.achats_tiers a
+         where a.copie_le <= coalesce((select public.rentabilite_moment_retour()), 'infinity'::timestamptz)
+         order by a.espace_id, a.achat_ref, a.version desc) d
   join public.v_chantiers_liens l on l.espace_id = d.espace_id and l.chantier_ref = d.chantier_ref
- where d.etat = 'present' and (select public.rentabilite_mode()) = 'relie'
-   and exists (select 1 from public.tiers_echanges e where e.espace_id = d.espace_id and e.moment = 'fin' and e.detail @> '{"achats_complets": true}'::jsonb);
+  cross join (select (select public.rentabilite_mode()) as mode, (select public.rentabilite_moment_retour()) as moment, (select public.rentabilite_jour_retour()) as jour offset 0) m
+ where d.etat = 'present' and (m.mode = 'relie' or (m.moment is not null and coalesce(d.date_achat, d.date_validation) < m.jour))
+   and exists (select 1 from public.tiers_echanges e where e.espace_id = d.espace_id and e.moment = 'fin' and e.detail @> '{"achats_complets": true}'::jsonb
+                  and e.quand <= coalesce(m.moment, 'infinity'::timestamptz));
 
+-- nos_factures_* : après un retour, NOS factures datées du jour du retour ou d'après s'ajoutent (celles d'avant sont couvertes par les achats reçus : jamais les deux).
 create or replace view public.v_achats_chantier_en_vigueur with (security_invoker = true) as
 select l.espace_id, l.chantier_id, 'tiers'::text as source, round(coalesce(sum(a.total_ht), 0), 2) as achats_ht, count(a.achat_ref)::integer as nb_achats,
-       round(coalesce(sum(a.total_ht) filter (where a.categorie ~* '^\s*sous.?traitan'), 0), 2) as sous_traitance_ht
+       round(coalesce(sum(a.total_ht) filter (where a.categorie ~* '^\s*sous.?traitan'), 0), 2) as sous_traitance_ht,
+       coalesce(n.ht, 0)::numeric as nos_factures_ht, coalesce(n.nb, 0)::integer as nos_factures_nb, m.jour as nos_factures_depuis
   from public.v_chantiers_liens l
+  cross join (select (select public.rentabilite_mode()) as mode, (select public.rentabilite_moment_retour()) as moment, (select public.rentabilite_jour_retour()) as jour offset 0) m
   left join public.v_achats_tiers_chantier a on a.espace_id = l.espace_id and a.chantier_id = l.chantier_id
- where (select public.rentabilite_mode()) = 'relie'
-   and exists (select 1 from public.tiers_echanges e where e.espace_id = l.espace_id and e.moment = 'fin' and e.detail @> '{"achats_complets": true}'::jsonb)
- group by l.espace_id, l.chantier_id;
+  left join (select fc.chantier_id, sum(fc.montant_ht) as ht, count(distinct fc.facture_id) as nb from public.v_td_factures_chantiers fc
+              where fc.statut = 'acceptee' and fc.date_ref >= (select public.rentabilite_jour_retour()) group by fc.chantier_id) n on n.chantier_id = l.chantier_id
+ where (m.mode = 'relie' or m.moment is not null)
+   and exists (select 1 from public.tiers_echanges e where e.espace_id = l.espace_id and e.moment = 'fin' and e.detail @> '{"achats_complets": true}'::jsonb
+                  and e.quand <= coalesce(m.moment, 'infinity'::timestamptz))
+ group by l.espace_id, l.chantier_id, n.ht, n.nb, m.jour;
 
 -- La vue de 212, MÊMES colonnes ; seuls les achats (et le nombre de NOS factures comptées) changent.
 create or replace view public.v_rentabilite_chantiers with (security_invoker = true) as
@@ -145,8 +173,8 @@ select x.chantier_id, x.code, x.chantier, x.client, x.statut, x.statut_fr, x.arc
                 when 'en_preparation' then 'En préparation' when 'en_cours' then 'En cours' when 'termine' then 'Terminé' else t.statut_fr end as statut_fr,
            (t.archive or coalesce(r.statut = 'archive', false)) as archive,
            md.mode, v.vendu_ht,
-           case when a.chantier_id is null then t.accepte_ht else a.achats_ht end as achats_ht,
-           case when a.chantier_id is null then coalesce(f.nb, 0) else 0 end as nb_factures_comptees,
+           case when a.chantier_id is null then t.accepte_ht else a.achats_ht + a.nos_factures_ht end as achats_ht,
+           case when a.chantier_id is null then coalesce(f.nb, 0) else a.nos_factures_nb end as nb_factures_comptees,
            (coalesce(h.main_oeuvre_ht, 0) + coalesce(s.cout_ht, 0))::numeric(12,2) as main_oeuvre_ht,
            (coalesce(h.heures, 0) + coalesce(s.heures, 0))::numeric(12,2) as heures
       from public.v_td_chantiers t
@@ -161,7 +189,7 @@ select x.chantier_id, x.code, x.chantier, x.client, x.statut, x.statut_fr, x.arc
         on s.chantier_id = t.chantier_id
       left join public.v_achats_chantier_en_vigueur a on a.chantier_id = t.chantier_id
   ) x;
-comment on view public.v_rentabilite_chantiers is 'Les quatre chiffres de chaque chantier (archivés compris) : Vendu, Achats (chantier relié dont les achats sont lus : ceux du logiciel de chantier seuls ; sinon nos factures, v_td_chantiers.accepte_ht), Main-d''œuvre (heures reçues des jours reliés, plus heures saisies ici des jours autonomes), Marge en euros et en %. marge_etat : vendu_absent, aucun_cout ou ok.';
+comment on view public.v_rentabilite_chantiers is 'Les quatre chiffres de chaque chantier (archivés compris) : Vendu, Achats (chantier relié dont les achats sont lus : ceux du logiciel de chantier seuls ; après un retour en autonome : les leurs gardés plus nos factures depuis le retour ; sinon nos factures, v_td_chantiers.accepte_ht), Main-d''œuvre (heures reçues des jours reliés, plus heures saisies ici des jours autonomes), Marge en euros et en %. marge_etat : vendu_absent, aucun_cout ou ok.';
 
 do $$
 declare t text;

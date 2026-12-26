@@ -38,13 +38,13 @@ create or replace function pg_temp.a(p_ref text, p_total numeric, p_cat text def
   select jsonb_build_object('ref', p_ref, 'chantier_ref', p_ch, 'categorie', p_cat, 'designation', 'Article ' || p_ref, 'quantite', 1.5, 'prix_unitaire', -0.125, 'total_ht', p_total, 'date_achat', '', 'date_validation', p_jour)::text $$;
 create or replace function pg_temp.l(variadic p text[]) returns text language sql as $$ select '[' || array_to_string(p, ',') || ']' $$;
 -- Une de NOS factures, lue par le robot puis acceptée sur un chantier (mêmes gestes que le test 187).
-create or replace function pg_temp.facture(p_ch uuid, p_agence uuid, p_montant numeric) returns void language plpgsql as $$
+create or replace function pg_temp.facture(p_ch uuid, p_agence uuid, p_montant numeric, p_date date default current_date - 3) returns void language plpgsql as $$
 declare v_f uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true);
 begin
   perform set_config('app.par_ou', '', false);
   perform pg_temp.robot('n8n');
   insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
-  values ('Fournisseur A', 'F-224', current_date - 3, p_montant, 0, p_montant, 'facture', jsonb_build_object('numero', 'F-224', 'fournisseur', jsonb_build_object('siren', pg_temp.siren('7100031'))))
+  values ('Fournisseur A', 'F-224-' || p_montant, p_date, p_montant, 0, p_montant, 'facture', jsonb_build_object('numero', 'F-224-' || p_montant, 'fournisseur', jsonb_build_object('siren', pg_temp.siren('7100031'))))
   returning id into v_f;
   perform public.remplacer_lignes_facture(v_f, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'R-1', 'designation', 'Ciment', 'quantite', 1, 'unite', 'sac', 'prix_unitaire_ht', p_montant, 'montant_ht', p_montant, 'taux_tva', 20)), 'n8n');
   perform pg_temp.redevenir(v_role, v_qui);
@@ -58,6 +58,8 @@ do $$ declare f record; begin
   end loop;
 end $$;
 
+create temp table agence224 (valeur uuid);
+grant select, insert on agence224 to public;
 set role porte;
 do $$
 begin
@@ -72,6 +74,7 @@ begin
   perform pg_temp.devant('espace-224', 'alice@exemple.test');
   select v_s || '000' || lpad(i::text, 2, '0') into v_siret from generate_series(0, 99) i where public.luhn_valide(v_s || '000' || lpad(i::text, 2, '0')) limit 1;
   select y.agence_id into v_agence from public.creer_agence_et_fournisseur(v_siret, null, 'Fournisseur A', 'Agence A', 'Ville', 'alice@exemple.test') y;
+  insert into agence224 values (v_agence);
   perform pg_temp.facture(pg_temp.id('UN'), v_agence, 150);
   perform pg_temp.egal(pg_temp.renta(), '150.00|1|850.00', 'B2 autonome : notre facture compte');
 end $$;
@@ -85,7 +88,7 @@ begin
   set role porte; perform pg_temp.devant('espace-224', 'alice@exemple.test');
   perform pg_temp.egal(pg_temp.renta(), v_avant, 'AL-7 autonome : inchangé');
   perform pg_temp.egal((select count(*)::integer from public.v_achats_chantier_en_vigueur), 0, 'AL-7 aucune source tiers');
-  perform public.regler_mode_rentabilite('relie', pg_temp.auj(), 'alice@exemple.test');
+  perform public.regler_mode_rentabilite('relie', pg_temp.auj() - 20, 'alice@exemple.test');
   perform public.relier_chantier_tiers('c1', pg_temp.id('UN')::text, 'alice@exemple.test');
   -- AL-5 : relié, mais aucune lecture complète : nos factures.
   perform pg_temp.egal((select count(*)::integer from public.v_achats_chantier_en_vigueur), 0, 'AL-5 pas de copie complète');
@@ -111,16 +114,32 @@ begin
   perform pg_temp.egal(pg_temp.renta(), '350.00|0|650.00', 'AL-4 après retrait');
   reset role;
   perform pg_temp.egal(pg_temp.copie(pg_temp.l(pg_temp.a('a1', 350), pg_temp.a('a2', 200)), date '2026-06-01', date '2026-06-29'), '2/1/0', 'AL-4 revu');
-  -- AL-5 : retour en autonome, nos factures.
+  -- B2 : délier (mode relié) rend notre facture, comme le vendu et les heures ; relier de nouveau rend les leurs.
   set role porte; perform pg_temp.devant('espace-224', 'alice@exemple.test');
-  perform public.regler_mode_rentabilite('autonome', pg_temp.auj(), 'alice@exemple.test');
-  perform pg_temp.egal((select count(*)::integer from public.v_achats_chantier_en_vigueur), 0, 'AL-5 retour autonome');
-  perform pg_temp.egal(pg_temp.renta(), '150.00|1|850.00', 'B2 retour autonome : notre facture');
-  -- B2 : délier (mode relié, achats lus en entier) rend notre facture ; relier de nouveau rend les leurs.
-  perform public.regler_mode_rentabilite('relie', pg_temp.auj(), 'alice@exemple.test');
-  perform pg_temp.egal(pg_temp.renta(), '550.00|0|450.00', 'B2 relié de nouveau');
+  perform pg_temp.egal(pg_temp.renta(), '550.00|0|450.00', 'B2 relié : les leurs');
   perform public.delier_chantier_tiers('c1', 'alice@exemple.test');
-  perform pg_temp.egal(pg_temp.renta(), '150.00|1|850.00', 'B2 délié : notre facture et sa marge');
+  -- En mode relié, un chantier délié n'a pas de vendu (212, comme pour le vendu et les heures) : donc pas de marge.
+  perform pg_temp.egal(pg_temp.renta(), '150.00|1|-', 'B2 délié en mode relié : notre facture, pas de vendu');
+  perform public.relier_chantier_tiers('c1', pg_temp.id('UN')::text, 'alice@exemple.test');
+end $$;
+-- Le geste « autonome » dans SA transaction, comme à l'écran : le moment du retour est l'heure du début de la transaction, les copies d'avant doivent la précéder.
+do $$
+begin
+  perform pg_temp.devant('espace-224', 'alice@exemple.test');
+  -- Retour en autonome : les achats reçus restent ; notre facture d'avant le retour est couverte par eux.
+  perform public.regler_mode_rentabilite('autonome', pg_temp.auj(), 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.renta(), '550.00|0|450.00', 'B2 retour autonome : les achats reçus restent');
+  reset role;
+  -- Une copie après le retour ne change plus rien ; une de nos factures datée du retour ou après s'ajoute.
+  perform pg_temp.egal(pg_temp.copie(pg_temp.l(pg_temp.a('a1', 900)), date '2026-06-01', date '2026-06-29'), '1/1/1', 'copie après le retour');
+  set role porte; perform pg_temp.devant('espace-224', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.renta(), '550.00|0|450.00', 'figé au moment du retour');
+  perform pg_temp.facture(pg_temp.id('UN'), (select valeur from agence224), 120, pg_temp.auj());
+  perform pg_temp.egal(pg_temp.renta(), '670.00|1|330.00', 'B2 facture d''après le retour : elle s''ajoute, sans double compte');
+  perform pg_temp.egal((select concat_ws('|', achats_ht, nb_achats, nos_factures_ht, nos_factures_nb) from public.v_achats_chantier_en_vigueur where chantier_id = pg_temp.id('UN')), '550.00|2|120.00|1', 'la source dit les deux parts');
+  -- Délié après le retour : nos factures seules (comme le vendu et les heures).
+  perform public.delier_chantier_tiers('c1', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.renta(), '270.00|2|730.00', 'B2 délié après retour : nos factures');
   perform public.relier_chantier_tiers('c1', pg_temp.id('UN')::text, 'alice@exemple.test');
   -- AL-4 : écriture par le robot seul ; AL-8 isolement.
   perform pg_temp.doit_echouer('select public.tiers_ranger_achats(gen_random_uuid(), current_date, current_date, ''[]''::jsonb)', 'MESSAGE:permission denied');
@@ -149,7 +168,7 @@ do $$ begin
   -- L'espace d'abord : sans lui, la sécurité par ligne ne rend rien à un compte qui n'est pas superutilisateur (comme sur Cloud SQL).
   perform pg_temp.devant('espace-224', 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::integer > 0 from public.achats_tiers), true, 'lignes gardées');
-  perform pg_temp.egal(pg_temp.renta(), '150.00|1|850.00', 'B2 après 224-revenir : notre facture et sa marge');
+  perform pg_temp.egal(pg_temp.renta(), '270.00|2|730.00', 'B2 après 224-revenir : nos factures et leur marge');
 end $$;
 \ir ../migrations/224_achats_logiciel_chantier.sql
 

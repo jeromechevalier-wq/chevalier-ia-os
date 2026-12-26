@@ -45,6 +45,8 @@ export const TEXTES = Object.freeze({
   ordreAchats: 'Le plus récemment validé en premier. Ces achats se changent dans le logiciel de chantier.',
   achatsIncomplets: 'Liste incomplète. ',
   nosFactures: 'Nos factures (non comptées dans la marge)',
+  nosFacturesDepuis: 'Nos factures (comptées dans la marge à partir du ',
+  listeAchatsGardes: 'Les achats déjà reçus du logiciel de chantier restent comptés ; nos factures comptent à partir du ',
   sourceInconnue: 'La source des achats n\'a pas pu être lue : aucun total n\'est donné ici.',
   listeAchatsTiers: 'Les achats des chantiers reliés viennent du logiciel de chantier : nos factures n\'y sont pas comptées.',
   sourceListeInconnue: 'La source des achats n\'a pas pu être lue.',
@@ -125,7 +127,8 @@ export function cartes({ chiffres, vendu, factures, recues, achats = null, compt
   const bulleVendu = nonRelie ? BULLES.nonRelie : relie ? BULLES.venduAbsentRelie : BULLES.venduAbsent;
   const depuis = vendu?.vendu_depuis_le ? `depuis le ${dateFr(vendu.vendu_depuis_le)}` : '';
   const st = achats ? nombre(achats.sous_traitance_ht) : sousTraitance(factures);
-  const combien = achats ? nbAchats(nombre(achats.nb_achats) ?? 0) : nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0);
+  const nos = achats ? nombre(achats.nos_factures_nb) ?? 0 : 0;
+  const combien = achats ? [nbAchats(nombre(achats.nb_achats) ?? 0), nos ? nbFactures(nos) : ''].filter(Boolean).join(' · ') : nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0);
   const marge = nombre(chiffres.marge_ht);
   const pct = nombre(chiffres.marge_pct);
   let carteMarge;
@@ -183,8 +186,11 @@ export const lignesAchats = (achats) => achats.map((a) => {
   };
 });
 
-/** Le bas du tableau des achats reçus : le montant de la base (le même que la carte Achats), jamais une somme des rangées. */
-export const totalAchats = (chiffres, achats) => ({ libelle: `Total · ${nbAchats(nombre(achats.nb_achats) ?? 0)}`, montant: nombre(chiffres.achats_ht) });
+/** Le bas du tableau des achats reçus : LEUR total, rendu par la base (après un retour, la carte Achats y ajoute nos factures), jamais une somme des rangées. */
+export const totalAchats = (chiffres, achats) => ({ libelle: `Total · ${nbAchats(nombre(achats.nb_achats) ?? 0)}`, montant: nombre(achats.achats_ht ?? chiffres.achats_ht) });
+
+/** Le titre de nos factures quand les achats du logiciel existent : « non comptées », ou « comptées à partir du » jour du retour en autonome. */
+export const titreNosFactures = (achats) => (achats?.nos_factures_depuis ? `${TEXTES.nosFacturesDepuis}${dateFr(String(achats.nos_factures_depuis).slice(0, 10))})` : TEXTES.nosFactures);
 
 export const lignesHistorique = (lignes) => lignes.map((l) => ({ ordre: String(l.ordre), date: dateFr(l.depuis_le), montant: euros(nombre(l.montant_ht) ?? 0), origine: MOTS_ORIGINE[l.origine] ?? '', enCours: l.en_cours === true }));
 

@@ -18,7 +18,7 @@ import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDe
 import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
-import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, totalAchats, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
+import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, titreNosFactures, totalAchats, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
 const SOUS_TITRE_VOLET = 'Rentabilité · tous les montants sont hors taxes';
 
@@ -116,8 +116,11 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
     if (perimee()) return;
     recues = undefined;
     source = null;
-    if (chiffres?.mode === 'relie') {
+    // Lue dans les deux modes : après un retour en autonome, les achats reçus restent.
+    if (chiffres) {
       try { source = (await donnees.lireSourcesAchats(id))[0] ?? null; } catch (e) { source = false; console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
+    }
+    if (chiffres?.mode === 'relie') {
       try { recues = (await donnees.lireHeures(id))[0] ?? null; } catch (e) { console.warn('Rentabilité : heures reçues non lues', e?.code ?? e?.message); }
       if (perimee()) return;
     }
@@ -306,7 +309,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
     const relie = chiffres.mode === 'relie';
     remplir(corps, entete(chiffres), blocCartes(),
       source ? bloc('achats-tiers', TEXTES.achatsTiers, selonEtat(achats, relireAchats, tableauAchats)) : null,
-      bloc('factures', source ? TEXTES.nosFactures : TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
+      bloc('factures', source ? titreNosFactures(source) : TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
       h('div', { class: 'rentabilite-deux' },
         bloc('main-oeuvre', TEXTES.mainOeuvre, relie ? mainOeuvreRecue() : selonEtat(personnes, relirePersonnes, tableauPersonnes)),
         bloc('vendu', TEXTES.vendu, relie ? venduRecu() : [selonEtat(historique, relireHistorique, tableauVendu), boutonVendu()])));

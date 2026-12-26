@@ -26,7 +26,7 @@ export const COLONNES_CHANTIERS_TIERS = ['chantier_ref', 'etat', 'nom', 'client'
 
 /** Migration 224 : la source des achats en vigueur d'un chantier (une rangée seulement quand ce sont ceux du logiciel de chantier) et ses achats. */
 export const VUE_ACHATS_VIGUEUR = 'v_achats_chantier_en_vigueur';
-export const COLONNES_ACHATS_VIGUEUR = ['chantier_id', 'source', 'achats_ht', 'nb_achats', 'sous_traitance_ht'];
+export const COLONNES_ACHATS_VIGUEUR = ['chantier_id', 'source', 'achats_ht', 'nb_achats', 'sous_traitance_ht', 'nos_factures_ht', 'nos_factures_nb', 'nos_factures_depuis'];
 export const VUE_ACHATS_TIERS = 'v_achats_tiers_chantier';
 export const COLONNES_ACHATS_TIERS = ['chantier_id', 'achat_ref', 'date_validation', 'categorie', 'designation', 'quantite', 'prix_unitaire', 'total_ht'];
 

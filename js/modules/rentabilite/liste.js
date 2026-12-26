@@ -11,7 +11,7 @@ import { enteteListe, barreListe, boutonFiltres, selecteurTri } from '../crm/bar
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { peindreCreationTiers } from '../achatscommun/creation-tiers.js';
-import { DUREE_MESSAGE } from '../achatscommun/dates.js';
+import { DUREE_MESSAGE, dateFr } from '../achatscommun/dates.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { direResultatChantier } from '../achatscommun/chantier-gestes.js';
 import { titreDesVues } from '../achatscommun/chantiers-vues.js';
@@ -130,9 +130,11 @@ export function rendreListe(conteneur, { poste = null } = {}) {
       try { reliesRecus = new Set((await donnees.lireHeures()).map((x) => String(x.chantier_id))); } catch (e) { console.warn('Rentabilité : chantiers reliés non lus', e?.code ?? e?.message); }
     }
     let recusLus = false;
-    if (modeRecu === 'relie') {
-      try { recusLus = (await donnees.lireSourcesAchats()).length > 0; } catch (e) { recusLus = null; console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
-    }
+    // Lue dans les deux modes : après un retour en autonome, les achats reçus restent. false = aucun ; null = pas lue ; sinon { depuis } (le jour du retour, ou null).
+    try {
+      const sources = await donnees.lireSourcesAchats();
+      if (sources.length) recusLus = { depuis: sources[0].nos_factures_depuis ?? null };
+    } catch (e) { recusLus = null; console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
     const installees = modeRecu === 'autonome' ? await donnees.heuresInstallees() : true;
     if (perimee()) return;
     heuresLa = installees;
@@ -223,12 +225,14 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     barre.element.hidden = !avecChantiers;
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
     phraseRelie.hidden = !relie;
-    phraseAchats.hidden = !(relie && achatsRecus !== false);
-    phraseAchats.textContent = achatsRecus === null ? TEXTES.sourceListeInconnue : TEXTES.listeAchatsTiers;
+    const depuis = achatsRecus?.depuis;
+    phraseAchats.hidden = !(achatsRecus === null || (achatsRecus && (relie || depuis)));
+    phraseAchats.textContent = achatsRecus === null ? TEXTES.sourceListeInconnue
+      : depuis && !relie ? `${TEXTES.listeAchatsGardes}${dateFr(String(depuis).slice(0, 10))}.` : TEXTES.listeAchatsTiers;
     if (pret) void peindreCreationTiers(zoneCreation, { relie, lecteur: compteLecteur(), client: clientBase, chantiers: () => lignes, apres: () => { void charger(true); } });
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
-      achats: achatsRecus === true, surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
+      achats: !!achatsRecus, surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
     boutonExport.disabled = affiches.length === 0;
     boutonExport.title = affiches.length === 0 ? TEXTES_LISTE.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
 
