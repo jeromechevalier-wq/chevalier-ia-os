@@ -114,6 +114,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   acquitter_point: 'acquitter_point_facture', annuler_acquittement: 'annuler_acquittement_point',
   // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
   valider_lien_bl: 'valider_lien_bl', refuser_lien_bl: 'refuser_lien_bl', reprendre_lien_bl: 'reprendre_lien_bl', defaire_lien_bl: 'defaire_lien_bl', corriger_numero_bl: 'corriger_numero_bl',
+  // 222 : le choix « BL » d'une ligne ou d'un bon entier (porte seulement ; l'écran arrive avec sa PR).
+  choisir_bl: 'choisir_bl', choisir_bl_bon: 'choisir_bl_bon',
   // 145 (« plus de validation », éteint) : choisir l'agence d'une facture (elle compte si ses contrôles sont passés) et l'essai chiffré (porte seulement, voir
   // ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore à l'écran : la fiche arrive avec la PR « Fiche, liste et Historique sans validation »).
   choisir_agence: 'choisir_agence_facture', compter_essai: 'compter_essai',
@@ -152,6 +154,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
+  'choisir_bl', 'choisir_bl_bon',
   'changer_vendu_chantier', 'regler_mode_rentabilite',
   'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart',
   'poser_taux_personne', 'enregistrer_heures_semaine', 'saisir_facture_main', 'dire_personne_lue']);

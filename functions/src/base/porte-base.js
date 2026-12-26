@@ -274,8 +274,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // la table des carnets, les réglages des négociations et la vue de contrôle (le passage du jour la lit, carnets-passage.js).
   'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes', 'v_enjeux_hausses' /* 170 */,
   // 157 (rapprochement des BL) : chaque BL scanné et sa valeur courante, les bons cités, les deux listes, les comptes par facture. Ouvertes AVANT l'écran (qui arrive avec sa PR) ;
-  // pas ouvertes à l'assistant ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
+  // trois sont ouvertes à l'assistant (LECTURES_ASSISTANT) ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture',
+  // 222 : le bon de livraison de chaque ligne et la somme par facture (ouvertes avant l'écran) ; jamais n8n.
+  'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement',
   'v_achats_supprimes', // 206 : les factures et les BL supprimés (« Supprimés »)
   // 179 : le type de chaque BL scanné, et les bons déjà sur une autre facture (contrôle « Bons de livraison »). Base sans 179 : ni type, ni contrôle.
   'v_bl_types', 'v_bons_deja_factures',
@@ -340,6 +342,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 113 (spec 10) : le motif du rejet et l'original d'un doublon, rendus par lister_facture_achat et lire_facture_achat.
   'factures_rejets',
   'v_achats_supprimes', // 206 : lister_supprimes_achat
+  // 222 : lire_bl_facture_achat (le bon de chaque ligne, les paires bon / BL reçu, l'ordre de correction d'un numéro). Jamais n8n.
+  'v_bl_lignes', 'v_bl_rapprochement', 'v_bl_recus',
   // 121 (A1a) : mêmes vues que l'écran (a_reclamer, couples), pour lister_factures_achat, lire_facture_achat et lister_meme_facture_possible_achat.
   'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les mêmes écarts, pour lire_facture_achat.
@@ -421,6 +425,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'factures_joindre_pdf', 'factures_joindre_pdf_refus', 'scans_rattaches_aux_saisies', 'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', 'factures_defaire_meme', 'defaire_meme_facture', // 128 (A1b) + 198 : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
+  'choisir_bl', 'choisir_bl_bon', // 222 : le choix « BL » d'une ligne : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
@@ -484,6 +489,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'factures_agence_trouvee',
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */,
+  'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
   'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
   'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
 ]);

@@ -512,6 +512,14 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 222 : le choix « BL » d'une ligne (donnée inventée), avec la marque que posent ses fonctions.
+do $$
+begin
+  perform set_config('app.bl_par_fonction', 'oui', true);
+  insert into public.achats_bl_choix (facture_id, endroit, ligne_id, choix)
+    select l.facture_id, 'ligne', l.id, 'pas_de_bl' from public.lignes_facture_lues l order by l.cree_le, l.id limit 1;
+  perform set_config('app.bl_par_fonction', '', true);
+end $$;
 -- 206 : la trace d'une suppression (donnée inventée), avec la marque que posent ses fonctions. Un « remettre » : la pièce reste visible pour la suite du test.
 do $$
 begin

@@ -62,6 +62,10 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | `rejeter_facture_achat` | Rejette une facture (à traiter, en cours ou dont l'agence est choisie) avec un motif : fraude, erreur, pas_une_facture, doublon (migration 113) | ecriture, complet |
 | `annuler_rejet_facture_achat` | Annule un rejet, avec une phrase ; l'agence est remise si c'est encore possible, sinon la facture revient à traiter et la raison est dite (migration 113) | ecriture, complet |
 | `relier_facture_achat_chantier` | Relie une facture acceptée à un chantier ouvert | ecriture, complet |
+| `lire_bl_facture_achat` | Lit le bon de livraison de chaque ligne d'une facture et ses bons (reçus ou pas), avec les `ordre` à renvoyer (migrations 157 et 222) | lecture, ecriture, complet |
+| `choisir_bl_achat` | La liste « BL » : un numéro, « Pas de BL » ou revenir, sur une ligne ou un bon entier (222) | ecriture, complet |
+| `lien_bl_achat` | Valider, refuser, défaire ou reprendre le lien entre un bon cité et un BL reçu (157) | ecriture, complet |
+| `corriger_numero_bl_achat` | Corriger le numéro mal lu d'un BL reçu (157) | ecriture, complet |
 | `lire_affectation_facture_achat` | Lit ce qui est affecté sur une facture : où va chaque morceau (toute la facture, bon, ligne), sa catégorie, l'`ordre` à renvoyer, le reste à choisir (AF6) | lecture, ecriture, complet |
 | `affecter_lignes_facture_achat` | Affecte une facture par un lot de 1 à 20 gestes (« Où ? » chantier, Stock, Aucun chantier ; « Quoi ? » catégorie ; partage d'une ligne en quantités), par la même porte que l'écran (AF6) | ecriture, complet |
 | `creer_agence_achat` | Crée une agence de fournisseur (et le fournisseur s'il n'existe pas) | ecriture, complet |
@@ -537,6 +541,16 @@ Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coû
 - `mettre_a_negocier_facture_achat` ne change pas : une négociation ouverte par lui n'a pas de carnet tant que sa référence n'est pas réglée.
 - Absent chez les clients de la plateforme (pas de base SQL) : les outils y répondent « Les achats ne sont pas branchés sur ce serveur. »
 - Code : `functions/src/base/cout-hausses-assistant.js`, `functions/src/base/assistant-achats.js`, `functions/src/mcp/outils/achats.js`. Tests : `tests/mcp-achats-cout-hausses.test.js`.
+
+## Le bon de livraison de chaque ligne : la base et la porte (rapprochement des BL, PR 1a, 26/12/2026, migration 222 pas installée, rien à l'écran)
+
+- **Le choix** : sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : le numéro lu sur la facture (au départ), un autre numéro, ou « Pas de BL ». Un geste porte sur une ligne ou sur toutes les lignes d'un bon. Les choix s'ajoutent, rien n'est effacé.
+- **Faite** : une ligne dont le numéro a un lien validé, ou « Pas de BL ». Un choix ne valide jamais le lien. Changer le choix d'un bon validé est refusé : « Défais d'abord le lien. »
+- **Les bons d'une facture** : un numéro choisi compte comme cité ; un bon cité que toutes ses lignes ont quitté (sans lien validé) disparaît ; une facture dont tous les bons sont « Pas de BL » le dit.
+- **Relecture** : une ligne dont une personne a choisi le bon est gardée, comme pour un chantier ou un compte.
+- **Qui** : une personne (écran ou assistant), jamais n8n ni un robot. Base sans la 222 : « pas encore installé », le reste ne change pas. Absent chez les clients de la plateforme.
+- **Lecture** : `v_bl_lignes` (facture par facture), `v_bl_factures_avancement` (une rangée par facture ; le pourcentage est fait par l'écran).
+- **Pas encore** : l'écran (PR 2), les outils de l'assistant (PR 1b). Tests : `outils/base/tests/222_bl_choix.sql`, `tests/bl-liens-porte.test.js`.
 
 ## Ce qui n'est PAS fait
 
