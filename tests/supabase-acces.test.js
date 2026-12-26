@@ -318,6 +318,97 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
     assert.doesNotMatch(s, /['"`]\/\//);
     assert.doesNotMatch(s, /XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b|http/i);
   });
+  // ─── Code chargé après coup : balises script créées par le code et import() (le verrou ci-dessus ne les voyait pas) ───
+  // Lignes de commentaire retirées avant la recherche ; une mention en fin de ligne de code fait échouer (prudence voulue).
+  // assets/vendor/ (bibliothèques tierces rangées chez nous : pdf.js, ECharts, libheif) est exclu VOLONTAIREMENT : code non écrit ici, qui crée lui-même scripts et workers.
+  const sansCommentaires = (s, f = '') => s.replace(/^[ \t]*\/\/.*$/gm, '').replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, '').replace(/<!--[\s\S]*?-->/g, (c) => (f.endsWith('.html') ? '' : c)).replace(/([;{)])[ \t]+\/\/[^'"`\n]*$/gm, '$1');
+  const codeCharge = () => [...fichiers(join(racine, 'js')), ...fichiers(join(racine, 'ressources')), ...fichiers(join(racine, 'espace')), ...fichiers(join(racine, 'scripts/modeles')), 'index.html']
+    .map((f) => [f, sansCommentaires(readFileSync(join(racine, f), 'utf8'), f)]);
+  const CREE_DU_CODE = /['"`][sS][cC][rR][iI][pP][tT]['"`]|importScripts|\bnew\s+(?:Shared)?Worker\b|\b(?:self|window|globalThis)\s*\.\s*(?:Shared)?Worker\b|serviceWorker\s*\.\s*register|document\s*\.\s*write|\beval\b|\bFunction\s*\(|\bset(?:Timeout|Interval)\s*\(\s*['"`]/;
+  // Seul import() admis : un texte fixe, entier, qui commence par ./ ou ../ (ni variable, ni assemblage, ni autre adresse).
+  const importsDynamiquesDouteux = (s) => [...s.matchAll(/\bimport\s*\(/g)]
+    .map((m) => s.slice(m.index, m.index + 120))
+    .filter((extrait) => !/^import\s*\(\s*(['"])\.\.?\/[^'"\n]*\1\s*[),]/.test(extrait));
+  // Les seuls import() existants qui ne sont pas un texte fixe relatif, chacun au caractère près et une seule fois.
+  const IMPORTS_ADMIS = [
+    ['js/os/crmsql-appel.js', "import('https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js')"], // SDK Firebase de Google, à la demande
+    ['js/os/lecture-ia-ecran.js', "import(n ? `./lecture-ia-regles.js?relu=${n}` : './lecture-ia-regles.js')"], // « Réessayer » : même fichier, adresse neuve
+    ['js/os/lecture-ia-regles.js', 'import(n ? `${FICHIER_REGLES}?relu=${n}` : FICHIER_REGLES)'], // idem ; FICHIER_REGLES figé ci-dessous
+  ];
+  const adressesImportees = (s) => [
+    ...s.matchAll(/(?:^|;|\}|\*\/)[ \t]*import\s*(?:(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s*as\s+[\w$]+|[\w$]+)\s*from\s*)?['"]([^'"\n]*)['"]/gm),
+    ...s.matchAll(/(?:^|;|\}|\*\/)[ \t]*export\s*(?:\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*['"]([^'"\n]*)['"]/gm),
+  ].map((m) => m[1]);
+  const balisesAvecSource = (s) => [...s.matchAll(/<script\b[^>]*?\bsrc\s*=\s*["']?([^"'\s>]*)/gi)].map((m) => m[1]);
+
+  test('une balise script n’est créée par le code que dans google-picker.js et libheif-chargement.js ; ni worker, ni eval, ni document.write', () => {
+    const trouves = codeCharge().filter(([f, s]) => f.endsWith('.html') ? CREE_DU_CODE.test(s) : (CREE_DU_CODE.test(s) || /<script[\s>]/i.test(s))).map(([f]) => f);
+    assert.deepEqual(trouves.sort(), ['js/os/google-picker.js', EXCEPTION_LIBHEIF]);
+  });
+  test('exception de google-picker.js : une seule balise script, pour les deux scripts de Google exactement (fenêtre Drive et autorisation)', () => {
+    const s = sansCommentaires(readFileSync(join(racine, 'js/os/google-picker.js'), 'utf8'));
+    assert.equal(s.match(new RegExp(CREE_DU_CODE.source, 'g')).length, 1);
+    assert.match(s, /createElement\('script'\), \{ src, async: true \}\)/);
+    assert.deepEqual(s.match(/(?:https?:)?\/\/[^'"`\s]+/g), ['https://apis.google.com/js/api.js', 'https://accounts.google.com/gsi/client']);
+    assert.match(s, /const SCRIPT_API = 'https:\/\/apis\.google\.com\/js\/api\.js';/);
+    assert.match(s, /const SCRIPT_IDENTITE = 'https:\/\/accounts\.google\.com\/gsi\/client';/);
+    assert.deepEqual(s.match(/chargerScript\([^)]*\)/g), ['chargerScript(src)', 'chargerScript(SCRIPT_API)', 'chargerScript(SCRIPT_IDENTITE)']);
+    assert.doesNotMatch(s, /export[^\n]*chargerScript/);
+  });
+  test('tout import() vise un fichier de l’appli, en texte fixe (./ ou ../)', () => {
+    const restants = [...IMPORTS_ADMIS];
+    const refuses = codeCharge().flatMap(([f, s]) => importsDynamiquesDouteux(s).filter((e) => {
+      const i = restants.findIndex(([fichier, texte]) => fichier === f && e.startsWith(texte));
+      if (i < 0) return true;
+      restants.splice(i, 1);
+      return false;
+    }).map((e) => `${f} : ${e}`));
+    assert.deepEqual(refuses, []);
+    assert.deepEqual(restants, [], 'exception devenue inutile : la retirer');
+    assert.match(readFileSync(join(racine, 'js/os/lecture-ia-regles.js'), 'utf8'), /^export const FICHIER_REGLES = '\.\/regles-lecture-donnees\.js';$/m);
+  });
+  test('import et export from : fichiers de l’appli, plus les quatre fichiers Firebase exacts de Google', () => {
+    const exterieures = codeCharge().flatMap(([, s]) => adressesImportees(s)).filter((a) => !/^\.\.?\//.test(a));
+    assert.deepEqual([...new Set(exterieures)].sort(), ['app', 'auth', 'firestore', 'functions'].map((n) => `https://www.gstatic.com/firebasejs/12.19.0/firebase-${n}.js`));
+  });
+  test('pages HTML : les seules balises script avec une adresse sont js/main.js et le script.js de ressources', () => {
+    const trouves = codeCharge().filter(([f]) => f.endsWith('.html')).flatMap(([f, s]) => balisesAvecSource(s).map((a) => `${f} -> ${a}`));
+    assert.deepEqual(trouves.sort(), ['index.html -> js/main.js', 'ressources/index.html -> script.js']);
+  });
+  // Balise dont le nom n'est pas un texte fixe : elle pourrait être un script. Liste exacte de l'existant (aides h() et dessins SVG).
+  const balisesVariables = (s) => [...s.matchAll(/\bcreateElement\s*\(\s*(?![\s'"])[^)]*\)|\bcreateElementNS\s*\(\s*[^,]*,\s*(?![\s'"])[^)]*\)/g)].map((m) => m[0]);
+  test('createElement avec un nom variable : seulement les appels existants', () => {
+    assert.deepEqual(codeCharge().flatMap(([f, s]) => balisesVariables(s).map((a) => `${f} : ${a}`)).sort(), [
+      'js/modules/console/schema.js : createElementNS(NS, nom)',
+      'js/modules/reseauxsociaux/carte-ecran.js : createElementNS(NS, tag)',
+      'js/os/ui.js : createElement(tag)',
+      'js/os/village-ecran.js : createElementNS(NS, nom)',
+    ]);
+  });
+  test('pdf.js : son worker est le fichier rangé dans assets/vendor/, ligne figée', () => {
+    const lignes = codeCharge().flatMap(([f, s]) => s.split('\n').filter((l) => /workerSrc|workerPort|GlobalWorkerOptions/.test(l)).map((l) => `${f} : ${l.trim()}`));
+    assert.deepEqual(lignes, ["js/modules/achatscommun/pdf-lecteur.js : m.GlobalWorkerOptions.workerSrc = new URL('../../../assets/vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;"]);
+  });
+  const BASE_OU_CADRE = /<base\b[^>]*\bhref\s*=|(?:createElement|\bh)\s*\(\s*['"`]base['"`]|<iframe\b[^>]*?\ssrc\s*=\s*["']?\s*(?:[a-z][a-z0-9+.-]*:|\/\/|\$\{)/i;
+  test('ni <base href> ni <iframe src> vers l’extérieur ; les cadres créés par le code restent sans adresse', () => {
+    assert.deepEqual(codeCharge().filter(([, s]) => BASE_OU_CADRE.test(s)).map(([f]) => f), []);
+    const cadres = codeCharge().filter(([f, s]) => !f.endsWith('.html') && /['"`]iframe['"`]/i.test(s));
+    assert.deepEqual(cadres.map(([f]) => f).sort(), ['js/modules/devis/editeur-ecran.js', 'js/modules/veille/ecran.js']);
+    for (const [f, s] of cadres) assert.doesNotMatch(s, /['"`]iframe['"`][^\n]*\bsrc\s*:|\b(?:cadre|corps)\.src\s*=/, f);
+  });
+  test('la surveillance voit bien les cas interdits (essai de la surveillance elle-même)', () => {
+    const ailleurs = ['https', '://ailleurs.invalid/x.js'].join('');
+    for (const s of [`await import('${ailleurs}')`, 'import(adresse)', "import('./a/' + nom)", "import(\n  '//ailleurs.invalid/x.js')", 'import(`./${nom}.js`)']) assert.equal(importsDynamiquesDouteux(s).length, 1, s);
+    assert.deepEqual(importsDynamiquesDouteux("await import('../os/ui.js')"), []);
+    for (const s of [`import '${ailleurs}';`, `import x from '${ailleurs}';`, `import {\n a,\n} from '${ailleurs}';`, `export * from '${ailleurs}';`]) assert.deepEqual(adressesImportees(s), [ailleurs], s);
+    for (const s of ["createElement('script')", 'el("script", { src })', "createElementNS(svg, 'script')", 'new Worker(u)', 'importScripts(u)']) assert.match(s, CREE_DU_CODE);
+    for (const s of ["Function('x')()", "setTimeout('a()', 1)", "(0, eval)(t)", 'new self.Worker(u)', 'new window.Worker(u)', "createElement('SCRIPT')"]) assert.match(s, CREE_DU_CODE, s);
+    for (const s of ['document.createElement(nom)', 'document.createElementNS(NS, t)']) assert.equal(balisesVariables(s).length, 1, s);
+    for (const s of [`<base href="/x/">`, `<iframe title="a" src="${ailleurs}"></iframe>`, "h('base', {})"]) assert.match(s, BASE_OU_CADRE, s);
+    for (const s of [`} import '${ailleurs}';`, `a() /* c */ import x from '${ailleurs}';`]) assert.deepEqual(adressesImportees(s), [ailleurs], s);
+    assert.match(sansCommentaires("const a = '<!--'; eval(x); const b = '-->';", 'js/x.js'), CREE_DU_CODE);
+    assert.deepEqual(balisesAvecSource(`<script defer src="${ailleurs}"></script>`), [ailleurs]);
+  });
   test('les deux fichiers de la couche ne contiennent aucune adresse en dur (ni http, ni https)', () => {
     for (const f of AUTORISES) assert.doesNotMatch(readFileSync(join(racine, f), 'utf8'), /https?:\/\//, f);
   });
