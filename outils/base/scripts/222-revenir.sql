@@ -81,4 +81,6 @@ set search_path = public, pg_temp as $$
 $$;
 comment on function public.ligne_lue_touchee(uuid) is 'Relecture par le code (141, complétée par 181) : la raison pour laquelle une ligne lue porte un geste d''une personne (correction, reponse_ligne, reponse_bon, hausse, compte), ou vide. Lecture seule, droits de l''appelant.';
 
+drop function if exists public.bl_choix_hors_ligne(uuid);   -- après les gardes remises à 181, qui ne l'appellent plus
+
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

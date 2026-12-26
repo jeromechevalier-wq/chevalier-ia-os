@@ -1,4 +1,4 @@
--- 222 : LE CHOIX « BL » PAR LIGNE (brief « rapprochement des BL », PR 1a). Données INVENTÉES seulement. Critères : 1.1 à 1.12 (le 1.7 côté porte et le 1.9 « base sans 222 » sont
+-- 222 : LE CHOIX « BL » PAR LIGNE (brief « rapprochement des BL », PR 1a). Données INVENTÉES seulement. Critères : 1.1 à 1.14 (le 1.14 est dans 194_joindre_pdf_facture_main.sql) (le 1.7 côté porte et le 1.9 « base sans 222 » sont
 -- aussi dans tests/bl-liens-porte.test.js). Une facture de 100 € : deux lignes de 50 €.
 \ir aides.inc
 set lock_timeout = '20s';
@@ -314,12 +314,46 @@ begin
   perform pg_temp.egal(pg_temp.relire_code('P5', 80), 'ok', '1.12 : la relecture par le code passe');
 end $$;
 
+-- ------------------------------------------------------------------ 1.13 : seul un endroit qui existe ENCORE retient (un « reste » disparu ne bloque plus)
+do $$ begin
+  -- Deux lignes (le refus ne doit pas apparaître à la deuxième ligne archivée) ; le total corrigé à la main fait disparaître le reste.
+  perform pg_temp.fm('S1', 'facture', 100, '[{"designation":"A","quantite":1,"montant_ht":45},{"designation":"B","quantite":1,"montant_ht":45}]');
+  perform pg_temp.fm('S2', 'facture', 100, '[{"designation":"A","quantite":1,"montant_ht":45},{"designation":"B","quantite":1,"montant_ht":45}]');
+  perform public.choisir_bl(pg_temp.id('S1'), 'reste', null, 'pas_de_bl', null, null);
+  perform public.choisir_bl(pg_temp.id('S2'), 'reste', null, 'pas_de_bl', null, null);
+  perform public.corriger_champ(pg_temp.id('S1'), 'montant_ht', '90', 'erreur_de_lecture', 'alice@exemple.test');
+  perform public.corriger_champ(pg_temp.id('S2'), 'montant_ht', '90', 'erreur_de_lecture', 'alice@exemple.test');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('S1')), false, '1.13 : le reste disparu ne retient plus');
+  perform pg_temp.egal(pg_temp.relire_n8n('S1', 90), 'ok', '1.13 : relecture ordinaire');
+  perform pg_temp.egal(pg_temp.relire_code('S2', 100), 'ok', '1.13 : relecture par le code');   -- le scan relu garde le total LU (100), la correction reste en vigueur
+  perform pg_temp.egal(pg_temp.etat_lignes('S1') || pg_temp.etat_lignes('S2'), 'ZZ', '1.13 : lignes remplacées');
+  -- Le reste revenu : le choix, resté en base, retient de nouveau. Les rôles qui lancent la garde savent la jouer avec un choix en cours.
+  perform pg_temp.fm('S3', 'facture', 100, '[{"designation":"A","quantite":1,"montant_ht":90}]');
+  perform public.choisir_bl(pg_temp.id('S3'), 'reste', null, 'pas_de_bl', null, null);
+  perform public.corriger_champ(pg_temp.id('S3'), 'montant_ht', '90', 'erreur_de_lecture', 'alice@exemple.test');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('S3')), false, '1.13 : disparu');
+  perform public.corriger_champ(pg_temp.id('S3'), 'montant_ht', '100', 'erreur_de_lecture', 'alice@exemple.test');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('S3')), true, '1.13 : revenu');
+end $$;
+reset role;
+select pg_temp.devant('espace-a');
+do $$
+declare r text;
+begin
+  foreach r in array array['porte', 'robot_reflets', 'indicateurs', 'robot_lecture'] loop
+    execute format('set role %I', r);
+    perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('S3')), true, '1.13 : ' || r || ' joue la garde');
+    reset role;
+  end loop;
+end $$;
+set role porte;
+
 -- ------------------------------------------------------------------ 1.9 : rejouée deux fois, retour arrière
 reset role;
 create or replace function pg_temp.photo222() returns text language sql as $$
   select md5(string_agg(x, '|' order by x)) from (
     select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as x from pg_proc p where p.pronamespace = 'public'::regnamespace
-       and p.proname in ('choisir_bl', 'choisir_bl_bon', 'bl_bons_en_vigueur', 'facture_a_lignes_affectees', 'ligne_lue_touchee', 'achats_bl_choix_relecture_garde')
+       and p.proname in ('choisir_bl', 'choisir_bl_bon', 'bl_bons_en_vigueur', 'facture_a_lignes_affectees', 'ligne_lue_touchee', 'achats_bl_choix_relecture_garde', 'bl_choix_hors_ligne')
     union all select c.relname || pg_get_viewdef(c.oid) || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace
        and c.relname in ('v_bons_facture', 'v_bl_facture', 'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement')
     union all select pg_get_triggerdef(g.oid) from pg_trigger g where g.tgname = 'achats_bl_choix_relecture_garde') y $$;
@@ -333,7 +367,7 @@ do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_22
 select pg_temp.devant('espace-a');   -- les lignes se comptent dans le même contexte qu'avant (sécurité par ligne, « comme Cloud SQL »)
 do $$ begin
   perform pg_temp.egal(to_regclass('public.v_bl_endroits') is null and to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is null
-    and to_regprocedure('public.achats_bl_choix_relecture_garde()') is null, true, '1.9 : retour arrière');
+    and to_regprocedure('public.achats_bl_choix_relecture_garde()') is null and to_regprocedure('public.bl_choix_hors_ligne(uuid)') is null, true, '1.9 : retour arrière');
   perform pg_temp.egal((select count(*) from public.achats_bl_choix), (select n from photo_222), '1.9 : les lignes restent');
   perform pg_temp.egal(strpos(pg_get_viewdef('public.v_bons_facture'::regclass), 'bl_bons_en_vigueur') + strpos(pg_get_functiondef('public.ligne_lue_touchee(uuid)'::regprocedure), 'achats_bl_choix')
     + strpos(pg_get_functiondef('public.facture_a_lignes_affectees(uuid)'::regprocedure), 'achats_bl_choix'), 0, '1.9 : les textes d''avant');
