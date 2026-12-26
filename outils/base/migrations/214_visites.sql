@@ -12,7 +12,8 @@
 --   - jamais de vraie suppression : un élément retiré est archivé.
 -- Rien ne s'écrit hors des fonctions ci-dessous (cadenas « app.visites_porte »). Droits : porte seul ; rien pour n8n, les indicateurs ni les robots.
 -- PAS DE JOURNAL (modèle 211) : journal_modifications est lu par d'autres rôles (dont n8n) et y copierait les textes dictés, les adresses et les positions. Chaque ligne garde qui, quand, par où.
--- Une règle de sécurité par ligne RESTRICTIVE, « visites_voies » : rôle porte ET voie « écran » ou « assistant » ; n8n et les robots ne lisent rien, même après un rejeu de 007.
+-- Une règle de sécurité par ligne RESTRICTIVE, « visites_voies » : rôle porte ET voie « écran » ; n8n, les robots et l'assistant
+-- ne lisent ni n'écrivent rien, même après un rejeu de 007. La spec MCP ouvrira l'assistant par sa propre migration.
 -- APRÈS TOUT REJEU DE 007 : rejouer 214 (007 redonne des droits sur toutes les tables).
 -- Retour arrière : scripts/214-revenir.sql (retire les droits de porte ; tables et lignes restent). Prouvée par le test 214_visites.sql.
 
@@ -121,8 +122,8 @@ begin
   foreach t in array array['crmsql_affaires', 'visites', 'visites_elements'] loop
     execute format('drop policy if exists visites_voies on public.%I', t);
     execute format($p$create policy visites_voies on public.%I as restrictive for all to public
-      using (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt'))
-      with check (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt'))$p$, t);
+      using (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') = 'ecran')
+      with check (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') = 'ecran')$p$, t);
   end loop;
 end $$;
 

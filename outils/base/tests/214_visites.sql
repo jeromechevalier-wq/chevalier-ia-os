@@ -124,6 +124,8 @@ begin
   perform pg_temp.entrer('espace-a', 'robot:routine');
   perform set_config('app.par_ou', 'robot:routine', false);
   perform pg_temp.verifier('007 : autre voie', (select count(*)::text from public.visites_elements), '0');
+  perform set_config('app.par_ou', 'assistant:claude', false);
+  perform pg_temp.verifier('007 : assistant (rien d''ouvert)', (select count(*)::text from public.visites_elements), '0');
   perform pg_temp.entrer('espace-a', 'alice@exemple.test');
   perform set_config('app.par_ou', 'ecran', false);
   perform pg_temp.verifier('007 : écran', (select count(*) > 0 from public.visites_elements)::text, 'true');
