@@ -122,6 +122,8 @@ begin
        and r.relname not in ('envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements')
        -- 208 (exception nommée) : les taux horaires et les heures saisies (ajout seul) n'ont PAS de journal automatique : le journal est lu par n8n, des salaires s'y verraient.
        and r.relname not in ('ouvriers_taux', 'heures_saisies')
+       -- 214 (exception nommée) : les visites (textes dictés, adresses, positions) n'ont PAS de journal automatique : le journal est lu par n8n.
+       and r.relname not in ('crmsql_affaires', 'visites', 'visites_elements')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -146,6 +148,10 @@ begin
     if r.relname in ('ouvriers_taux', 'heures_saisies')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 208) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('crmsql_affaires', 'visites', 'visites_elements')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 214) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
   end loop;
 
@@ -185,6 +191,8 @@ begin
      and not (c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers') and p.polname = 'tiers_lecture_reservee' and not p.polpermissive)
      -- Exception NOMMÉE (208) : les taux horaires et les heures saisies, réservés à porte.
      and not (c.relname in ('ouvriers_taux', 'heures_saisies') and p.polname = 'heures_lecture_reservee' and not p.polpermissive)
+     -- Exception NOMMÉE (214) : les visites, restrictive « visites_voies » (le test 51 la vérifie aussi).
+     and not (c.relname in ('crmsql_affaires', 'visites', 'visites_elements') and p.polname = 'visites_voies' and not p.polpermissive)
      -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
      and not (not p.polpermissive and p.polcmd = 'r' and (c.relname, p.polname) in (('factures_scans', 'factures_scans_defaits'), ('factures_meme_confirmes', 'factures_meme_confirmes_defaits'), ('lignes_facture_lues', 'lignes_facture_lues_defaites')));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
@@ -201,6 +209,12 @@ begin
      and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'heures_lecture_reservee' and not p.polpermissive
                         and pg_get_expr(p.polqual, p.polrelid) ~ 'porte' and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'porte');
   if v_liste is not null then raise exception 'C2 : règle heures_lecture_reservee absente : %', v_liste; end if;
+
+  -- 214 : les trois tables des visites ont leur règle restrictive.
+  select string_agg(x, ', ') into v_liste from unnest(array['crmsql_affaires', 'visites', 'visites_elements']) x
+   where to_regclass('public.' || x) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || x) and p.polname = 'visites_voies' and not p.polpermissive);
+  if v_liste is not null then raise exception 'C2 : règle visites_voies absente : %', v_liste; end if;
 
   -- 211 : les onze tables du module Échéances ont leur règle restrictive.
   select string_agg(t, ', ') into v_liste from unnest(array['echeances_familles', 'echeances_documents', 'echeances_fiches', 'echeances_fichiers', 'echeances_objets',

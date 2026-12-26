@@ -255,6 +255,7 @@
     "tresorerie-fenetres-logique.test.js",
     "previsionnel-porte.test.js",
     "echeances-service.test.js",
+    "echeances-courriel.test.js",
     "previsionnel-reperage.test.js",
     "previsionnel-reperage-porte.test.js",
     "achatsfactures-reperes.test.js",

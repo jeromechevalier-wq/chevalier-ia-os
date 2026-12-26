@@ -238,19 +238,19 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
-    // Échéances (25/12/2026, E1-B) : les documents à renouveler. Ouvert à tous les utilisateurs de l'espace qui l'allume ; bloc à part au menu, avec sa page « Véhicules et matériel ».
+    // Échéances (25/12/2026, E1-B) : les documents à renouveler. Ouvert à tous les utilisateurs de l'espace qui l'allume ; bloc à part au menu, avec ses pages « Salariés » et « Véhicules et matériel ».
     id: 'echeances',
     nom: 'Échéances',
-    version: '0.1.0',
+    version: '0.2.0',
     libelleMenu: 'Échéances',
     iconeMenu: 'calendar-check',
     prefixe: 'echeances',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
+    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-courriel', libelle: 'E-mail de rappel' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
     entreeMenu: 'echeances/liste',
     compteurMenu: { cle: 'echeances.a-traiter', couleur: 'jaune', texte: 'à traiter' },
-    ecrans: [{ route: 'echeances/liste', libelle: 'Échéances', icone: 'calendar-check' }, { route: 'echeances/materiel', libelle: 'Véhicules et matériel', icone: 'wrench', auMenu: true }],
+    ecrans: [{ route: 'echeances/liste', libelle: 'Échéances', icone: 'calendar-check' }, { route: 'echeances/salaries', libelle: 'Salariés', icone: 'users', auMenu: true }, { route: 'echeances/materiel', libelle: 'Véhicules et matériel', icone: 'wrench', auMenu: true }],
     collections: [], // données dans la base de l'espace
     outilsMcp: [],
     dependances: [],
