@@ -9,7 +9,8 @@
 --        « echeance_objet »    un véhicule, engin, matériel ou local (echeances_objets.id).
 --   2. favori_echeance_verifie(genre, clé), NEUVE, lecture seule. Elle lit sous les règles des voies du module : une personne à l'écran ou avec son assistant seulement.
 --   3. favori_cle_verifiee (005) : le corps de 005 MOT POUR MOT, plus une ligne marquée « 216 ».
--- NE CHANGENT PAS : basculer_favori_os (celui de 174), lister_favoris_os, la table favoris et ses deux fonctions, les droits existants, les étoiles déjà posées.
+--   4. basculer_favori (005, l'ancien geste) : de même, une ligne « 216 » : il refuse proprement les genres « echeance… ».
+-- NE CHANGENT PAS : basculer_favori_os (celui de 174), lister_favoris_os, la table favoris et lister_favoris, les droits existants, les étoiles déjà posées.
 --
 -- MODIFIE DES DONNÉES EXISTANTES : NON. Aucune table ni colonne neuve, aucun « security definer ».
 -- Verrou court sur favoris_os. Rejouable. APRÈS UN REJEU DE 005 OU DE 007 : REJOUER 216. Retour arrière : scripts/216-revenir.sql.
@@ -90,8 +91,29 @@ begin
   return v_cle;
 end $$;
 
--- ------------------------------------------------------------------ 4. Les droits de la fonction neuve : la porte seule (jamais n8n ni un robot)
+-- ------------------------------------------------------------------ 4. L'ancien geste (table favoris) refuse proprement les genres du module (005 plus une ligne « 216 »)
+create or replace function public.basculer_favori(p_genre text, p_cle text) returns boolean
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_user text := public.utilisateur_courant(); v_cle text;
+begin
+  if v_user is null or public.espace_courant() is null then
+    raise exception 'Connexion requise.' using errcode = 'P0001', detail = 'favori_non_connecte';
+  end if;
+  if p_genre like 'echeance%' then raise exception 'Genre de favori inconnu.' using errcode = 'P0001', detail = 'favori_genre_inconnu'; end if; -- 216
+  v_cle := public.favori_cle_verifiee(p_genre, p_cle);
+  update public.favoris set archive_le = now() where utilisateur = v_user and genre = p_genre and cle = v_cle and archive_le is null;
+  if found then return false; end if;
+  insert into public.favoris (utilisateur, genre, cle) values (v_user, p_genre, v_cle)
+  on conflict (espace_id, utilisateur, genre, cle) where archive_le is null do nothing;
+  return true;
+end $$;
+
+-- ------------------------------------------------------------------ 5. Les droits de la fonction neuve : la porte seule (jamais n8n ni un robot)
 revoke all on function public.favori_echeance_verifie(text, text) from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'robot_tiers') then revoke all on function public.favori_echeance_verifie(text, text) from robot_tiers; end if;
+end $$;
 grant execute on function public.favori_echeance_verifie(text, text) to porte;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

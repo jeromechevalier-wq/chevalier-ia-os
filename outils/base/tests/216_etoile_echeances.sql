@@ -77,7 +77,7 @@ select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', '
 select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'echeance_objet', pg_temp.id('objet')), 'favori_cle_inconnue');
 reset role;
 do $$ declare r text; begin
-  foreach r in array array['robot_reflets', 'robot_lecture', 'robot_courrier', 'indicateurs'] loop
+  foreach r in array array['robot_reflets', 'robot_lecture', 'robot_courrier', 'indicateurs', 'robot_tiers'] loop
     perform pg_temp.egal(has_function_privilege(r, 'public.favori_echeance_verifie(text, text)', 'execute'), false, 'EF-6 : ' || r);
   end loop;
   perform pg_temp.egal(has_function_privilege('porte', 'public.favori_echeance_verifie(text, text)', 'execute'), true, 'EF-6 : la porte');
@@ -89,6 +89,11 @@ select pg_temp.devant('echea', 'alice@exemple.test');
 select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'chantier', gen_random_uuid()), 'favori_cle_inconnue');
 select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'article', gen_random_uuid()), 'favori_cle_inconnue');
 select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'facture', gen_random_uuid()), 'favori_genre_inconnu');
+-- EF-7 bis : l'ancien geste refuse proprement les genres du module, et n'écrit rien
+select pg_temp.doit_echouer(format('select public.basculer_favori(%L, %L)', 'echeance', pg_temp.cle('docsal', 'sal')), 'favori_genre_inconnu');
+select pg_temp.doit_echouer(format('select public.basculer_favori(%L, %L)', 'echeance_salarie', pg_temp.id('sal')), 'favori_genre_inconnu');
+select pg_temp.doit_echouer(format('select public.basculer_favori(%L, %L)', 'echeance_objet', pg_temp.id('objet')), 'favori_genre_inconnu');
+select pg_temp.egal((select count(*)::integer from public.favoris f where f.genre like 'echeance%'), 0, 'EF-7 : rien d''écrit dans l''ancienne table');
 -- EF-8
 reset role;
 create or replace function pg_temp.forme() returns text language sql as $$
