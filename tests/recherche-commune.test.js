@@ -257,6 +257,7 @@ const CHAMPS = {
   'js/modules/achatscommun/nouveau-chantier.js': 'Clients proposés',
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
   'js/modules/achatsfactures/bl-etape.js': 'BL d’une ligne',
+  'js/modules/achatsfactures/bl-habitudes-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
   'js/modules/achatsfactures/comptes-reglages.js': '= correspondSaisie',

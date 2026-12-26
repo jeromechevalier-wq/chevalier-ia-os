@@ -154,6 +154,20 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
 });
 export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CATEGORIE_ARTICLE, choix: TEXTES_LIEN_IA.choix });
 
+/**
+ * Le lien « cet article → Pas de BL » (26/12/2026, migration 225). La pose sans clic viendra après : « Valider automatiquement » se range seulement, la phrase le dit.
+ */
+export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
+  menuTitre: 'Pour cet article, « Pas de BL »…',
+  pasEncore: 'Automatique pas encore actif : tu valides encore toi-même.',
+  choix: Object.freeze({ auto: 'Sera rempli sans clic quand l’automatique des bons sera installé.', manuel: 'L’IA propose, tu valides avec la coche.', sans_ia: 'Rien n’est proposé, tu choisis toi-même.' }),
+  question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
+  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour cet article.' }),
+  nonRetenable: 'Rien ne peut être retenu pour cette ligne : le fournisseur n’est pas encore reconnu, ou la ligne n’a ni code ni désignation.',
+  autreNom: () => 'Un autre choix est déjà retenu pour cet article : le tien vaut pour cette facture seulement.',
+  aria: (texte, mode) => `« Pas de BL » pour « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
+});
+
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({
   bouton: (n) => `✓ Valider les propositions (${n})`,

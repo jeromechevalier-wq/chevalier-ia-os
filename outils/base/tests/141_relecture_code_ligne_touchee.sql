@@ -709,6 +709,7 @@ select pg_temp.entrer('espace-a', 'migration');
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 begin;
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
 \ir ../scripts/222-revenir.sql   -- 222 protège les choix « BL » : son retour arrière se joue avant
 \ir ../scripts/141-revenir.sql
 \ir aides.inc

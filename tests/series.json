@@ -70,6 +70,7 @@
     "achats-rejet-porte.test.js",
     "achats-points-acquittes-porte.test.js",
     "bl-liens-porte.test.js",
+    "bl-pas-de-bl.test.js",
     "bl-ecriture-main.test.js",
     "achats-compter-facture.test.js",
     "achats-sans-validation-serveur.test.js",

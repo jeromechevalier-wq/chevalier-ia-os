@@ -148,6 +148,8 @@ export const MESSAGE_COMPTES_PAS_INSTALLES = 'Les comptes des factures ne sont p
 /** 190 : la mémoire des catégories. */
 export const MESSAGE_CATEGORIES_PAR_ECRAN = 'Une catégorie retenue se règle à l’écran, par une personne.';
 export const MESSAGE_CATEGORIES_PAS_INSTALLEES = 'La mémoire des catégories n’est pas encore installée dans cette base.';
+export const MESSAGE_PAS_DE_BL_PAR_ECRAN = '« Pas de BL » se règle à l’écran, par une personne.';
+export const MESSAGE_PAS_DE_BL_PAS_INSTALLE = 'La mémoire de « Pas de BL » n’est pas encore installée dans cette base.';
 export const MESSAGE_COMPTES_PAR_ECRAN = 'Un compte se choisit à l’écran, par une personne.';
 export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
 // 138 (A1a) : l'interrupteur des contrôles des factures (« ecran » : l'écran calcule lui-même, défaut ; « statut » : la liste lit le statut rangé). Règle :
@@ -953,6 +955,15 @@ const DEFINITIONS = Object.freeze({
     fonction: 'supprimer_lien_categorie', personne: true, ecranSeulement: true, messageEcran: MESSAGE_CATEGORIES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_CATEGORIES_PAS_INSTALLEES,
     cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
   }),
+  // 225 : la mémoire de « Pas de BL » : l'étoile d'un article, retirer un lien. Une personne, à l'écran seulement. CHOISIR « Pas de BL » reste choisir_bl (la base retient l'habitude).
+  regler_mode_pas_de_bl: Object.freeze({
+    fonction: 'regler_mode_pas_de_bl', personne: true, ecranSeulement: true, messageEcran: MESSAGE_PAS_DE_BL_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_PAS_DE_BL_PAS_INSTALLE,
+    cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
+  }),
+  supprimer_lien_pas_de_bl: Object.freeze({
+    fonction: 'supprimer_lien_pas_de_bl', personne: true, ecranSeulement: true, messageEcran: MESSAGE_PAS_DE_BL_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_PAS_DE_BL_PAS_INSTALLE,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
   // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
   // Base sans 100 : la fonction repère affectation_achats() est cherchée par to_regprocedure (jamais par le catalogue de la porte) : absente, « pas encore installée ».
@@ -1204,6 +1215,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'choisir_bl', 'choisir_bl_bon', // 222
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
   'regler_mode_categorie', 'supprimer_lien_categorie', // 190
+  'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl', // 225
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', // 206
   'changer_agence', // 143 (corriger sans rouvrir)
@@ -1388,6 +1400,14 @@ export const REFUS_CATEGORIES = Object.freeze({
   categorie_par_la_fiche: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
   voie_refusee: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
 });
+/** 225 : les refus de l'étoile et de « Supprimer » d'un « Pas de BL » retenu. */
+export const REFUS_PAS_DE_BL = Object.freeze({
+  a_change: REFUS_CATEGORIES.a_change,
+  nom_introuvable: REFUS_CATEGORIES.nom_introuvable,
+  mode_invalide: REFUS_CATEGORIES.mode_invalide,
+  pas_de_bl_par_la_fiche: [403, MESSAGE_PAS_DE_BL_PAR_ECRAN],
+  voie_refusee: [403, MESSAGE_PAS_DE_BL_PAR_ECRAN],
+});
 /** 206 : les refus des quatre gestes « Supprimer » et « Remettre ». */
 const REFUS_SUPPRESSION = Object.freeze({
   // Supprimer rejette la facture, remettre annule ce rejet : leurs refus sont dits aussi.
@@ -1424,6 +1444,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   creer_chantier: Object.freeze({ chantier_mode_relie: [409, MESSAGE_CHANTIER_MODE_RELIE] }), // 207
   supprimer_facture: REFUS_SUPPRESSION, remettre_facture: REFUS_SUPPRESSION, supprimer_bl: REFUS_SUPPRESSION, remettre_bl: REFUS_SUPPRESSION, // 206
   regler_mode_categorie: REFUS_CATEGORIES, supprimer_lien_categorie: REFUS_CATEGORIES, // 190
+  regler_mode_pas_de_bl: REFUS_PAS_DE_BL, supprimer_lien_pas_de_bl: REFUS_PAS_DE_BL, // 225
   affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   dire_personne_lue: REFUS_PERSONNE_LUE, // 220

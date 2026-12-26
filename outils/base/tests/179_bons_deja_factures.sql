@@ -147,6 +147,7 @@ end $$;
 
 -- ------------------------------------------------------------------ LC7 : rejeu, retour arrière, réinstallation
 -- 222 redéfinit v_bons_facture et v_bl_facture : elle est retirée avant la photo, comme avant tout rejeu de 157 ou 179.
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
 \ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 create or replace function pg_temp.photo179() returns text language sql as $$
   select md5(string_agg(x, '|' order by x)) from (

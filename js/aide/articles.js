@@ -92,6 +92,7 @@ export const ARTICLES = Object.freeze([
       { titre: 'Un bon par ligne', etapes: [
         ['Ouvre la facture, puis le rond **2 · Bons de livraison**. Quand la case **BL** est là sur chaque ligne, elle montre le numéro lu sur la facture, ou **À choisir**.'],
         ['Ouvre la case : choisis un bon, ou **Pas de BL** (port, location…). Un bon choisi reste à valider plus bas.'],
+        ['Sur une ligne sans numéro de bon, ton **Pas de BL** se retient pour ce fournisseur et cet article : à la facture suivante il est proposé en pointillés, à valider avec la coche ou **Valider les propositions**.'],
         ['Un bon qui n’arrivera jamais : quand la case **BL** est là, clique sur **Pas de BL** dans **Pas encore reçus**. **Défaire** reste au même endroit.'],
       ], savoir: 'Quand la case **BL** est là, le pourcentage du rond est la part du montant HT des lignes qui ont un bon validé ou **Pas de BL**.' },
       { titre: 'Valider sur la facture', etapes: [
