@@ -12,6 +12,12 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.chantiers_tiers') is null then raise exception '207-revenir : la migration 207 n''est pas installée'; end if;
 end $$;
+-- Depuis 219 : si 219 est installée, son retour arrière est joué D'ABORD (sa vue et ses fonctions lisent les liens de 207).
+select (to_regclass('public.v_creations_tiers') is not null) as revenir_219_d_abord \gset
+\if :revenir_219_d_abord
+\ir 219-revenir.sql
+do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+\endif
 -- Depuis 210 : si 210 est installée, son retour arrière est joué D'ABORD, dans la même transaction (sa vue et son refus lisent les liens et le mode de 207).
 select (to_regclass('public.v_chantiers_statut') is not null) as revenir_210_d_abord \gset
 \if :revenir_210_d_abord

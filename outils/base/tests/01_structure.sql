@@ -120,6 +120,8 @@ begin
        and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
        -- 208 (exception nommée) : les taux horaires et les heures saisies (ajout seul) n'ont PAS de journal automatique : le journal est lu par n8n, des salaires s'y verraient.
        and r.relname not in ('ouvriers_taux', 'heures_saisies')
+       -- 219 (exception nommée) : les demandes de création de chantier (ajout seul, noms et montants) n'ont PAS de journal automatique.
+       and r.relname not in ('creations_tiers', 'creations_tiers_evenements')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -140,6 +142,10 @@ begin
     if r.relname in ('ouvriers_taux', 'heures_saisies')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 208) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('creations_tiers', 'creations_tiers_evenements')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 219) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
   end loop;
 
