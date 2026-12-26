@@ -72,6 +72,8 @@ export const TEXTES = Object.freeze({
   aucuneFacture: 'Aucune facture sur ce chantier pour l\'instant.',
   mainOeuvre: 'Main-d\'œuvre',
   saisiIci: 'saisies ici',
+  figees: 'reçues du logiciel de chantier (figées)',
+  avantLeRetour: 'Heures reçues avant le retour',
   clicPersonne: 'Un clic sur une personne montre ses heures jour par jour.',
   heuresPasInstallees: 'Les heures ne sont pas encore installées dans cet espace.',
   aucuneHeure: 'Aucune heure saisie pour ce chantier.',
@@ -115,10 +117,26 @@ export function sousTraitance(factures) {
   return factures.filter((f) => f.compte === true).reduce((s, f) => s + Math.round((nombre(f.sous_traitance_ht) ?? 0) * 100), 0) / 100;
 }
 
+/** En autonome, les heures reçues avant le retour, quand la base les compte encore (migration 212) : { heures, cout, toutes } ; sinon null (écran inchangé).
+ *  Elles ne sont dites que si le total de la base vaut bien les heures saisies plus les reçues : sans la 212, `v_rentabilite_heures` les rend mais la marge ne les compte pas.
+ *  `recues` : la rangée de `v_rentabilite_heures` ; `personnes` : les rangées des heures saisies, null tant qu'elles ne sont pas lues. */
+export function heuresFigees({ chiffres, recues, personnes }) {
+  const h = nombre(recues?.heures) ?? 0;
+  if (chiffres.mode === 'relie' || h <= 0 || !Array.isArray(personnes)) return null;
+  const centiemes = (v) => Math.round((nombre(v) ?? 0) * 100);
+  const saisies = personnes.reduce((s, p) => s + centiemes(p.heures), 0);
+  if (centiemes(chiffres.heures) !== saisies + centiemes(h)) return null;
+  return { heures: h, cout: nombre(recues.main_oeuvre_ht) ?? 0, toutes: saisies === 0 };
+}
+
+/** Le détail de la carte « Main-d'œuvre » en autonome. */
+const detailAutonome = (total, figees) => (!figees ? `${heures(total)} · ${TEXTES.saisiIci}`
+  : figees.toutes ? `${heures(total)} · ${TEXTES.figees}` : `${heures(total)}, dont ${heures(figees.heures)} ${TEXTES.figees}`);
+
 /** Les quatre cartes, dans l'ordre : { id, mot, valeur, manque, detail, alerte }. `manque` = la bulle du « – ⓘ » (alors ni valeur ni détail).
  *  `achats` : la rangée de `v_achats_chantier_en_vigueur` (achats du logiciel de chantier), null = nos factures, false = source non lue (pas de détail).
  *  Mode relié (`chiffres.mode`) : la main-d'œuvre est reçue ; `recues` = la rangée de `v_rentabilite_heures`, null si le chantier n'est pas relié, undefined si elle n'a pas pu être lue. */
-export function cartes({ chiffres, vendu, factures, recues, achats = null, comptee = MAIN_OEUVRE_COMPTEE }) {
+export function cartes({ chiffres, vendu, factures, recues, achats = null, comptee = MAIN_OEUVRE_COMPTEE, figees = null }) {
   const relie = chiffres.mode === 'relie';
   const nonRelie = relie && recues === null;
   const carte = (id, mot, montant, detail = '') => (montant === null
@@ -145,7 +163,7 @@ export function cartes({ chiffres, vendu, factures, recues, achats = null, compt
     carteMain = carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), `${heures(nombre(chiffres.heures) ?? 0)} · ${TEXTES.recu}`);
     if (zero > 0 && carteMain.valeur !== null) carteMain = { ...carteMain, note: sansCout(zero), bulle: BULLES.coutZero };
   } else {
-    carteMain = comptee ? carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), `${heures(nombre(chiffres.heures) ?? 0)} · ${TEXTES.saisiIci}`)
+    carteMain = comptee ? carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), detailAutonome(nombre(chiffres.heures) ?? 0, figees))
       : manquante('main-oeuvre', 'Main-d\'œuvre', BULLES.mainOeuvre);
   }
   return [
