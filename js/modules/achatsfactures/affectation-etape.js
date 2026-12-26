@@ -301,7 +301,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** 220 : une personne est lue ici : « rien de lu sur la facture » (l'étoile du chantier) serait faux. */
   const sansRienDeLu = (noeuds, pers) => (pers ? noeuds.filter((n) => n.dataset.role !== 'rien-de-lu') : noeuds);
   /** 220 : ce que l'étoile d'un lien « personne » écrit sous la case « Chantier » (refus) ; rien quand la case « Qui est-ce ? » le dit déjà. */
-  const sousEtoilePersonne = (cle, bloque) => (etoiles.present() && !corrige.has(cle) ? etoilesPers.sous(cle, { bloque: Boolean(bloque) }).filter((x) => x.dataset.role !== 'rien-de-lu') : null);
+  const sousEtoilePersonne = (cle, bloque) => (etoiles.present() ? etoilesPers.sous(cle, { bloque: Boolean(bloque) }).filter((x) => x.dataset.role !== 'rien-de-lu') : null);
 
   /** 166 : à gauche de la case « Toute la facture » d'une facture sans bon : le nom lu en tête (toujours montré), « à valider » s'il donne un chantier, ou « ✨ Proposé : … · Reprendre » sous un autre choix. */
   function mentionFacture(d, proposition, peutPoser) {
@@ -737,17 +737,21 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       corrige.add(cle); redessiner();
       requestAnimationFrame(() => document.querySelector(`[data-role="case-qui"][data-cle="${CSS.escape(`qui:${cle}`)}"]`)?.click());
     };
-    const mots = ligneLue(cle, rangee, date, { pasLui: ecrit && rangee.lien_id && rangee.raison !== 'sans_ia' && !corrige.has(cle) ? corriger : null, desactive: enCours !== null });
+    // « ce n'est pas lui » ouvert puis refermé sans choisir : « annuler » revient au lien retenu.
+    const annuler = () => { corrige = new Set([...corrige].filter((x) => x !== cle)); erreursQui = new Map([...erreursQui].filter(([x]) => x !== cle)); redessiner(); };
+    const mots = ligneLue(cle, rangee, date, { pasLui: ecrit && rangee.lien_id && rangee.raison !== 'sans_ia' && !corrige.has(cle) ? corriger : null,
+      annuler: ecrit && rangee.lien_id && corrige.has(cle) ? annuler : null, desactive: enCours !== null });
     let qui = null;
     if (montreCase) {
       const unique = !rangee.lien_id && rangee.personne ? rangee.personne : null;
       const dire = (personne) => direPersonne(d, { cle, rangee, personne });
-      const sous = etoiles.present() ? etoilesPers.sous(cle, { bloque: Boolean(bloque) }).filter((x) => x.dataset.role !== 'rien-de-lu') : [];
+      // Une seule étoile par lien : dès que le lien existe, elle est sur la case « Chantier ».
+      const sous = etoiles.present() && !rangee.lien_id ? etoilesPers.sous(cle, { bloque: Boolean(bloque) }).filter((x) => x.dataset.role !== 'rien-de-lu') : [];
       const erreur = erreursQui.get(cle);
       qui = {
         laCase: caseQui({ cle, rangee, unique, desactive: Boolean(bloque) || lecture() || enCours !== null, enCours: enCours === `qui:${cle}`,
           ouvrir: (zone) => listePersonnes(zone, rangee, personnes.liste, dire), valider: ecrit && unique ? () => dire(unique) : null,
-          etoile: etoiles.present() ? etoilesPers.etoile(cle, { bloque: Boolean(bloque) || enCours !== null }) : null }),
+          etoile: etoiles.present() && !rangee.lien_id ? etoilesPers.etoile(cle, { bloque: Boolean(bloque) || enCours !== null }) : null }),
         dessous: [unique ? h('small', { class: 'aide etape-proposition', dataset: { role: 'personne-unique' } }, MOTS_PERSONNE.uneSeule) : null, ...sous,
           erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-personne' } }, erreur) : null],
       };

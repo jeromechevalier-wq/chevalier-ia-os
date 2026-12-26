@@ -202,6 +202,7 @@ export const MOTS_PERSONNE = Object.freeze({
   quiEstCe: 'Qui est-ce ?',
   unePersonne: 'une personne',
   pasLui: 'ce n’est pas lui',
+  annuler: 'annuler',
   chercher: 'Chercher une personne',
   aucun: 'Aucun résultat',
   uneSeule: 'Proposé parce qu’une seule personne de l’équipe s’appelle ainsi. Tu valides avec la coche, ou tu choisis quelqu’un d’autre.',

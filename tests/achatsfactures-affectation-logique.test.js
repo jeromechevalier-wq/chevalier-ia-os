@@ -619,4 +619,7 @@ test('R2-2 R2-6 R2-8 personnes lues : rangées par bon, étoiles sans automatiqu
   assert.deepEqual([r.enHaut.map((c) => c.id), r.reste.map((c) => c.id)], [['c', 'a'], ['b']]);
   assert.equal(dateDuBon({ date: '2026-03-19' }), '19/03/2026');
   assert.equal(dateDuBon({ date: '19/03' }), null);
+  // Le trait « fin des favoris » reste quand le dernier favori monte dans le groupe du jour.
+  const favoris = [{ id: 'f1', favori: true }, { id: 'f2', favori: true, finFavoris: true }, { id: 'x' }];
+  assert.deepEqual(duJour({ ids: ['f2'] }, favoris).reste.map((c) => [c.id, Boolean(c.finFavoris)]), [['f1', true], ['x', false]]);
 });

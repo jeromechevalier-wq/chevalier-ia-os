@@ -222,6 +222,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
         const liens = personnes.liens.map((l) => ({ ...l, case_code: 'personne', choix_nom: l.personne?.nom ?? null, choix_ferme: false }));
         courants = [...courants, ...liens].sort((x, y) => String(x.ecrit ?? '').localeCompare(String(y.ecrit ?? ''), 'fr'));
       }
+      sec.querySelector('[data-role="personnes-illisibles"]')?.remove(); // jamais deux fois le même message
       if (personnesEnPanne) corps.before(h('p', { class: 'aide', dataset: { role: 'personnes-illisibles' } }, valeurManquante(TEXTES_LIENS.personnesIllisibles, 'Personnes')));
       dessiner(courants);
       sec.hidden = false;

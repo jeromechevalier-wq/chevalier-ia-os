@@ -33,14 +33,15 @@ export function dateDuBon(bon) {
 /**
  * « Lu sur le bon : « … » (une personne : <nom>, <raison>) · ce n'est pas lui ». Le nom n'est écrit que pour un lien retenu (ou sa raison) ; « ne pas utiliser l'IA » : le texte seul.
  */
-export function ligneLue(cle, rangee, date, { pasLui = null, desactive = false } = {}) {
+export function ligneLue(cle, rangee, date, { pasLui = null, annuler = null, desactive = false } = {}) {
   const lu = MOTS_PERSONNE.lu(cle === 'facture' ? 'facture' : 'bon', rangee.texte);
   const attrs = { class: 'aide etape-proposition etape-personne', dataset: { role: 'lu-personne' } };
   if (rangee.raison === 'sans_ia') return h('small', attrs, lu);
   const nom = rangee.lien_id ? rangee.personne?.nom ?? null : null;
   const suite = raisonPersonne(rangee.raison, date);
   return h('small', attrs, `${lu} (${MOTS_PERSONNE.unePersonne}`, nom ? [' : ', h('b', {}, nom)] : null, suite ? `, ${suite}` : null, ')',
-    pasLui ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: desactive, dataset: { action: 'pas-lui' }, onclick: pasLui }, MOTS_PERSONNE.pasLui)] : null);
+    pasLui ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: desactive, dataset: { action: 'pas-lui' }, onclick: pasLui }, MOTS_PERSONNE.pasLui)] : null,
+    annuler ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: desactive, dataset: { action: 'annuler-pas-lui' }, onclick: annuler }, MOTS_PERSONNE.annuler)] : null);
 }
 
 /** La liste « Qui est-ce ? » : les personnes qui correspondent au texte d'abord, puis les autres. */
@@ -67,5 +68,9 @@ export function caseQui({ cle, rangee, unique, desactive, enCours, ouvrir, valid
 export function duJour(jour, ouverts) {
   if (!jour) return { enHaut: [], reste: ouverts };
   const enHaut = jour.ids.map((id) => ouverts.find((c) => String(c.id) === String(id))).filter(Boolean);
-  return { enHaut, reste: ouverts.filter((c) => !enHaut.includes(c)) };
+  const reste = ouverts.filter((c) => !enHaut.includes(c));
+  // Le trait « fin des favoris » reste, même quand le dernier favori est monté dans le groupe du jour.
+  if (!enHaut.some((c) => c.finFavoris)) return { enHaut, reste };
+  const dernier = reste.findLastIndex((c) => c.favori);
+  return { enHaut, reste: reste.map((c, i) => (i === dernier && i < reste.length - 1 ? { ...c, finFavoris: true } : c)) };
 }

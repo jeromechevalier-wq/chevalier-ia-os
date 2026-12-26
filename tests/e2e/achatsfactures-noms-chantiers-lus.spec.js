@@ -341,3 +341,11 @@ test('R2-14 compte sans « Chantier » : aucune ligne « personne » dans les R�
   await expect(rangs(page)).toHaveCount(1);
   await expect(section(page)).not.toContainText('personne');
 });
+
+for (const [cas, personnes] of [['porte sans 220 (404)', null], ['réponse vide', []]]) {
+  test(`R2-14 ${cas} : aucune ligne « personne » et aucun message dans les Réglages`, async ({ page }) => {
+    await ouvrir(page, { liens: [LIEN_CHANTIER], personnes });
+    await expect(rangs(page)).toHaveCount(1);
+    await expect(section(page).locator('[data-role="personnes-illisibles"], .lien-pastille-personne')).toHaveCount(0);
+  });
+}
