@@ -231,7 +231,7 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     const lu = await dans(true, lecture);
     if (action === 'echeances_lire_reglages') {
       let branche = false;
-      try { branche = (await courrielBranche()) === true; } catch { branche = false; }
+      try { branche = (await courrielBranche(config)) === true; } catch { branche = false; }
       return { ...lu, branche, ...marque };
     }
     return { ...lu, ...marque };
