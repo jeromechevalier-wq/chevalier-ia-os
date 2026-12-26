@@ -75,7 +75,7 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
         : h('select', { ...attrs, onchange: (e) => { s.valeur = e.target.value; } }, STATUTS_CHANTIER.map((x) => h('option', { value: x.id, selected: x.id === s.valeur }, x.libelle)));
       return h('span', { class: 'ff-saisie', dataset: { role: 'stylo-saisie' } }, controle,
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: s.occupe, dataset: { action: 'annuler-fiche' }, onclick: fermer }, 'Annuler'),
-        h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: s.occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => { void envoyer(); } }, s.occupe ? 'Envoi…' : 'Enregistrer'),
+        h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: s.occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => envoyer() }, s.occupe ? 'Envoi…' : 'Enregistrer'),
         s.erreur ? h('span', { class: 'erreur', role: 'alert', dataset: { erreur: s.champ } }, s.erreur) : null);
     };
     function peindre() {
