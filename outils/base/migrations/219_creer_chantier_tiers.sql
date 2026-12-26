@@ -67,7 +67,7 @@ alter table public.creations_tiers_evenements add constraint creations_tiers_eve
 select public.poser_contrainte_liste('creations_tiers', 'creations_tiers_qui_liste', 'public.est_personne_valide(qui)');
 select public.poser_contrainte_liste('creations_tiers_evenements', 'creations_tiers_evenements_qui_liste', 'public.est_personne_valide(qui)');
 select public.poser_contrainte_liste('creations_tiers_evenements', 'creations_tiers_evenements_type_liste',
-  'type = any (array[''parti'', ''accepte'', ''refuse'', ''sans_reponse'', ''verification_vide'', ''abandonne'', ''cree''])');
+  'type = any (array[''parti'', ''accepte'', ''refuse'', ''sans_reponse'', ''verification_vide'', ''abandonne'', ''ferme_main'', ''cree''])');
 
 create or replace function public.creations_tiers_garde() returns trigger
 language plpgsql
@@ -93,7 +93,7 @@ end $$;
 create or replace view public.v_creations_tiers with (security_invoker = true) as
 select d.espace_id, d.id as creation_id, d.ordre, d.quand, d.connecteur, d.nom, d.client, d.date_debut, d.date_fin, d.adresse, d.vendu_ht, d.budget_ht, d.qui,
        case when c.chantier_id is not null then 'cree'
-            when exists (select 1 from public.creations_tiers_evenements e where e.espace_id = d.espace_id and e.creation_id = d.id and e.type = 'abandonne') then 'abandonne'
+            when exists (select 1 from public.creations_tiers_evenements e where e.espace_id = d.espace_id and e.creation_id = d.id and e.type in ('abandonne', 'ferme_main')) then 'abandonne'
             when exists (select 1 from public.creations_tiers_evenements e where e.espace_id = d.espace_id and e.creation_id = d.id and e.type = 'refuse' and e.essai = p.essai) then 'refuse'
             else 'a_verifier' end as etat,
        p.essai as essais, p.quand as parti_le,
@@ -201,13 +201,13 @@ begin
   return v_essai;
 end $$;
 
--- La suite d'un envoi. Rend 'ok', ou 'trop_tot' (une vérification vide ne compte qu'à 1 minute au moins du dernier envoi et de la précédente).
+-- La suite d'un envoi. Rend 'ok', ou 'trop_tot' (fermeture à la main : 5 minutes après l'envoi ; une vérification vide ne compte qu'à 1 minute au moins du dernier envoi et de la précédente).
 create or replace function public.creation_tiers_noter(p_id uuid, p_type text, p_ref text, p_qui text) returns text
 language plpgsql
 set search_path = public, pg_temp as $$
 declare v_espace text := public.creation_tiers_entrer(p_qui); v record; v_dernier timestamptz;
 begin
-  if p_type is null or p_type not in ('accepte', 'refuse', 'sans_reponse', 'verification_vide', 'abandonne') then
+  if p_type is null or p_type not in ('accepte', 'refuse', 'sans_reponse', 'verification_vide', 'abandonne', 'ferme_main') then
     raise exception 'Demande invalide' using errcode = 'P0001', detail = 'demande_invalide';
   end if;
   select * into v from public.v_creations_tiers c where c.espace_id = v_espace and c.creation_id = p_id;
@@ -224,6 +224,8 @@ begin
      where e.espace_id = v_espace and e.creation_id = p_id and e.essai = v.essais and e.type in ('parti', 'verification_vide');
     if clock_timestamp() - v_dernier < interval '1 minute' then return 'trop_tot'; end if;
   end if;
+  -- Fermeture à la main : rien ne part ; pas pendant que l'envoi peut encore répondre.
+  if p_type = 'ferme_main' and clock_timestamp() - v.parti_le < interval '5 minutes' then return 'trop_tot'; end if;
   if p_type = 'abandonne' and (v.accepte or v.nb_vides < 2) then
     raise exception 'Cette demande ne peut pas être abandonnée' using errcode = 'P0001', detail = 'creation_renvoi_refuse';
   end if;

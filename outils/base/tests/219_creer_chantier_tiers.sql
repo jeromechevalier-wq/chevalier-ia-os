@@ -48,6 +48,8 @@ begin
   perform pg_temp.doit_echouer(format('select public.creation_tiers_enregistrer(%L, ''ref-1'', ''alice@exemple.test'')', a), 'chantier_tiers_introuvable');
   perform pg_temp.egal((select count(*)::integer from public.chantiers where nom = 'Chantier Z'), 0, 'rien chez nous avant le miroir');
 
+  perform pg_temp.egal(public.creation_tiers_noter(a, 'ferme_main', null, 'alice@exemple.test'), 'trop_tot', 'fermeture trop tôt');
+
   -- La ligne miroir, par la voie du robot.
   set role robot_tiers;
   perform pg_temp.entrer('espace-a', 'robot:tiers');

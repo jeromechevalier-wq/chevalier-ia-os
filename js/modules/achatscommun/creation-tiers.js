@@ -23,6 +23,10 @@ export const TEXTES_CREATION = Object.freeze({
   doublon: 'Deux chantiers là-bas portent cette demande. Regarde dans le logiciel de chantier : rien n’est enregistré ici.',
   nomDifferent: 'Le chantier trouvé là-bas porte un autre nom. Regarde dans le logiciel de chantier : rien n’est enregistré ici.',
   pasPartie: 'Rien n’est parti. Tu peux le ressaisir.',
+  autreIdentifiant: 'Le chantier trouvé là-bas ne porte pas la référence de cette demande. Regarde dans le logiciel de chantier : rien n’est enregistré ici.',
+  fermer: 'Rien ne part. Vérifie d’abord dans le logiciel de chantier : si le chantier y est, ne le ressaisis pas. Fermer la demande libère seulement son nom ici.',
+  ferme: 'Rien n’a été envoyé. Si le chantier est dans le logiciel de chantier, ne le ressaisis pas.',
+  fermerTropTot: 'La demande vient de partir : attends quelques minutes avant de la fermer.',
 });
 
 /** L'état donné par le serveur, ou null (l'écran reste comme avant). */
@@ -63,7 +67,8 @@ export function reponseDe(issue, { demande = null, phrase = null } = {}) {
   if (issue === 'rien_parti') return { ton: 'refus', titre: 'Rien n’est parti', texte: phrase ?? t.pasPartie };
   if (issue === 'pas_partie') return { ton: 'refus', titre: 'Rien n’est parti', texte: t.pasPartie };
   if (issue === 'abandonne') return { ton: 'attente', titre: 'Demande abandonnée', texte: 'Rien n’est enregistré ici.' };
-  const texte = { absent: t.absent, injoignable: t.injoignable, trop_tot: t.tropTot, doublon: t.doublon, nom_different: t.nomDifferent }[issue];
+  if (issue === 'ferme') return { ton: 'attente', titre: 'Demande fermée', texte: t.ferme };
+  const texte = { autre_identifiant: t.autreIdentifiant, fermer_trop_tot: t.fermerTropTot, absent: t.absent, injoignable: t.injoignable, trop_tot: t.tropTot, doublon: t.doublon, nom_different: t.nomDifferent }[issue];
   return { ton: 'attente', titre: 'Pas de réponse : à vérifier', texte: phrase ?? texte ?? t.aVerifier };
 }
 /** Une panne entre l'écran et notre serveur : « rien n'est parti » seulement sur un refus net (4xx) ; tout le reste est « à vérifier ». */
@@ -124,6 +129,8 @@ async function confirmer(client, champs, etat) {
     h('p', { class: 'creation-orange' }, TEXTES_CREATION.effacer), attente);
   const suite = await dialogue({
     titre: 'Créer ce chantier ?', classe: 'dialogue-formulaire dialogue-chantier', contenu, peutFermer: () => !enCours,
+    // Jamais le focus sur « Oui » : une touche Entrée répétée ne doit rien envoyer.
+    auMontage: ({ boutons }) => boutons[0].focus(),
     boutons: [
       { libelle: 'Corriger', valeur: 'corriger', avantFermeture: () => !enCours },
       { libelle: `Oui, créer dans ${etat.logiciel}`, valeur: 'oui', style: 'principal', avantFermeture: async () => {
@@ -154,7 +161,7 @@ async function montrer(client, resultat) {
     const boutons = [{ libelle: 'Fermer', valeur: 'fermer' }];
     if (r.issue === 'cree') boutons.push({ libelle: 'Ouvrir le chantier', valeur: 'ouvrir', style: 'principal' });
     else if (reponse.ton === 'refus') boutons.push({ libelle: 'Corriger', valeur: 'corriger', style: 'principal' });
-    else if (r.issue !== 'abandonne') {
+    else if (!['abandonne', 'ferme'].includes(r.issue)) {
       boutons.push({ libelle: 'Vérifier là-bas', valeur: 'verifier', style: 'principal', avantFermeture: async () => {
         try { suivant = await client.action('creations_verifier', { id: r.id }); } catch (e) { suivant = { issue: 'a_verifier', phrase: e?.statut < 500 ? e.message : null }; }
         return true;
@@ -204,6 +211,12 @@ export async function peindreCreationTiers(zone, { relie, lecteur, client, chant
     await montrer(client(), { ...r, id: d.id });
     relire();
   };
+  // Sortie à la main d'une demande que la vérification ne tranche pas : une confirmation, focus sur « Annuler ».
+  const fermer = async (d) => {
+    const oui = await dialogue({ titre: 'Fermer cette demande ?', contenu: h('p', {}, TEXTES_CREATION.fermer), auMontage: ({ boutons }) => boutons[0].focus(),
+      boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'J’ai vérifié, fermer', valeur: true, style: 'principal' }] });
+    if (oui === true) await agir('creations_fermer', d);
+  };
   const demande = (d) => {
     const vide = d.vides >= 2 && !d.accepte;
     const bouton = (libelle, action, classe) => h('button', { type: 'button', class: `bouton ${classe}`, disabled: action !== 'creations_verifier' && !d.renvoi_possible,
@@ -211,7 +224,8 @@ export async function peindreCreationTiers(zone, { relie, lecteur, client, chant
     return h('div', { class: 'creation-demande', dataset: { demande: d.id } },
       h('span', {}, h('strong', {}, d.nom), ' · ', d.client, vide ? ` · ${TEXTES_CREATION.absent}` : ''),
       h('span', { class: 'creation-gestes' }, bouton('Vérifier là-bas', 'creations_verifier', 'bouton-principal'),
-        vide ? bouton('Renvoyer', 'creations_renvoyer', 'bouton-secondaire') : null, vide ? bouton('Abandonner la demande', 'creations_abandonner', 'bouton-secondaire') : null));
+        vide ? bouton('Renvoyer', 'creations_renvoyer', 'bouton-secondaire') : null, vide ? bouton('Abandonner la demande', 'creations_abandonner', 'bouton-secondaire') : null,
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'creations_fermer' }, onclick: () => fermer(d) }, 'Fermer sans rien envoyer')));
   };
   const n = etat.demandes.length;
   zone.hidden = false;

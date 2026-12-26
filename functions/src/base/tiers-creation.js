@@ -9,7 +9,7 @@ import { ErreurAppel, ErreurBudget, creerNettoyeur, creerTransport } from './tie
 import { CONNECTEURS, MODULE_TIERS, PHRASES_RAISONS, nomSecretTiers, lireReglageTiers } from './tiers-copie.js';
 
 export const PREFIXE_CREATIONS = 'creations_';
-export const ACTIONS_CREATIONS = Object.freeze(['creations_etat', 'creations_homonymes', 'creations_envoyer', 'creations_verifier', 'creations_renvoyer', 'creations_abandonner']);
+export const ACTIONS_CREATIONS = Object.freeze(['creations_etat', 'creations_homonymes', 'creations_envoyer', 'creations_verifier', 'creations_renvoyer', 'creations_abandonner', 'creations_fermer']);
 /** « Renvoyer » et « Abandonner » restent éteints tant que l'essai réel n'a pas montré que leur liste rend bien notre identifiant. */
 export const RENVOI_OUVERT = false;
 /** Sous les 120 s de la fonction : l'envoi (et sa lecture en cas de refus), puis la vérification. */
@@ -118,6 +118,7 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
       return { raison: e instanceof ErreurAppel || e instanceof ErreurBudget ? e.raison : 'autre', erreur: e };
     }
   }
+  const parlante = (liste) => liste.chantiers.some((c) => liste.externes.get(c.ref));
   const trouves = (liste, demande) => liste.chantiers.filter((c) => liste.externes.get(c.ref) === demande.creation_id || (demande.ref_annoncee && c.ref === demande.ref_annoncee));
 
   const versDemande = (l) => ({
@@ -145,14 +146,16 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
     const la = trouves(liste, demande);
     if (!la.length) {
       // « Vide » ne se prouve que sur une liste qui porte les identifiants externes.
-      const parlante = liste.chantiers.some((c) => liste.externes.get(c.ref));
-      await fermerEchange(config, reglage, echange, transport, parlante ? null : 'reponse_illisible');
-      if (!parlante) return 'injoignable';
+      const lisible = parlante(liste);
+      await fermerEchange(config, reglage, echange, transport, lisible ? null : 'reponse_illisible');
+      if (!lisible) return 'injoignable';
       return (await noter(config, qui, demande.creation_id, 'verification_vide')) === 'trop_tot' ? 'trop_tot' : 'absent';
     }
-    if (la.length > 1 || !memeNom(la[0].nom, demande.nom)) {
+    // On ne rattache qu'avec le MÊME identifiant externe ET le même nom (spec 9.3).
+    const ecart = la.length > 1 ? 'doublon' : liste.externes.get(la[0].ref) !== demande.creation_id ? 'autre_identifiant' : !memeNom(la[0].nom, demande.nom) ? 'nom_different' : null;
+    if (ecart) {
       await fermerEchange(config, reglage, echange, transport, null);
-      return la.length > 1 ? 'doublon' : 'nom_different';
+      return ecart;
     }
     if (echange === null) return 'injoignable';
     const nettoyer = creerNettoyeur(reglage);
@@ -178,7 +181,8 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
         // Avant d'afficher un refus : ce qui est là-bas n'est pas un refus.
         const liste = await lireListe(connecteur);
         await fermerEchange(config, reglage, echange, transport, 'refus_du_logiciel', r);
-        const absent = Boolean(liste.chantiers) && !liste.chantiers.some((c) => liste.externes.get(c.ref) === id);
+        // Seule une liste « parlante » (elle porte les identifiants externes) peut dire qu'il n'y est pas.
+        const absent = Boolean(liste.chantiers) && parlante(liste) && !liste.chantiers.some((c) => liste.externes.get(c.ref) === id);
         await noter(config, qui, id, absent ? 'refuse' : 'sans_reponse');
         return await rendre(config, qui, id, absent ? 'refuse' : 'a_verifier');
       }
@@ -205,6 +209,13 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
     }
     if (!UUID.test(String(d.id ?? ''))) throw demandeInvalide();
     const id = String(d.id).toLowerCase();
+    if (action === 'creations_fermer') {
+      // Aucun appel sortant : marche même si la clé n'est plus là.
+      const d0 = await lireDemande(config, qui, id);
+      if (!d0) return { issue: 'pas_partie', demande: null };
+      if (d0.etat !== 'a_verifier') return rendre(config, qui, id, d0.etat);
+      return rendre(config, qui, id, (await noter(config, qui, id, 'ferme_main')) === 'trop_tot' ? 'fermer_trop_tot' : 'ferme');
+    }
     const lu = await reglageDe(config);
     if (!lu.reglage) throw new ErreurPorte(409, lu.raison, PHRASES_RAISONS[lu.raison] ?? MESSAGE_PAS_BRANCHE);
     const { reglage } = lu;

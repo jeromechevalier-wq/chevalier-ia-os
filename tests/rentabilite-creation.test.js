@@ -125,6 +125,11 @@ describe('C2 à C6 l’envoi et la vérification', () => {
     assert.equal((await t.envoyer()).issue, 'a_verifier');
     assert.deepEqual(t.b.notes, ['sans_reponse']);
   });
+  test('C4 un refus sur une liste sans identifiants externes reste « à vérifier »', async () => {
+    const t = monter({ l: logiciel({ creation: 'refus', existants: [chantierTiers('c1')] }) });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(t.b.notes, ['sans_reponse']);
+  });
   test('C5 et C11 coupure, délai, 500, vide : UN seul appel de création, rien chez nous', async () => {
     for (const creation of ['coupure_apres', 'delai', 'erreur500', 'vide']) {
       const t = monter({ l: logiciel({ creation }) });
@@ -191,6 +196,16 @@ describe('C7 à C10 vérifications, renvoi, droits', () => {
       assert.equal((await t.agir('creations_verifier')).issue, issue);
       assert.equal(t.b.enregistres.length, 0);
     }
+  });
+  test('9.3 le chantier annoncé sans notre identifiant n’est pas rattaché', async () => {
+    const t = monter({ b: base({ demande: { creation_id: ID, ...CHAMPS, etat: 'a_verifier', essais: 1, accepte: true, ref_annoncee: 'r-7', nb_vides: 0 } }), l: logiciel({ existants: [chantierTiers('r-7', { chantier_nom: CHAMPS.nom })] }) });
+    assert.equal((await t.agir('creations_verifier')).issue, 'autre_identifiant');
+    assert.equal(t.b.enregistres.length, 0);
+  });
+  test('fermer à la main : aucun appel sortant, même sans clé', async () => {
+    const t = monter({ secret: null, b: base({ demande: { creation_id: ID, ...CHAMPS, etat: 'a_verifier', essais: 1, accepte: false, nb_vides: 0 } }) });
+    assert.equal((await t.agir('creations_fermer')).issue, 'ferme');
+    assert.deepEqual([t.b.notes, t.l.appels.length], [['ferme_main'], 0]);
   });
   test('vérifier une demande jamais partie : rien n’est parti', async () => {
     assert.equal((await monter().agir('creations_verifier')).issue, 'pas_partie');

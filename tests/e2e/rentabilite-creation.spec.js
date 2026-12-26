@@ -50,6 +50,15 @@ test('C1 à C3 saisie, récapitulatif, « Oui », ça a marché', async ({ page 
   await capturer(page, 'creation-3-marche');
 });
 
+test('B1 récapitulatif : le focus n’est jamais sur « Oui », Entrée répétée n’envoie rien', async ({ page }) => {
+  await ouvrir(page, { possible: true });
+  await saisir(page);
+  await expect(role(page, 'creation-recap')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Corriger' })).toBeFocused();
+  for (let i = 0; i < 8; i += 1) { await page.keyboard.press('Enter'); await page.waitForTimeout(150); }
+  expect(await envois(page)).toBe(0);
+});
+
 test('C4 refus : la saisie est gardée', async ({ page }) => {
   await ouvrir(page, { possible: true, envoi: 'refuse' });
   await saisir(page);
@@ -77,6 +86,11 @@ test('bandeau « à vérifier » : « Renvoyer » et « Abandonner » éteints',
   await expect(bouton(page, 'creations_renvoyer')).toBeDisabled();
   await expect(bouton(page, 'creations_abandonner')).toBeDisabled();
   await capturer(page, 'creation-6-bandeau');
+  await bouton(page, 'creations_fermer').click();
+  await expect(page.getByRole('button', { name: 'Annuler' })).toBeFocused();
+  await page.getByRole('button', { name: 'J’ai vérifié, fermer' }).click();
+  await expect(role(page, 'creation-reponse')).toContainText('Demande fermée');
+  expect(await envois(page)).toBe(0);
 });
 
 test('C15 pas possible : rien ne change à l’écran', async ({ page }) => {

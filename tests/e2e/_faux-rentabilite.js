@@ -73,7 +73,7 @@ export async function poserFauxRentabilite(page, options = {}) {
         if (nom === 'creations_homonymes') return rep({ ok: true, homonymes: c.homonymes ?? [] });
         if (nom === 'creations_envoyer') return c.envoi === 'coupure' ? rep({ code: 'base', message: 'panne' }, 500) : rep({ ok: true, issue: c.envoi ?? 'accepte', demande: null });
         if (nom === 'creations_verifier') return rep({ ok: true, issue: c.verification ?? 'cree', demande: { chantier: ID, code: 'CH-0042' } });
-        return rep({ ok: true, issue: 'abandonne', demande: null });
+        return rep({ ok: true, issue: nom === 'creations_fermer' ? 'ferme' : 'abandonne', demande: null });
       }
       if (u.pathname.startsWith('/action/tiers_') && t.absent) return rep({ code: t.absent, message: 'Pas disponible.' }, t.absent === 'pas_installe' ? 503 : 404);
       if (/^\/rest\/v1\/(v_rentabilite_heures|v_chantiers_a_relier|v_chantiers_tiers)$/.test(u.pathname) && t.vues) return rep({ code: t.vues, message: 'Pas disponible.' }, t.vues === 'lecture_refusee' ? 403 : 404);
