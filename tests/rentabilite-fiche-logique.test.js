@@ -141,3 +141,23 @@ test('RC2-M2 monté seulement si la maison le liste, même pour le titulaire ; s
   assert.equal(interrupteursDeLaMaison(['achatsfactures']).some((l) => l.id === 'rentabilite'), false);
   assert.equal(interrupteursDuClient([]).some((l) => l.id === 'rentabilite'), false, 'jamais sur la plateforme des clients');
 });
+
+test('RR-H1 retour en autonome : la carte « Main-d’œuvre » dit d’où viennent les heures figées, seulement si la base les compte', () => {
+  const recues = { heures: '4.00', main_oeuvre_ht: '140.00' };
+  const personnes = [{ heures: '4.50' }, { heures: '1.50' }];
+  const chiffres = { ...CHIFFRES, heures: '10.00', main_oeuvre_ht: '350.00' };
+  const figees = L.heuresFigees({ chiffres, recues, personnes });
+  assert.deepEqual(figees, { heures: 4, cout: 140, toutes: false });
+  const detail = (o) => simple(L.cartes({ chiffres, vendu: VENDU, factures: [], figees: o })[2].detail);
+  assert.equal(detail(figees), '10 h, dont 4 h reçues du logiciel de chantier (figées)');
+  const toutes = L.heuresFigees({ chiffres: { ...chiffres, heures: 4 }, recues, personnes: [] });
+  assert.equal(toutes.toutes, true);
+  assert.equal(simple(L.cartes({ chiffres: { ...chiffres, heures: 4 }, vendu: VENDU, factures: [], figees: toutes })[2].detail), '4 h · reçues du logiciel de chantier (figées)');
+  // Rien ne change : sans la donnée, sans la migration 212 (les reçues ne sont pas dans le total), en mode relié, ou heures saisies pas encore lues.
+  assert.equal(L.heuresFigees({ chiffres, recues: undefined, personnes }), null);
+  assert.equal(L.heuresFigees({ chiffres, recues: null, personnes }), null);
+  assert.equal(L.heuresFigees({ chiffres: { ...chiffres, heures: 6 }, recues, personnes }), null);
+  assert.equal(L.heuresFigees({ chiffres: { ...chiffres, mode: 'relie' }, recues, personnes }), null);
+  assert.equal(L.heuresFigees({ chiffres, recues, personnes: null }), null);
+  assert.equal(detail(null), '10 h · saisies ici');
+});
