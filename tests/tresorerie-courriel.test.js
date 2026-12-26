@@ -380,7 +380,7 @@ describe('T-PR9.S10 le Courrier écarte l\'e-mail du lundi, ses réponses et ses
     assert.equal((await lire(entetes({ objet: 'Trésorerie : question', plus: 'In-Reply-To: <autre@exemple.test>\r\n' }))).aEcarter, false);
   });
   test('T-PR9.S10 la boucle de relève saute un message écarté sans le déposer', () => {
-    assert.deepEqual([...PREFIXES_ID_ECARTES], [PREFIXE_ID_MESSAGE]);
+    assert.deepEqual([...PREFIXES_ID_ECARTES], [PREFIXE_ID_MESSAGE, 'echeances-semaine-']);
     assert.match(readFileSync(new URL('../functions/src/base/courrier-releve.js', import.meta.url), 'utf8'), /if \(courriel\.aEcarter\) \{ await tracer\('vu'\)/);
   });
 });

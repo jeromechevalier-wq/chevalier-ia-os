@@ -132,7 +132,7 @@ test('L3-C8 « Changer de mode… » vers relié après un essai réussi, pour l
   await action(page, 'tester-connexion').click();
   await expect(role(page, 'connexion-message')).toHaveText('La connexion fonctionne.');
   await action(page, 'changer-mode').click();
-  const fenetre = page.getByRole('dialog', { name: 'Passer en mode relié ?' });
+  const fenetre = page.getByRole('dialog', { name: 'Passer en mode « Outil tiers : Suivi Chantier » ?' });
   await expect(fenetre).toContainText('Les heures reçues comptent à partir de cette date.');
   // Avant toute copie réussie, « rien à relier » ne veut rien dire.
   await expect(fenetre.locator('[data-role="reste-a-relier"]')).toHaveText('Aucune copie pour l\'instant.');

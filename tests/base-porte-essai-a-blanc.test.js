@@ -547,8 +547,9 @@ describe('EB9 journal du serveur', () => {
 
 describe('EB10 branchement réel (functions/src/index.js) et écrans', () => {
   const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
-  test('EB10.1 la porte, le service du Courrier, celui du Devis et celui des fiches (C2) reçoivent la liste des comptes du propriétaire du produit (COMPTES_BASE) ; celui des Achats la reçoit par comptesEssai', () => {
-    assert.equal((index.match(/comptesEssaiABlanc: COMPTES_BASE/g) ?? []).length, 4);
+  test('EB10.1 la porte, le service du Courrier, celui du Devis, celui des fiches (C2) et celui des Visites reçoivent la liste des comptes du propriétaire du produit (COMPTES_BASE) ; celui des Achats la reçoit par comptesEssai', () => {
+    assert.equal((index.match(/comptesEssaiABlanc: COMPTES_BASE/g) ?? []).length, 5);
+    assert.match(index, /creerVisitesBase\(\{(?:(?!\n\}\);)[\s\S])*?comptesEssaiABlanc: COMPTES_BASE/);
     assert.match(index, /comptesEssai: COMPTES_BASE/);
   });
   test('EB10.2 aucun écran n\'envoie l\'en-tête d\'essai à blanc (le mode ne se déclenche que par un test automatique)', () => {

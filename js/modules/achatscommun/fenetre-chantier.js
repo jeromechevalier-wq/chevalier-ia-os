@@ -9,7 +9,7 @@ import { fournirClients } from './clients-chantiers.js';
 import { bulleCadenas } from './cadenas.js';
 import { PHRASE_CODE_CHANTIER, LIBELLE_CODE_CREATION } from './cles-metier.js';
 import { lireMontant, montantPourChamp, PHRASE_RELIE_VENDU, PHRASE_MODE_ILLISIBLE, PHRASE_MONTANT_INVALIDE } from './vendu-chantier.js';
-import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
+import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, libelleStatutChantier, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
 
 /**
  * Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi.
@@ -95,8 +95,10 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
       oninput: (e) => { texteVendu = e.target.value; erreur.hidden = true; maj(); } }),
     h('span', { class: 'aide', dataset: { role: 'aide-vendu' } }, venduFige ?? 'Le prix vendu au client. Le budget, lui, est ton budget d’achats.'));
 
+  // Un statut inconnu garde son option : sans elle, le menu montrerait le premier choix à la place de la valeur gardée.
+  const statuts = STATUTS_CHANTIER.some((s) => s.id === c.statut) ? STATUTS_CHANTIER : [...STATUTS_CHANTIER, { id: c.statut, libelle: libelleStatutChantier(c.statut) }];
   const statut = h('select', { class: 'champ', disabled: statutDeLaBas, dataset: { champ: 'statut' }, onchange: saisie('statut') },
-    STATUTS_CHANTIER.map((s) => h('option', { value: s.id, selected: s.id === c.statut }, s.libelle)));
+    statuts.map((s) => h('option', { value: s.id, selected: s.id === c.statut }, s.libelle)));
 
   const formulaire = h('form', { class: 'formulaire-chantier', dataset: { role: 'formulaire-chantier' }, onsubmit: (e) => { e.preventDefault(); bouton?.click(); } },
     creation || sansChiffres ? null : blocChiffres({ chiffres, disponible: chiffresDisponibles }), // `sansChiffres` : avec les onglets, les chiffres sont sur la fiche du chantier (dessin D1 du 05/12/2026)

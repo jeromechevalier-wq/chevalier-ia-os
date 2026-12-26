@@ -10,8 +10,8 @@ const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./cap
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const RESERVE = 'Seul l’administrateur de l’appli change le mode.';
-const PAS_POSSIBLE = 'Le mode relié n\'est pas encore possible.';
-const SANS_CONNEXION = 'Le mode relié est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.';
+const PAS_POSSIBLE = 'Le mode « Outil tiers : Suivi Chantier » n\'est pas encore possible.';
+const SANS_CONNEXION = 'Le mode « Outil tiers : Suivi Chantier » est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.';
 test.use({ viewport: { width: 1400, height: 900 } });
 
 async function ouvrir(page, options = {}, { compte = JEROME, modules = ['achatsfactures', 'rentabilite'], theme = 'clair' } = {}) {
@@ -48,6 +48,8 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await expect(bloc(page, 'autonome')).toHaveAttribute('aria-current', 'true');
   await expect(bloc(page, 'relie')).not.toHaveAttribute('aria-current', /.*/);
   await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.');
+  await expect(bloc(page, 'autonome').locator('strong')).toHaveText('Autonome');
+  await expect(bloc(page, 'relie').locator('strong')).toHaveText('Outil tiers : Suivi Chantier');
   await expect(bloc(page, 'relie')).toContainText('Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.');
   await expect(bloc(page, 'relie').locator('[data-role="pas-possible"]')).toHaveText('Pas encore possible');
   await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(PAS_POSSIBLE);
@@ -171,7 +173,8 @@ test('RC4-C11 base sans la migration 187 : la phrase, sans erreur dans la consol
 test('RC4-C12 aucun rouge, thème sombre, ni nom d’outil, 1 400 px sans défilement horizontal', async ({ page }) => {
   await ouvrir(page, { mode: 'relie' });
   await expect(bouton(page)).toBeVisible();
-  await expect(carte(page)).not.toContainText(/suivi ?chantier|CRM/i);
+  // 26/12, propriétaire : le nom de l'outil ne paraît que dans le nom du mode.
+  expect((await carte(page).textContent()).replaceAll('Outil tiers : Suivi Chantier', '')).not.toMatch(/suivi ?chantier|CRM/i);
   for (const [mode, theme] of [['relie', 'clair'], ['relie', 'sombre']]) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     const rouges = await page.locator('#reglages-rentabilite-mode, #reglages-rentabilite-mode *').evaluateAll((els) => els.flatMap((e) => {

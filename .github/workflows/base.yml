@@ -23,7 +23,7 @@
 # Quand :
 #   - sur une PR qui touche outils/base/** (sauf les seuls fichiers .md) ou ce fichier : appelé par tests.yml (job « Base »), et la coche
 #     « Tests » l'attend (une PR qui touche la base ne peut plus avoir « Tests » vert si la base est rouge). functions/src/base/** n'y est
-#     pas : aucun test SQL ne lit ce dossier (les essais tester-*.mjs, qui le jouent, ne tournent pas ici) ;
+#     pas : aucun test SQL ne lit ce dossier (les essais tester-*.mjs, qui le jouent, tournent dans base-essais.yml) ;
 #   - à chaque push sur main qui touche ces mêmes chemins ;
 #   - chaque nuit avec les tests de nuit (tests-nuit.yml) ;
 #   - à la main (bouton « Run workflow »).

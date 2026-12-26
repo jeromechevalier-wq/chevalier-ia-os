@@ -441,40 +441,14 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
 .tresorerie-case-a-cocher[hidden] { display: none; }
 [data-role="fenetre-ajouter"] .tresorerie-champ-ligne { grid-template-columns: 11em 1fr; }   /* « Première échéance le * » tient sur une ligne */
 
-/* D2b (19/12/2026) : la case « Bénéficiaire / Payeur » (liste, pastilles d'étiquette, bloc « + Créer »), le nom verrouillé et les gestes barrés de « Modifier une facture ».
-   Couleurs : variables du thème seulement ; une pastille prend sa teinte dans --couleur (étiquette), le MOT porte le sens (clair ET sombre). */
-.tresorerie-avec-qui .champ-intelligent { width: 100%; }
-.tresorerie-avec-qui .champ-intelligent-saisie { padding-right: 36px; }
-.tresorerie-avec-qui-choisi { padding-right: 11em !important; }
-.tresorerie-avec-qui-crayon { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--texte2); pointer-events: none; display: inline-flex; }
-.tresorerie-avec-qui-pastilles { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; }
-.tresorerie-avec-qui-etiquettes { display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: nowrap; margin-left: auto; }
-/* Cohérence (règle du 30/11/2026) : la pastille est celle du CRM (.pastille-etiquette, css/crm.css : mêmes couleurs, même forme) ; ici seulement sa hauteur dans la liste. */
-.tresorerie-etiquette-pastille { min-height: 22px; }
-.tresorerie-etiquette-neutre { --couleur: var(--texte2); }
-.tresorerie-avec-qui-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* D2b (19/12/2026) : le nom verrouillé (la case « Bénéficiaire / Payeur » est dans css/case-fiche.css) et les gestes barrés de « Modifier une facture ».
+   Couleurs : variables du thème seulement (clair ET sombre). */
 .suggestion.actif { background: var(--survol); }
 .tresorerie-verrouille { display: flex; align-items: center; gap: var(--esp-3); min-height: 36px; padding: var(--esp-2) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte2); }
 .tresorerie-gestes-barres { list-style: none; margin: var(--esp-3) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 .tresorerie-geste-barre { color: var(--texte2); text-decoration: line-through; cursor: not-allowed; padding: var(--esp-2) var(--esp-4); border: 1px dashed var(--bordure); border-radius: var(--rayon); opacity: .8; }
 .tresorerie-verrouille-nom { flex: 1; }
-.tresorerie-avec-qui .tresorerie-doublon { display: flex; gap: var(--esp-3); align-items: flex-start; }
-/* La liste est une fenêtre volante par-dessus Montant et Échéance (dessin 4) : le corps de la fenêtre ne la coupe pas tant qu'elle est ouverte. */
-.dialogue-tresorerie .dialogue-corps:has(.tresorerie-avec-qui .suggestions:not([hidden])) { overflow: visible; }
-.tresorerie-avec-qui .suggestions { box-shadow: var(--ombre); z-index: 100; max-height: 280px; }
-.dialogue-tresorerie:has(.tresorerie-avec-qui .suggestions:not([hidden])) .dialogue-pied { position: relative; z-index: 0; }
 
-/* Dessin 4 : si la liste défile, « + Créer » reste épinglée en bas. */
-.tresorerie-avec-qui .suggestions .suggestion-creer { position: sticky; bottom: 0; background: var(--panneau); }
-
-/* D2c (19/12/2026) : les types de fiche. La rangée « Je cherche un : » en haut de la liste (le type actif porte un ✓ : le sens ne tient pas à la couleur ; clair ET sombre par les variables du thème),
-   la pastille de type en lecture seule de « Modifier une facture », et le titre du bloc « Créer une fiche ». */
-.tresorerie-avec-qui .suggestions .tresorerie-filtre-ligne { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); padding: var(--esp-3) var(--esp-4); background: var(--panneau); border-bottom: 1px solid var(--bordure); list-style: none; }
-.tresorerie-filtre-libelle { color: var(--texte2); font-size: var(--fs-petit); }
-.tresorerie-filtre-types { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); }
-.tresorerie-filtre-type { font: inherit; font-size: var(--fs-petit); cursor: pointer; padding: 0 var(--esp-3); min-height: 24px; border: 1px solid var(--bordure-forte); border-radius: 999px; background: transparent; color: var(--texte); }
-.tresorerie-filtre-type:hover { background: var(--survol); }
-.tresorerie-filtre-type.actif { border-color: var(--accent-trait); background: color-mix(in srgb, var(--accent) 22%, var(--panneau)); font-weight: var(--poids-moyen); }
-.tresorerie-filtre-type:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 1px; }
+/* D2c (19/12/2026) : la pastille de type en lecture seule de « Modifier une facture ». */
 .tresorerie-type-lecture { display: inline-flex; align-items: center; }
 

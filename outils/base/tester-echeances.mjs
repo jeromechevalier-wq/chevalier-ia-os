@@ -201,6 +201,30 @@ try {
     assert.equal((await appeler('echeances_creer_famille', { nom: 'Par l\'assistant', confirme: true }, assistant)).ecrit, true);
     assert.ok(!JSON.stringify(journal).includes('inventé'));
   });
+  await verifier('la routine de l\'e-mail sur la vraie base : envoi unique par semaine, aucun salarié, des nombres seulement', async () => {
+    const mail = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/echeances-courriel.js')));
+    await ecrire('echeances_ajouter', { document_id: ids.ct, cible_id: (await ecrire('echeances_creer_objet', { nom: 'Utilitaire 3', type: 'vehicule', plaque: 'BB-000-BB' })).id, date_fin: jour(-2) });
+    const partis = [];
+    const routine = mail.creerServiceCourrielEcheances({
+      lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['echeances'],
+      lireSecret: async () => JSON.stringify({ hote: 'envoi.exemple.fr', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'robot@exemple.fr' }),
+      envoyer: async (x) => { partis.push(x); return { acceptes: 1, rejetes: 0 }; }, maintenant: () => Date.parse('2030-01-07T06:05:00Z'),
+    });
+    const enPanne = mail.creerServiceCourrielEcheances({
+      lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['echeances'],
+      lireSecret: async () => JSON.stringify({ hote: 'envoi.exemple.fr', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'robot@exemple.fr' }),
+      envoyer: async () => { throw Object.assign(new Error('refus'), { code: 'smtp_refuse' }); }, maintenant: () => Date.parse('2030-01-07T06:05:00Z'),
+    });
+    assert.equal((await enPanne.passage()).motif, 'echec');
+    assert.equal(compter('echeances_envois'), 0, 'rien parti : aucune trace');
+    assert.deepEqual(await routine.passage(), { motif: 'envoye' });
+    assert.deepEqual(await routine.passage(), { motif: 'deja_envoye' });
+    assert.equal(partis.length, 1);
+    assert.deepEqual(partis[0].a, [QUI]);
+    assert.ok(partis[0].texte.includes('Utilitaire 3'));
+    assert.ok(!partis[0].texte.includes('Salarié A') && !partis[0].objet.includes('Salarié'));
+    assert.equal(compter('echeances_envois'), 1);
+  });
   await verifier('compteur du menu : le nombre des lignes « à traiter », puis 0 quand il n\'en reste aucune', async () => {
     const aTraiter = async () => (await appeler('echeances_lire_liste')).fiches.filter((f) => f.a_traiter);
     const lignes = await aTraiter();
