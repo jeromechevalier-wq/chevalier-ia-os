@@ -364,7 +364,7 @@ for (const sombre of [false, true]) {
     const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
     expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie (sauvegarde complète).xlsx');
     const f = await lireFichier(fichier);
-    expect(f.noms.slice(-6)).toEqual(['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    expect(f.noms.slice(-6)).toEqual(['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses récurrentes', 'Soldes saisis']);
     expect(f.noms).toHaveLength(18);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     expect(await exports(page)).toBe(1);
