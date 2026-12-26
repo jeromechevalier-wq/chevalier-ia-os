@@ -88,7 +88,7 @@ import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
 import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
-import { creerVisitesBase, MODULE_VISITES } from './base/visites-base.js';
+import { creerVisitesBase, creerVisitesOuvertes } from './base/visites-base.js';
 import { creerAppelVisitesBase, ligneDeJournalVisites } from './visitesbase-appel.js';
 import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
@@ -943,7 +943,8 @@ export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
 const serviceVisitesBase = creerVisitesBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: creerOuvreurCloudSql(),
-  moduleAllume: async () => { const r = await lireReglageDevisEcran(donnees); return r.etat === 'present' && Array.isArray(r.brut) && r.brut.includes(MODULE_VISITES); },
+  // Module listé, et répertoire réservé au titulaire = visites réservées aussi (lu à chaque appel).
+  moduleAllume: creerVisitesOuvertes({ lireReglageModules: () => lireReglageMaisonEcran(donnees), comptesTitulaires: comptesJeromeSeul, journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`) }),
   stockage: creerStockageGcs(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   comptesEssaiABlanc: COMPTES_BASE,
