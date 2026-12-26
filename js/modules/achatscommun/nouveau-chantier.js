@@ -39,7 +39,7 @@ export const AIDE_CHANTIER_FACTURE = 'Le chantier sera créé « En préparation
 /**
  * La fenêtre « Nouveau chantier » : mêmes champs et mêmes contrôles que le « + Chantier » du volet (nom obligatoire, code facultatif, client, adresse ; statut « en préparation »).
  * `fournirClient` (facultatif) : les clients déjà écrits sur les chantiers, proposés dès 3 lettres dans « Client » (texte libre). `aide` : la phrase en tête de la fenêtre.
- * `caseClient` (facultatif, chantier-client.js) : la case « Client » reliée au répertoire ; le chantier créé est relié juste après (raté : il reste créé, et `nonRelie` du résultat dit pourquoi).
+ * `caseClient` (facultatif, chantier-client.js) : la case « Client » reliée aux fiches clients ; le chantier créé est relié juste après (raté : il reste créé, et `nonRelie` du résultat dit pourquoi).
  * `executer(champs)` renvoie la réponse du serveur (`chantier_id`). La fenêtre reste ouverte si le serveur refuse (règle commune de fenetreAction).
  */
 export function fenetreNouveauChantier({ executer, fournirClient = null, aide = AIDE_CHANTIER_FACTURE, caseClient = null }) {

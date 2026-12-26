@@ -1,6 +1,6 @@
 // Module « Visites » : logique pure des écrans (colonnes, période, filtres, tri, blocs du compte rendu). Aucun accès à la page ni au réseau.
 import { correspondSaisie } from '../crm/recherche-texte.js';
-import { calculerPeriode } from '../../os/periodes.js';
+import { calculerPeriode, PERIODES } from '../../os/periodes.js';
 
 export const COLONNES = Object.freeze([
   { id: 'jour', libelle: 'Date' }, { id: 'client', libelle: 'Client' }, { id: 'adresse', libelle: 'Adresse' }, { id: 'numero', libelle: 'Visite' },
@@ -11,7 +11,8 @@ export const ETATS = Object.freeze({ a_relire: 'À relire', relue: 'Relue' });
 export const ETATS_DEMANDE = Object.freeze({ en_cours: 'En cours', acceptee: 'Acceptée', sans_suite: 'Sans suite' });
 
 /** Les périodes du bouton « Période » (défaut : ce mois). « perso » : les deux dates posées dans « Filtres ». */
-export const PERIODES_VISITES = Object.freeze({ mois: 'ce mois', mois_precedent: 'le mois dernier', douze_mois: '12 derniers mois', annee: 'cette année', tout: 'tout' });
+const libelleDe = (cle) => PERIODES.find((p) => p.cle === cle).libelle;
+export const PERIODES_VISITES = Object.freeze({ ...Object.fromEntries(['mois', 'mois_precedent', 'douze_mois', 'annee'].map((c) => [c, libelleDe(c)])), tout: 'Toutes' });
 export const FILTRES_VIDES = Object.freeze({ periode: 'mois', du: '', au: '', client: '', adresse: '', numero: '', faitePar: [], photos: '', etat: [] });
 
 /** Les bornes { du, au } envoyées au serveur ('' = sans borne). */

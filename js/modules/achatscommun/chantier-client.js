@@ -1,5 +1,5 @@
-// Le client d'un chantier = une fiche du répertoire : les lectures, les écritures et la case de saisie, communs à la fiche chantier et aux fenêtres d'un chantier.
-// Le répertoire n'est appelé que par js/os/crmsql-appel.js (liste fermée : ACTIONS_CLIENT) ; le chantier n'est écrit que par les actions métier (chantiers-donnees.js).
+// Le client d'un chantier = une fiche client : les lectures, les écritures et la case de saisie, communs à la fiche chantier et aux fenêtres d'un chantier.
+// La base des fiches n'est appelée que par js/os/crmsql-appel.js (liste fermée : ACTIONS_CLIENT) ; le chantier n'est écrit que par les actions métier (chantiers-donnees.js).
 import { h, toast } from '../../os/ui.js';
 import { appelerCrmsql } from '../../os/crmsql-appel.js';
 import { creerCaseFiche } from '../../os/case-fiche/case-fiche.js';

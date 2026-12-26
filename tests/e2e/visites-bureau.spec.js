@@ -39,6 +39,12 @@ test('VB-1 interrupteur éteint : ni menu ni écran, même par l’adresse tapé
   expect(appels).toEqual([]);
 });
 
+test('VB-3 témoin : rien de réservé, le second compte a le menu et la liste', async ({ page }) => {
+  await ouvrir(page, { modules: ['visites', 'devis'], fiche: { modules_jerome_seul: [] }, email: CHARLES });
+  await expect(entrees(page)).toHaveCount(1);
+  await expect(lignes(page)).toHaveCount(3);
+});
+
 for (const reserve of ['visites', 'affaires']) {
   test(`VB-3 réserve « ${reserve} » : un autre compte n’a ni menu ni écran, le titulaire les a`, async ({ page }) => {
     const { appels } = await ouvrir(page, { modules: ['visites', 'devis'], fiche: { modules_jerome_seul: [reserve] }, email: CHARLES });
@@ -247,7 +253,7 @@ test('VB-E4 écriture refusée : le texte tapé reste, message rouge', ATTENDUES
   await capturer(page, 'VB-E4-ecriture-refusee');
 });
 
-test('VB-E6 base pas branchée : le message du serveur, en clair', ATTENDUES, async ({ page }) => {
+test('VB-E0 base pas branchée : le message du serveur, en clair', ATTENDUES, async ({ page }) => {
   await ouvrir(page, { panne: { lister_visites: { code: 'pas_branchee', message: 'La base n’est pas encore branchée.' } } });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('La base n’est pas encore branchée.');
 });

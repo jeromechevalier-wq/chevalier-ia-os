@@ -14,6 +14,6 @@ export const chargement = () => h('div', { class: 'chargement-bloc', role: 'stat
 /** Lecture en échec : le message (celui du serveur s'il en a écrit un) et « Réessayer ». */
 export function carteErreur(e, message, relancer) {
   return h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } },
-    h('p', { class: 'vis-texte-erreur' }, e?.details?.code ? messageRefus(e) : message),
+    h('p', {}, e?.details?.code ? messageRefus(e) : message),
     h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: relancer }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
 }

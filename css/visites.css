@@ -4,7 +4,8 @@
 .vis-etat::before { content: ''; width: 8px; height: 8px; border-radius: 50%; }
 .vis-etat-a-relire::before { background: var(--attention); }
 .vis-etat-relue::before { background: var(--succes); }
-.vis-texte-erreur { color: var(--retard); }
+/* os.css écrit les phrases d'un état vide en couleur normale : une lecture en échec reste en rouge. */
+.page-visites .etat-vide[data-etat='erreur'] p, .page-visite .etat-vide[data-etat='erreur'] p { color: var(--retard); }
 .page-visites .cellule-nom { display: block; overflow-wrap: anywhere; font-weight: var(--poids-moyen); color: var(--texte); }
 .page-visite { display: flex; flex-direction: column; gap: var(--esp-7); }
 .vis-retour { display: inline-flex; align-items: center; gap: var(--esp-2); background: none; border: 0; padding: 0; margin-bottom: var(--esp-4); color: var(--texte2); font: inherit; cursor: pointer; }
