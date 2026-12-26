@@ -15,7 +15,7 @@ const ASSISTANT = { voie: 'assistant', email: QUI, profil: 'ecriture' };
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(91, 65)]);   // 100 octets
 
 /** `repondre(sql, valeurs)` rend les lignes (ou lève) ; le reste (rôle, réglages de la transaction) rend vide. */
-function monter({ repondre = () => null, modules = ['echeances'], reglage, stockage, comptes = [QUI], installe = true, reserves = [], titulaires = [] } = {}) {
+function monter({ repondre = () => null, modules = ['echeances'], reglage, stockage, comptes = [QUI], installe = true, reserves = [], titulaires = [], courrielBranche } = {}) {
   const sqls = [];
   const journal = [];
   const depots = [];
@@ -44,6 +44,7 @@ function monter({ repondre = () => null, modules = ['echeances'], reglage, stock
     modulesReserves: () => reserves,
     comptesTitulaires: titulaires,
     journal: (e) => journal.push(e),
+    ...(courrielBranche ? { courrielBranche } : {}),
   });
   return { service, sqls, journal, depots, ouvertures: () => ouvertures };
 }
@@ -134,6 +135,19 @@ describe('E1A-S3 l\'assistant (A21)', () => {
     assert.equal((await refus(p.service.executer(ASSISTANT, { action: 'echeances_exporter' })))[0], 403);
     assert.equal((await refus(p.service.executer({ ...ASSISTANT, email: 'inconnu@exemple.fr' }, { action: 'echeances_compteur' })))[0], 403);
     assert.equal(p.ouvertures(), 0);
+  });
+});
+
+describe('E4-9 la lecture des réglages de l\'e-mail', () => {
+  const repondre = (sql) => (sql.includes('echeances_reglages') ? [{ courriel_actif: true, courriel_adresses: [QUI] }] : sql.includes('echeances_envois') ? [{ dernier: null }] : []);
+  test('« branché » vient du branchement : vrai, faux, en panne ; du secret, un booléen seulement ; rien au journal', async () => {
+    for (const [courrielBranche, attendu] of [[async () => true, true], [async () => false, false], [async () => 'ESPA_SECRET', false], [async () => { throw new Error('absent'); }, false], [undefined, false]]) {
+      const p = monter({ repondre, courrielBranche });
+      const r = await p.service.executer(NAV, { action: 'echeances_lire_reglages' });
+      assert.equal(r.branche, attendu);
+      assert.doesNotMatch(JSON.stringify(r), /SMTP|SECRET|mot_de_passe/i);
+      assert.doesNotMatch(JSON.stringify(p.journal), /SMTP|SECRET|mot_de_passe|exemple\.fr/i);
+    }
   });
 });
 

@@ -247,7 +247,7 @@ export const MODULES_DECLARES = geler([
     prefixe: 'echeances',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
+    reglages: { sections: [{ id: 'reglages-echeances-familles', libelle: 'Familles et documents' }, { id: 'reglages-echeances-courriel', libelle: 'E-mail de rappel' }, { id: 'reglages-echeances-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Familles et documents à renouveler.' },
     entreeMenu: 'echeances/liste',
     compteurMenu: { cle: 'echeances.a-traiter', couleur: 'jaune', texte: 'à traiter' },
     ecrans: [{ route: 'echeances/liste', libelle: 'Échéances', icone: 'calendar-check' }, { route: 'echeances/salaries', libelle: 'Salariés', icone: 'users', auMenu: true }, { route: 'echeances/materiel', libelle: 'Véhicules et matériel', icone: 'wrench', auMenu: true }],

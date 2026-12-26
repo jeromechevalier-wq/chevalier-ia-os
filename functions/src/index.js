@@ -42,6 +42,7 @@ import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerServiceEcheances } from './base/echeances-base.js';
 import { creerGestesEcheances } from './base/echeances-assistant.js';
+import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -598,6 +599,26 @@ export const tresorerieCourrielLundi = onSchedule(
     }
   },
 );
+// Rappel des Échéances (E4) : toutes les heures, n'agit que le lundi à 7 h de Paris, module allumé ET interrupteur allumé à l'écran (éteint au départ) ET secret d'envoi de la Trésorerie `<ESPACE>_TRESORERIE_SMTP` présent (même boîte que l'e-mail du lundi).
+// Un seul e-mail par semaine et par espace (table `echeances_envois`). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+export const echeancesCourrielHebdo = onSchedule(
+  { region: 'europe-west9', schedule: '5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    try {
+      await creerServiceCourrielEcheances({
+        lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+        ouvrirConnexion: ouvreurPorte,
+        lireModulesActifs: lireModulesActifsCourrier,
+        lireSecret: lecteurSecretsPorte,
+        envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
+        adresseApp: () => `${adresseSite()}/#/echeances`,
+        journal: (e) => process.stdout.write(`${ligneDeJournalEcheancesCourriel(e)}\n`),
+      }).passage();
+    } catch {
+      process.stdout.write(`${ligneDeJournalEcheancesCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_ECHEANCES, evenement: 'echeances_courriel', code: 'autre' })}\n`);
+    }
+  },
+);
 // Copie de nuit de la Trésorerie vers un dossier Google Drive (T1b, 15/12/2026, solution temporaire) : CHAQUE NUIT à 4 h 45 (Europe/Paris : hors du trou du changement d'heure, après la génération
 // des dépenses qui reviennent de 4 h 17), la sauvegarde complète est lue par le robot de lecture (085), fabriquée une fois et RÉÉCRITE dans 1 à 3 des 35 fichiers du dossier (rotation : 15 nuits,
 // 8 lundis, 12 mois). Rien n'est créé ni supprimé dans Drive. Réglage dans le secret `<ESPACE>_TRESORERIE_SAUVEGARDE_DRIVE` (lu à l'exécution) ; absent = « pas branchée », rien noté. Résultat noté par
@@ -662,6 +683,7 @@ const serviceEcheancesPorte = creerServiceEcheances({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   stockage: creerStockageGcs(),
+  courrielBranche: (config) => courrielEcheancesBranche({ lireSecret: lecteurSecretsPorte, espace: config.espace }),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   lireReglageModules: () => lireReglageMaisonEcran(donnees),   // avec les modules réservés au titulaire, comme les compteurs du menu
   comptesTitulaires: comptesJeromeSeul,
