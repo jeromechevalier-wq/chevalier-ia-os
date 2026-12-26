@@ -38,6 +38,18 @@ export const OUTILS_CATALOGUE_FIREBASE = Object.freeze([
   'enregistrer_reponse_vocabulaire', 'recalculer_usage_articles',
 ]);
 
+export const MODULE_VISITES_ASSISTANT = 'visites';
+// Visites (26/12/2026) : les visites lisent et écrivent le répertoire (les contacts), dont les écrans « Personnes » et « Organisations » sont ceux du module `affaires`.
+// Répertoire réservé au titulaire = visites réservées aussi. `affaires` compte même éteint (fermé par défaut) ; `visites` nommé lui-même compte aussi.
+// « visites » n'est pas au registre des modules : lu dans la liste brute.
+const RESERVENT_LES_VISITES = Object.freeze(['affaires', MODULE_VISITES_ASSISTANT]);
+export const visitesAllumees = (reglage) => reglage?.etat === 'present' && Array.isArray(reglage.brut) && reglage.brut.includes(MODULE_VISITES_ASSISTANT);
+/** Champ présent mais mal formé (pas une liste, ou une entrée qui n'est pas un texte) : pour les visites, compté comme réservé (fermé par défaut, relecture Fable du 26/12). */
+export const visitesReserveMalFormee = (reglage) => visitesAllumees(reglage) && reglage.jeromeSeul !== undefined && reglage.jeromeSeul !== null
+  && !(Array.isArray(reglage.jeromeSeul) && reglage.jeromeSeul.every((id) => typeof id === 'string'));
+export const visitesReservees = (reglage) => visitesReserveMalFormee(reglage)
+  || (visitesAllumees(reglage) && Array.isArray(reglage.jeromeSeul) && reglage.jeromeSeul.some((id) => RESERVENT_LES_VISITES.includes(id.trim())));
+
 /** Modules réellement actifs pour le réglage brut (liste d'identifiants), dans l'ordre de démarrage. */
 export function modulesActifsMaison(brut) {
   const lu = lireModulesMaison(brut);
