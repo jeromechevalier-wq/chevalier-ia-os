@@ -981,10 +981,15 @@ const dependancesVisites = {
   stockage: creerStockageGcs(),
   lireConnexion: lireConnexionBase, // le lien d'une photo rendu à l'assistant
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-  comptesEssaiABlanc: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`),
 };
-const serviceVisitesBase = creerVisitesBase(dependancesVisites);
+// Le seul endroit qui construit le service : l'écran, l'assistant et le PDF passent par les mêmes contrôles.
+const creerServiceVisites = (plus) => creerVisitesBase({
+  ...dependancesVisites,
+  comptesEssaiABlanc: COMPTES_BASE,
+  ...plus,
+});
+const serviceVisitesBase = creerServiceVisites();
 // Les Visites par l'assistant (outils MCP et lien des photos) : la même porte, plus la réserve au titulaire et la création d'un client par le répertoire (fonction fermée).
 const assistantVisites = creerAssistantVisites({
   service: serviceVisitesBase, repertoire: serviceCrmsqlBase, lireReglage: () => lireReglageMaisonEcran(donnees),
@@ -998,7 +1003,7 @@ export const visitesBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
 // `visitesPdf` (module « Visites », PR B) : le PDF du compte rendu. Les mêmes contrôles que `visitesBase` (le même service, borné à sa lecture) et le même Chromium que le devis ;
 // mémoire et temps à part (les photos). Absente de la plateforme annexe.
 const servicePdfVisites = creerVisitesPdf({
-  service: creerVisitesBase({ ...dependancesVisites, actions: [ACTION_PDF] }),
+  service: creerServiceVisites({ actions: [ACTION_PDF] }),
   lireConfiguration: dependancesVisites.lireConfiguration,
   lireConnexion: lireConnexionBase,
   stockage: dependancesVisites.stockage,

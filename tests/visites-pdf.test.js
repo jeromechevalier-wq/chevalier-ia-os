@@ -197,7 +197,7 @@ test('VB-18 `lire_pour_pdf` est fermée à `visitesBase` ; le service du PDF ne 
   await assert.rejects(ecran.executer(ECRAN, { action: ACTION_PDF, visite_id: V }), code('demande_invalide'));
   await assert.rejects(monter().service.executer(ECRAN, { action: 'marquer_relue', visite_id: V }), code('demande_invalide'));
   const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
-  assert.match(index, /service: creerVisitesBase\(\{ \.\.\.dependancesVisites, actions: \[ACTION_PDF\] \}\)/); // les mêmes contrôles, par le même code
+  assert.match(index, /service: creerServiceVisites\(\{ actions: \[ACTION_PDF\] \}\)/); // les mêmes contrôles, par le même code
   assert.match(index, /export const visitesPdf = onCallProduction\(/);
 });
 
