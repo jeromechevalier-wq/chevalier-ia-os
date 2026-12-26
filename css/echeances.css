@@ -7,6 +7,9 @@
 .ech-pastille.ech-rien, .ech-pastille.ech-autre { padding-left: 0; color: var(--texte2); }
 .ech-pastille.ech-manque { background: var(--retard-fond); color: var(--retard); }
 .ech-texte-manque { color: var(--retard); }
+.ech-texte-attention { color: var(--attention); }
+.ech-bloc-courriel .bloc-repliable-resume { color: var(--texte2); font-weight: normal; }
+.ech-bloc-courriel .bloc-repliable-corps:not([hidden]) { display: flex; flex-direction: column; gap: var(--esp-3); align-items: stretch; }
 .ech-sous { display: block; }
 .ech-th { display: block; padding: var(--esp-3) var(--esp-5); }
 .tableau .col-action { text-align: right; white-space: nowrap; }
