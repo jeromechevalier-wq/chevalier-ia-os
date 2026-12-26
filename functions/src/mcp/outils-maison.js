@@ -7,6 +7,8 @@
 //    seulement si `devisbase` est listé ET actif (refusé avec Devis 0.1.0 : règle `incompatibles` du registre = aucun de ses outils).
 //    les outils Courrier (`outilsCourrier`, PR 3 du Courrier, lecture seule) seulement si `courrier` est listé ET actif,
 //    les outils Trésorerie (`outilsTresorerie`, M1 du 24/12/2026, lecture seule) seulement si `tresorerie` est listé ET actif ET `tresorier` (personne qui voit l'écran, contrôlée par le serveur ; faux par défaut),
+//    les outils Échéances (`outilsEcheances`, E5) seulement si `echeances` est listé ET actif ET `personne` (connexion Google avec e-mail : jamais un jeton fixe) ;
+//    Achats réservés au titulaire : pour un non titulaire, `creer_sous_traitant` et `cocher_sous_traitant` sont retirés (jamais un chemin vers les fournisseurs),
 //    Identifiant inconnu ignoré, « console » ignorée, valeur qui n'est pas une liste = aucun module.
 //  - Source des données du Devis (30/11/2026, PR 2 « Devis, un seul module ») : module `devis` actif avec la source réglée sur SQL (devisSurSql, même règle que l'écran
 //    et que la porte devisBase) : les 8 outils du catalogue Firestore (OUTILS_CATALOGUE_FIREBASE) sont retirés et les outils `*_vente` (`outilsDevisBase`) ajoutés, une seule fois.
@@ -22,6 +24,9 @@ export const MODULE_ACHATS_ASSISTANT = 'achatsfactures';
 export const MODULE_DEVISBASE_ASSISTANT = 'devisbase';
 export const MODULE_COURRIER_ASSISTANT = 'courrier';
 export const MODULE_TRESORERIE_ASSISTANT = 'tresorerie';
+export const MODULE_ECHEANCES_ASSISTANT = 'echeances';
+/** E5 : les outils Échéances qui écrivent un fournisseur (réserve des Achats). */
+export const OUTILS_ECHEANCES_FOURNISSEURS = Object.freeze(['creer_sous_traitant', 'cocher_sous_traitant']);
 const MODULES_DIAGNOSTIC = Object.freeze(['affaires', 'projets']);
 
 // Les 8 outils du module devis qui lisent ou écrivent le catalogue d'articles de Firestore (coeur/lecture.js, coeur/metier.js, coeur/usage-articles.js).
@@ -80,7 +85,7 @@ export function malFormesDeLaMaison(reglage) {
  * `titulaire` : l'appelant est-il titulaire de la maison (comptes_jerome_seul, contrôlé par le serveur) ; sert seulement si `reglage.jeromeSeul` réserve un module.
  * Rend la liste des outils à proposer (avant le filtre par profil, fait par servirMcp).
  */
-export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], outilsTresorerie = [], reglage, titulaire = false, tresorier = false }) {
+export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], outilsTresorerie = [], outilsEcheances = [], reglage, titulaire = false, tresorier = false, personne = false }) {
   if (!reglage || reglage.etat !== 'present') return outils;
   const reserves = titulaire === true ? [] : reservesDeLaMaison(reglage);
   const actifs = modulesActifsMaison(reglage.brut).filter((id) => !reserves.includes(id));
@@ -91,5 +96,7 @@ export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = 
   if (actifs.some((id) => MODULES_DIAGNOSTIC.includes(id))) noms.add('diagnostiquer_fichiers');
   const gardes = outils.filter((o) => noms.has(o.nom) && !(sql && OUTILS_CATALOGUE_FIREBASE.includes(o.nom)));
   const vente = actifs.includes(MODULE_DEVISBASE_ASSISTANT) || sql;
-  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) && !achatsReserves(reserves) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : []), ...(actifs.includes(MODULE_TRESORERIE_ASSISTANT) && tresorier === true ? outilsTresorerie : [])];
+  const echeances = actifs.includes(MODULE_ECHEANCES_ASSISTANT) && personne === true
+    ? outilsEcheances.filter((o) => !(achatsReserves(reserves) && OUTILS_ECHEANCES_FOURNISSEURS.includes(o.nom))) : [];
+  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) && !achatsReserves(reserves) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : []), ...(actifs.includes(MODULE_TRESORERIE_ASSISTANT) && tresorier === true ? outilsTresorerie : []), ...echeances];
 }

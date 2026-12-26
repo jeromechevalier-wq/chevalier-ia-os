@@ -87,6 +87,8 @@ function messageEcriture(e) {
  * `outilsTresorerie` / `tresorerie` (M1, 24/12/2026) : catalogue À PART des 4 outils Trésorerie en LECTURE SEULE (mcp/outils/tresorerie.js), proposé seulement si le module `tresorerie` est actif ET si
  *   l'appelant voit l'écran : connexion Google (e-mail vérifié) présente dans `comptesTresorerie` ou `comptesTitulaires`, comparée comme le fait le service (minuscules). Jamais un jeton statique ; le profil
  *   ne compte pas ; fiche illisible = non. Les listes ne sont lues que si le module est actif. `tresorerie` : le service de l'écran (base/tresorerie-base.js, qui recontrôle la personne) ou fonction qui le rend.
+ * `outilsEcheances` / `echeances` (E5) : catalogue À PART (mcp/outils/echeances.js), proposé seulement si le module `echeances` est actif et pour une connexion Google avec e-mail (jamais un jeton fixe) ;
+ *   `echeances` : les gestes fermés de base/echeances-assistant.js (ou fonction qui les rend). Sans lui (clients de la plateforme), aucun outil n'est proposé.
  * Tri par module (26/11/2026) : sans champ `modules` dans reglages_maison/ecran, `outils` est proposé tel quel (comportement d'avant) ; avec le champ, seulement les outils des modules listés.
  * Fiche illisible sans valeur connue : 503 (jamais « tous les outils » par défaut dans une maison qu'on n'a pas pu lire).
  * Modules réservés au titulaire (16/12/2026, champ `modules_jerome_seul` de reglages_maison/ecran, mcp/outils-maison.js) : `comptesTitulaires` (comptes_jerome_seul de la fiche
@@ -104,7 +106,7 @@ export function erreurLisible(e) {
   return e.name === 'Error' && e.code === undefined && e.errno === undefined && e.syscall === undefined;
 }
 
-export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], tresorerie = null, outilsTresorerie = [], comptesTitulaires = comptesJeromeSeul, comptesTresorerie = listeTresorerie, journal = journaliser, maintenant = () => Date.now() }) {
+export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], tresorerie = null, outilsTresorerie = [], echeances = null, outilsEcheances = [], comptesTitulaires = comptesJeromeSeul, comptesTresorerie = listeTresorerie, journal = journaliser, maintenant = () => Date.now() }) {
   const noterDemarrage = creerSuiviDemarrage();
   return async function gestionnaire(req, res) {
     const debut = maintenant();
@@ -150,11 +152,11 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
       const email = jeton.email.trim();
       try { tresorier = (await emailDans(comptesTresorerie, email, 'minuscules')) || (await emailDans(comptesTitulaires, email, 'minuscules')); } catch { tresorier = false; }
     }
-    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, outilsTresorerie, reglage, titulaire, tresorier });
+    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, outilsTresorerie, outilsEcheances, reglage, titulaire, tresorier, personne: parOauth && typeof jeton.email === 'string' && jeton.email.includes('@') });
     Object.assign(infos, { jeton: jeton.jeton, acteur: jeton.acteur, profil: jeton.profil }, descriptionAppel(req.body, outilsMaison));
     infos.dureeAuthMs = maintenant() - debut;
 
-    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, tresorerie, baseLien, lienDepot });
+    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, tresorerie, echeances, baseLien, lienDepot });
   };
 }
 
@@ -170,7 +172,7 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
  */
 export const estSuperAdmin = async ({ jeton }, comptes) => estSuperAdminEmail(jeton?.email, comptes);
 
-export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, tresorerie = null, baseLien = null, lienDepot = false }) {
+export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, tresorerie = null, echeances = null, baseLien = null, lienDepot = false }) {
   baseLien ??= baseLienMaison(); // sans adresse donnée (serveur de Jérôme) : le site de la maison, calculé à partir du projet
   const limites = limitesDuJeton(jeton);
   // Mesure : lectures de base faites par CETTE requête (hors authentification et plafonds). Aucune erreur de mesure ne casse l'appel.
@@ -247,6 +249,8 @@ export async function servirMcp({ req, res, infos, jeton, outils, donnees, limit
         courrier: () => (typeof courrier === 'function' ? courrier() : courrier) ?? null,
         // Trésorerie d'une maison (M1, lecture seule) : le service de l'écran, ou null là où il n'est pas branché (espaces clients).
         tresorerie: () => (typeof tresorerie === 'function' ? tresorerie() : tresorerie) ?? null,
+        // Échéances (E5) : les gestes fermés de l'assistant, ou null là où ils ne sont pas branchés (espaces clients).
+        echeances: () => (typeof echeances === 'function' ? echeances() : echeances) ?? null,
         baseLien, // adresse de l'application (liens rendus à l'assistant : jamais de secret, jamais de lien signé)
         espaceN8n: donnees.base ? donnees.base.split('/')[1] : ESPACE_JEROME,
         noterOperation: (operationId) => { if (operationId) infos.operationId = operationId; },

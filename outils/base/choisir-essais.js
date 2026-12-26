@@ -52,7 +52,7 @@ const COPIES = {
   'devis-articles.js': 'js/modules/devis/articles.js', 'devis-brouillon.js': 'js/modules/devis/brouillon.js', 'devis-document.js': 'js/modules/devis/document.js',
   'devis-editeur.js': 'js/modules/devis/editeur-logique.js', 'devis-email.js': 'js/modules/devis/email-brouillon.js', 'devis-familles.js': 'js/modules/devis/familles.js',
   'devis-numeros.js': 'js/modules/devis/numeros-lignes.js', 'devis-ouvrages.js': 'js/modules/devis/ouvrages.js', 'devis-vocabulaire.js': 'js/modules/devis/vocabulaire.js',
-  'devis.js': 'js/modules/devis/logique.js', 'fichiers-regles.js': 'js/modules/crm/fichiers-regles.js', 'logique.js': 'js/modules/crm/logique.js',
+  'devis.js': 'js/modules/devis/logique.js', 'echeances-regles.js': 'js/modules/echeances/vues-regles.js', 'fichiers-regles.js': 'js/modules/crm/fichiers-regles.js', 'logique.js': 'js/modules/crm/logique.js',
   'maison-modules.js': 'js/os/maison-modules.js', 'marque.js': 'js/os/marque.js', 'membres.js': 'js/os/membres.js',
   'pieces-refusees.js': 'js/modules/achatscommun/pieces-refusees.js', 'pilotage-formats.js': 'js/modules/pilotage/formats.js', 'projets.js': 'js/modules/projets/logique.js',
   'propositions.js': 'js/modules/automatisations/propositions.js', 'rdv.js': 'js/modules/rdv/logique.js', 'recherche-texte.js': 'js/modules/crm/recherche-texte.js',

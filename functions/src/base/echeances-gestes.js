@@ -82,7 +82,7 @@ export async function lireCatalogue(cx) {
 }
 
 /** Recherche avant création (S10) : les cibles qui existent déjà, comparées par la règle commune des recherches. */
-export async function chercherCible(cx, { sorte, texte }, { ecran = false } = {}) {
+export async function chercherCible(cx, { sorte, texte, tous = false }, { ecran = false } = {}) {
   let lignes = [];
   if (sorte === 'salarie') {
     lignes = await toutes(cx, 'select s.personne_id as id, s.nom, s.poste as detail from public.v_echeances_salaries s order by s.nom, s.personne_id');
@@ -95,8 +95,8 @@ export async function chercherCible(cx, { sorte, texte }, { ecran = false } = {}
   const exact = normaliserNom(texte);
   const exactDAbord = (liste) => [...liste].sort((a, b) => Number(normaliserNom(b.nom) === exact) - Number(normaliserNom(a.nom) === exact));
   const trouves = exactDAbord(lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail])));
-  // La limite large et les archivés sont réservés à la voie écran. Des archivés : les seuls noms qui correspondent au texte tapé (l'écran ne propose pas de les recréer).
-  const max = ecran && sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES;
+  // La limite large (sauf demande « tous » de l'assistant, E5 : retrouver un fournisseur par son identifiant) et les archivés sont réservés à la voie écran. Des archivés : les seuls noms qui correspondent au texte tapé (l'écran ne propose pas de les recréer).
+  const max = sorte === 'sous_traitant' && (ecran || tous) ? MAX_FOURNISSEURS : MAX_CIBLES;
   let archives = null;
   if (ecran && sorte === 'sous_traitant') {
     archives = !texte.trim() ? [] : (await toutes(cx, 'select f.nom from public.fournisseurs f where f.archive_le is not null order by f.nom, f.id'))
@@ -283,5 +283,5 @@ export async function ajouterFichier(cx, { fiche_id, chemin, nom, taille, emprei
 /** S8 : la trace d'ouverture ; rend le chemin et le nom à lire APRÈS la validation de la transaction. */
 export async function noterOuverture(cx, { fichier_id }) {
   await appeler(cx, 'select public.echeances_noter_ouverture($1::uuid) as r', [fichier_id]);
-  return une(cx, 'select f.chemin, f.nom from public.echeances_fichiers f where f.id = $1::uuid', [fichier_id]);
+  return une(cx, 'select f.chemin, f.nom, (f.retire_le is not null) as retire from public.echeances_fichiers f where f.id = $1::uuid', [fichier_id]);
 }

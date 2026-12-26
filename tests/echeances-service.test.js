@@ -239,6 +239,9 @@ describe('E1A-S7 la recherche avant création (A25)', () => {
     assert.equal((await p.service.executer(NAV, demande(''))).cibles.length, 150);
     const assistant = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, demande(''));
     assert.deepEqual([Object.keys(assistant), assistant.cibles.length], [['cibles'], 100]);
+    // E5 : les gestes de l'assistant qui retrouvent un fournisseur par son identifiant demandent la liste entière (sans les archivés).
+    const entiere = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, { ...demande(''), tous: true });
+    assert.deepEqual([Object.keys(entiere), entiere.cibles.length], [['cibles'], 150]);
   });
 });
 

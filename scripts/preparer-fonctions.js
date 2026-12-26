@@ -141,6 +141,12 @@ if (/^import /m.test(formatsPilotage)) throw new Error('js/modules/pilotage/form
 writeFileSync(join(destination, 'pilotage-formats.js'), formatsPilotage);
 console.log('functions/partage/pilotage-formats.js mis à jour (copie exacte de js/modules/pilotage/formats.js)');
 
+// Échéances (E5) : les vues de l'écran, rejouées par l'assistant. Copie telle quelle, sans import.
+const echeancesRegles = readFileSync(join(racine, 'js', 'modules', 'echeances', 'vues-regles.js'), 'utf8');
+if (/^import /m.test(echeancesRegles)) throw new Error('js/modules/echeances/vues-regles.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
+writeFileSync(join(destination, 'echeances-regles.js'), echeancesRegles);
+console.log('functions/partage/echeances-regles.js mis à jour (copie exacte de js/modules/echeances/vues-regles.js)');
+
 // Types d'articles du Devis 0.2.0 (PR 7a, 28/11/2026) : la correspondance codes de la base <-> types du Devis 0.1.0, écrite une seule fois
 // (js/modules/devisbase/types-base.js) pour l'écran et le service (functions/src/base/devis-base.js). Import de ../devis/ouvrages.js réécrit.
 // Copie ajoutée seulement à functions/partage/ : PAS vers la plateforme clients (functions/src/base/ n'y existe pas).
@@ -297,6 +303,8 @@ for (const f of ['logique.js', 'projets.js', 'recherche-texte.js', 'pieces-refus
   mkdirSync(join(destinationServeur, 'partage'), { recursive: true });
   copyFileSync(join(destination, f), join(destinationServeur, 'partage', f));
 }
+// Importé par l'outil Échéances du serveur MCP (copié chez les clients, où il n'est pas proposé) : hors de la liste, dont l'ordre et les voisins sont verrouillés par des tests.
+copyFileSync(join(destination, 'echeances-regles.js'), join(destinationServeur, 'partage', 'echeances-regles.js'));
 // La porte des workflows n8n chez les clients (functions-plateforme/src/porte.js) : la même logique que chez Jérôme (clés, contrôles, actions), copiée telle quelle à côté du serveur.
 cpSync(join(destination, 'porte'), join(destinationServeur, 'partage', 'porte'), { recursive: true });
 console.log('functions-plateforme/serveur/partage/porte/ mis à jour (copie de functions/partage/porte/)');
