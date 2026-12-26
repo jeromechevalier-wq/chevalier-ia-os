@@ -105,7 +105,7 @@ export function libelleBloc({ photos, texte }) {
 
 // ———————————————————— la lecture page par page (sans réseau : l'appel est donné)
 
-export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'corriger_texte', 'marquer_relue', 'modifier_demande', 'retirer_element', 'lister_clients', 'lister_demandes', 'changer_demande']);
+export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'lire_texte_origine', 'corriger_texte', 'marquer_relue', 'modifier_demande', 'retirer_element', 'lister_clients', 'lister_demandes', 'changer_demande']);
 export const PAGE_VISITES = 200; // le plafond du serveur
 
 /** TOUTES les visites d'une période (jours AAAA-MM-JJ, null = sans borne), lues page par page. `envoi(demande)` : l'appel au serveur (donnees.js). */

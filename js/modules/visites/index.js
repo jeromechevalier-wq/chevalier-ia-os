@@ -5,6 +5,8 @@ import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections
 
 export const actionsRapides = []; // « Nouvelle visite » arrive avec l'écran de saisie
 
