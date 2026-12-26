@@ -279,7 +279,7 @@ const ENTREES_PAGE_FACTURE = ['achatsfactures/lectures-page.js'];
 const ENTREES_STATUT_CONTROLES = ['achatsfactures/statut-controles.js'];
 // « /assistant » PR 4 (26/12/2026) : les calculs du tableau de bord, des fournisseurs et des dépenses sont ceux de l'écran, copiés de la même façon.
 const ENTREES_ASSISTANT = ['tableauachats/une-page-logique.js', 'tableauachats/colonnes.js', 'tableauachats/filtrage.js', 'tableauachats/calculs.js', 'achatsfournisseurs/logique.js',
-  'achatscommun/fiche-de-facture.js', 'achatscommun/fiche-fournisseur-logique.js'];
+  'achatscommun/fiche-de-facture.js', 'achatscommun/fiche-fournisseur-logique.js', 'achatscommun/courbe-prix.js'];
 const IMPORTS_DEMANDE_PERMIS = ['../../os/acces-base.js', '../../os/badges.js'];
 const dossierModules = join(racine, 'js', 'modules');
 const destinationModules = join(destination, 'modules');

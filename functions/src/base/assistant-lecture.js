@@ -143,8 +143,13 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
     chantiers: traduire(chantiersEtBons.chantiers),
     chantier: traduire(chantiersEtBons.chantier),
     bons: traduire(chantiersEtBons.bons),
-    // PR 4, seconde partie. Les notes d'un article interne ne sont pas lues ici (leur table n'est pas dans la liste).
-    articleInterne: traduire((demande) => achats.lireArticleInterneAchat({ ...demande, sansNotes: true })),
+    // PR 4, seconde partie (la fiche, puis sa courbe). Les notes d'un article interne ne sont pas lues ici (leur table n'est pas dans la liste).
+    articleInterne: traduire(async (demande) => {
+      const fiche = await achats.lireArticleInterneAchat({ ...demande, sansNotes: true });
+      // La courbe est en plus : en panne, la fiche sort quand même.
+      const courbe = await synthese.courbeArticle(demande.email, demande.articleInterneId, { maintenant: new Date(maintenant()) }).catch(() => null);
+      return { ...fiche, courbe };
+    }),
     tableau: traduire(synthese.tableau),
     fournisseurs: traduire(synthese.fournisseurs),
     fournisseur: traduire(synthese.fournisseur),
