@@ -24,7 +24,8 @@ export const lister_bons_livraison = {
     await lire.facture({ email, factureId: d.id }); // une référence inconnue : « introuvable », jamais « aucun bon »
     const r = await lire.bons(email, d.id, { avecChantiers: modules.includes('achatschantiers') });
     const resume = r.compte === null ? 'Une facture rejetée, archivée ou de test ne se rapproche pas de ses bons.'
-      : `${r.compte.cites ?? 0} bon(s) cité(s), ${r.compte.recus ?? 0} reçu(s).`;
+      // Un nombre que la base ne donne pas ne se dit pas « 0 » : il ne se dit pas.
+      : [r.compte.cites === null ? '' : `${r.compte.cites} bon(s) cité(s)`, r.compte.recus === null ? '' : `${r.compte.recus} reçu(s)`].filter(Boolean).map((t, i, l) => (i === l.length - 1 ? `${t}.` : t)).join(', ');
     return { resume, donnees: { ...r, adresse_fiche: adresseFiche(baseLien, d.id) } };
   },
 };

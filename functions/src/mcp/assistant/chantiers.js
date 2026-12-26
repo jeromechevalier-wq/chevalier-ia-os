@@ -32,7 +32,7 @@ export const lister_chantiers = {
     const { lignes, incomplet } = await lire.chantiers(email);
     const cherche = texte ? compacter(texte) : '';
     const trouves = lignes.filter((c) => c.archive === archives && (statut === 'tous' || c.statut === statut)
-      && (!niveau || c.niveau === MOT_DU_NIVEAU[niveau]) && (!cherche || compacter(c.nom).includes(cherche) || compacter(c.client).includes(cherche)));
+      && (!niveau || c.niveau === MOT_DU_NIVEAU[niveau]) && (!cherche || compacter(c.nomChantier).includes(cherche) || compacter(c.clientChantier).includes(cherche)));
     const debut = (page - 1) * limite;
     const chantiers = trouves.slice(debut, debut + limite);
     return {
