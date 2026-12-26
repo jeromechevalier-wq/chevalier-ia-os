@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { creerVisitesBase, creerVisitesOuvertes, photoRecue, SQL_VISITES, ACTIONS_VISITES } from '../functions/src/base/visites-base.js';
+import { rassemblerVisites } from '../js/modules/visites/export.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, DOSSIERS } from '../functions/src/base/porte-base.js';
 import { creerAppelVisitesBase } from '../functions/src/visitesbase-appel.js';
 
@@ -182,4 +183,29 @@ test('VB-3 réserve : « visites » ou « affaires » réservé, un autre compte
     await service.executer({ ...ECRAN, email: 'titulaire@exemple.test' }, { action: 'lister_visites' });
     assert.equal(ouvertures, 1);
   }
+});
+
+test('VS-1 sauvegarde : toutes les périodes, chaque visite une seule fois avec son compte rendu', async () => {
+  const appels = [];
+  const donnees = {
+    lister: async (bornes) => { appels.push(['lister', bornes]); return [{ visite_id: 'a' }, { visite_id: 'b' }, { visite_id: 'a' }]; },
+    visite: async (id) => { appels.push(['visite', id]); return { ok: true, visite: { visite_id: id, client_nom: `Client ${id}` }, elements: [{ genre: 'texte', texte: id }] }; },
+  };
+  const r = await rassemblerVisites(donnees, new Date('2026-12-26T10:00:00.000Z'));
+  assert.deepEqual(appels, [['lister', {}], ['visite', 'a'], ['visite', 'b']]);
+  assert.deepEqual(r, { exporte_le: '2026-12-26T10:00:00.000Z', visites: ['a', 'b'].map((id) => ({ visite_id: id, client_nom: `Client ${id}`, elements: [{ genre: 'texte', texte: id }] })) });
+});
+
+test('VS-2 sauvegarde : aucune visite = fichier vide ; une lecture en échec = pas de fichier', async () => {
+  assert.deepEqual((await rassemblerVisites({ lister: async () => [] })).visites, []);
+  const panne = new Error('panne');
+  await assert.rejects(rassemblerVisites({ lister: async () => [{ visite_id: 'a' }], visite: async () => { throw panne; } }), panne);
+});
+
+test('VS-5 sauvegarde refusée, module éteint : le refus du serveur, aucun fichier, rien lu dans la base', async () => {
+  const eteint = monter({ allume: false });
+  const lire = (d) => eteint.service.executer(ECRAN, d);
+  const donnees = { lister: async () => (await lire({ action: 'lister_visites' })).visites, visite: (visite_id) => lire({ action: 'lire_visite', visite_id }) };
+  await assert.rejects(rassemblerVisites(donnees), code('module_eteint'));
+  assert.equal(eteint.requetes.length, 0);
 });
