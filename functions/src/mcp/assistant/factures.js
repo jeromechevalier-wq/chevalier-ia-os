@@ -117,13 +117,15 @@ export const lire_facture_achat = {
     const r = await lire.facture({ email, factureId: d.id });
     const a = await lire.affectation({ email, factureId: d.id });
     const { contactFournisseur, ...entete } = r.facture;
+    // L'e-mail de qui a acquitté un point ne sort pas (colonne interdite v_factures_points_acquittes.cree_par).
+    const controles = r.controles?.map((c) => { if (!c.acquitte) return c; const { par: _, ...acquitte } = c.acquitte; return { ...c, acquitte }; });
     // « Corrige la facture ou acquitte… puis recommence » est le conseil de l'ancienne adresse : ici, cela se fait à l'écran.
     if (typeof entete.pourquoiPasEncore === 'string') entete.pourquoiPasEncore = entete.pourquoiPasEncore.replace(/Corrige la facture ou acquitte .*recommence\./, 'Cela se règle à l’écran, sur la fiche.');
     const contact = contactFournisseur ? (({ nom, ...c }) => ({ ...c, nom_lu: nom }))(contactFournisseur) : contactFournisseur;
     return {
       resume: 'Voici la facture demandée.',
       donnees: elaguer({
-        ...r, facture: contactFournisseur === undefined ? entete : { ...entete, contactFournisseur: contact },
+        ...r, ...(controles ? { controles } : {}), facture: contactFournisseur === undefined ? entete : { ...entete, contactFournisseur: contact },
         lignes: r.lignes.map((l, i) => ({ rang: i + 1, ...l })),
         affectation: a,
         adresse_fiche: adresseFiche(baseLien, d.id),

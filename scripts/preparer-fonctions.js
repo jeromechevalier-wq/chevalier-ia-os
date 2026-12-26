@@ -193,6 +193,20 @@ for (const [source, copie] of COPIES_RAPPORT) {
 }
 console.log(`functions/partage/achats-rapport-logique.js et ses dépendances mis à jour (${COPIES_RAPPORT.length} copies, imports réécrits)`);
 
+// « /assistant » PR 4 (26/12/2026) : la fiche d'un chantier. Les calculs de la fiche (factures reliées, dépenses par mois, mots du niveau) sont ceux de l'écran :
+// fichiers purs copiés, imports réécrits. Pas vers la plateforme clients.
+const COPIES_FICHE_CHANTIER = [['achatschantiers/fiche-logique.js', 'achats-fiche-logique.js'], ['achatscommun/chantiers-logique.js', 'achats-chantiers-logique.js'],
+  ['achatscommun/favoris.js', 'achats-favoris.js'], ['achatscommun/lettres.js', 'achats-lettres.js']];
+const IMPORTS_FICHE_CHANTIER = { './logique.js': './achats-chantiers-logique.js', '../achatscommun/lettres.js': './achats-lettres.js', './favoris.js': './achats-favoris.js', '../crm/recherche-texte.js': './recherche-texte.js' };
+for (const [source, copie] of COPIES_FICHE_CHANTIER) {
+  const texte = readFileSync(join(racine, 'js', 'modules', source), 'utf8').replace(/from '([^']+)'/g, (tout, chemin) => {
+    if (!IMPORTS_FICHE_CHANTIER[chemin]) throw new Error(`js/modules/${source} : import inattendu (${chemin})`);
+    return `from '${IMPORTS_FICHE_CHANTIER[chemin]}'`;
+  });
+  writeFileSync(join(destination, copie), texte);
+}
+console.log(`functions/partage/achats-fiche-logique.js et ses dépendances mis à jour (${COPIES_FICHE_CHANTIER.length} copies, imports réécrits)`);
+
 // MCP1-B (19/12/2026) : l'adresse de l'écran pour l'assistant (`adresse_ecran` de lister_factures_achat) : le MÊME schéma et la MÊME écriture que l'écran (AM3). Deux fichiers, copiés avec leurs imports
 // réécrits (adresse-schema.js : ./logique.js et l'outil commun js/os/etat-adresse.js, qui n'importe rien). Tout autre import est refusé. Pas vers la plateforme clients (functions/src/base/ n'y existe pas).
 const outilAdresse = readFileSync(join(racine, 'js', 'os', 'etat-adresse.js'), 'utf8');
