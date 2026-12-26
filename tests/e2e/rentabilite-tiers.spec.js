@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, CHANTIERS, CHANTIER, FACTURES, idDe, ID, couleurTheme } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, CHANTIERS, CHANTIER, FACTURES, idDe, ID, couleurTheme, rallumerChangementDeMode } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -24,6 +24,7 @@ const tiers = (x = {}) => ({ cle_posee: true, connexion: copie(0), echanges: ECH
 
 async function ouvrir(page, options = {}, { route = 'rentabilite/liste', compte = JEROME } = {}) {
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['achatsfactures', 'rentabilite'] } });
+  await rallumerChangementDeMode(page);
   await poserFauxRentabilite(page, options);
   await connecter(page, compte, { route, attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, couleurTheme } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, rallumerChangementDeMode, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -14,7 +14,8 @@ const PAS_POSSIBLE = 'Le mode « Outil tiers : Suivi Chantier » n\'est pas enco
 const SANS_CONNEXION = 'Le mode « Outil tiers : Suivi Chantier » est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.';
 test.use({ viewport: { width: 1400, height: 900 } });
 
-async function ouvrir(page, options = {}, { compte = JEROME, modules = ['achatsfactures', 'rentabilite'], theme = 'clair' } = {}) {
+async function ouvrir(page, options = {}, { compte = JEROME, modules = ['achatsfactures', 'rentabilite'], theme = 'clair', ouvert = true } = {}) {
+  if (ouvert) await rallumerChangementDeMode(page); // `ouvert: false` : l'appli telle qu'elle est livrée
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
   await poserFauxRentabilite(page, options);
   await connecter(page, compte, { route: 'reglages/rentabilite', attendreAccueil: false });
@@ -194,3 +195,20 @@ test('RC4-C12 aucun rouge, thème sombre, ni nom d’outil, 1 400 px sans défil
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await capturer(page, 'r8-sombre');
 });
+
+// 26/12/2026 : le changement de mode est fermé dans l'appli (le fichier réel, sans retouche).
+const AVEC_NOUS = 'Le changement de mode se fait avec Chevalier IA, pour vérifier les chiffres avant et après.';
+for (const [nom, mode, compte] of [['relie-administrateur', 'relie', JEROME], ['relie-autre-compte', 'relie', CHARLES], ['autonome-administrateur', 'autonome', JEROME], ['autonome-autre-compte', 'autonome', CHARLES]]) {
+  test(`grisé ${nom} : mode en service affiché, bouton visible et sans effet, la raison`, async ({ page }) => {
+    await ouvrir(page, { mode }, { compte, ouvert: false });
+    await expect(bloc(page, mode)).toHaveAttribute('aria-current', 'true');
+    await expect(bouton(page)).toBeVisible();
+    await expect(bouton(page)).toBeDisabled();
+    await expect(bouton(page)).toHaveAttribute('aria-disabled', 'true');
+    await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(AVEC_NOUS);
+    await bouton(page).click({ force: true });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await appels(page, 'regler_mode_rentabilite')).toHaveLength(0);
+    await capturer(page, `grise-${nom}`);
+  });
+}
