@@ -57,7 +57,7 @@ export const CODES_ETIQUETTES_PROTEGEES = Object.freeze(Object.keys(GENRE_DU_TYP
 
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé (dont `espace`, `espace_id`, `par_ou`, `voie`, `qui`) : demande_invalide. */
 export const CLES_DEMANDE_CRMSQL = Object.freeze({
-  choix_avec_qui: ['texte', 'etiquette_code', 'limite'],
+  choix_avec_qui: ['texte', 'etiquette_code', 'limite', 'organisation_id'],
   creer_personne: ['nom', 'organisation_id', 'email', 'telephone', 'adresse', 'code_postal', 'ville', 'note', 'etiquettes', 'confirmer_doublon'],
   creer_organisation: ['nom', 'siren', 'numero_tva', 'email', 'telephone', 'adresse', 'code_postal', 'ville', 'note', 'etiquettes', 'confirmer_doublon'],
   lire_fiche: ['genre', 'id'],
@@ -114,7 +114,7 @@ export const SQL_CHOIX_FOURNISSEURS = 'select f.id, f.nom, f.nom_court, f.siren 
   + ` and (not $2::boolean or (public.tresorerie_reprise_nom($1::text) <> '' and (position(public.tresorerie_reprise_nom($1::text) in public.tresorerie_reprise_nom(f.nom)) > 0`
   + ` or position(public.tresorerie_reprise_nom($1::text) in public.tresorerie_reprise_nom(coalesce(f.nom_court, ''))) > 0)))`
   + ' order by public.tresorerie_reprise_nom(f.nom), f.id limit $3::int';
-/** $1 texte, $2 filtrer, $3 code d'étiquette (ou null), $4 limite + 1. Fiches archivées exclues. */
+/** $1 texte, $2 filtrer, $3 code d'étiquette (ou null), $4 limite + 1 ; personnes : $5 l'organisation (ou null), pour les contacts d'un client. Fiches archivées exclues. */
 export const SQL_CHOIX_ORGANISATIONS = 'select o.id, o.nom, o.siren from public.crmsql_organisations o'
   + ` where o.espace_id = ${ESPACE} and o.archive_le is null and ${TEXTE_DANS('public.tresorerie_reprise_nom(o.nom)')}`
   + ` and ($3::text is null or ${A_UNE_ETIQUETTE('crmsql_organisations_etiquettes', 'organisation_id', 'o', '$3')})`
@@ -123,6 +123,7 @@ export const SQL_CHOIX_PERSONNES = 'select p.id, p.nom, p.organisation_id, po.no
   + ` left join public.crmsql_organisations po on po.espace_id = ${ESPACE} and po.id = p.organisation_id`
   + ` where p.espace_id = ${ESPACE} and p.archive_le is null and ${TEXTE_DANS('public.tresorerie_reprise_nom(p.nom)')}`
   + ` and ($3::text is null or ${A_UNE_ETIQUETTE('crmsql_personnes_etiquettes', 'personne_id', 'p', '$3')})`
+  + ' and ($5::uuid is null or p.organisation_id = $5::uuid)'
   + ' order by public.tresorerie_reprise_nom(p.nom), p.id limit $4::int';
 /** Les étiquettes (actives) d'une liste de fiches : $1 uuid[]. Une seule requête par genre, jamais une requête par fiche. */
 export const SQL_ETIQUETTES_FICHES = Object.freeze({
@@ -326,7 +327,9 @@ export function controlerDemande(action, d) {
   switch (action) {
     case 'choix_avec_qui': {
       const texte = texteRecherche(d);
-      return { texte, filtrer: texte !== '', etiquette_code: codeEtiquette(d), limite: entier(d, 'limite', 1, LIMITE_MAX_CRMSQL, LIMITE_CHOIX_DEFAUT) };
+      // organisation_id : les contacts d'un client (les personnes de cette organisation, rien d'autre).
+      return { texte, filtrer: texte !== '', etiquette_code: codeEtiquette(d), limite: entier(d, 'limite', 1, LIMITE_MAX_CRMSQL, LIMITE_CHOIX_DEFAUT),
+        ...(present(d, 'organisation_id') && d.organisation_id !== null ? { organisation_id: idDe(d, 'organisation_id') } : {}) };
     }
     case 'creer_organisation':
       return {
@@ -433,11 +436,12 @@ async function choixAvecQui(cx, a, { assurer }) {
   const coupe = (lignes) => ({ lignes: lignes.slice(0, a.limite), plus: lignes.length > a.limite });
   let fournisseurs = { lignes: [], plus: false };
   // Les fournisseurs des Achats sont des fournisseurs : un filtre sur un autre type les écarte.
-  if ((a.etiquette_code === null || a.etiquette_code === 'fournisseur') && (await cx.interroger(SQL_FOURNISSEURS_PRESENTS)).rows[0]?.present === true) {
+  const contactsDe = a.organisation_id ?? null;
+  if (contactsDe === null && (a.etiquette_code === null || a.etiquette_code === 'fournisseur') && (await cx.interroger(SQL_FOURNISSEURS_PRESENTS)).rows[0]?.present === true) {
     fournisseurs = coupe((await cx.interroger(SQL_CHOIX_FOURNISSEURS, [a.texte, a.filtrer, plus1])).rows);
   }
-  const organisations = coupe((await cx.interroger(SQL_CHOIX_ORGANISATIONS, [a.texte, a.filtrer, a.etiquette_code, plus1])).rows);
-  const personnes = coupe((await cx.interroger(SQL_CHOIX_PERSONNES, [a.texte, a.filtrer, a.etiquette_code, plus1])).rows);
+  const organisations = coupe(contactsDe === null ? (await cx.interroger(SQL_CHOIX_ORGANISATIONS, [a.texte, a.filtrer, a.etiquette_code, plus1])).rows : []);
+  const personnes = coupe((await cx.interroger(SQL_CHOIX_PERSONNES, [a.texte, a.filtrer, a.etiquette_code, plus1, contactsDe])).rows);
   const etiqOrg = await lireEtiquettesDeFiches(cx, 'organisation', organisations.lignes.map((l) => l.id));
   const etiqPers = await lireEtiquettesDeFiches(cx, 'personne', personnes.lignes.map((l) => l.id));
   const etiquettes = (await cx.interroger(SQL_ETIQUETTES)).rows.map(etiquetteRendue);
