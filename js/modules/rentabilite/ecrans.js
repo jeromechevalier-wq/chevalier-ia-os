@@ -2,6 +2,7 @@
 // Écrans : rentabilite/liste (la liste des chantiers), rentabilite/heures (les heures de la semaine, mode autonome) et rentabilite/chantier/<identifiant> (la fiche d'un chantier). Toute autre adresse du module renvoie à la liste.
 import { rendreFiche } from './fiche.js';
 import { rendreListe } from './liste.js';
+import { rendreEnvoyer } from './envoyer.js';
 import { carteMode } from './reglages.js';
 import { cartesTiers } from './reglages-tiers.js';
 import { carteTaux } from './taux.js';
@@ -11,13 +12,13 @@ import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-rentabilite]')) return;
+// Feuilles de style propres au module, ajoutées au premier affichage (index.html reste inchangé).
+function ajouterFeuille(fichier = 'rentabilite', repere = 'rentabilite') {
+  if (document.querySelector(`link[data-${repere}]`)) return;
   const l = document.createElement('link');
   l.rel = 'stylesheet';
-  l.href = new URL('../../../css/rentabilite.css', import.meta.url).href;
-  l.dataset.rentabilite = '1';
+  l.href = new URL(`../../../css/${fichier}.css`, import.meta.url).href;
+  l.dataset[repere] = '1';
   document.head.append(l);
 }
 
@@ -34,6 +35,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni le bouton du vendu
   if (segs[0] === 'chantier' && segs.length === 2 && segs[1]) montee = rendreFiche(conteneur, { chantierId: segs[1], poste: MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null) });
   else if (segs[0] === 'liste' && segs.length === 1) montee = rendreListe(conteneur, { poste: MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null) });
+  else if (segs[0] === 'envoyer' && segs.length <= 2) { ajouterFeuille('envoyer-achats', 'envoi'); montee = rendreEnvoyer(conteneur, { chantierId: segs[1] ?? null }); }
   else if (segs[0] === 'heures' && segs.length === 1) montee = rendreHeures(conteneur);
   else {
     // Au tour suivant : le routeur finit d'abord d'afficher l'adresse demandée. Rien si la personne est partie entre-temps.
