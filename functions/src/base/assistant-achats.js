@@ -20,6 +20,7 @@
 //     seuls en sortent les bons de livraison et les prix imprimés, quand l'empreinte des lignes lues colle encore aux lignes enregistrées (lectureQuiColle).
 // Les alertes d'une facture sont RECALCULÉES ici avec les fonctions de l'écran (js/modules/achatsfactures/, copiées dans functions/partage/achats-…) : l'assistant ne déclare jamais lui-même les alertes.
 // Droits : `droitsDe(email)` rend aujourd'hui { lire: true, ecrire: true } pour tout compte de comptes_autorises ; un rôle par compte se branchera ICI (rien n'est fermé pour plus tard).
+import { lirePersonnesFacture, personnePourAssistant } from './achats-personnes.js';
 import { correspondSaisie, exact } from '../../partage/recherche-texte.js';
 import { filtreTexte } from './filtre-texte.js';
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
@@ -630,13 +631,15 @@ export function creerAssistantAchats({
   delaiDecisionMs = DELAI_DECISION_MS, stockage = null, lireSecret = null, lireLimiteJour = null, lirePlafondSuggestions = null,
   // « /assistant » (creerLecturesAchats) : LA transaction « lecture seule » de base/assistant-lecture.js, à la place de celle d'ici (le paramètre lectureSeule est alors ignoré).
   transactionLecture = null,
+  // 220 : le contrôle « module rentabilite » (creerGardePersonnes). Absent : les personnes des heures restent fermées.
+  personnesFermees = null,
 }) {
   /** L'ajout direct par notre code (07/12/2026), le seul chemin : sans `stockage`, l'ajout est refusé. */
   const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, maintenant, lireLimiteJour, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
   const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
-    controlesFacture: { contexte: (...a) => contexteComptage(...a), lireIdentite } }); // 145 : le recalcul des contrôles avant de compter (même lecture que la fiche)
+    controlesFacture: { contexte: (...a) => contexteComptage(...a), lireIdentite }, personnesFermees }); // 145 : le recalcul des contrôles avant de compter (même lecture que la fiche)
 
   /** Le réglage de l'IA (moteur de règles, migration 088) : la LECTURE seulement (aucun outil d'écriture en R0). Même porte que l'écran (base/regles-ia.js), appelée dans ce processus. */
   const regles = creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
@@ -1706,7 +1709,10 @@ export function creerAssistantAchats({
    */
   async function lireAffectation({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const l = await transaction(e, true, 'lire_affectation', async (lire) => {
+    // 220 : les personnes des heures : par l'identité, à chaque appel ; un doute (réglage illisible) = fermé, la lecture reste celle d'avant.
+    let personnesOuvertes = false;
+    try { personnesOuvertes = typeof personnesFermees === 'function' && (await personnesFermees(e)) === false; } catch { /* fermé */ }
+    const l = await transaction(e, true, 'lire_affectation', async (lire, cx, cat) => {
       if (!aVue(lire, VUE_AFFECTATION_ENDROITS, 'facture_id') || !aVue(lire, VUE_AFFECTATION_LIGNES, 'facture_id')) return null;
       const f = await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id', 'extraction']);
       const filtre = [['facture_id', `eq.${f.id}`]];
@@ -1721,8 +1727,16 @@ export function creerAssistantAchats({
       const luFacture = aVue(lire, VUE_CHANTIERS_LUS_FACTURES, 'facture_id')
         ? (await lire(VUE_CHANTIERS_LUS_FACTURES, { colonnes: ['chantier_lu', 'chantier_propose_id'], filtres: filtre, tri: ['facture_id'], limite: 1 })).lignes[0] ?? null
         : null;
+      // Une panne des vues de personnes ne casse pas la lecture de la facture : point de reprise, puis la réponse sans personne.
+      let personnes = {};
+      if (personnesOuvertes) {
+        await cx.interroger('savepoint personnes_lues');
+        try { personnes = await lirePersonnesFacture(cx, cat, f.id); } catch { await cx.interroger('rollback to savepoint personnes_lues'); }
+        await cx.interroger('release savepoint personnes_lues');
+      }
       const ids = new Set();
       const note = (v) => { if (UUID.test(String(v ?? ''))) ids.add(String(v).toLowerCase()); };
+      for (const r of [...(personnes.bons ?? []), ...(personnes.facture ? [personnes.facture] : [])]) { note(r.chantier_propose_id); for (const c of r.chantiers_du_jour) note(c); }
       note(f.chantier_id);
       note(luFacture?.chantier_propose_id);
       for (const x of lus) note(x.chantier_propose_id);
@@ -1732,10 +1746,10 @@ export function creerAssistantAchats({
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
-      return { f, endroits, lignes, detail, chantiers, lus, luFacture };
+      return { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes };
     });
     if (l === null) return { etat: 'absent', message: MESSAGE_AFFECTATION_PAS_INSTALLEE };
-    const { f, endroits, lignes, detail, chantiers, lus, luFacture } = l;
+    const { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes } = l;
     const noms = new Map(chantiers.map((c) => [String(c.id).toLowerCase(), c.nom ?? null]));
     const chantierDe = (id) => {
       if (!id) return null;
@@ -1744,10 +1758,15 @@ export function creerAssistantAchats({
     };
     const montantRendu = (v) => nombreOuNull(v);
     const luDuBon = new Map(lus.map((x) => [String(x.bon_numero), x]));
+    const personneDuBon = new Map((personnes.bons ?? []).map((r) => [String(r.bon), r]));
     const bons = (bonsRendus(lectureQuiColle(f.extraction, detail), lignesLues(detail).length).bons ?? []).map((b) => {
       const lu = luDuBon.get(String(b.numero));
+      // 220 : pour un texte de personne, la proposition est celle des heures (comme l'écran), jamais celle du seul nom.
+      const p = personneDuBon.get(String(b.numero));
+      const propose = p ? p.chantier_propose_id : lu?.chantier_propose_id;
       return { numero: b.numero, premiereLigne: b.premiereLigne, derniereLigne: b.derniereLigne,
-        ...(lu?.chantier_lu ? { chantierLu: lu.chantier_lu } : {}), ...(lu?.chantier_propose_id ? { chantierPropose: chantierDe(lu.chantier_propose_id) } : {}) };
+        ...(lu?.chantier_lu ? { chantierLu: lu.chantier_lu } : {}), ...(propose ? { chantierPropose: chantierDe(propose) } : {}),
+        ...(p ? { personneLue: personnePourAssistant(p, chantierDe) } : {}) };
     });
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
@@ -1820,7 +1839,8 @@ export function creerAssistantAchats({
     return {
       facture: { id: f.id, statut: f.statut, modifiable, ...(modifiable ? {} : { pourquoi: MESSAGES_AFFECTATION.facture_refusee }) },
       chantierCadre: cadre,
-      ...(luFacture?.chantier_lu ? { chantierLu: luFacture.chantier_lu } : {}), ...(luFacture?.chantier_propose_id ? { chantierPropose: chantierDe(luFacture.chantier_propose_id) } : {}),
+      ...(luFacture?.chantier_lu ? { chantierLu: luFacture.chantier_lu } : {}), ...(!personnes.facture && luFacture?.chantier_propose_id ? { chantierPropose: chantierDe(luFacture.chantier_propose_id) } : {}),
+      ...(personnes.facture ? { personneLue: personnePourAssistant(personnes.facture, chantierDe) } : {}),
       categories: CATEGORIES_AFFECTATION.map((c) => ({ code: c.code, mot: c.mot })),
       ...(bons.length ? { bons } : {}),
       endroits: endroitsRendus,

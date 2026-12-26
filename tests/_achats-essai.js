@@ -237,7 +237,7 @@ export function fauxReseau(repondre = () => reponse(200, { ok: true })) {
 
 /** Service prêt à l'emploi ; tout se surcharge. */
 export function service({
-  base = fausseBase(), reseau = fauxReseau(), comptes = [EMAIL], connexion = CONNEXION, n8n = N8N, config = async () => CONFIG, maintenant = () => 1_800_000_000_000, journal = [], ouvertures = { n: 0 }, identite,
+  base = fausseBase(), reseau = fauxReseau(), comptes = [EMAIL], connexion = CONNEXION, n8n = N8N, config = async () => CONFIG, maintenant = () => 1_800_000_000_000, journal = [], ouvertures = { n: 0 }, identite, personnesFermees,
 } = {}) {
   const s = creerAssistantAchats({
     lireConfiguration: config,
@@ -247,6 +247,7 @@ export function service({
     lireAdresseN8n: async () => n8n,
     reseau: reseau.reseau,
     ...(identite ? { lireIdentite: identite } : {}),
+    ...(personnesFermees ? { personnesFermees } : {}),
     maintenant,
     journal: (e) => journal.push(e),
   });

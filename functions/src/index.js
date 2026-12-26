@@ -257,6 +257,7 @@ const serviceAchatsPorte = avecRecherche(creerServiceAchatsBase({
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   fournisseursFermes: (qui) => serviceEcheancesPorte.fournisseursFermes(qui), // Achats réservés au titulaire : même lecture des réglages que les portes « Échéances » (service créé plus bas, appelé à la demande)
+  personnesFermees: (qui) => serviceEcheancesPorte.personnesFermees(qui), // les personnes des heures (module « rentabilite ») : même lecture des réglages que les portes « Échéances »
   chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
@@ -827,6 +828,7 @@ const assistantAchats = creerAssistantAchats({
   lireSecret: lecteurSecretsPorte,
   lireLimiteJour: lireLimiteLecturesIa,
   lirePlafondSuggestions,
+  personnesFermees: (qui) => serviceEcheancesPorte.personnesFermees(qui), // les personnes des heures (module « rentabilite ») : même lecture des réglages que les portes « Échéances »
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

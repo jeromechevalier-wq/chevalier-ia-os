@@ -45,7 +45,11 @@ export const TEXTES_LIENS = Object.freeze({
   colChoix: 'Choix proposé',
   colValide: 'Validé',
   colAutre: 'Autre choix',
-  pour: Object.freeze({ chantier: 'Chantier', agence: 'Agence' }),
+  pour: Object.freeze({ chantier: 'Chantier', agence: 'Agence', personne: 'personne' }),
+  personnesIllisibles: 'Les liens avec des personnes n’ont pas pu être lus. Recharge la page dans un instant.',
+  personneSansNom: 'Cette personne n’est plus dans les heures. Tu peux supprimer la ligne.',
+  pasCompte: 'Pas compté pour une personne.',
+  pasDAuto: 'Pas encore : tu valides à chaque fois.',
   fermes: Object.freeze({ chantier: '(fermé)', agence: '(plus active)' }),
   contredite: 'Contredit au moins 3 fois : un autre choix a été fait',
   reglage: (texte) => `Quand « ${texte} » est lu :`,
@@ -149,9 +153,9 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
         const id = `lien-ia-${n.id}-${m.mode}`;
         return h('div', { class: 'reglage-ia-option', dataset: { role: 'choix-reglage', mode: m.mode } },
           h('div', { class: 'reglage-ia-option-ligne' },
-            h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, onchange: () => { choix = m.mode; } }),
+            h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, disabled: m.mode === 'auto' && n.case_code === 'personne', onchange: () => { choix = m.mode; } }),
             h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide' }, TEXTES_ETOILE.choixActuel)] : null)),
-          h('small', { class: 'aide reglage-ia-explication' }, m.mode === 'auto' ? TEXTES_LIEN_IA.choix.auto : m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
+          h('small', { class: 'aide reglage-ia-explication' }, m.mode === 'auto' ? (n.case_code === 'personne' ? TEXTES_LIENS.pasDAuto : TEXTES_LIEN_IA.choix.auto) : m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
       })), bouton, message);
   }
 
@@ -165,11 +169,11 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
       return [h('tr', { class: contredit ? 'lien-contredit' : '', dataset: { role: 'nom-lu', id: n.id, contredit: contredit ? 'oui' : 'non' } },
         h('td', { dataset: { role: 'nom-lu-ecrit' } }, n.ecrit ?? ''),
         caseFournisseur(n),
-        h('td', { dataset: { role: 'nom-lu-pour' } }, pourQui(n)),
-        h('td', { dataset: { role: 'nom-lu-choix' } }, h('span', { class: 'lien-choix' }, h('span', {}, n.choix_nom ?? '', n.choix_ferme ? [' ', h('span', { class: 'aide', dataset: { role: 'nom-lu-ferme' } }, TEXTES_LIENS.fermes[n.case_code] ?? TEXTES_NOMS_LUS.ferme)] : null),
+        h('td', { dataset: { role: 'nom-lu-pour' } }, n.case_code === 'personne' ? h('span', { class: 'lien-pastille-personne' }, pourQui(n)) : pourQui(n)),
+        h('td', { dataset: { role: 'nom-lu-choix' } }, h('span', { class: 'lien-choix' }, h('span', {}, n.choix_nom ?? (n.case_code === 'personne' ? valeurManquante(TEXTES_LIENS.personneSansNom, TEXTES_LIENS.colChoix) : ''), n.choix_ferme ? [' ', h('span', { class: 'aide', dataset: { role: 'nom-lu-ferme' } }, TEXTES_LIENS.fermes[n.case_code] ?? TEXTES_NOMS_LUS.ferme)] : null),
           etoileDuLien(n))),
         h('td', {}, jourRetenu(n.retenu_le) ?? valeurManquante('Date non enregistrée.', TEXTES_NOMS_LUS.colRetenu)),
-        h('td', { class: 'nombre', dataset: { role: 'nom-lu-fois' } }, nombre(n.nb_proposes)),
+        h('td', { class: 'nombre', dataset: { role: 'nom-lu-fois' } }, n.case_code === 'personne' ? valeurManquante(TEXTES_LIENS.pasCompte, TEXTES_NOMS_LUS.colPropose) : nombre(n.nb_proposes)),
         h('td', { class: 'nombre', dataset: { role: 'nom-lu-valides' } }, nombre(n.nb_valides)),
         h('td', { class: 'nombre', dataset: { role: 'nom-lu-autres' } }, contredit ? h('strong', { title: TEXTES_LIENS.contredite }, nombre(n.nb_autres)) : nombre(n.nb_autres),
           contredit ? h('span', { class: 'sr-only' }, ` ${TEXTES_LIENS.contredite}`) : null),
@@ -199,7 +203,10 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
   async function lire() {
     try {
       const a = await acces();
-      const [r, courts] = await Promise.all([a.lireNomsLus(), a.lireNomsCourts?.() ?? null]);
+      // 220 : les liens « texte → personne » sont lus à part, par la porte (réservés au module des heures) : une panne ne cache pas le reste de la table.
+      let personnesEnPanne = false;
+      const [r, courts, personnes] = await Promise.all([a.lireNomsLus(), a.lireNomsCourts?.() ?? null,
+        a.lirePersonnesRetenues?.().catch((e) => { console.warn('Achats : liens des personnes illisibles', e?.code ?? e?.message); personnesEnPanne = true; return null; }) ?? null]);
       if (r.absente) { sec.remove(); return; }
       nomsCourts = courts;
       parFournisseur = Boolean(r.parFournisseur);
@@ -211,6 +218,12 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
       }
       aide.textContent = avecCompteurs ? TEXTES_LIENS.aide : parFournisseur ? TEXTES_NOMS_LUS.aide : TEXTES_NOMS_LUS.aideSansFournisseur;
       courants = r.noms;
+      if (avecCompteurs && personnes?.liens?.length) {
+        const liens = personnes.liens.map((l) => ({ ...l, case_code: 'personne', choix_nom: l.personne?.nom ?? null, choix_ferme: false }));
+        courants = [...courants, ...liens].sort((x, y) => String(x.ecrit ?? '').localeCompare(String(y.ecrit ?? ''), 'fr'));
+      }
+      sec.querySelector('[data-role="personnes-illisibles"]')?.remove(); // jamais deux fois le même message
+      if (personnesEnPanne) corps.before(h('p', { class: 'aide', dataset: { role: 'personnes-illisibles' } }, valeurManquante(TEXTES_LIENS.personnesIllisibles, 'Personnes')));
       dessiner(courants);
       sec.hidden = false;
     } catch (e) {

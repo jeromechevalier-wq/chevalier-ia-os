@@ -745,7 +745,7 @@ describe('PERF1 · P4 · moins de lectures simultanées vers la base', async () 
     const liste = /GESTES_QUI_ECRIVENT = Object\.freeze\(\[([^\]]*)\]\)/.exec(acces)[1].match(/'([a-zA-Z]+)'/g).map((x) => x.slice(1, -1));
     const rendus = /\n {2}return \{ ([a-zA-Z, ]+) \};\n\}/.exec(metier)[1].split(',').map((x) => x.trim());
     // Tout ce que rend creerActions est soit enveloppé, soit l'une des deux exceptions (réponse immédiate, lecture).
-    assert.deepEqual(rendus.filter((n) => !liste.includes(n)).sort(), ['etatLecture', 'suggestionsParLaPorteDisponible']);
+    assert.deepEqual(rendus.filter((n) => !liste.includes(n)).sort(), ['etatLecture', 'lirePersonnesLues', 'suggestionsParLaPorteDisponible']);
     assert.ok(liste.every((n) => rendus.includes(n)));
     assert.match(acces, /pendantUneEcriture\(actions\[nom\]\)/);
   });

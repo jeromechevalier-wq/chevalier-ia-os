@@ -228,6 +228,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart', // + 209 (« Envoyer les achats » ; porte seulement, écran seulement)
       'poser_taux_personne', 'enregistrer_heures_semaine', // + 208 (taux horaire et heures de la semaine ; porte seulement)
       'saisir_facture_main', // + écran « Je la saisis à la main » (facture sans PDF ; porte seulement)
+      'dire_personne_lue', // + 220 (« Qui est-ce ? » : la personne écrite sur un bon ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
   });
 
