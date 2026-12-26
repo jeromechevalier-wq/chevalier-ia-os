@@ -201,3 +201,11 @@ test('VS-2 sauvegarde : aucune visite = fichier vide ; une lecture en échec = p
   const panne = new Error('panne');
   await assert.rejects(rassemblerVisites({ lister: async () => [{ visite_id: 'a' }], visite: async () => { throw panne; } }), panne);
 });
+
+test('VS-5 sauvegarde refusée, module éteint : le refus du serveur, aucun fichier, rien lu dans la base', async () => {
+  const eteint = monter({ allume: false });
+  const lire = (d) => eteint.service.executer(ECRAN, d);
+  const donnees = { lister: async () => (await lire({ action: 'lister_visites' })).visites, visite: (visite_id) => lire({ action: 'lire_visite', visite_id }) };
+  await assert.rejects(rassemblerVisites(donnees), code('module_eteint'));
+  assert.equal(eteint.requetes.length, 0);
+});

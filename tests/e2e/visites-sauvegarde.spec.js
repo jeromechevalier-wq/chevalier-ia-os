@@ -20,7 +20,11 @@ test('VS-3 « Exporter » télécharge toutes les visites, anciennes comprises, 
   if (process.env.CAPTURES_VISITES) await page.screenshot({ path: `${process.env.CAPTURES_VISITES}/VS-3-sauvegarde.png`, animations: 'disabled' });
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-visites"]').click()]);
   expect(fichier.suggestedFilename()).toBe('visites.json');
-  const sortie = JSON.parse(readFileSync(await fichier.path(), 'utf8'));
+  const texte = readFileSync(await fichier.path(), 'utf8');
+  // Ni chemin de rangement d'une photo, ni lien signé vers elle.
+  // (la clé entière : « client » contient les lettres « lien »)
+  expect(texte).not.toMatch(/"(chemin|lien)[^"]*":/);
+  const sortie = JSON.parse(texte);
   expect(sortie.visites).toHaveLength(2);
   expect(sortie.visites[0].elements.length).toBeGreaterThan(0);
   expect(appels.map((a) => a.action)).toEqual(['lister_visites', 'lire_visite', 'lire_visite']);
