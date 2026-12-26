@@ -41,9 +41,9 @@ function corpsResultat(lot, gestes) {
     h('h3', { dataset: { role: 'envoi-titre' } }, fini ? titreResultat(x) : `Envoi de ${pluriel(x.n, 'facture')} au logiciel de chantier`),
     fini ? h('span', { class: 'aide' }, `${euros(x.montantVerifie)} envoyés et vérifiés sur ${euros(x.montant)}`) : null);
   const deux = [
-    etape(1, 'Envoi des données', !etape1 ? `${x.traitees} factures sur ${x.n}${x.courante ? ` · en cours : ${x.courante}` : ''}` : `${pluriel(x.aRelire, 'facture partie', 'factures parties')}${x.refusees ? ` · ${pluriel(x.refusees, 'refusée')}` : ''}${x.pasParties ? ` · ${x.pasParties} pas parties` : ''}`,
+    etape(1, 'Envoi des données', !etape1 ? `${pluriel(x.traitees, 'facture')} sur ${x.n}${x.courante ? ` · en cours : ${x.courante}` : ''}` : `${pluriel(x.aRelire, 'facture partie', 'factures parties')}${x.refusees ? ` · ${pluriel(x.refusees, 'refusée')}` : ''}${x.pasParties ? ` · ${pluriel(x.pasParties, 'pas partie', 'pas parties')}` : ''}`,
       x.traitees, x.n, !etape1 ? 'cours' : x.refusees || x.pasParties ? 'souci' : 'fait'),
-    etape(2, 'Vérification là-bas', !etape1 ? 'commence quand tout est parti' : !fini ? `${x.relues} factures relues sur ${x.aRelire}` : `${pluriel(x.justes, 'retrouvée juste', 'retrouvées justes')}${x.aVerifier ? ` · ${x.aVerifier} à vérifier` : ''}`,
+    etape(2, 'Vérification là-bas', !etape1 ? 'commence quand tout est parti' : !fini ? `${pluriel(x.relues, 'facture relue', 'factures relues')} sur ${x.aRelire}` : `${pluriel(x.justes, 'retrouvée juste', 'retrouvées justes')}${x.aVerifier ? ` · ${x.aVerifier} à vérifier` : ''}`,
       x.relues, x.aRelire, !etape1 ? 'attente' : !fini ? 'cours' : x.aVerifier ? 'souci' : x.justes ? 'fait' : 'attente'),
   ];
   if (!fini) return [tete, ...deux, h('p', { class: 'aide' }, 'Les factures partent l’une après l’autre. Tu peux fermer cette fenêtre : l’envoi continue, et le résultat t’attend sur cet écran.')];

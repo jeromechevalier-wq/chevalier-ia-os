@@ -46,7 +46,7 @@ test('L5-03 et L5-13 récapitulatif, envoi, puis le résultat avec les problème
   await capturer(page, 'e4-recapitulatif');
   expect(await appels(page, 'envois_lancer')).toHaveLength(0);
   await recap.getByRole('button', { name: 'Oui, envoyer ces 4 lignes' }).click();
-  await expect(page.locator('[data-etape="1"]')).toContainText('factures sur 3');
+  await expect(page.locator('[data-etape="1"]')).toContainText('facture sur 3');
   await capturer(page, 'e5-avancement');
   await expect(page.locator('[data-role="envoi-titre"]')).toHaveText('Envoi terminé : 1 envoyée · 1 refusée · 1 à vérifier');
   const rangees = page.locator('[data-role="resultat"] tbody tr');
@@ -77,6 +77,7 @@ for (const theme of ['clair', 'sombre']) {
     await page.getByRole('dialog').getByRole('button', { name: 'Oui, envoyer ces 4 lignes' }).click();
     const barre = page.locator('[data-etape="1"] progress');
     await expect(barre).toHaveJSProperty('value', 0);
+    await expect(page.locator('[data-etape="1"] .aide')).toHaveText('0 facture sur 3'); // singulier à 0 et 1
     const vide = await couleursBarre(page);
     expect(vide[0]).toEqual(vide[1]);
     // En thème clair le fond est clair ; en sombre il reste discret, proche du panneau.
@@ -85,6 +86,7 @@ for (const theme of ['clair', 'sombre']) {
     await capturer(page, `e5-barre-0-sur-3-${theme}`);
     await page.evaluate((etat) => { window.__envoi.etats = [etat]; }, lot(1));
     await expect(barre).toHaveJSProperty('value', 1);
+    await expect(page.locator('[data-etape="1"] .aide')).toHaveText('1 facture sur 3');
     const [rempli, reste] = await couleursBarre(page);
     expect(rempli).toEqual([236, 188, 6]); // --jaune
     expect(reste).toEqual(vide[1]);
