@@ -146,8 +146,9 @@ end $$;
 \ir ../scripts/224-revenir.sql
 do $$ begin
   perform pg_temp.egal(to_regclass('public.v_achats_tiers_chantier')::text, null::text, 'vue retirée');
-  perform pg_temp.egal((select count(*)::integer > 0 from public.achats_tiers), true, 'lignes gardées');
+  -- L'espace d'abord : sans lui, la sécurité par ligne ne rend rien à un compte qui n'est pas superutilisateur (comme sur Cloud SQL).
   perform pg_temp.devant('espace-224', 'alice@exemple.test');
+  perform pg_temp.egal((select count(*)::integer > 0 from public.achats_tiers), true, 'lignes gardées');
   perform pg_temp.egal((select concat_ws('|', achats_ht, nb_factures_comptees) from public.v_rentabilite_chantiers where chantier_id = pg_temp.id('UN')), '150.00|1', 'B2 après 224-revenir : notre facture');
 end $$;
 \ir ../migrations/224_achats_logiciel_chantier.sql
