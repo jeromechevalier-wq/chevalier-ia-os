@@ -250,6 +250,7 @@
     "previsionnel-balance.test.js",
     "tresorerie-porte.test.js",
     "mcp-tresorerie-lecture.test.js",
+    "mcp-visites.test.js",
     "tresorerie-fenetres-porte.test.js",
     "tresorerie-doublons.test.js",
     "tresorerie-fenetres-logique.test.js",

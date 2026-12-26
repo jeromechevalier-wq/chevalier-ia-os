@@ -58,11 +58,25 @@ test('stockage en panne : la transaction est annulée (aucune ligne sans fichier
   assert.equal(m.requetes.at(-1).sql, 'rollback');
 });
 
-test('voie assistant : rien d\'ouvert aujourd\'hui, pas même une lecture', async () => {
+test('voie assistant (décision 48) : retrait et localisation fermés ; écrire exige le profil et un compte autorisé', async () => {
   const m = monter();
-  const voie = { voie: 'assistant', email: 'alice@exemple.test' };
-  for (const d of [envoi({ genre: 'texte', texte: 'a' }), { action: 'lister_visites' }, { action: 'lire_visite', visite_id: V }]) await assert.rejects(m.service.executer(voie, d), code('voie_refusee'));
+  const voie = { voie: 'assistant', email: 'alice@exemple.test', profil: 'complet' };
+  await assert.rejects(m.service.executer(voie, { action: 'retirer_element', element_id: E }), code('voie_refusee'));
+  await assert.rejects(m.service.executer(voie, envoi({ genre: 'localisation', latitude: 1, longitude: 1 })), code('voie_refusee'));
+  for (const profil of [undefined, 'lecture']) await assert.rejects(m.service.executer({ ...voie, profil }, envoi({ genre: 'texte', texte: 'a' })), code('acces_refuse'));
+  await assert.rejects(m.service.executer({ ...voie, email: 'autre@exemple.test' }, { action: 'lister_visites' }), code('acces_refuse'));
+  await assert.rejects(m.service.executer(voie, { action: 'corriger_texte', element_id: E, texte: 'a' }), code('demande_invalide'));
+  await assert.rejects(m.service.executer(voie, envoi({ genre: 'photo', photo: JPEG, texte_origine: 'a' })), code('demande_invalide'));
   assert.equal(m.requetes.length, 0);
+});
+
+test('texte d\'origine non relu à l\'identique : tout est annulé ; texte changé sous le verrou : rien d\'écrit', async () => {
+  const m = monter();
+  await assert.rejects(m.service.executer(ECRAN, envoi({ genre: 'texte', texte: 'Propre.', texte_origine: 'dicté' })), code('original_non_garde'));
+  assert.equal(m.requetes.at(-1).sql, 'rollback');
+  const n = monter();
+  await assert.rejects(n.service.executer(ECRAN, { action: 'corriger_texte', element_id: E, texte: 'b', texte_avant: 'a' }), code('element_introuvable'));
+  assert.ok(!n.requetes.some((r) => r.sql === SQL_VISITES.corriger_texte));
 });
 
 test('journal d\'un refus : l\'action vient d\'une liste fermée, jamais du texte reçu', async () => {

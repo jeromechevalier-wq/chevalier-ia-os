@@ -55,9 +55,10 @@ try {
   }));
   const rangees = new Map();
   const service = vb.creerVisitesBase({
-    lireConfiguration, ouvrirConnexion: ouvrir, moduleAllume: async () => true,
+    lireConfiguration, ouvrirConnexion: ouvrir, moduleAllume: async () => true, estCompteAutorise: async () => true, lireConnexion: async () => ({ adresseBase: 'https://base.exemple.test' }),
     stockage: { ecrire: async (b, n, contenu) => { rangees.set(n, contenu); }, lire: async (b, n) => (rangees.has(n) ? { contenu: rangees.get(n) } : null) },
   });
+  const assistant = service;
   const fiches = cs.creerCrmsqlBase({ lireConfiguration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true });
   const ecran = { voie: 'navigateur', email: EMAIL, mentions: { role: 'authenticated', espace_base: 'espace-a' } };
   const ex = (d) => service.executer(ecran, d);
@@ -90,6 +91,17 @@ try {
   assert.deepEqual(lue.elements.map((e) => e.genre), ['texte', 'photo', 'localisation']);
   assert.deepEqual([lue.elements[2].latitude, lue.elements[2].longitude], [43.8, 5.8]);
   assert.equal((await ex({ action: 'lire_photo', element_id: photo })).photo, JPEG);
+  // L'assistant (218) : même porte, texte remis au propre à l'ajout, correction sous verrou, original intact.
+  const claude = { voie: 'assistant_claude', email: EMAIL, profil: 'complet' };
+  const ia = (d) => assistant.executer(claude, d);
+  const propre = uuid();
+  await ia({ action: 'envoyer', visite_id: visite, element_id: propre, genre: 'texte', texte: 'La fenêtre est à remplacer.', texte_origine: ' faut remplacer la fenêtre ' });
+  await assert.rejects(ia({ action: 'corriger_texte', element_id: propre, texte: 'x', texte_avant: 'pas le bon' }), (e) => e.code === 'texte_change');
+  await ia({ action: 'corriger_texte', element_id: propre, texte: 'Remplacer la fenêtre.', texte_avant: 'La fenêtre est à remplacer.' });
+  assert.deepEqual(await ia({ action: 'lire_texte_origine', element_id: propre }), { ok: true, texte: 'Remplacer la fenêtre.', texte_origine: 'faut remplacer la fenêtre' });
+  assert.equal((await ia({ action: 'lire_visite', visite_id: visite })).elements.find((e) => e.element_id === propre).corrige, true);
+  assert.deepEqual((await ia({ action: 'lister_clients', client_id: societe.id })).clients.map((c) => c.id), [societe.id]);
+  assert.match((await ia({ action: 'lire_photo', element_id: photo })).lien, /\/storage\/v1\/object\/sign\/visites\/espace-a\//);
   // La visite change de demande : l'ancienne, vidée, n'est plus proposée.
   const neuve = uuid();
   await ex({ action: 'changer_demande', visite_id: visite, demande_id: neuve, ...client });
