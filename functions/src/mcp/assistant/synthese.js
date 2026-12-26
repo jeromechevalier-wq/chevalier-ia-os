@@ -80,7 +80,8 @@ export const depenses_achats = {
   ].join('\n'),
   async executer({ args, email, lire, maintenant, modules }) {
     const { regrouper_par: par = 'fournisseur', periode, date_du: du, date_au: au, fournisseur } = args;
-    if (!MODULES_DU_REGROUPEMENT[par].every((m) => modules.includes(m))) throw new ErreurAssistant('Ce regroupement n’est pas allumé pour toi dans cet espace.', 'module');
+    const allumes = new Set(modules);
+    if (!MODULES_DU_REGROUPEMENT[par].every((m) => allumes.has(m))) throw new ErreurAssistant('Ce regroupement n’est pas allumé pour toi dans cet espace.', 'module');
     if (par !== 'fournisseur' && (du || au || fournisseur || (par === 'mois' && periode))) throw new ErreurAssistant('Ces réglages ne valent que pour le regroupement par fournisseur.', 'parametre');
     const jour = jourAParis(maintenant);
     if (par === 'categorie') {

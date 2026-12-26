@@ -9,6 +9,7 @@ import { totauxPeriode, celluleTotal, compterFactures, STATUTS_FOURNISSEUR, arti
 import { lireStatutsFournisseurs } from '../../partage/modules/achatscommun/statuts-fournisseurs.js';
 import { idFicheDeFacture } from '../../partage/modules/achatscommun/fiche-de-facture.js';
 import { ibansDuFournisseur } from '../../partage/modules/achatscommun/fiche-fournisseur-logique.js';
+import { correspondSaisie, exact } from '../../partage/recherche-texte.js';
 import { listerRapport } from './rapport-categories-assistant.js';
 import { LIMITE_MAX } from './porte-requetes.js';
 import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
@@ -154,9 +155,11 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
   }
 
   /** A23 : une ligne par fiche fournisseur ; le tri, la vue et la page se font dans l'action. */
-  const fournisseurs = (email, options) => dans(email, 'lister_fournisseurs', async (c) => {
+  /** `texte` : partie du nom ou SIREN, comparée comme la recherche des écrans. */
+  const fournisseurs = (email, { texte = '', ...options }) => dans(email, 'lister_fournisseurs', async (c) => {
     const d = await chargerFournisseurs(c, options);
-    return { lignes: d.fiches.map(d.ligne), totauxLus: d.totaux !== null, negociationsLues: d.statuts !== null };
+    const fiches = texte ? d.fiches.filter((f) => correspondSaisie(texte, [f.nom, exact(f.siren)])) : d.fiches;
+    return { lignes: fiches.map(d.ligne), totauxLus: d.totaux !== null, negociationsLues: d.statuts !== null };
   });
 
   /** A24 : la fiche d'un fournisseur. `avecFactures` : les dernières factures (module Factures). */

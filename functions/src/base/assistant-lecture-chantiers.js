@@ -2,6 +2,7 @@
 // `transaction` « lecture seule » et le `lecteur` de assistant-lecture.js (liste de vues fermée, colonnes nommées). Les chiffres du budget sont ceux de la base
 // (v_td_chantiers), les calculs de la fiche ceux de l'écran (functions/partage/achats-fiche-logique.js, copié par scripts/preparer-fonctions.js).
 import { facturesReliees, depensesParMois, resteSiAccepte, motNiveau, STATUT_A_VALIDER } from '../../partage/achats-fiche-logique.js';
+import { correspondSaisie } from '../../partage/recherche-texte.js';
 import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
 
 export const MESSAGE_PAS_INSTALLE = 'Ce n’est pas encore installé dans cet espace.';
@@ -39,7 +40,11 @@ export function creerLecturesChantiersEtBons({ transaction, lecteur }) {
     return { lignes: td.map((x) => chiffres(x, parId.get(String(x.chantier_id)))), incomplet: td.length >= LIMITE };
   }
 
-  const chantiers = (email) => transaction(email, 'lister_chantiers', async (cx, cat) => lireChiffres(lecteur(cx, cat)));
+  /** `texte` : partie du nom ou du client, comparée comme la recherche de l'écran. */
+  const chantiers = (email, texte = '') => transaction(email, 'lister_chantiers', async (cx, cat) => {
+    const r = await lireChiffres(lecteur(cx, cat));
+    return texte ? { ...r, lignes: r.lignes.filter((c) => correspondSaisie(texte, [c.nomChantier, c.clientChantier])) } : r;
+  });
 
   const chantier = (email, id, { avecFactures = false } = {}) => transaction(email, 'lire_chantier', async (cx, cat) => {
     const lire = lecteur(cx, cat);

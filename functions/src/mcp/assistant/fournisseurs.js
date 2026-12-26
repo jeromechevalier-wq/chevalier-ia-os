@@ -43,10 +43,9 @@ export const lister_fournisseurs = {
     const suivi = modules.includes('tableauachats');
     if (!suivi && (args.vue === 'negociations' || args.tri === 'cout_hausses')) throw new ErreurAssistant('Les négociations et le coût des hausses ne sont pas allumés pour toi dans cet espace.', 'module');
     const { texte, vue = 'tous', tri = 'derniere_facture', page = 1, limite = 50 } = args;
-    const r = await lire.fournisseurs(email, { maintenant, criteres: criteresDe(args.periode, maintenant), suivi });
+    const r = await lire.fournisseurs(email, { maintenant, criteres: criteresDe(args.periode, maintenant), suivi, texte });
     if (vue === 'negociations' && !r.negociationsLues) throw new ErreurAssistant('Les négociations n’ont pas pu être lues : réessaie dans un instant.', 'negociations');
-    const cherche = texte ? compacter(texte) : '';
-    const trouves = r.lignes.filter((f) => (vue === 'tous' || f.enNegociation) && (!cherche || compacter(f.nom).includes(cherche) || compacter(f.siren).includes(cherche)));
+    const trouves = r.lignes.filter((f) => vue === 'tous' || f.enNegociation);
     const parNom = (a, b) => String(a.nom ?? '').localeCompare(String(b.nom ?? ''), 'fr');
     const cle = CLE_DU_TRI[tri];
     trouves.sort((a, b) => {

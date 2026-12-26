@@ -38,6 +38,8 @@ const COPIES = {
   'achats-affectation-mots.js': 'js/modules/achatsfactures/affectation-mots.js', 'achats-agences.js': 'js/modules/achatsfactures/agences.js',
   'achats-alias-saisie.js': 'js/modules/achatscommun/alias-saisie.js', 'achats-base-supabase.js': 'js/modules/achatscommun/base-supabase.js',
   'achats-calcul-surcout.js': 'js/modules/achatscommun/calcul-surcout.js', 'achats-categories.js': 'js/modules/achatscommun/categories-achats.js',
+  'achats-chantiers-logique.js': 'js/modules/achatscommun/chantiers-logique.js', 'achats-favoris.js': 'js/modules/achatscommun/favoris.js',
+  'achats-fiche-logique.js': 'js/modules/achatschantiers/fiche-logique.js', 'achats-lettres.js': 'js/modules/achatscommun/lettres.js',
   'achats-contact-lu.js': 'js/modules/achatsfactures/contact-lu.js', 'achats-controles.js': 'js/modules/achatsfactures/controles.js',
   'achats-cout-hausses-mots.js': 'js/modules/achatscommun/cout-hausses-mots.js', 'achats-csv.js': 'js/modules/achatscommun/csv.js',
   'achats-decision.js': 'js/modules/achatsfactures/decision.js', 'achats-ecarts.js': 'js/modules/achatscommun/ecarts.js',
