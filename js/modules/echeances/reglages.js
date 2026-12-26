@@ -7,6 +7,7 @@ import { donnees } from './donnees.js';
 import { SORTES, rappelTexte } from './logique.js';
 import { champ, chargement, carteErreur, carteAcces, direErreur, interrupteur } from './commun.js';
 import { fenetreDocument } from './fenetres.js';
+import { blocCourriel } from './reglages-courriel.js';
 
 async function fenetreFamille() {
   const nom = h('input', { type: 'text', class: 'champ', maxlength: '100', 'aria-label': 'Nom de la famille', autocomplete: 'off', dataset: { cle: 'nom-famille' } });
@@ -30,7 +31,7 @@ export function sectionsReglages(page) {
     } catch (e) { direErreur(e); }
   } }, icone('download', { taille: 16 }), 'Exporter');
   const sauvegarde = h('section', { class: 'carte-section', id: 'reglages-echeances-sauvegarde' }, h('h2', {}, 'Sauvegarde'), h('p', { class: 'aide' }, 'Toutes les données des échéances, sans le contenu des PDF.'), exporter);
-  page.append(familles, sauvegarde);
+  page.append(familles, blocCourriel(), sauvegarde);
 
   let catalogue = null;
   async function charger() {

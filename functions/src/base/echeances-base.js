@@ -131,6 +131,12 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     if (modulesReserves(r).includes(MODULE_ECHEANCES) && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) throw refus('module_eteint');
   }
 
+  /** La porte l'appelle avant chaque fonction `/rpc` : pas d'étoile du module (poser ni retirer) quand il est éteint ou réservé à un autre compte. */
+  async function gardeRpc(nom, corps, appelant) {
+    if (nom !== 'basculer_favori_os' || !String(corps?.p_genre ?? '').startsWith('echeance')) return;
+    await exigerModule(String(appelant?.utilisateur ?? '').trim().toLowerCase());
+  }
+
   async function executer(appelant, demande) {
     const debut = maintenant();
     const action = ACTIONS_ECHEANCES.includes(demande?.action) ? demande.action : null;
@@ -225,7 +231,7 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     const lu = await dans(true, lecture);
     if (action === 'echeances_lire_reglages') {
       let branche = false;
-      try { branche = (await courrielBranche()) === true; } catch { branche = false; }
+      try { branche = (await courrielBranche(config)) === true; } catch { branche = false; }
       return { ...lu, branche, ...marque };
     }
     return { ...lu, ...marque };
@@ -257,5 +263,5 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     return { nom: ligne.nom, contenu: Buffer.from(objet.contenu).toString('base64') };
   }
 
-  return { executer, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
+  return { executer, gardeRpc, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
 }

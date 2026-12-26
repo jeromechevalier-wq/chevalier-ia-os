@@ -58,3 +58,7 @@ Accord de Jérôme du 30/11/2026 : un compte Google dédié, en **lecture seule*
 - **Journal public** : chaque valeur du plan (identifiants, projets, instances, adresses n8n) est masquée dès sa lecture ; seuls des comptes et des codes (`E_PLAN_403`, `E_DEPOT_400`…) sont écrits. Les trois variables `INTERNE_*` (compte, fédération, adresse de la porte) y sont lisibles : elles ne nomment que le projet du CRM, déjà public (passer en secrets plus tard si besoin, mêmes noms).
 - **Lancement à la main** : GitHub > Actions > « interne - conformité - contrôle mensuel des espaces » > « Run workflow » (depuis `main` seulement).
 
+
+## Rappel des Échéances (robot Google, jamais le Mac)
+
+Fonction planifiée `echeancesCourrielHebdo` : toutes les heures, n'agit que le lundi à 7 h de Paris. Rien ne part tant que le module, l'interrupteur de l'e-mail (éteint au départ) et le secret d'envoi de la Trésorerie `<ESPACE>_TRESORERIE_SMTP` (même boîte que l'e-mail du lundi) ne sont pas tous les trois en place. Couper cette boîte coupe les deux e-mails. Les réponses au rappel sont écartées par le Courrier (identifiant de message ou objet). Un e-mail par semaine et par espace au plus, sans aucun nom de salarié. La trace de la semaine n'est gardée que si l'e-mail est parti ou a pu partir. Échec : une ligne de journal en erreur (`echeances courriel de la semaine : echec`).

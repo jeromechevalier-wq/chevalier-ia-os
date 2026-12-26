@@ -83,7 +83,7 @@ describe('S3 connexion propre au site (C6)', () => {
   test('S3.3 les adresses d\'automatisation sont TOUJOURS vides sur le test, même si le fichier en donne (rien ne part vers le n8n de la production)', () => {
     const r = connexionDuSiteTest({ ...valable(), webhooks: { validation: https('auto.exemple.test', '/a'), actions: https('auto.exemple.test', '/b'), suggestions: https('auto.exemple.test', '/c'), ajoutFacture: https('auto.exemple.test', '/d') } }, SITE);
     assert.equal(r.ok, true);
-    assert.deepEqual(r.connexion.webhooks, { validation: '', actions: '', suggestions: '', ajoutFacture: '' });
+    assert.deepEqual(r.connexion.webhooks, { validation: '', actions: '', suggestions: '' });
   });
   test('S3.4 une clé publique ou un espace manquant, un fichier illisible, un site sans https : refusés', () => {
     assert.equal(connexionDuSiteTest({ ...valable(), clePublique: '' }, SITE).ok, false);
