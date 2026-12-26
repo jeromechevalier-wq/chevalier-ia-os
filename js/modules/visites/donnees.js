@@ -20,7 +20,7 @@ export const donnees = Object.freeze({
   texteOrigine: (element_id) => appeler({ action: 'lire_texte_origine', element_id }),
   /** Le PDF : la fonction `visitesPdf` rend un lien signé court ; le fichier est lu tout de suite pour être enregistré sous SON nom. */
   async pdf(visite_id) {
-    const r = (await httpsCallable(getFunctions(app, 'europe-west9'), 'visitesPdf')({ visite_id })).data;
+    const r = (await httpsCallable(getFunctions(app, 'europe-west9'), 'visitesPdf', { timeout: 300_000 })({ visite_id })).data; // le serveur a 300 s ; 70 s par défaut ici
     if (typeof r.lien !== 'string' || !r.lien.startsWith('https://')) throw new Error('lien refusé');
     const reponse = await fetch(r.lien, { redirect: 'error' });
     if (!reponse.ok) throw new Error('fichier illisible');

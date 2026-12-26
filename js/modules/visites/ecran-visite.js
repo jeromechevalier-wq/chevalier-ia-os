@@ -206,10 +206,11 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     const ajuster = () => { zone.style.height = 'auto'; zone.style.height = `${zone.scrollHeight + 2}px`; };
     const dire = (t) => { erreur.textContent = t ?? ''; erreur.hidden = !t; };
     let dernierReussi = true;
+    let videRefuse = false; // champ vidé puis quitté : l'ancien texte est revenu, le prochain PDF est refusé une fois
     const origine = blocOrigine(element);
     function enregistrer() {
       const valeur = zone.value;
-      if (!valeur.trim()) { zone.value = enregistre; ajuster(); dire(TEXTE_VIDE_REFUSE); return; }
+      if (!valeur.trim()) { zone.value = enregistre; ajuster(); dire(TEXTE_VIDE_REFUSE); videRefuse = true; return; }
       if (valeur === (envoye ?? enregistre)) return;
       envoye = valeur;
       dire(null);
@@ -226,10 +227,14 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
         } finally { if (envoye === valeur) envoye = null; }
       });
     }
-    zone.addEventListener('input', ajuster);
+    zone.addEventListener('input', () => { videRefuse = false; ajuster(); });
     zone.addEventListener('blur', () => { if (vivant) enregistrer(); });
     zone.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); zone.value = enregistre; ajuster(); dire(null); zone.blur(); } });
-    champs.push({ enregistrer: () => { if (zone.value.trim()) enregistrer(); }, ajuster, attendre: async () => { await chaine; return dernierReussi || zone.value === enregistre; } });
+    champs.push({ enregistrer: () => { if (zone.value.trim()) enregistrer(); }, ajuster, attendre: async () => {
+      if (videRefuse || !zone.value.trim()) { videRefuse = false; return false; }
+      await chaine;
+      return dernierReussi || zone.value === enregistre;
+    } });
     return h('div', {}, zone, erreur, origine.noeud);
   }
 

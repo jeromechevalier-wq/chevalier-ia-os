@@ -8,6 +8,7 @@ import { creerVisitesBase, creerVisitesOuvertes, SQL_VISITES, ACTION_PDF, ACTION
 import { creerVisitesPdf, creerLecteurEnteteVisites, reduirePhoto, cheminPdfVisite, PDF_PHOTOS_MAX, COTE_PHOTO_PDF } from '../functions/src/base/visites-pdf.js';
 import { compteRenduHtml, nomFichierCompteRendu, blocsDuCompteRendu, piedDuCompteRendu } from '../functions/src/base/visites-pdf-document.js';
 import { viderCacheConfigurationMaison } from '../functions/src/coeur/config.js';
+import { convertirHtmlEnPdf } from '../functions/src/devis/chromium.js';
 import { creerAppelVisitesBase } from '../functions/src/visitesbase-appel.js';
 import { jetonLienValide, DOSSIERS_SERVIS_PAR_LIEN } from '../functions/src/base/porte-base.js';
 import { cheminObjet } from '../functions/src/base/porte-requetes.js';
@@ -59,7 +60,9 @@ test('VB-14 le PDF est rangé sous la visite et rendu par un lien signé court, 
   const m = monter();
   const r = await m.faire();
   assert.equal(r.nom, '2026-12-25 Compte rendu de visite 2 - Société Exemple.pdf');
-  const chemin = cheminPdfVisite('essai', V, r.nom);
+  const chemin = cheminPdfVisite('essai', V);
+  assert.equal(chemin, `visites/essai/${V}/compte-rendu.pdf`);
+  assert.doesNotMatch(decodeURIComponent(r.lien), /Soci|Exemple|Compte rendu/); // rien sur le client dans l'adresse
   assert.deepEqual(m.ecrits.map((e) => [e.nom, e.options.contentType]), [[chemin, 'application/pdf']]);
   const url = new URL(r.lien);
   assert.equal(url.origin, 'https://base.exemple.test');
@@ -124,11 +127,32 @@ test('VB-16 trop lourd : refus clair avant de lire une photo, jamais un PDF ampu
 });
 
 test('VB-16 une photo illisible ou absente, ou un rendu en échec : aucun PDF rangé', async () => {
-  for (const [plus, attendu] of [[{ photo: () => null }, 'pdf_photo'], [{ reduire: async () => { throw new Error('image'); } }, 'pdf_photo'], [{ convertir: async () => { throw new Error('PDF : délai'); } }, 'pdf_echec']]) {
+  for (const [plus, attendu] of [[{ photo: () => null }, 'pdf_photo'], [{ reduire: async () => { throw new Error('image'); } }, 'pdf_photo'], [{ convertir: async () => { throw new Error('PDF : délai'); } }, 'pdf_rendu']]) {
     const m = monter(plus);
     await assert.rejects(m.faire(), code(attendu));
     assert.deepEqual(m.ecrits, []);
   }
+});
+
+test('VB-16 en-tête illisible ou rangement en panne : même message, code distinct', async () => {
+  assert.equal(PDF_PHOTOS_MAX, 40);
+  const m = monter();
+  const panne = (quoi) => creerVisitesPdf({
+    service: m.service, lireConfiguration: async () => ({ espace: 'essai', bucket: 'b', cle_liens: CLE }), lireConnexion: async () => ({ adresseBase: 'https://base.exemple.test' }),
+    stockage: { lire: async () => ({ contenu: Buffer.from('x') }), ecrire: async () => { if (quoi === 'rangement') throw new Error('panne'); } },
+    lireEntete: async () => { if (quoi === 'entete') throw new Error('panne'); return { emetteur: {}, faitePar: '' }; },
+    convertir: async () => ({ pdf: Buffer.from('%PDF-') }), reduire: async (c) => c,
+  }).executer(ECRAN, { visite_id: V });
+  for (const quoi of ['entete', 'rangement']) await assert.rejects(panne(quoi), (e) => e.code === `pdf_${quoi}` && /n'a pas pu être fabriqué/.test(e.message));
+});
+
+test('VB-16 le chargement de la page suit le délai total : inchangé pour le devis, plus long pour les visites', async () => {
+  const delais = [];
+  const page = { setJavaScriptEnabled: async () => {}, setRequestInterception: async () => {}, on: () => {}, setContent: async (h, o) => { delais.push(o.timeout); }, pdf: async () => Buffer.from('%PDF-') };
+  const faux = { puppeteer: { launch: async () => ({ newPage: async () => page, close: async () => {} }) }, chromium: { args: [], executablePath: async () => 'x' } };
+  await convertirHtmlEnPdf('<p>a</p>', faux);
+  await convertirHtmlEnPdf('<p>a</p>', { ...faux, delaiMs: 150_000 });
+  assert.deepEqual(delais, [20_000, 33_333]);
 });
 
 test('VB-16 la photo est réduite en JPEG et l’orientation de l’appareil est appliquée', async () => {

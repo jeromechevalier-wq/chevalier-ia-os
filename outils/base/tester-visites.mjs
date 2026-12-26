@@ -67,7 +67,7 @@ try {
 
   const types = (await fiche({ action: 'chercher_fiches' })).etiquettes;
   const type = (code) => types.find((e) => e.code === code).id;
-  const personne = (await fiche({ action: 'creer_personne', nom: 'Client Essai', etiquettes: [type('client_particulier')] })).fiche;
+  const personne = (await fiche({ action: 'creer_personne', nom: 'Client Essai', adresse: '3 rue du Test', code_postal: '75000', ville: 'Paris', etiquettes: [type('client_particulier')] })).fiche;
   const societe = (await fiche({ action: 'creer_organisation', nom: 'Société Essai', etiquettes: [type('client_entreprise')] })).fiche;
   await fiche({ action: 'creer_organisation', nom: 'Fournisseur Essai', etiquettes: [type('fournisseur')] });
 
@@ -108,9 +108,20 @@ try {
   await ex({ action: 'retirer_element', element_id: retire });
   await assert.rejects(ia({ action: 'lire_texte_origine', element_id: retire }), (e) => e.code === 'element_introuvable');
   assert.equal((await ia({ action: 'lire_texte_origine', element_id: garde })).texte, 'à relire');
+  // La lecture du PDF (`lire_pour_pdf`) : élément retiré et localisation absents, adresse de la fiche du client, autre espace refusé.
+  const pourPdf = vb.creerVisitesBase({ lireConfiguration, ouvrirConnexion: ouvrir, moduleAllume: async () => true, actions: [vb.ACTION_PDF] });
+  const lirePdf = () => pourPdf.executer(ecran, { action: vb.ACTION_PDF, visite_id: visite });
+  const duPdf = await lirePdf();
+  assert.deepEqual(duPdf.elements.map((e) => e.element_id), [texte, photo, propre, garde]);
+  assert.equal(duPdf.elements[1].chemin, `visites/espace-a/${visite}/${photo}.jpg`);
+  assert.deepEqual(duPdf.client, { adresse: '3 rue du Test', code_postal: '75000', ville: 'Paris' });
+  assert.deepEqual([duPdf.visite.client_nom, duPdf.visite.faite_par, duPdf.visite.numero], ['Client Essai', EMAIL, 1]);
+  const ailleurs = vb.creerVisitesBase({ lireConfiguration: async () => ({ ...(await lireConfiguration()), espace: 'espace-b' }), ouvrirConnexion: ouvrir, moduleAllume: async () => true, actions: [vb.ACTION_PDF] });
+  await assert.rejects(ailleurs.executer({ ...ecran, mentions: { role: 'authenticated', espace_base: 'espace-b' } }, { action: vb.ACTION_PDF, visite_id: visite }), (e) => e.code === 'visite_introuvable');
   r = psql('plan', ['-c', `begin; select set_config('app.espace_id', 'espace-a', true), set_config('app.visites_porte', '1', true), set_config('app.utilisateur', 'personne-a@exemple.test', true), set_config('app.par_ou', 'ecran', true); update public.visites set archive_le = now(), archive_par = 'personne-a@exemple.test' where id = '${visite}'; commit;`]);
   if (r.status) throw new Error(r.stderr);
   await assert.rejects(ia({ action: 'lire_texte_origine', element_id: garde }), (e) => e.code === 'element_introuvable');
+  await assert.rejects(lirePdf(), (e) => e.code === 'visite_introuvable');
   r = psql('plan', ['-c', `begin; select set_config('app.espace_id', 'espace-a', true), set_config('app.visites_porte', '1', true), set_config('app.utilisateur', 'personne-a@exemple.test', true), set_config('app.par_ou', 'ecran', true); update public.visites set archive_le = null, archive_par = null where id = '${visite}'; commit;`]);
   if (r.status) throw new Error(r.stderr);
   // La visite change de demande : l'ancienne, vidée, n'est plus proposée.

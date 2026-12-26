@@ -10,7 +10,9 @@ import { lirePersonnesEcran } from '../coeur/config.js';
 import { compteRenduHtml, nomFichierCompteRendu, piedDuCompteRendu } from './visites-pdf-document.js';
 
 /** Au-delà : refus (mesuré avec de vrais passages, voir la PR ; 30 photos est le critère). */
-export const PDF_PHOTOS_MAX = 60;
+export const PDF_PHOTOS_MAX = 40;
+/** Nom de RANGEMENT, le même pour toutes les visites : rien sur le client dans l'adresse ; le nom lisible n'est que dans `nom` de la réponse. */
+export const NOM_RANGEMENT_PDF = 'compte-rendu.pdf';
 export const COTE_PHOTO_PDF = 1600; // plus long côté, en points d'image, d'une photo mise dans le PDF
 const QUALITE_JPEG = 80;
 const DELAI_PDF_MS = 150_000;
@@ -19,7 +21,7 @@ export const MESSAGE_PDF_TROP_LOURD = `Ce compte rendu a trop de photos pour un 
 export const MESSAGE_PDF_PHOTO = 'Une photo n\'a pas pu être lue : le PDF n\'est pas fait.';
 export const MESSAGE_PDF_ECHEC = 'Le PDF n\'a pas pu être fabriqué. Réessaie.';
 
-export const cheminPdfVisite = (espace, visiteId, nom) => `visites/${espace}/${visiteId}/${nom}`;
+export const cheminPdfVisite = (espace, visiteId) => `visites/${espace}/${visiteId}/${NOM_RANGEMENT_PDF}`;
 
 /** La photo réduite en JPEG (orientation de l'appareil appliquée), pour un PDF léger. */
 export async function reduirePhoto(contenu) {
@@ -95,14 +97,13 @@ export function creerVisitesPdf({ service, lireConfiguration, lireConnexion, sto
       } catch { throw refuser('pdf_photo', MESSAGE_PDF_PHOTO); }
     }
     const nom = nomFichierCompteRendu(visite);
-    const chemin = cheminPdfVisite(config.espace, visite.visite_id, nom);
-    try {
-      const { emetteur, faitePar } = await lireEntete(visite.faite_par);
-      const html = compteRenduHtml({ visite, elements, images, client, emetteur, faitePar });
-      const { pdf } = await convertir(html, { pied: piedDuCompteRendu(nom), delaiMs: DELAI_PDF_MS });
-      if (lue.a_blanc === true) return { ok: true, nom, a_blanc: true };
-      await stockage.ecrire(config.bucket, chemin, pdf, { contentType: 'application/pdf', remplacer: true });
-    } catch { throw refuser('pdf_echec', MESSAGE_PDF_ECHEC); }
+    const chemin = cheminPdfVisite(config.espace, visite.visite_id);
+    // Même message pour les trois ; le code dit au journal où ça a échoué.
+    const etape = async (code, faire) => { try { return await faire(); } catch { throw refuser(code, MESSAGE_PDF_ECHEC); } };
+    const { emetteur, faitePar } = await etape('pdf_entete', () => lireEntete(visite.faite_par));
+    const { pdf } = await etape('pdf_rendu', () => convertir(compteRenduHtml({ visite, elements, images, client, emetteur, faitePar }), { pied: piedDuCompteRendu(nom), delaiMs: DELAI_PDF_MS }));
+    if (lue.a_blanc === true) return { ok: true, nom, a_blanc: true };
+    await etape('pdf_rangement', () => stockage.ecrire(config.bucket, chemin, pdf, { contentType: 'application/pdf', remplacer: true }));
     const expiration = Math.floor(maintenant() / 1000) + DUREE_LIEN_MAX_S;
     journal({ action: 'pdf', statut: 'ok', dureeMs: maintenant() - debut });
     return { ok: true, nom, lien: `${adresse.origin}/storage/v1/object/sign/${encoderChemin(chemin)}?token=${jetonLien(config.cle_liens, chemin, expiration)}` };

@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 
 const DELAI_MS = 90000; // total (lancement + rendu) ; la fonction a 120 s
-const DELAI_CHARGEMENT_MS = 20000;
+const DELAI_CHARGEMENT_MS = 20000; // pour le délai total par défaut ; un délai total plus long (PDF des visites, photos) l'allonge dans la même proportion
 
 const FORMAT_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** « 25/10/2026 à 02 h 30 » : l'instant donné, lu à l'heure de Paris (été comme hiver). Rend '' si la date n'est pas valide. */
@@ -68,7 +68,7 @@ export async function convertirHtmlEnPdf(html, { puppeteer, chromium, pied, dela
       page.on('request', (r) => {
         if (String(r.url()).startsWith('data:')) r.continue().catch(() => {}); else r.abort().catch(() => {});
       });
-      await page.setContent(html, { waitUntil: 'load', timeout: DELAI_CHARGEMENT_MS });
+      await page.setContent(html, { waitUntil: 'load', timeout: Math.max(DELAI_CHARGEMENT_MS, Math.round((delaiMs * DELAI_CHARGEMENT_MS) / DELAI_MS)) });
       return Buffer.from(await page.pdf(optionsPdf(pied)));
     })();
     traitement.catch(() => {}); // si le délai gagne, le rejet tardif est absorbé ; le `finally` ferme le navigateur

@@ -328,3 +328,27 @@ test('VB-E6 texte d’origine illisible : message et « Réessayer »', ATTENDUE
   await page.locator('[data-action="reessayer-origine"]').click();
   await expect(page.locator('.vis-citation')).toContainText('dicté');
 });
+
+test('VB-E5 texte pas enregistré : pas de PDF, un message le dit', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { corriger_texte: true } });
+  await texte(page).fill('Mon texte tapé');
+  await page.locator('[data-action="pdf"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Un texte n’est pas enregistré' })).toBeVisible();
+  await expect(page.locator('[data-action="pdf"]')).toBeEnabled();
+  expect(etat.pdf).toEqual([]);
+});
+
+test('VB-E5 texte vidé : pas de PDF avec l’ancien texte ; l’ancien revenu à l’écran, le clic suivant passe', async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  await texte(page).fill('');
+  await page.locator('[data-action="pdf"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Un texte n’est pas enregistré' })).toBeVisible();
+  await expect(texte(page)).toHaveValue(ELEMENTS()[3].texte);
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('ne peut pas être vide');
+  await expect(page.locator('[data-action="pdf"]')).toBeEnabled();
+  expect(etat.pdf).toEqual([]);
+  const attendu = page.waitForEvent('download');
+  await page.locator('[data-action="pdf"]').click();
+  await attendu;
+  expect(etat.pdf).toEqual([{ visite_id: uid(1) }]);
+});
