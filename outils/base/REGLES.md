@@ -25,6 +25,7 @@ Et, à part : les essais `outils/base/tester-*.mjs`, dont `tester-installer.mjs`
 - Sur une PR : seulement les essais que la modification concerne (`outils/base/choisir-essais.js` : ce que l'essai charge et nomme ; pour une migration ajoutée, les objets touchés ; dans le doute, tous). Un rouge rend « Tests » rouge.
 - Chaque nuit (« Tests de nuit ») : tous, plus `tester-installer.mjs`, long : **une seule fois par nuit sur GitHub, jamais sur une PR** ; sur le Mac, une fois par 24 h au plus, pour réparer un échec.
 - Aucun essai n'est écarté de GitHub. Un essai ajouté (`tester-<nom>.mjs`) est pris tout seul.
+- **Limites** : `tester-installer.mjs` n'est joué **que la nuit** (une PR verte ne l'a donc pas joué) ; `scripts/base-complete-verte.mjs` (contrôle avant mise en ligne chez un client) **ne regarde pas ces essais** : avant une mise en ligne, lire aussi le résultat d'« Essais base » des « Tests de nuit » du commit.
 
 - La 1re commande joue les migrations deux fois (pour prouver qu'on peut les rejouer), puis chaque fichier de `tests/` sur une copie neuve.
 - La 2e fait la même chose, puis essaie en plus les fichiers « à activer » (`a-activer/002` : le robot ne décide pas, **abandonné le 28/11/2026**, voir règle 14 ; `003` : « qui » pris dans l'identité vérifiée).

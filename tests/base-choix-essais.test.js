@@ -1,11 +1,12 @@
 // Les essais de la base sur GitHub (outils/base/choisir-essais.js, .github/workflows/base-essais.yml). Hors réseau, sans PostgreSQL.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { decider } from './niveau-de-test.js';
 
-const { LONGS, PAR_PART, sources, choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
+const { COPIES, LONGS, PAR_PART, sources, choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const essais = tousLesEssais();
 const dePr = essais.filter((e) => !DE_NUIT.includes(e));
@@ -38,6 +39,16 @@ describe('choix des essais de la base', () => {
     assert.ok(choisir(M('js/modules/crm/recherche-texte.js')).essais.includes('tester-tresorerie-ecriture.mjs'));
     assert.ok(choisir(M('js/os/maison-modules.js')).essais.includes('tester-echeances.mjs'));
     assert.match(lire('.github/workflows/base-essais.yml'), /npm ci --prefix functions\n[^\n]*\n[^\n]*\n        run: node scripts\/preparer-fonctions\.js\n/);
+  });
+  test('la table des copies dit exactement ce que preparer-fonctions.js fabrique, et l\'écran non copié ne concerne aucun essai', () => {
+    execFileSync(process.execPath, ['scripts/preparer-fonctions.js'], { cwd: new URL('..', import.meta.url), stdio: 'ignore' });
+    const partage = new URL('../functions/partage/', import.meta.url);
+    const aPlat = readdirSync(partage).filter((f) => /\.(js|json)$/.test(f)).sort();
+    assert.deepEqual(aPlat, Object.keys(COPIES).sort());
+    const sansImports = (t) => t.split('\n').filter((l) => !/\bfrom\s*'/.test(l)).join('\n');
+    for (const [copie, source] of Object.entries(COPIES)) assert.equal(sansImports(readFileSync(new URL(copie, partage), 'utf8')), sansImports(lire(source)), `${copie} n'est pas la copie de ${source}`);
+    const lus = new Set(dePr.flatMap((e) => [...lectures(e).fichiers]));
+    for (const f of ['js/os/firebase.js', 'js/os/supabase.js', 'js/os/acces-base.js']) assert.ok(!lus.has(f), f);
   });
   test('les outils du choix et des workflows : tous ; un import non relié : tous ; un test SQL : ceux qui lisent tout le dossier', () => {
     for (const f of ['.github/workflows/tests.yml', '.github/workflows/tests-nuit.yml', 'tests/niveau-de-test.js', 'scripts/preparer-fonctions.js']) assert.deepEqual(choisir(M(f)).essais, dePr, f);

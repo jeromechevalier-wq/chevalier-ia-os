@@ -32,20 +32,46 @@ const listerDossier = (rel, garde) => fs.readdirSync(path.join(RACINE, rel)).fil
 const tousLesEssais = () => listerDossier('outils/base', (f) => /^tester-.*\.mjs$/.test(f));
 
 // functions/partage/ n'est pas dans le dépôt : GitHub le fabrique avant les essais (scripts/preparer-fonctions.js). Pour le choix, un fichier de
-// ce dossier est remplacé par sa ou ses SOURCES, pour qu'un changement de la source (js/…) concerne bien les essais qui chargent la copie.
-const RENOMMES = { 'devis.js': 'devis/logique.js', 'projets.js': 'projets/logique.js', 'logique.js': 'crm/logique.js', 'rdv.js': 'rdv/logique.js', 'devis-email.js': 'devis/email-brouillon.js', 'devis-numeros.js': 'devis/numeros-lignes.js', 'devis-editeur.js': 'devis/editeur-logique.js', 'achats-identite.js': 'achatscommun/identite-destinataire.js', 'achats-categories.js': 'achatscommun/categories-achats.js' };
-const PREFIXES = { devis: ['devis'], achats: ['achatsfactures', 'achatscommun', 'tableauachats'], rs: ['reseauxsociaux'], veille: ['veille'], pilotage: ['pilotage'] };
+// ce dossier est remplacé par sa SOURCE. La table dit exactement ce que le script copie (un test la compare aux fichiers fabriqués).
+const COPIES = {
+  'achats-adresse-schema.js': 'js/modules/achatsfactures/adresse-schema.js', 'achats-affectation-logique.js': 'js/modules/achatsfactures/affectation-logique.js',
+  'achats-affectation-mots.js': 'js/modules/achatsfactures/affectation-mots.js', 'achats-agences.js': 'js/modules/achatsfactures/agences.js',
+  'achats-alias-saisie.js': 'js/modules/achatscommun/alias-saisie.js', 'achats-base-supabase.js': 'js/modules/achatscommun/base-supabase.js',
+  'achats-calcul-surcout.js': 'js/modules/achatscommun/calcul-surcout.js', 'achats-categories.js': 'js/modules/achatscommun/categories-achats.js',
+  'achats-contact-lu.js': 'js/modules/achatsfactures/contact-lu.js', 'achats-controles.js': 'js/modules/achatsfactures/controles.js',
+  'achats-cout-hausses-mots.js': 'js/modules/achatscommun/cout-hausses-mots.js', 'achats-csv.js': 'js/modules/achatscommun/csv.js',
+  'achats-decision.js': 'js/modules/achatsfactures/decision.js', 'achats-ecarts.js': 'js/modules/achatscommun/ecarts.js',
+  'achats-enjeu-mots.js': 'js/modules/achatscommun/enjeu-mots.js', 'achats-etat-adresse.js': 'js/os/etat-adresse.js', 'achats-etat-ia.js': 'js/modules/achatsfactures/etat-ia.js',
+  'achats-formats-prix.js': 'js/modules/achatscommun/formats-prix.js', 'achats-historique-facture.js': 'js/modules/achatsfactures/historique-facture-logique.js',
+  'achats-identite.js': 'js/modules/achatscommun/identite-destinataire.js', 'achats-logique.js': 'js/modules/achatsfactures/logique.js',
+  'achats-negociations.js': 'js/modules/achatscommun/negociations.js', 'achats-noms-courts.js': 'js/modules/achatscommun/noms-courts.js',
+  'achats-pastilles.js': 'js/modules/achatsfactures/pastilles.js', 'achats-rapport-logique.js': 'js/modules/tableauachats/rapport-logique.js',
+  'achats-rapport-mots.js': 'js/modules/tableauachats/rapport-mots.js', 'achats-surcout-fournisseurs.js': 'js/modules/achatscommun/surcout-fournisseurs.js',
+  'achats-une-page-logique.js': 'js/modules/tableauachats/une-page-logique.js', 'achats-unite-achat.js': 'js/modules/achatscommun/unite-achat.js',
+  'achats-upload.js': 'js/modules/achatsfactures/upload.js', 'chemins.js': 'js/os/chemins.js', 'connexion-moyens.js': 'js/os/connexion-moyens.js',
+  'devis-articles.js': 'js/modules/devis/articles.js', 'devis-brouillon.js': 'js/modules/devis/brouillon.js', 'devis-document.js': 'js/modules/devis/document.js',
+  'devis-editeur.js': 'js/modules/devis/editeur-logique.js', 'devis-email.js': 'js/modules/devis/email-brouillon.js', 'devis-familles.js': 'js/modules/devis/familles.js',
+  'devis-numeros.js': 'js/modules/devis/numeros-lignes.js', 'devis-ouvrages.js': 'js/modules/devis/ouvrages.js', 'devis-vocabulaire.js': 'js/modules/devis/vocabulaire.js',
+  'devis.js': 'js/modules/devis/logique.js', 'fichiers-regles.js': 'js/modules/crm/fichiers-regles.js', 'logique.js': 'js/modules/crm/logique.js',
+  'maison-modules.js': 'js/os/maison-modules.js', 'marque.js': 'js/os/marque.js', 'membres.js': 'js/os/membres.js',
+  'pieces-refusees.js': 'js/modules/achatscommun/pieces-refusees.js', 'pilotage-formats.js': 'js/modules/pilotage/formats.js', 'projets.js': 'js/modules/projets/logique.js',
+  'propositions.js': 'js/modules/automatisations/propositions.js', 'rdv.js': 'js/modules/rdv/logique.js', 'recherche-texte.js': 'js/modules/crm/recherche-texte.js',
+  'registre.js': 'js/os/registre.js', 'rs-idees.js': 'js/modules/reseauxsociaux/idees-logique.js', 'rs-inspirations.js': 'js/modules/reseauxsociaux/inspirations-logique.js',
+  'rs-logique.js': 'js/modules/reseauxsociaux/logique.js', 'rs-pistes.js': 'js/modules/reseauxsociaux/pistes-logique.js', 'types-base.js': 'js/modules/devisbase/types-base.js',
+  'veille-lien.js': 'js/modules/veille/lien.js', 'version.json': 'version.json', 'village-jeu-regles.js': 'js/os/village-jeu-regles.js',
+};
+// Les dossiers copiés tels quels : préfixe dans functions/partage/ → dossier source.
+const DOSSIERS = { 'modules/': 'js/modules/', 'porte/': 'scripts/porte/', 'automatisations/': 'functions-plateforme/src/' };
+const SOURCES_A_PLAT = new Set(Object.values(COPIES));
 function sources(rel) {
   const nom = rel.slice('functions/partage/'.length);
-  if (nom.startsWith('modules/')) return [`js/${nom}`].filter(existe);
-  if (nom.startsWith('porte/')) return [`scripts/${nom}`].filter(existe);
-  if (RENOMMES[nom]) return [`js/modules/${RENOMMES[nom]}`].filter(existe);
-  const [prefixe, ...reste] = nom.split('-');
-  const court = reste.join('-');
-  const candidats = [`js/os/${nom}`, `js/os/${court}`, ...['crm', 'achatscommun', 'automatisations', 'devisbase'].map((d) => `js/modules/${d}/${nom}`),
-    ...(PREFIXES[prefixe] || []).flatMap((d) => [`js/modules/${d}/${court}`, `js/modules/${d}/${court.replace(/\.js$/, '-logique.js')}`])];
-  return candidats.filter((c) => !c.endsWith('/') && existe(c));
+  const dossier = Object.keys(DOSSIERS).find((d) => nom.startsWith(d));
+  const source = dossier ? DOSSIERS[dossier] + nom.slice(dossier.length) : COPIES[nom];
+  return source && existe(source) ? [source] : [];
 }
+// Depuis une source de copie, seuls les imports qui sont EUX AUSSI copiés sont suivis (le reste, l'écran, n'arrive jamais au serveur).
+const suivreDepuisCopie = (depuis, cible) => SOURCES_A_PLAT.has(cible) || cible.startsWith('scripts/porte/') || cible.startsWith('functions-plateforme/src/')
+  || (depuis.startsWith('js/modules/') && cible.startsWith('js/modules/'));
 
 // Les fichiers du dépôt qu'un essai lit : { fichiers: Set de chemins, texte: tout leur contenu, inconnus: imports qu'on ne sait pas relier }.
 function lectures(essai) {
@@ -54,12 +80,14 @@ function lectures(essai) {
   const file = [depart];
   const textes = [];
   const inconnus = [];
+  const deCopie = new Set();   // les sources atteintes par une copie de functions/partage/
   while (file.length) {
     const f = file.pop();
     if (f.startsWith('functions/partage/')) {
       fichiers.add(f);
       const s = sources(f);
       if (!s.length) inconnus.push(f);
+      s.forEach((x) => deCopie.add(x));
       file.push(...s);
       continue;
     }
@@ -72,6 +100,10 @@ function lectures(essai) {
     const code = texte.replace(/^\s*(?:\/\/|\/?\*).*$/gm, '');   // un chemin cité dans un commentaire n'est pas un import
     for (const m of code.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+|\brequire\w*(?:\([^()]*\))?\()\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
       const cible = path.posix.join(path.posix.dirname(f), m[1]);
+      if (deCopie.has(f) && !cible.startsWith('functions/partage/')) {
+        if (!suivreDepuisCopie(f, cible)) continue;
+        deCopie.add(cible);
+      }
       if (!cible.startsWith('functions/partage/') && !existe(cible)) inconnus.push(`${f} : ${m[1]}`);
       file.push(cible);
     }
@@ -92,7 +124,7 @@ function choisir(changements, { essais = tousLesEssais(), lire = lectures, migra
   const lus = new Map(candidats.map((e) => [e, lire(e)]));
   if (changements.some((c) => !c.fichier.endsWith('.md'))) {
     const inconnu = [...lus.values()].flatMap((l) => l.inconnus || [])[0];
-    if (inconnu) return tous(`import qu'on ne sait pas relier : ${inconnu}`);
+    if (inconnu) return { ...tous(`import qu'on ne sait pas relier : ${inconnu}`), inconnu };
   }
   const choisis = new Set();
   const nouvelles = [];
@@ -146,7 +178,7 @@ function changementsDepuis(depuis) {
     .split('\n').filter(Boolean).map((l) => { const [statut, fichier] = l.split('\t'); return { statut, fichier }; });
 }
 
-module.exports = { LONGS, PAR_PART, sources, DE_NUIT, ANCIENNE_BASE, TOUS_SI, PARTS_MAX, tousLesEssais, lectures, choisir, repartir, changementsDepuis };
+module.exports = { COPIES, LONGS, PAR_PART, sources, DE_NUIT, ANCIENNE_BASE, TOUS_SI, PARTS_MAX, tousLesEssais, lectures, choisir, repartir, changementsDepuis };
 
 // Sur GitHub (job « Choix des essais ») : node outils/base/choisir-essais.js [<commit de départ>]. Sans commit : tous (hors DE_NUIT).
 if (require.main === module) {
@@ -154,6 +186,9 @@ if (require.main === module) {
   const r = depuis ? choisir(changementsDepuis(depuis)) : { essais: tousLesEssais().filter((e) => !DE_NUIT.includes(e)), raison: 'tous (nuit, à la main ou palier complet)' };
   const titre = `Essais de la base : ${r.essais.length} à jouer (${r.raison})`;
   console.log(`${titre}\n${r.essais.join('\n')}`);
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Essais de la base\n\n${titre}\n`);
+  // Un import non relié fait TOUT jouer : le dire en évidence (avertissement du job et résumé), pour qu'on corrige la table COPIES.
+  const alerte = r.inconnu ? `ATTENTION : import non résolu, tous les essais sont joués : ${r.inconnu}` : '';
+  if (alerte) console.log(`::warning title=Import non résolu::${alerte}`);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Essais de la base\n\n${titre}\n${alerte ? `\n**${alerte}**\n` : ''}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrice=${JSON.stringify(repartir(r.essais))}\n`);
 }
