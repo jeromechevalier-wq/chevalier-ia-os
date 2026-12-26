@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { creerAccesBase } from './porte-base.js';
 import { modulesActifsMaison, reservesDeLaMaison } from '../mcp/outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
+import { achatsReserves } from '../../partage/maison-modules.js';
 import { refus, traduireErreurEcheances } from './echeances-erreurs.js';
 import * as G from './echeances-gestes.js';
 
@@ -51,7 +52,7 @@ export const FORMES_ECHEANCES = Object.freeze({
   echeances_compteur: {},
   echeances_lire_salaries: {},
   echeances_lire_dossier_salarie: { personne_id: o('uuid') },
-  echeances_alerte_fournisseur: { fournisseur_id: o('uuid') },
+  echeances_alerte_fournisseur: { fournisseur_id: o('uuid'), avec_fiches: f('bool', false) },
   echeances_lire_reglages: {},
   echeances_exporter: {},
   echeances_lire_fichier: { fichier_id: o('uuid') },
@@ -116,6 +117,15 @@ class Annulation extends Error {
   constructor(valeur) { super('annulation'); this.valeur = valeur; }
 }
 
+/** Pour le service des Achats : vrai si les Achats sont réservés au titulaire et que ce compte ne l'est pas. Réglage illisible = lève (jamais « ouvert » à la place). */
+export function creerGardeFournisseurs({ lireReglageModules, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul }) {
+  return async (qui) => {
+    const r = await lireReglageModules();
+    if (r?.etat === 'indisponible') throw new Error('modules_illisibles');
+    return achatsReserves(modulesReserves(r)) && !(await emailDans(comptesTitulaires, qui, 'normalisee'));
+  };
+}
+
 export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stockage, estCompteAutorise = async () => false, lireReglageModules = null,
   modulesActifs = modulesActifsMaison, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul, courrielBranche = async () => false, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc });
@@ -129,6 +139,13 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     if (r?.etat === 'indisponible') throw refus('modules_illisibles');
     if (r?.etat !== 'present' || !modulesActifs(r.brut).includes(MODULE_ECHEANCES)) throw refus('module_eteint');
     if (modulesReserves(r).includes(MODULE_ECHEANCES) && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) throw refus('module_eteint');
+    return r;
+  }
+
+  /** Achats réservés au titulaire : les fournisseurs (liste, archivés, alerte et bloc de la fiche) sont fermés aux autres comptes. La création et la case
+   *  « Sous-traitant » passent par le service des Achats, gardé de même (creerGardeFournisseurs). */
+  async function exigerFournisseurs(r, qui) {
+    if (achatsReserves(modulesReserves(r)) && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) throw refus('achats_reserves');
   }
 
   /** La porte l'appelle avant chaque fonction `/rpc` : pas d'étoile du module (poser ni retirer) quand il est éteint ou réservé à un autre compte. */
@@ -170,8 +187,9 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     const aBlanc = appelant.aBlanc === true;
     if (aBlanc && !ACTIONS_ECHEANCES_A_BLANC.includes(action)) throw refus('demande_invalide');
     // 2. Le module, la forme de la demande, le fichier reçu : toujours avant la base.
-    await exigerModule(qui);
+    const reglage = await exigerModule(qui);
     const d = verifierDemandeEcheances(action, demande);
+    if (action === 'echeances_alerte_fournisseur' || (action === 'echeances_chercher_cible' && d.sorte === 'sous_traitant')) await exigerFournisseurs(reglage, qui);
     const pdf = action === 'echeances_joindre_fichier' ? lirePdf(d.contenu) : null;
     let config;
     try { config = await lireConfiguration(); } catch { throw refus('porte_non_branchee'); }
@@ -219,7 +237,7 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
       echeances_lire_liste: (cx) => G.lireListe(cx, d),
       echeances_lire_fiche: (cx) => G.lireFiche(cx, d),
       echeances_lire_catalogue: (cx) => G.lireCatalogue(cx),
-      echeances_chercher_cible: (cx) => G.chercherCible(cx, d),
+      echeances_chercher_cible: (cx) => G.chercherCible(cx, d, { ecran: !assistant }),
       echeances_lire_objets: (cx) => G.lireObjets(cx),
       echeances_compteur: (cx) => G.compteur(cx),
       echeances_lire_salaries: (cx) => G.lireSalaries(cx),
@@ -263,5 +281,7 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     return { nom: ligne.nom, contenu: Buffer.from(objet.contenu).toString('base64') };
   }
 
-  return { executer, gardeRpc, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
+  const fournisseursFermes = creerGardeFournisseurs({ lireReglageModules, modulesReserves, comptesTitulaires });
+
+  return { executer, gardeRpc, fournisseursFermes, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
 }

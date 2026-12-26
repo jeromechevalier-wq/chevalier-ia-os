@@ -1,10 +1,11 @@
 // Module « Échéances » : ce que chaque action lit ou fait dans la transaction ouverte. Le SQL est constant : les valeurs passent en paramètres $n.
 // Aucune règle métier ici : la base (migration 211) calcule les états et refuse ; ce fichier appelle ses fonctions et range la réponse.
-import { correspondSaisie } from '../../partage/recherche-texte.js';
+import { correspondSaisie, normaliserNom } from '../../partage/recherche-texte.js';
 import { refus } from './echeances-erreurs.js';
 
 export const MAX_FICHES = 2000;
 const MAX_CIBLES = 100;
+const MAX_FOURNISSEURS = 2000; // l'écran filtre lui-même les fournisseurs : une liste coupée en cacherait et ferait créer des doublons
 
 const une = async (cx, sql, valeurs = []) => (await cx.interroger(sql, valeurs)).rows[0] ?? null;
 const toutes = async (cx, sql, valeurs = []) => (await cx.interroger(sql, valeurs)).rows;
@@ -81,7 +82,7 @@ export async function lireCatalogue(cx) {
 }
 
 /** Recherche avant création (S10) : les cibles qui existent déjà, comparées par la règle commune des recherches. */
-export async function chercherCible(cx, { sorte, texte }) {
+export async function chercherCible(cx, { sorte, texte }, { ecran = false } = {}) {
   let lignes = [];
   if (sorte === 'salarie') {
     lignes = await toutes(cx, 'select s.personne_id as id, s.nom, s.poste as detail from public.v_echeances_salaries s order by s.nom, s.personne_id');
@@ -90,8 +91,19 @@ export async function chercherCible(cx, { sorte, texte }) {
   } else if (sorte === 'sous_traitant') {
     lignes = await toutes(cx, 'select f.id, f.nom, f.siren as detail, f.sous_traitant from public.fournisseurs f where f.archive_le is null order by f.nom, f.id');
   }
-  const trouves = lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail]));
-  return { cibles: trouves.slice(0, MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
+  // Le nom exact passe devant : la coupe ne doit jamais le cacher (sinon l'écran proposerait de le recréer).
+  const exact = normaliserNom(texte);
+  const exactDAbord = (liste) => [...liste].sort((a, b) => Number(normaliserNom(b.nom) === exact) - Number(normaliserNom(a.nom) === exact));
+  const trouves = exactDAbord(lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail])));
+  // La limite large et les archivés sont réservés à la voie écran. Des archivés : les seuls noms qui correspondent au texte tapé (l'écran ne propose pas de les recréer).
+  const max = ecran && sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES;
+  let archives = null;
+  if (ecran && sorte === 'sous_traitant') {
+    archives = !texte.trim() ? [] : (await toutes(cx, 'select f.nom from public.fournisseurs f where f.archive_le is not null order by f.nom, f.id'))
+      .filter((l) => correspondSaisie(texte, [l.nom]));
+    archives = exactDAbord(archives).slice(0, MAX_CIBLES).map((l) => l.nom);
+  }
+  return { ...(archives ? { archives } : {}), cibles: trouves.slice(0, max).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
 }
 
 export async function lireObjets(cx) {
@@ -139,11 +151,14 @@ export async function lireDossierSalarie(cx, { personne_id }) {
   return { ...salarieRendu(s), familles };
 }
 
-export async function alerteFournisseur(cx, { fournisseur_id }) {
+export async function alerteFournisseur(cx, { fournisseur_id, avec_fiches: avecFiches = false }) {
   const f = await une(cx, 'select f.sous_traitant from public.fournisseurs f where f.id = $1::uuid', [fournisseur_id]);
   if (!f) throw refus('fournisseur_introuvable');
-  const lignes = await toutes(cx, 'select v.document_nom, v.date_fin::text as date_fin from public.v_echeances_sous_traitants v where v.fournisseur_id = $1::uuid order by v.date_fin, v.document_nom', [fournisseur_id]);
-  return { sous_traitant: f.sous_traitant === true, expires: lignes.map((l) => ({ document: l.document_nom, date_fin: l.date_fin })) };
+  const lignes = await toutes(cx, 'select v.document_nom, v.date_fin::text as date_fin, e.id as fiche_id, e.jours from public.v_echeances_sous_traitants v'
+    + ' join public.v_echeances_etats e on e.fournisseur_id = v.fournisseur_id and e.document_id = v.document_id and e.en_cours where v.fournisseur_id = $1::uuid order by v.date_fin, v.document_nom', [fournisseur_id]);
+  // Le bloc de la fiche fournisseur : les échéances en cours de CE fournisseur seulement (rien n'est posé ni lu d'autre).
+  const fiches = avecFiches ? await toutes(cx, `${SQL_ETAT} where e.en_cours and e.cible_sorte = 'sous_traitant' and e.cible_id = $1::uuid order by e.date_fin nulls last, e.ordre limit $2::int`, [fournisseur_id, MAX_FICHES]) : null;
+  return { ...(fiches ? { fiches: fiches.map(ficheRendue) } : {}), sous_traitant: f.sous_traitant === true, expires: lignes.map((l) => ({ document: l.document_nom, date_fin: l.date_fin, fiche_id: l.fiche_id, jours: l.jours })) };
 }
 
 export async function lireReglages(cx) {
