@@ -117,7 +117,7 @@ end $$;
 -- Une fonction (et non le texte de la vue) : PostgreSQL exige les droits sur TOUT ce qu'une vue nomme, et n8n, qui lit des vues passant par ici, ne doit pas recevoir le nom du client
 -- de la copie. Sans le droit de lire la copie : aucune ligne (le rôle voit nos valeurs), sans erreur et sans droit de plus.
 create or replace function public.chantier_infos_recues() returns table (espace_id text, chantier_id uuid, client text, date_debut date, date_fin date, adresse text, etat text)
-language plpgsql stable
+language plpgsql stable rows 100
 set search_path = public, pg_temp as $$
 #variable_conflict use_column
 begin
@@ -132,8 +132,10 @@ begin
        and (select public.rentabilite_mode_au((now() at time zone 'Europe/Paris')::date)) = 'relie'
      order by l.espace_id, l.chantier_id;
 end $$;
+-- DISTINCT ON (chantier_id seul : l'espace devient une constante et sort de la jointure) : PostgreSQL sait qu'il n'y a qu'une ligne par chantier et RETIRE la jointure des vues qui
+-- ne lisent aucune de ces colonnes (vues des prix : sinon bien trop lentes sur GitHub).
 create or replace view public.v_chantiers_infos_recues with (security_invoker = true) as
-select f.* from public.chantier_infos_recues() f;
+select distinct on (f.chantier_id) f.* from public.chantier_infos_recues() f order by f.chantier_id;
 comment on view public.v_chantiers_infos_recues is 'Client, dates et adresse reçus du logiciel de chantier, par chantier relié et copié (mode relié). Vide : vide là-bas ; adresse NULL : jamais lue.';
 
 do $$
