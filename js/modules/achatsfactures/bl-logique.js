@@ -42,7 +42,7 @@ export const MOTS_BL = Object.freeze({
   revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
   // Rapprochement des BL, PR 2 (26/12/2026) : la liste « BL » de chaque ligne.
   automatique: 'automatique',
-  colLigne: 'Ligne · Total HT', colBl: 'BL', caseNom: 'BL de la ligne', pasDeBl: 'Pas de BL', aChoisir: 'À choisir', premiereFois: 'première fois', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
+  colLigne: 'Ligne · Total HT', colBl: 'BL', caseNom: 'BL de la ligne', pasDeBl: 'Aucun BL', utiliser: 'Utiliser BL', aChoisir: 'À choisir', premiereFois: 'première fois', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
   revenirLu: 'Revenir au numéro lu', enleverChoix: 'Enlever ce choix', recusChargement: 'Recherche des BL reçus sans facture…', recusErreur: 'Les BL reçus sans facture n’ont pas pu être lus.',
   aValider: 'à valider', aRegarder: 'à regarder', ecartTotal: 'Écart avec le total HT', aucuneLigne: 'Aucune ligne lue', sansPourcent: 'Aucun montant : le pourcentage ne peut pas être calculé.',
   montantLigneNonLu: 'Le montant de cette ligne n’a pas été lu.',
@@ -87,7 +87,7 @@ export function rangerBons(rangees, bons, lignes, { avoir = false, explique = fa
   const liste = (rangees ?? []).filter((r) => r?.bon_numero).map((r) => {
     const numero = String(r.bon_numero);
     const blocs = parNumero.get(numero) ?? [];
-    // Avec la vue par ligne (222), elle fait foi : une ligne passée sur un autre bon, ou « Pas de BL », n'est plus dans celui-ci.
+    // Avec la vue par ligne (222), elle fait foi : une ligne passée sur un autre bon, ou « Aucun BL », n'est plus dans celui-ci.
     const choisies = endroits ? endroits.filter((e) => e.rangee === 'ligne' && String(e.numero) === numero) : null;
     const dedans = choisies ?? blocs.flatMap(({ b }) => (lignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne));
     const aLaMain = !blocs.length && Boolean(choisies?.some((e) => e.origine === 'choisi')); // choisi dans la liste, sans bloc lu : ce n'est pas un « type inconnu »
@@ -197,7 +197,7 @@ export function liensDesPasDeBl(habitudes, { automatique = false } = {}) {
 }
 
 /** Une rangée par ligne de la facture (et l'écart avec le total, ou la facture sans ligne), dans l'ordre de la facture. `lignes` : les lignes lues de la fiche (désignation).
- *  `habitudes` (225) : « Pas de BL » proposé (`propose`) ou « première fois » (`premiere`), seulement sur une ligne sans numéro et sans choix ; `retenable` : la ligne a son étoile. */
+ *  `habitudes` (225) : « Aucun BL » proposé (`propose`) ou « première fois » (`premiere`), seulement sur une ligne sans numéro et sans choix ; `retenable` : la ligne a son étoile. */
 export function lignesBl(endroits, rangees, lignes, habitudes = null) {
   const parLigne = new Map((habitudes ?? []).map((h) => [String(h.ligne_id), h]));
   const parId = new Map((lignes ?? []).filter((l) => l.id).map((l) => [String(l.id), l]));
@@ -219,14 +219,14 @@ export function lignesDuBonEntier(endroits, numero) {
   return { nb: l.length, ordre: ordres.length ? Math.max(...ordres) : null };
 }
 
-/** Les bons cités que TOUTES leurs lignes ont quittés en « Pas de BL » : ils ne sont plus dans les groupes, l'écran garde « Défaire ». */
+/** Les bons cités que TOUTES leurs lignes ont quittés en « Aucun BL » : ils ne sont plus dans les groupes, l'écran garde « Défaire ». */
 export function bonsSansBl(endroits, rangees) {
   const presents = new Set((rangees ?? []).map((r) => String(r.bon_numero)));
   return [...new Set((endroits ?? []).filter((e) => e.choix === 'pas_de_bl' && e.bon_lu).map((e) => String(e.bon_lu)))].filter((n) => !presents.has(n));
 }
 
 /**
- * La liste d'une ligne, après « Pas de BL » : les bons de la facture, puis les BL reçus sans facture du même fournisseur (SIREN, sinon nom mis au propre), puis ceux dont le
+ * La liste d'une ligne, après « Aucun BL » : les bons de la facture, puis les BL reçus sans facture du même fournisseur (SIREN, sinon nom mis au propre), puis ceux dont le
  * fournisseur n'est pas lu. Un BL reçu sans numéro lu n'est pas proposé. `recus` : les rangées « recu_sans_cite » (avec `siren` quand il est connu).
  */
 export function choixDeBons({ endroits, rangees, recus }, { noms = [], sirens = [] } = {}) {
@@ -250,6 +250,14 @@ export function choixDeBons({ endroits, rangees, recus }, { noms = [], sirens = 
 
 /** La recherche de la liste : sur le numéro, sans casse ni ponctuation. */
 export const numeroCorrespond = (numero, saisie) => correspondSaisie(saisie, [`BL ${numero}`], { colle: 'tout' });
+
+/** 227 : le numéro tapé à la main, à proposer en « Utiliser BL … » ; null s'il est déjà dans la liste ou n'a pas la forme d'un numéro (la même que la base). */
+export function numeroBlSaisi(saisie, proposes = []) {
+  const numero = String(saisie ?? '').trim().replace(/^bl\b[\s.:n°-]*/i, '');
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ./_-]{0,39}$/u.test(numero) || !/\d/.test(numero)) return null;
+  const cle = (v) => String(v).toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return proposes.some((p) => cle(p) === cle(numero)) ? null : numero;
+}
 
 // ------------------------------------------------------------------ T57 (23/12/2026, migration 180) : ce qui est écrit au stylo sur le BL
 // AUCUNE règle de chantier ici : la base dit le chantier proposé, ou pourquoi il n'y en a pas. Un indice : seule la personne choisit.

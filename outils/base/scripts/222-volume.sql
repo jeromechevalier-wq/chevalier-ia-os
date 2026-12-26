@@ -1,4 +1,4 @@
--- 222-volume.sql : la MESURE DE VITESSE de la somme « bons de livraison » par facture (critère 1.12). Même jeu que 157-volume.sql, plus 5 000 choix « Pas de BL ». À jouer À LA MAIN sur une base JETABLE (hors des tests de la coche) :
+-- 222-volume.sql : la MESURE DE VITESSE de la somme « bons de livraison » par facture (critère 1.12). Même jeu que 157-volume.sql, plus 5 000 choix « Aucun BL ». À jouer À LA MAIN sur une base JETABLE (hors des tests de la coche) :
 --   psql -X -v ON_ERROR_STOP=1 -d <base d'essai jetable> -f outils/base/scripts/222-volume.sql
 -- Tout se passe dans UNE transaction annulée à la fin (rollback : rien ne reste). Jeu inventé : 5 000 factures de 20 lignes, deux bons chacune (10 000 bons cités) ; 6 000 BL scannés et
 -- lus (5 000 pour le premier bon, 1 000 que personne ne cite) ; 2 500 liens, plus 100 BL liés à une deuxième facture. Mesures SOUS LE RÔLE `porte` (sécurité par ligne active), meilleur

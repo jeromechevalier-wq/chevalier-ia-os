@@ -1,11 +1,11 @@
--- 227 : « PAS DE BL » POSÉ SEUL (rapprochement des BL, PR 3b, 26/12/2026) : quand l'étoile d'une habitude (225) est pleine, le robot des règles choisit « Pas de BL », sans clic, sur les factures arrivées après ce réglage.
+-- 227 : « AUCUN BL » POSÉ SEUL (rapprochement des BL, PR 3b, 26/12/2026) : quand l'étoile d'une habitude (225) est pleine, le robot des règles choisit « Aucun BL », sans clic, sur les factures arrivées après ce réglage.
 -- PAS ENCORE INSTALLÉE. À installer APRÈS 225 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), comptages avant et
 -- après (achats_bl_choix inchangée). Le code marche sans elle. Rejouable. Modifie des données existantes : NON (aucune table, aucune ligne). Aucune fonction « security definer ». Aucune IA.
 --
--- APRÈS UN REJEU DE 222 : REJOUER 227 (222 remet le cadenas qui ne connaît pas la règle). Retour arrière : scripts/227-revenir.sql (aucune ligne effacée), AVANT 225-revenir.
+-- APRÈS UN REJEU DE 222 : REJOUER 227 (222 remet le cadenas qui ne connaît pas la règle, et refuse de nouveau un numéro saisi à la main). Retour arrière : scripts/227-revenir.sql (aucune ligne effacée), AVANT 225-revenir.
 --
 -- OÙ LE ROBOT POSE : une ligne SANS numéro de bon lu, où personne n'a jamais répondu, dont l'article a une habitude en automatique mise AVANT l'arrivée de la facture ; facture à valider ou acceptée,
---   ni rouverte, ni archivée, ni de test. La ligne est faite (« Pas de BL »), marquée pose_par = 'regle'. Il n'apprend rien, ne compte aucune validation, ne change aucune habitude.
+--   ni rouverte, ni archivée, ni de test. La ligne est faite (« Aucun BL »), marquée pose_par = 'regle'. Il n'apprend rien, ne compte aucune validation, ne change aucune habitude.
 -- DÉFAIRE : la personne enlève le choix ; la ligne a une réponse, le robot n'y revient pas. Après une relecture (lignes neuves), il ne repose pas non plus cet ARTICLE sur cette facture.
 -- RELECTURE : un choix de la règle ne la bloque jamais (222 ne regarde que les choix d'une personne) ; il se repose au passage suivant.
 
@@ -17,7 +17,7 @@ do $$ begin
   end if;
 end $$;
 
--- ------------------------------------------------------------------ 1. Le cadenas des choix (222) : un choix de la règle ne s'écrit que par le robot des règles, sur une ligne, et c'est « Pas de BL »
+-- ------------------------------------------------------------------ 1. Le cadenas des choix (222) : un choix de la règle ne s'écrit que par le robot des règles, sur une ligne, et c'est « Aucun BL »
 create or replace function public.achats_bl_choix_garde() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -27,13 +27,38 @@ begin
   end if;
   if new.pose_par = 'regle' and not (coalesce(current_setting('app.bl_auto', true), '') = '1' and coalesce(public.utilisateur_courant(), '') = 'robot:regles'
        and coalesce(public.par_ou_courant(), '') = 'robot:regles' and new.endroit = 'ligne' and new.choix = 'pas_de_bl') then
-    raise exception 'Rapprochement des BL : l''automatique ne pose que « Pas de BL », sur une ligne' using errcode = 'P0001', detail = 'bl_voie_refusee';
+    raise exception 'Rapprochement des BL : l''automatique ne pose que « Aucun BL », sur une ligne' using errcode = 'P0001', detail = 'bl_voie_refusee';
   end if;
   return new;
 end $$;
 
+-- ------------------------------------------------------------------ 1 bis. Un numéro de BL saisi à la main (222 n'acceptait qu'un numéro cité sur la facture ou reçu). Une personne seulement : choisir_bl le vérifie.
+create or replace function public.bl_choix_numero(p_facture_id uuid, p_numero text) returns text
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_cle text := public.cle_bl_comparee(p_numero); v_numero text;
+begin
+  select b.numero into v_numero from public.bons_de_facture(p_facture_id) b where public.cle_bl_comparee(b.numero) = v_cle order by b.rang limit 1;
+  if v_numero is null then
+    select b.numero into v_numero from public.bl_bons_en_vigueur(p_facture_id) b where public.cle_bl_comparee(b.numero) = v_cle order by b.rang limit 1;
+  end if;
+  if v_numero is null then
+    select r.numero into v_numero from public.v_bl_recus r where public.cle_bl_comparee(r.numero) = v_cle order by (r.numero = p_numero) desc, r.recu_le limit 1;
+  end if;
+  if v_numero is null then
+    -- 227 : un numéro saisi à la main, ni sur la facture ni reçu : accepté tel quel s'il a la forme d'un numéro (1 à 40 caractères : lettres, chiffres, espace - / . _ ; au moins un chiffre).
+    v_numero := btrim(p_numero);
+    if v_cle is null or v_numero !~ '^[[:alnum:]][[:alnum:] ./_-]{0,39}$' or v_numero !~ '[0-9]' then
+      raise exception 'Ce numéro de bon de livraison n''est pas valable' using errcode = 'P0001', detail = 'bl_numero_invalide';
+    end if;
+  elsif char_length(v_numero) > 80 then
+    raise exception 'Ce bon de livraison n''est ni sur la facture ni reçu' using errcode = 'P0001', detail = 'bl_inconnu';
+  end if;
+  return v_numero;
+end $$;
+
 -- ------------------------------------------------------------------ 2. Les lignes d'UNE facture où poser
--- La règle avait posé « Pas de BL » pour cet article et une personne l'a enlevé : pas de nouvelle pose sur cette facture. La ligne est reconnue par son article (une relecture donne des identifiants neufs).
+-- La règle avait posé « Aucun BL » pour cet article et une personne l'a enlevé : pas de nouvelle pose sur cette facture. La ligne est reconnue par son article (une relecture donne des identifiants neufs).
 create or replace function public.pas_de_bl_auto_defait(p_facture_id uuid, p_cle text) returns boolean
 language sql
 set search_path = public, pg_temp as $$
@@ -48,7 +73,7 @@ set search_path = public, pg_temp as $$
                                          case when d.id is null then o.designation else d.designation end))
 $$;
 
--- « propose » (225) : ligne sans numéro lu, sans choix en vigueur, habitude non grise.
+-- « propose » (225) : ligne sans numéro lu, sans choix en vigueur, habitude non grise. Bons mal lus (la facture en cite, aucun n'est rattaché à une ligne) : rien n'est posé, la proposition reste à valider.
 create or replace function public.pas_de_bl_auto_lignes(p_facture_id uuid) returns table(ligne_id uuid)
 language sql
 set search_path = public, pg_temp as $$
@@ -57,6 +82,9 @@ set search_path = public, pg_temp as $$
    where i.id = p_facture_id and h.etat = 'propose' and h.mode_ia = 'auto' and h.auto_depuis <= i.cree_le
      and not exists (select 1 from public.achats_bl_choix c where c.facture_id = i.id and c.endroit = 'ligne' and c.ligne_id = h.ligne_id)   -- jamais là où quelqu'un a répondu
      and not public.pas_de_bl_auto_defait(i.id, h.cle)
+     and (exists (select 1 from public.bons_de_facture(i.id))   -- des bons rattachés aux lignes ; sinon la lecture ne doit en avoir ni cité ni signalé aucun (même règle que « bons_non_surs », 222)
+          or not exists (select 1 from public.factures f where f.id = i.id
+                          and ((jsonb_typeof(f.extraction -> 'bons') = 'array' and f.extraction -> 'bons' <> '[]'::jsonb) or coalesce(f.extraction -> 'avertissements' ? 'bl_a_verifier', false))))
 $$;
 
 -- ------------------------------------------------------------------ 3. UNE facture. Rend le nombre de lignes posées. Verrou de la fiche d'abord (le même que les gestes d'une personne), puis tout est relu.
@@ -136,7 +164,7 @@ end $$;
 -- ------------------------------------------------------------------ 5. Le repère de l'écran : la vue n'existe qu'avec 227 (le menu de l'étoile dit alors la phrase ordinaire)
 create or replace view public.v_bl_auto with (security_invoker = true) as
 select public.espace_courant() as espace_id, true as installee;
-comment on view public.v_bl_auto is 'Une ligne quand la pose automatique de « Pas de BL » est installée (227) : l''écran le lit pour le dire.';
+comment on view public.v_bl_auto is 'Une ligne quand la pose automatique de « Aucun BL » est installée (227) : l''écran le lit pour le dire.';
 
 -- ------------------------------------------------------------------ 6. Les droits (à CHAQUE passage)
 revoke all on public.v_bl_auto from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;

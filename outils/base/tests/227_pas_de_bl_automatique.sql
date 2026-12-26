@@ -1,4 +1,4 @@
--- 227 : « PAS DE BL » POSÉ SEUL (rapprochement des BL, PR 3b). Données INVENTÉES seulement, factures de 100 € (deux lignes de 50 €, « Sac A » et « Sac B »). Critères 3.4, 3.10, 3.11, 3.12.
+-- 227 : « AUCUN BL » POSÉ SEUL (rapprochement des BL, PR 3b). Données INVENTÉES seulement, factures de 100 € (deux lignes de 50 €, « Sac A » et « Sac B »). Critères 3.4, 3.10, 3.11, 3.12.
 -- Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
@@ -108,6 +108,25 @@ do $$ begin
   perform pg_temp.egal(pg_temp.etat('Q'), '1=- | 2=-', '3.11 : rouverte : aucun choix');
 end $$;
 
+-- ------------------------------------------------------------------ Bons mal lus : la facture cite un bon, aucun n'est rattaché à une ligne : proposé, jamais posé
+do $$ begin
+  perform pg_temp.fa('M', '[{"numero":"999","premiere_ligne":8,"derniere_ligne":9}]'::jsonb);
+  perform pg_temp.egal(pg_temp.passe(), '0/0/0', 'mal lus : rien n''est posé');
+  perform pg_temp.egal(pg_temp.etat('M'), '1=- | 2=-', 'mal lus : aucun choix');
+  perform pg_temp.egal((select count(*)::int from public.v_bl_habitudes_facture h where h.facture_id = pg_temp.id('M') and h.etat = 'propose'), 1, 'mal lus : toujours proposé');
+end $$;
+
+-- La lecture des bons abandonnée (aucun bon rangé, « bl_a_verifier ») : de même.
+do $$ begin perform pg_temp.fa('V', null); end $$;
+reset role;
+alter table public.factures_scans disable trigger user;
+update public.factures_scans set extraction = extraction || '{"avertissements":["bl_a_verifier"]}'::jsonb where facture_id = pg_temp.id('V');
+alter table public.factures_scans enable trigger user;
+set role porte;
+do $$ begin
+  perform pg_temp.egal(pg_temp.passe(), '0/0/0', 'bons à vérifier : rien n''est posé');
+end $$;
+
 -- ------------------------------------------------------------------ La règle d'ordre (145) : interrupteur allumé, rien avant que la facture compte
 reset role;
 create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$;
@@ -121,6 +140,17 @@ select pg_temp.decider('S', 'accepter');
 do $$ begin
   perform pg_temp.egal(pg_temp.passe(), '1/1/0', '145 : elle compte : posé');
   perform pg_temp.egal(pg_temp.etat('S'), '1=pas_de_bl:regle | 2=-', '145 : sur sa ligne');
+end $$;
+
+-- ------------------------------------------------------------------ Numéro saisi à la main : ni sur la facture ni reçu, il se pose sur la ligne ; la forme est contrôlée (en dernier : choisir un BL retire l'habitude de l'article)
+do $$ declare v text; begin
+  perform pg_temp.fa('H', null);
+  foreach v in array array['abc', '-12', '12<b>', '12;3', repeat('1', 41)] loop
+    perform pg_temp.doit_echouer(format('select pg_temp.choisir(''H'', 1, ''bl'', %L)', v), 'bl_numero_invalide');
+  end loop;
+  perform pg_temp.choisir('H', 1, 'bl', ' BL-2032/77 ');
+  perform pg_temp.egal((select e.numero || ':' || e.choix || ':' || e.pose_par from public.v_bl_endroits e where e.facture_id = pg_temp.id('H') and e."position" = 1), 'BL-2032/77:bl:personne', 'saisi à la main : posé');
+  perform pg_temp.egal(pg_temp.fait('H'), '0', 'saisi à la main : pas encore reçu, la ligne n''est pas faite');
 end $$;
 
 -- ------------------------------------------------------------------ Refus : une personne ne lance pas la passe et n'écrit pas « regle » ; les robots n'ont aucun droit
@@ -149,6 +179,7 @@ select pg_temp.devant('espace-a');
 \ir ../scripts/227-revenir.sql
 \ir ../scripts/227-revenir.sql
 select pg_temp.egal(to_regprocedure('public.valider_pas_de_bl_auto(integer)') is null and to_regclass('public.v_bl_auto') is null
-  and pg_get_functiondef('public.achats_bl_choix_garde'::regproc) not like '%regle%', true, 'revenir : plus rien, cadenas de 222');
+  and pg_get_functiondef('public.achats_bl_choix_garde'::regproc) not like '%regle%'
+  and pg_get_functiondef('public.bl_choix_numero'::regproc) not like '%bl_numero_invalide%', true, 'revenir : plus rien, cadenas de 222');
 select pg_temp.egal((select count(*)::int > 0 from public.achats_bl_choix where pose_par = 'regle'), true, 'revenir : les choix restent');
 \ir ../migrations/227_pas_de_bl_automatique.sql

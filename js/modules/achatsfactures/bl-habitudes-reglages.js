@@ -1,5 +1,5 @@
-// Réglages › Achats › « « Pas de BL » retenus » (26/12/2026, migration 225) : chez ce fournisseur, cet article n'a pas de bon de livraison ; l'étoile de chaque lien ; « Supprimer ».
-// Même forme que les catégories retenues (categories-reglages.js). Tous les comptes voient la carte ; ceux qui écrivent suppriment et règlent l'étoile. Pas d'ajout ici : « Pas de BL » se
+// Réglages › Achats › « « Aucun BL » retenus » (26/12/2026, migration 225) : chez ce fournisseur, cet article n'a pas de bon de livraison ; l'étoile de chaque lien ; « Supprimer ».
+// Même forme que les catégories retenues (categories-reglages.js). Tous les comptes voient la carte ; ceux qui écrivent suppriment et règlent l'étoile. Pas d'ajout ici : « Aucun BL » se
 // retient quand une personne le choisit sur une facture. Base sans 225 : rien ne s'affiche.
 import { h, icone, confirmer, valeurManquante } from '../../os/ui.js';
 import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
@@ -11,15 +11,15 @@ import { liensDesPasDeBl, MOTS_BL } from './bl-logique.js';
 
 export const ID_PAS_DE_BL_RETENUS = 'reglages-pas-de-bl-retenus';
 export const TEXTES_PAS_DE_BL_RETENUS = Object.freeze({
-  titre: '« Pas de BL » retenus',
-  aide: 'Appris de tes choix. Choisir un BL pour un article retire son « Pas de BL ».',
-  vide: 'Aucun « Pas de BL » retenu pour l’instant. Ils se retiennent quand tu choisis « Pas de BL » sur une ligne sans numéro de bon.',
-  illisible: 'Les « Pas de BL » retenus n’ont pas pu être lus. Recharge la page dans un instant.',
+  titre: '« Aucun BL » retenus',
+  aide: 'Appris de tes choix. Choisir un BL pour un article retire son « Aucun BL ».',
+  vide: 'Rien de retenu pour l’instant. Un « Aucun BL » se retient quand tu le choisis sur une ligne sans numéro de bon.',
+  illisible: 'Les « Aucun BL » retenus n’ont pas pu être lus. Recharge la page dans un instant.',
   chercher: 'Chercher un article ou un fournisseur',
   aucun: 'Aucun article trouvé.',
   supprimer: 'Supprimer',
-  titreConfirmation: 'Supprimer ce « Pas de BL » retenu ?',
-  confirmation: '« Pas de BL » ne sera plus proposé pour cet article. Les factures déjà rangées ne changent pas. Le prochain choix sera retenu de nouveau.',
+  titreConfirmation: 'Supprimer ce « Aucun BL » retenu ?',
+  confirmation: '« Aucun BL » ne sera plus proposé pour cet article. Les factures déjà rangées ne changent pas. Le prochain choix sera retenu de nouveau.',
   echec: 'Le lien n’a pas pu être supprimé. Réessaie.',
   colonnes: Object.freeze(['Fournisseur', 'Code', 'Article', 'BL', 'Validé', 'Autre choix']),
 });
@@ -55,7 +55,7 @@ export function reglagesPasDeBl(page, { lecture = false } = {}, { acces = accesP
     if (!(await demander(T.titreConfirmation, T.confirmation, { libelleOk: T.supprimer, danger: true }))) return;
     dire(null);
     try { await porte.supprimerPasDeBl(n.id); } catch (e) {
-      console.warn('Achats : « Pas de BL » retenu non supprimé', e?.code ?? e?.message);
+      console.warn('Achats : « Aucun BL » retenu non supprimé', e?.code ?? e?.message);
       dire(e?.message || T.echec);
       return;
     }
@@ -92,7 +92,7 @@ export function reglagesPasDeBl(page, { lecture = false } = {}, { acces = accesP
       liens = lus; courts = noms; automatique = auto === true;
       dessiner();
     } catch (e) {
-      console.warn('Achats : « Pas de BL » retenus illisibles', e?.code ?? e?.message);
+      console.warn('Achats : « Aucun BL » retenus illisibles', e?.code ?? e?.message);
       corps.replaceChildren(h('p', {}, valeurManquante(T.illisible, T.titre)));
     }
     carte.hidden = false;

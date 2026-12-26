@@ -2,8 +2,8 @@
 -- PAS ENCORE INSTALLÉE. Installation SEULE, par son fichier : sauvegarde avant, répétition à blanc, une transaction (psql -X -1 -v ON_ERROR_STOP=1), comptages avant et après.
 -- DEMANDE 100, 141, 157, 179 et 181 (garde en tête). Modifie des données existantes : NON (une table neuve). Aucun « security definer ». Rejouable. Le code marche sans elle.
 --
--- Sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : « BL » = le numéro lu sur la facture (au départ), un autre numéro choisi, ou « Pas de BL ».
--- Un choix ne valide JAMAIS le lien avec le bon scanné (157) : une ligne est faite avec un lien validé, ou « Pas de BL ».
+-- Sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : « BL » = le numéro lu sur la facture (au départ), un autre numéro choisi, ou « Aucun BL ».
+-- Un choix ne valide JAMAIS le lien avec le bon scanné (157) : une ligne est faite avec un lien validé, ou « Aucun BL ».
 --   1. achats_bl_choix (source, AJOUT SEUL) : l'état d'un endroit est son dernier choix (bl, pas_de_bl, defaut).
 --   2. v_bons_facture redéfinie (colonnes inchangées) : les numéros choisis s'ajoutent, un bon cité dont toutes les lignes sont parties sans lien validé n'y est plus.
 --   3. v_bl_endroits (les montants et le « fait »), v_bl_lignes (avec ce que dit le rapprochement), v_bl_factures_avancement (une rangée par facture) ; v_bl_facture redéfinie.
@@ -182,7 +182,7 @@ select i.espace_id, i.id as facture_id, z.rangee, z.ligne_id, z."position", z.mo
                         when 'bl' then coalesce((select b.n from jsonb_to_recordset(bo.bons) b(n text, r integer) where public.cle_bl_comparee(b.n) = public.cle_bl_comparee(k.bon_numero) order by b.r limit 1), k.bon_numero)
                         else z.bon_lu end as numero
   ) n;
-comment on view public.v_bl_endroits is 'Le bon de livraison de chaque morceau d''une facture : chaque ligne, l''écart « reste », ou la facture sans ligne ; numéro en vigueur, d''où il vient, montant HT et « fait » (lien validé, ou « Pas de BL »).';
+comment on view public.v_bl_endroits is 'Le bon de livraison de chaque morceau d''une facture : chaque ligne, l''écart « reste », ou la facture sans ligne ; numéro en vigueur, d''où il vient, montant HT et « fait » (lien validé, ou « Aucun BL »).';
 
 create or replace view public.v_bl_lignes with (security_invoker = true) as
 select e.*, r.sens, r.raison, r.raison_texte, r.alerte, r.alerte_niveau, r.alerte_texte
@@ -205,7 +205,7 @@ comment on view public.v_bl_factures_avancement is 'L''avancement des bons de li
 create or replace view public.v_bl_facture with (security_invoker = true) as
 select f.id as facture_id, coalesce(e.cites, 0) as cites, coalesce(e.recus, 0) as recus, coalesce(e.a_valider, 0) as a_valider,
        case when e.cites > 0 then round(100.0 * e.recus / e.cites, 1) end as pct,
-       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Pas de BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, coalesce(e.deja_ailleurs, 0) as deja_ailleurs
+       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Aucun BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, coalesce(e.deja_ailleurs, 0) as deja_ailleurs
   from public.factures f
   left join (select v.facture_id, (count(*) filter (where v.bon_cite))::integer as cites, (count(*) filter (where v.bon_cite and v.sens = 'lie'))::integer as recus,
                     (count(*) filter (where v.sens = 'propose'))::integer as a_valider, (count(*) filter (where v.sens = 'lie' and v.alerte is not null))::integer as deja_ailleurs
@@ -306,7 +306,7 @@ begin
   return jsonb_build_object('resultat', 'ecrit', 'ordre', v_ordre);
 end $$;
 
--- Un bon entier : les lignes qui le portent, et celles lues sur lui qu'on a mises « Pas de BL ». `p_ordre_vu` = le plus grand « ordre_vu » de ces lignes (vide : aucun choix).
+-- Un bon entier : les lignes qui le portent, et celles lues sur lui qu'on a mises « Aucun BL ». `p_ordre_vu` = le plus grand « ordre_vu » de ces lignes (vide : aucun choix).
 create or replace function public.choisir_bl_bon(p_facture_id uuid, p_bon_numero text, p_choix text, p_nouveau_numero text, p_ordre_vu bigint) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -378,7 +378,7 @@ set search_path = public, pg_temp as $$
     select 1 from (select distinct on (c.ligne_id) c.ligne_id, c.reponse, c.origine from public.comptes_factures c where c.facture_id = p_facture_id and c.niveau = 'ligne' order by c.ligne_id, c.ordre desc) y
       join public.lignes_facture_lues l on l.id = y.ligne_id and l.archive_le is null
      where y.reponse <> 'comme_au_dessus' and y.origine = 'personne')
-  or exists (   -- 222 : une ligne en cours dont une PERSONNE a choisi le bon de livraison, ou « Pas de BL » (un choix revenu au départ ne retient rien ; un choix posé par la règle se repose)
+  or exists (   -- 222 : une ligne en cours dont une PERSONNE a choisi le bon de livraison, ou « Aucun BL » (un choix revenu au départ ne retient rien ; un choix posé par la règle se repose)
     select 1 from (select distinct on (c.ligne_id) c.ligne_id, c.choix, c.pose_par from public.achats_bl_choix c where c.facture_id = p_facture_id and c.endroit = 'ligne' order by c.ligne_id, c.ordre desc) z
       join public.lignes_facture_lues l on l.id = z.ligne_id and l.archive_le is null
      where z.choix <> 'defaut' and z.pose_par = 'personne')
@@ -437,7 +437,7 @@ comment on function public.ligne_lue_touchee(uuid) is 'Relecture par le code (14
 select public.structure_debut();
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
   ('achats_bl_choix', 'source', null, null, false,
-   'Le bon de livraison qu''une personne a choisi pour une ligne d''une facture (un numéro, « Pas de BL », ou retour au numéro lu). Ajout seul : l''état d''un endroit est son dernier choix.',
+   'Le bon de livraison qu''une personne a choisi pour une ligne d''une facture (un numéro, « Aucun BL », ou retour au numéro lu). Ajout seul : l''état d''un endroit est son dernier choix.',
    'Ajout seul : plusieurs lignes par endroit sont normales (un choix = une ligne de plus) ; l''état est la ligne au plus grand ordre.')
 on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier, archive_le = null;

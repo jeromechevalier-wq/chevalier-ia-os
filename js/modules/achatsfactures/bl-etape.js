@@ -10,7 +10,7 @@ import { euros, BULLES_FACTURE } from './logique.js';
 import { MOTS_SUPPRESSION, demanderSuppression, direSupprime } from './suppression.js';
 import { adresseFacture } from './onglets-liens.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
-import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl, devantLigne, lignesBl, lignesDuBonEntier, bonsSansBl, choixDeBons, numeroCorrespond, liensDesPasDeBl } from './bl-logique.js';
+import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl, devantLigne, lignesBl, lignesDuBonEntier, bonsSansBl, choixDeBons, numeroCorrespond, numeroBlSaisi, liensDesPasDeBl } from './bl-logique.js';
 import { caseChoix, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
@@ -29,8 +29,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
   let rangees = [];
   let endroits = null; // 222 : une rangée par ligne ; null : base sans 222, l'étape d'avant
   let recus = null; // les BL reçus sans facture, lus à l'ouverture d'une liste
-  let habitudes = null; // 225 : « Pas de BL » proposé ou « première fois » ; null : base sans 225
-  let automatique = null; // 227 : la base pose « Pas de BL » seule (null : pas encore demandé ; une fois par session, et seulement quand une étoile se dessine)
+  let habitudes = null; // 225 : « Aucun BL » proposé ou « première fois » ; null : base sans 225
+  let automatique = null; // 227 : la base pose « Aucun BL » seule (null : pas encore demandé ; une fois par session, et seulement quand une étoile se dessine)
   let automatiqueDemandee = false;
   let factureLue = null;
   let numero = 0;
@@ -296,7 +296,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
   const corpsLigne = (d, x, choix, numeroBl = null) => ({ facture_id: d.f.id, endroit: x.rangee, ...(x.ligneId ? { ligne_id: x.ligneId } : {}), choix, ...(numeroBl ? { bon_numero: numeroBl } : {}), ...ordreDe(x.ordre) });
   async function choisirLigne(d, x, choix, numeroBl = null) {
     await geste(d, x.cle, () => donnees().choisir(corpsLigne(d, x, choix, numeroBl)));
-    // 225 : un réglage d'étoile choisi avant le premier « Pas de BL » s'applique au lien qui vient de naître.
+    // 225 : un réglage d'étoile choisi avant le premier « Aucun BL » s'applique au lien qui vient de naître.
     if (choix === 'pas_de_bl' && !erreur && await etoiles.apresChoix([{ endroit: x.cle, choixId: 'pas_de_bl' }])) await relire(d);
   }
   /** 225 : « Valider les propositions (n) » : ligne par ligne ; un refus arrête la suite et le dit. */
@@ -306,7 +306,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     const faites = [];
     for (const x of liste) {
       try { await donnees().choisir(corpsLigne(d, x, 'pas_de_bl')); faites.push(x); } catch (e) {
-        console.warn('Facture : « Pas de BL » non validé', e?.code ?? e?.message);
+        console.warn('Facture : « Aucun BL » non validé', e?.code ?? e?.message);
         erreur = { cle: 'groupe', texte: `${faites.length ? `${TEXTES_VALIDER.echecPartiel(faites.length, liste.length)} ` : ''}${e?.message || MOTS_BL.geste}` };
         break;
       }
@@ -327,8 +327,12 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
       const c = choixDeBons({ endroits, rangees, recus }, { noms, sirens });
       const groupesDeChoix = [c.facture.map((n) => unBon(n)), c.meme.map((b) => unBon(b.numero, b.recuLe)), c.nonLu.map((b) => unBon(b.numero, b.recuLe))]
         .map((l) => l.filter((e) => numeroCorrespond(e.texte.slice(3), saisie))).filter((l) => l.length);
+      // 227 : un numéro tapé qui n'est pas proposé se pose quand même (seulement quand la base l'accepte).
+      const main = automatique === true ? numeroBlSaisi(saisie, [...c.facture, ...c.meme.map((b) => b.numero), ...c.nonLu.map((b) => b.numero)]) : null;
       return [!saisie.trim() ? { texte: MOTS_BL.pasDeBl, role: 'entree-pas-de-bl', choisir: () => choisirLigne(d, x, 'pas_de_bl') } : null,
         ...groupesDeChoix.flatMap((l, i) => [i > 0 || !saisie.trim() ? { separation: true } : null, ...l]),
+        main ? { separation: true } : null,
+        main ? { texte: `${MOTS_BL.utiliser} ${main}`, role: 'entree-bl-main', choisir: () => choisirLigne(d, x, 'bl', main) } : null,
         recus === null ? { titre: lecturePanne ? MOTS_BL.recusErreur : MOTS_BL.recusChargement, role: 'bl-recus' } : null,
         x.choix && !saisie.trim() ? { separation: true } : null,
         x.choix && !saisie.trim() ? { texte: x.bonLu ? `${MOTS_BL.revenirLu} (BL ${x.bonLu})` : MOTS_BL.enleverChoix, role: 'entree-revenir', choisir: () => choisirLigne(d, x, 'defaut') } : null];
@@ -381,7 +385,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
       h('small', { class: 'aide' }, TEXTES_VALIDER.phrase)) : null);
   }
 
-  /** « BL n : Pas de BL · Défaire » : le bon a quitté les groupes, le geste se défait au même endroit. */
+  /** « BL n : Aucun BL · Défaire » : le bon a quitté les groupes, le geste se défait au même endroit. */
   function rangsSansBl(d) {
     const liste = bonsSansBl(endroits, rangees);
     if (!liste.length) return null;

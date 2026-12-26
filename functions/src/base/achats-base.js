@@ -148,8 +148,8 @@ export const MESSAGE_COMPTES_PAS_INSTALLES = 'Les comptes des factures ne sont p
 /** 190 : la mémoire des catégories. */
 export const MESSAGE_CATEGORIES_PAR_ECRAN = 'Une catégorie retenue se règle à l’écran, par une personne.';
 export const MESSAGE_CATEGORIES_PAS_INSTALLEES = 'La mémoire des catégories n’est pas encore installée dans cette base.';
-export const MESSAGE_PAS_DE_BL_PAR_ECRAN = '« Pas de BL » se règle à l’écran, par une personne.';
-export const MESSAGE_PAS_DE_BL_PAS_INSTALLE = 'La mémoire de « Pas de BL » n’est pas encore installée dans cette base.';
+export const MESSAGE_PAS_DE_BL_PAR_ECRAN = '« Aucun BL » se règle à l’écran, par une personne.';
+export const MESSAGE_PAS_DE_BL_PAS_INSTALLE = 'La mémoire de « Aucun BL » n’est pas encore installée dans cette base.';
 export const MESSAGE_COMPTES_PAR_ECRAN = 'Un compte se choisit à l’écran, par une personne.';
 export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
 // 138 (A1a) : l'interrupteur des contrôles des factures (« ecran » : l'écran calcule lui-même, défaut ; « statut » : la liste lit le statut rangé). Règle :
@@ -411,7 +411,7 @@ export const REFUS_LIENS_BL = Object.freeze({
   fournisseur_invalide: [400, 'Ce nom de fournisseur n’est pas valide (160 caractères au plus).'],
   rien_a_remettre: [409, 'Le numéro de ce BL n’a pas été corrigé à la main : il n’y a rien à remettre.'],
 });
-/** 222 : le choix « BL » d'une ligne (un numéro, « Pas de BL », retour au numéro lu). Une phrase par code de la base. */
+/** 222 : le choix « BL » d'une ligne (un numéro, « Aucun BL », retour au numéro lu). Une phrase par code de la base. */
 export const MESSAGE_CHOIX_BL_PAS_INSTALLE = 'Le choix du bon de livraison par ligne n’est pas encore installé dans la base de cette maison.';
 export const REFUS_CHOIX_BL = Object.freeze({
   voie_refusee: REFUS_LIENS_BL.voie_refusee,
@@ -427,6 +427,7 @@ export const REFUS_CHOIX_BL = Object.freeze({
   bl_inconnu: [404, 'Ce numéro n’est ni sur la facture ni sur un bon de livraison reçu : recharge la page.'],
   a_change: REFUS_LIENS_BL.a_change,
   lien_a_defaire: [409, 'Défais d’abord le lien.'],
+  bl_numero_invalide: [400, 'Ce numéro de BL n’est pas valable : lettres, chiffres, espaces et - / . _ seulement, 40 au plus, avec au moins un chiffre.'], // 227
 });
 const REPERE_CHOIX_BL = 'select to_regprocedure(\'public.choisir_bl(uuid, text, uuid, text, text, bigint)\') is not null as ok';
 const COMMUN_CHOIX_BL = Object.freeze({ personne: true, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_CHOIX_BL_PAS_INSTALLE, repere: REPERE_CHOIX_BL });
@@ -955,7 +956,7 @@ const DEFINITIONS = Object.freeze({
     fonction: 'supprimer_lien_categorie', personne: true, ecranSeulement: true, messageEcran: MESSAGE_CATEGORIES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_CATEGORIES_PAS_INSTALLEES,
     cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
   }),
-  // 225 : la mémoire de « Pas de BL » : l'étoile d'un article, retirer un lien. Une personne, à l'écran seulement. CHOISIR « Pas de BL » reste choisir_bl (la base retient l'habitude).
+  // 225 : la mémoire de « Aucun BL » : l'étoile d'un article, retirer un lien. Une personne, à l'écran seulement. CHOISIR « Aucun BL » reste choisir_bl (la base retient l'habitude).
   regler_mode_pas_de_bl: Object.freeze({
     fonction: 'regler_mode_pas_de_bl', personne: true, ecranSeulement: true, messageEcran: MESSAGE_PAS_DE_BL_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_PAS_DE_BL_PAS_INSTALLE,
     cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
@@ -1400,7 +1401,7 @@ export const REFUS_CATEGORIES = Object.freeze({
   categorie_par_la_fiche: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
   voie_refusee: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
 });
-/** 225 : les refus de l'étoile et de « Supprimer » d'un « Pas de BL » retenu. */
+/** 225 : les refus de l'étoile et de « Supprimer » d'un « Aucun BL » retenu. */
 export const REFUS_PAS_DE_BL = Object.freeze({
   a_change: REFUS_CATEGORIES.a_change,
   nom_introuvable: REFUS_CATEGORIES.nom_introuvable,

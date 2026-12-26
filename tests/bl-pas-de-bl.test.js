@@ -1,4 +1,4 @@
-// « Pas de BL » se retient et se propose (rapprochement des BL, PR 3a, 26/12/2026, migration 225). La logique de l'écran, une base sans 225 et la porte. Les règles de la base :
+// « Aucun BL » se retient et se propose (rapprochement des BL, PR 3a, 26/12/2026, migration 225). La logique de l'écran, une base sans 225 et la porte. Les règles de la base :
 // outils/base/tests/225_memoire_pas_de_bl.sql (critères 3.1 à 3.9). Données inventées, exemples à 100 €.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { REFUS_PAS_DE_BL } from '../functions/src/base/achats-base.js';
 const E = (p, plus = {}) => ({ facture_id: 'f', rangee: 'ligne', ligne_id: `l${p}`, position: p, montant_ht: 100, bon_lu: null, numero: null, choix: null, ordre_vu: null, fait: false, ...plus });
 const H = (p, etat, plus = {}) => ({ facture_id: 'f', ligne_id: `l${p}`, designation: `Article ${p}`, etat, cle: `d:article ${p}`, lien_id: null, mode_ia: null, validations_de_suite: 0, ...plus });
 
-describe('« Pas de BL » retenu', () => {
+describe('« Aucun BL » retenu', () => {
   test('3.1 et 3.2 « première fois » sans habitude, « proposé » ensuite ; une proposition ne compte pas', () => {
     const l = lignesBl([E(1), E(2)], [], [], [H(1, 'premiere_fois'), H(2, 'propose', { lien_id: 'x', mode_ia: 'manuel' })]);
     assert.deepEqual(l.map((x) => [x.premiere, x.propose, x.retenable, x.choix]), [[true, false, true, null], [false, true, true, null]]);
@@ -25,7 +25,7 @@ describe('« Pas de BL » retenu', () => {
     assert.deepEqual(l.map((x) => [x.retenable, x.propose, x.premiere]), [[false, false, false], [false, false, false], [true, false, false]]);
     assert.deepEqual(lignesBl([E(1)], [], []).map((x) => [x.retenable, x.propose, x.premiere]), [[false, false, false]]);
   });
-  test('3.3 la question « Toujours automatiquement ? » à la troisième validation, sur une ligne en « Pas de BL »', () => {
+  test('3.3 la question « Toujours automatiquement ? » à la troisième validation, sur une ligne en « Aucun BL »', () => {
     const [a, b] = liensDesPasDeBl([H(1, null, { lien_id: 'x', mode_ia: 'manuel', validations_de_suite: '3' }), H(2, 'premiere_fois')]);
     assert.equal(a.mots, MOTS_LIEN_PAS_DE_BL);
     assert.deepEqual([a.endroit, a.choix_id, a.validations_de_suite, b.lien_id, b.choix_id], ['l1', 'pas_de_bl', 3, null, null]);
@@ -44,7 +44,7 @@ describe('« Pas de BL » retenu', () => {
   });
 });
 
-describe('« Pas de BL » : une base sans 225', () => {
+describe('« Aucun BL » : une base sans 225', () => {
   const absente = () => Object.assign(new Error('Table ou vue inconnue.'), { code: 'relation_inconnue', statut: 404, status: 404 });
   const client = (autres) => ({ client: { lire: async (vue) => {
     if (vue === 'v_bl_habitudes_facture' || vue === 'v_carnet_pas_de_bl') return autres();

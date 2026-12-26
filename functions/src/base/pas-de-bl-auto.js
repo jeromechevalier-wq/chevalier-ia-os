@@ -1,4 +1,4 @@
-// 227 (26/12/2026) : LA PASSE DE « PAS DE BL » POSÉ SEUL. La base choisit « Pas de BL » sur les lignes dont l'article a l'étoile « automatique », sur les factures arrivées après le réglage, seulement là où
+// 227 (26/12/2026) : LA PASSE DE « AUCUN BL » POSÉ SEUL. La base choisit « Aucun BL » sur les lignes dont l'article a l'étoile « automatique », sur les factures arrivées après le réglage, seulement là où
 // personne n'a jamais répondu : tout est jugé par la base (valider_pas_de_bl_auto). Voie du robot des règles, appelée par la routine de lecture (toutes les 2 minutes).
 // AUCUN appel à une IA, aucun service extérieur. Ne fait jamais échouer la routine : sans la migration 227, ou en cas d'erreur, rien (le passage suivant réessaie). Journal : des nombres seulement.
 export const PAS_DE_BL_AUTO_PAR_PASSAGE = 100;

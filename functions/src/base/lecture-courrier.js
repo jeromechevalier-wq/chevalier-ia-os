@@ -748,7 +748,7 @@ export function creerServiceLecture({
     await validerChoixAuto(config, debut);
     // 197 : l'étoile « automatique » des catégories, après les chantiers (ils ouvrent la catégorie) et avant les comptes (la catégorie peut changer un compte proposé).
     await passerCategoriesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
-    // 227 : « Pas de BL » posé seul (rien sans la migration, ni sans étoile automatique).
+    // 227 : « Aucun BL » posé seul (rien sans la migration, ni sans étoile automatique).
     await passerPasDeBlAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
     // 181 : l'étoile « automatique » du carnet des comptes (rien sans la migration, ni sans étoile automatique).
     await passerComptesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });

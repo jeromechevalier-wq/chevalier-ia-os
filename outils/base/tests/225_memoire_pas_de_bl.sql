@@ -1,4 +1,4 @@
--- 225 : LA MÉMOIRE DE « PAS DE BL » (rapprochement des BL, PR 3a). Données INVENTÉES seulement, factures de 100 € (deux lignes de 50 €, « Sac A » et « Sac B »). Critères 3.1 à 3.9.
+-- 225 : LA MÉMOIRE DE « AUCUN BL » (rapprochement des BL, PR 3a). Données INVENTÉES seulement, factures de 100 € (deux lignes de 50 €, « Sac A » et « Sac B »). Critères 3.1 à 3.9.
 -- Chaque geste est un ordre séparé. Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
@@ -51,7 +51,7 @@ do $$ begin
   perform pg_temp.fa('N', pg_temp.bons('101', '102'));
   perform pg_temp.egal(pg_temp.montre('N'), '-', '3.7 : une ligne avec numéro lu n''a ni proposition ni « première fois »');
   perform pg_temp.choisir('N', 2, 'pas_de_bl');
-  perform pg_temp.egal(pg_temp.liens(), 'Sac A:manuel:0', '3.7 : « Pas de BL » sur une ligne avec numéro lu n''apprend rien');
+  perform pg_temp.egal(pg_temp.liens(), 'Sac A:manuel:0', '3.7 : « Aucun BL » sur une ligne avec numéro lu n''apprend rien');
 end $$;
 
 -- ------------------------------------------------------------------ 3.3 : trois factures différentes (deux lignes du même article = 1)
@@ -113,12 +113,12 @@ do $$ begin
   perform pg_temp.egal(pg_temp.liens(), '-', '3.6 : un BL choisi retire l''habitude, et aucun BL n''est retenu');
 end $$;
 
--- ------------------------------------------------------------------ « Pas de BL » sur le bon entier après un BL choisi : ce bon n'arrivera pas, l'article n'apprend rien
+-- ------------------------------------------------------------------ « Aucun BL » sur le bon entier après un BL choisi : ce bon n'arrivera pas, l'article n'apprend rien
 do $$ begin
   perform pg_temp.fa('H', null);
   perform pg_temp.choisir('H', 2, 'bl', '900');
   perform pg_temp.egal(public.choisir_bl_bon(pg_temp.id('H'), '900', 'pas_de_bl', null, (select max(e.ordre_vu) from public.v_bl_endroits e where e.facture_id = pg_temp.id('H') and e.rangee = 'ligne')) ->> 'resultat', 'ecrit', 'bon entier : écrit');
-  perform pg_temp.egal((select e.choix from public.v_bl_endroits e where e.facture_id = pg_temp.id('H') and e."position" = 2), 'pas_de_bl', 'bon entier : la ligne est « Pas de BL »');
+  perform pg_temp.egal((select e.choix from public.v_bl_endroits e where e.facture_id = pg_temp.id('H') and e."position" = 2), 'pas_de_bl', 'bon entier : la ligne est « Aucun BL »');
   perform pg_temp.egal(pg_temp.liens(), '-', 'bon entier : rien n''est appris');
 end $$;
 

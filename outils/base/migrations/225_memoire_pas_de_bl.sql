@@ -1,12 +1,12 @@
--- 225 : LA MÉMOIRE DE « PAS DE BL » : « chez ce fournisseur, cet article n'a pas de bon de livraison » (rapprochement des BL, PR 3a, 26/12/2026). Copie de la mémoire des catégories (190).
+-- 225 : LA MÉMOIRE DE « AUCUN BL » : « chez ce fournisseur, cet article n'a pas de bon de livraison » (rapprochement des BL, PR 3a, 26/12/2026). Copie de la mémoire des catégories (190).
 -- PAS ENCORE INSTALLÉE. À installer APRÈS 190 et 222 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
 -- comptages avant et après (achats_bl_choix, factures_identite, lignes_facture_lues inchangées). Le code marche sans elle. Rejouable.
 -- Modifie des données existantes : NON (deux tables neuves, vides). Aucune fonction « security definer ». AUCUN APPEL À UNE IA ; pas de reprise des anciens choix.
 --
 -- CE QUI S'APPREND : par un déclencheur sur achats_bl_choix (222), donc sans redéfinir aucune fonction de 222. Seul le choix d'une PERSONNE sur une LIGNE compte (jamais l'écart « reste »).
---   1. « Pas de BL » sur une ligne SANS numéro de bon lu : l'habitude de son article naît ; si elle existe, une validation de plus (jamais sur la facture où elle est née).
---      Une ligne qui porte un numéro lu n'apprend rien : « Pas de BL » y veut dire que CE bon n'arrivera pas.
---      Même chose quand le choix précédent de la ligne était un BL (le bon entier mis « Pas de BL » par choisir_bl_bon) : rien n'est appris.
+--   1. « Aucun BL » sur une ligne SANS numéro de bon lu : l'habitude de son article naît ; si elle existe, une validation de plus (jamais sur la facture où elle est née).
+--      Une ligne qui porte un numéro lu n'apprend rien : « Aucun BL » y veut dire que CE bon n'arrivera pas.
+--      Même chose quand le choix précédent de la ligne était un BL (le bon entier mis « Aucun BL » par choisir_bl_bon) : rien n'est appris.
 --   2. Un BL choisi sur une ligne de cet article : l'habitude est retirée (le dernier choix gagne). Jamais un numéro de BL retenu.
 --   3. Retour au départ : ce qui était compté sur cette ligne ne compte plus.
 --   UN CHOIX N'EST JAMAIS REFUSÉ À CAUSE DE LA MÉMOIRE : une erreur inattendue devient un avertissement (les erreurs de verrou et de sérialisation sont rendues telles quelles).
@@ -45,7 +45,7 @@ select public.poser_contrainte_liste('carnet_pas_de_bl', 'carnet_pas_de_bl_mode_
 select public.poser_contrainte_liste('carnet_pas_de_bl', 'carnet_pas_de_bl_cle_format', 'cle ~ ''^[cd]:.'' and char_length(cle) <= 300');
 create unique index if not exists carnet_pas_de_bl_en_vigueur on public.carnet_pas_de_bl (espace_id, fournisseur_id, cle) where archive_le is null;
 create index if not exists carnet_pas_de_bl_cle_idx on public.carnet_pas_de_bl (espace_id, fournisseur_id, cle);
-comment on table public.carnet_pas_de_bl is 'La mémoire de « Pas de BL » : chez un fournisseur, un article (son code, sinon sa désignation) n''a pas de bon de livraison. Apprise des choix des personnes ; un BL choisi pour l''article la retire.';
+comment on table public.carnet_pas_de_bl is 'La mémoire de « Aucun BL » : chez un fournisseur, un article (son code, sinon sa désignation) n''a pas de bon de livraison. Apprise des choix des personnes ; un BL choisi pour l''article la retire.';
 comment on column public.carnet_pas_de_bl.mode_ia is 'L''étoile du lien, partagée par tout l''espace : manuel (une personne valide, le départ), auto (à poser sans clic, quand l''automatique existera), sans_ia (rien n''est proposé).';
 comment on column public.carnet_pas_de_bl.suite_depuis is 'Les validations d''avant ce numéro d''ordre ne comptent plus dans la suite : une personne a dit « je valide moi-même ».';
 comment on column public.carnet_pas_de_bl.auto_depuis is 'Quand l''étoile a été mise en automatique ; vide sinon.';
@@ -69,7 +69,7 @@ select public.poser_contrainte_liste('carnet_pas_de_bl_verdicts', 'carnet_pas_de
 create index if not exists carnet_pas_de_bl_verdicts_lien_idx on public.carnet_pas_de_bl_verdicts (espace_id, lien_id, facture_id, ligne_id, ordre desc);
 drop trigger if exists carnet_pas_de_bl_verdicts_ajout_seul on public.carnet_pas_de_bl_verdicts;
 create trigger carnet_pas_de_bl_verdicts_ajout_seul before update on public.carnet_pas_de_bl_verdicts for each row execute function public.ajout_seul();
-comment on table public.carnet_pas_de_bl_verdicts is 'Ce qu''une personne a fait de l''habitude « Pas de BL » d''un article, ligne par ligne. Ajout seul : la dernière ligne fait foi. Sert aux validations de suite.';
+comment on table public.carnet_pas_de_bl_verdicts is 'Ce qu''une personne a fait de l''habitude « Aucun BL » d''un article, ligne par ligne. Ajout seul : la dernière ligne fait foi. Sert aux validations de suite.';
 
 -- La suite : les FACTURES (pas les lignes) où ce lien a été validé depuis le dernier « autre choix » et depuis le dernier « je valide moi-même ».
 create or replace function public.validations_de_suite_pas_de_bl(p_lien_id uuid) returns integer
@@ -91,7 +91,7 @@ declare
 begin
   if not public.geste_d_une_personne() or v_par not in ('geste', 'reglage')
      or (v_par = 'reglage' and (tg_op <> 'UPDATE' or tg_table_name <> 'carnet_pas_de_bl' or coalesce(public.par_ou_courant(), '') <> 'ecran')) then
-    raise exception '« Pas de BL » se retient quand une personne le choisit sur la fiche d''une facture' using errcode = 'P0001', detail = 'pas_de_bl_par_la_fiche';
+    raise exception '« Aucun BL » se retient quand une personne le choisit sur la fiche d''une facture' using errcode = 'P0001', detail = 'pas_de_bl_par_la_fiche';
   end if;
   if tg_op = 'UPDATE' then
     if v_par = 'reglage' then v_libres := v_libres || array['mode_ia', 'suite_depuis', 'auto_depuis']; end if;
@@ -160,13 +160,13 @@ create or replace function public.achats_bl_choix_retenir() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  -- « Pas de BL » après un BL choisi (souvent le bon entier qui n'arrivera pas) : ce n'est pas l'article qui n'a pas de bon.
+  -- « Aucun BL » après un BL choisi (souvent le bon entier qui n'arrivera pas) : ce n'est pas l'article qui n'a pas de bon.
   if new.endroit = 'ligne' and new.pose_par = 'personne' and not (new.choix = 'pas_de_bl' and coalesce((
        select c.choix from public.achats_bl_choix c where c.facture_id = new.facture_id and c.endroit = 'ligne' and c.ligne_id = new.ligne_id and c.ordre < new.ordre order by c.ordre desc limit 1), '') = 'bl') then
     begin
       perform public.retenir_pas_de_bl(new.facture_id, new.ligne_id, new.choix);
     exception when serialization_failure or deadlock_detected or lock_not_available or query_canceled then raise;
-      when others then raise warning 'Mémoire de « Pas de BL » : ce choix est enregistré, il n''a pas été retenu (%)', sqlstate;
+      when others then raise warning 'Mémoire de « Aucun BL » : ce choix est enregistré, il n''a pas été retenu (%)', sqlstate;
     end;
   end if;
   return null;
@@ -195,7 +195,7 @@ $$;
 create or replace view public.v_bl_habitudes_facture with (security_invoker = true) as
 select i.espace_id, i.id as facture_id, h.ligne_id, h.designation, h.etat, h.cle, h.lien_id, h.mode_ia, h.validations_de_suite, h.auto_depuis
   from public.factures_identite i cross join lateral public.habitudes_bl_de_facture(i.id) h;
-comment on view public.v_bl_habitudes_facture is '« Pas de BL » d''après l''habitude, ligne par ligne (les lignes sans numéro de bon lu) : proposé, première fois, avec le lien retenu et son étoile. À lire pour UNE facture.';
+comment on view public.v_bl_habitudes_facture is '« Aucun BL » d''après l''habitude, ligne par ligne (les lignes sans numéro de bon lu) : proposé, première fois, avec le lien retenu et son étoile. À lire pour UNE facture.';
 
 -- La mémoire telle que les Réglages la montrent (mêmes comptes que v_carnet_categories, 190).
 create or replace view public.v_carnet_pas_de_bl with (security_invoker = true) as
@@ -210,7 +210,7 @@ select n.espace_id, n.id, n.fournisseur_id, f.nom as fournisseur_nom, n.code, n.
   from public.carnet_pas_de_bl n
   join public.fournisseurs f on f.id = n.fournisseur_id
  where n.archive_le is null;
-comment on view public.v_carnet_pas_de_bl is 'La mémoire de « Pas de BL » en vigueur : fournisseur, article, étoile, et ce que les personnes en ont fait. Montrée dans les Réglages des achats.';
+comment on view public.v_carnet_pas_de_bl is 'La mémoire de « Aucun BL » en vigueur : fournisseur, article, étoile, et ce que les personnes en ont fait. Montrée dans les Réglages des achats.';
 
 -- ------------------------------------------------------------------ 4. L'étoile et « Supprimer » : une personne, par l'écran seulement
 create or replace function public.regler_mode_pas_de_bl(p_id uuid, p_mode text, p_mode_vu text) returns uuid
@@ -233,7 +233,7 @@ begin
   return p_id;
 end $$;
 
--- Le lien est archivé : les factures déjà rangées ne changent pas, et le prochain « Pas de BL » en fera naître un neuf.
+-- Le lien est archivé : les factures déjà rangées ne changent pas, et le prochain « Aucun BL » en fera naître un neuf.
 create or replace function public.supprimer_lien_pas_de_bl(p_id uuid) returns uuid
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -266,9 +266,9 @@ end $$;
 -- ------------------------------------------------------------------ 6. Registre, listes et mode d'emploi, puis la copie dans chaque espace (050)
 select public.structure_debut();
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
-  ('carnet_pas_de_bl', 'source', null, null, false, 'La mémoire de « Pas de BL » : chez un fournisseur, un article n''a pas de bon de livraison. Apprise des choix des personnes ; un BL choisi la retire.',
+  ('carnet_pas_de_bl', 'source', null, null, false, 'La mémoire de « Aucun BL » : chez un fournisseur, un article n''a pas de bon de livraison. Apprise des choix des personnes ; un BL choisi la retire.',
    'Un seul lien en vigueur par fournisseur et par article (index carnet_pas_de_bl_en_vigueur) ; les anciens liens archivés portent la même clé.'),
-  ('carnet_pas_de_bl_verdicts', 'source', null, null, false, 'Ce qu''une personne a fait de l''habitude « Pas de BL » d''un article, ligne par ligne. Écrit tout seul au moment du choix.',
+  ('carnet_pas_de_bl_verdicts', 'source', null, null, false, 'Ce qu''une personne a fait de l''habitude « Aucun BL » d''un article, ligne par ligne. Écrit tout seul au moment du choix.',
    'Un historique en ajout seul : plusieurs lignes par endroit (la dernière fait foi), donc pas de clé unique.')
 on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier, archive_le = null;
@@ -279,7 +279,7 @@ do $$ declare t text; begin
   end loop;
 end $$;
 select public.remplir_mode_emploi();
-update public.mode_emploi_objets set creer = false, phrase_sans_creer = 'Ces lignes s''écrivent toutes seules quand une personne choisit « Pas de BL » sur la fiche d''une facture.'
+update public.mode_emploi_objets set creer = false, phrase_sans_creer = 'Ces lignes s''écrivent toutes seules quand une personne choisit « Aucun BL » sur la fiche d''une facture.'
  where objet in ('carnet_pas_de_bl', 'carnet_pas_de_bl_verdicts') and espace_id = public.espace_courant();
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 select x.o, x.c, 'saisi', 'non', x.p, true

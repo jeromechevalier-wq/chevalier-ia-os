@@ -1,11 +1,11 @@
-// « Pas de BL » posé seul (rapprochement des BL, PR 3b, 26/12/2026, migration 227) : la passe du serveur, sa place dans la routine, les portes et l'écran. Les règles de la base :
+// « Aucun BL » posé seul (rapprochement des BL, PR 3b, 26/12/2026, migration 227) : la passe du serveur, sa place dans la routine, les portes et l'écran. Les règles de la base :
 // outils/base/tests/227_pas_de_bl_automatique.sql (critères 3.4, 3.10 à 3.12). Données inventées.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { passerPasDeBlAuto, SQL_PAS_DE_BL_AUTO, SQL_PAS_DE_BL_AUTO_INSTALLE } from '../functions/src/base/pas-de-bl-auto.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
-import { lignesBl, liensDesPasDeBl } from '../js/modules/achatsfactures/bl-logique.js';
+import { lignesBl, liensDesPasDeBl, numeroBlSaisi } from '../js/modules/achatsfactures/bl-logique.js';
 import { MOTS_LIEN_PAS_DE_BL, MOTS_LIEN_PAS_DE_BL_AUTO } from '../js/modules/regles/textes.js';
 
 test('3.4 la passe : la voie du robot, une borne, des nombres au journal ; sans 227 ou en panne, la routine continue', async () => {
@@ -33,7 +33,7 @@ test('3.4 dans la routine après les catégories ; rien d’ouvert à n8n ni à 
   assert.deepEqual([LECTURES_NAVIGATEUR.includes('v_bl_auto'), LECTURES_ASSISTANT.includes('v_bl_auto'), LECTURES_INTERDITES_N8N.includes('v_bl_auto')], [true, false, true]);
 });
 
-test('l’écran : « posé par la règle » seulement pour un « Pas de BL » de la règle ; la phrase de l’étoile suit la base', () => {
+test('l’écran : « posé par la règle » seulement pour un « Aucun BL » de la règle ; la phrase de l’étoile suit la base', () => {
   const E = (p, plus) => ({ rangee: 'ligne', ligne_id: `l${p}`, position: p, montant_ht: 100, bon_lu: null, numero: null, ordre_vu: p, fait: true, ...plus });
   const l = lignesBl([E(1, { choix: 'pas_de_bl', pose_par: 'regle' }), E(2, { choix: 'pas_de_bl', pose_par: 'personne' }), E(3, { choix: 'defaut', pose_par: 'personne', fait: false })], [], []);
   assert.deepEqual(l.map((x) => x.posee), [true, false, false]);
@@ -41,4 +41,12 @@ test('l’écran : « posé par la règle » seulement pour un « Pas de BL » d
   assert.equal(liensDesPasDeBl(h)[0].mots, MOTS_LIEN_PAS_DE_BL);
   assert.equal(liensDesPasDeBl(h, { automatique: true })[0].mots, MOTS_LIEN_PAS_DE_BL_AUTO);
   assert.doesNotMatch(MOTS_LIEN_PAS_DE_BL_AUTO.choix.auto, /sera installé/);
+});
+
+test('227 numéro saisi à la main : proposé seulement s’il n’est pas dans la liste et a la forme d’un numéro', () => {
+  assert.equal(numeroBlSaisi('  BL 2032/77 ', ['8824']), '2032/77');
+  assert.equal(numeroBlSaisi('8824', ['8824']), null);
+  assert.equal(numeroBlSaisi('88-24', ['8824']), null);
+  assert.equal(numeroBlSaisi('882', ['8824']), '882');
+  for (const non of ['', 'abc', '-12', '12<b>', '1'.repeat(41)]) assert.equal(numeroBlSaisi(non, []), null, non);
 });

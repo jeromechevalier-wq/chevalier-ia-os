@@ -115,7 +115,7 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
   valider_lien_bl: 'valider_lien_bl', refuser_lien_bl: 'refuser_lien_bl', reprendre_lien_bl: 'reprendre_lien_bl', defaire_lien_bl: 'defaire_lien_bl', corriger_numero_bl: 'corriger_numero_bl',
   // 222 : le choix « BL » d'une ligne ou d'un bon entier (porte seulement ; l'écran arrive avec sa PR).
-  // 225 : la mémoire de « Pas de BL » (l'étoile d'un article, « Supprimer » dans les Réglages).
+  // 225 : la mémoire de « Aucun BL » (l'étoile d'un article, « Supprimer » dans les Réglages).
   regler_mode_pas_de_bl: 'regler_mode_pas_de_bl', supprimer_lien_pas_de_bl: 'supprimer_lien_pas_de_bl',
   choisir_bl: 'choisir_bl', choisir_bl_bon: 'choisir_bl_bon',
   // 145 (« plus de validation », éteint) : choisir l'agence d'une facture (elle compte si ses contrôles sont passés) et l'essai chiffré (porte seulement, voir
