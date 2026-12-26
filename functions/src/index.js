@@ -83,6 +83,8 @@ import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
 import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
+import { creerVisitesBase, MODULE_VISITES } from './base/visites-base.js';
+import { creerAppelVisitesBase, ligneDeJournalVisites } from './visitesbase-appel.js';
 import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
@@ -888,6 +890,23 @@ export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
     service: serviceCrmsqlBase,
     journal: (e) => process.stdout.write(`${ligneDeJournalCrmsqlBase(e)}\n`),
   })(requete);
+});
+
+// `visitesBase` (module « Visites », PR 1) : demandes, visites et comptes rendus dans la base de la maison (migration 214). Module éteint par défaut : le service refuse tant que
+// « visites » n'est pas listé dans reglages_maison/ecran (lu à chaque appel). Les photos sont rangées dans la réserve de l'espace. Aucun outil MCP pour l'instant : ils passeront par cette même porte (décision 48).
+// Absente de la plateforme annexe (pas de Cloud SQL de ce côté).
+const serviceVisitesBase = creerVisitesBase({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: creerOuvreurCloudSql(),
+  moduleAllume: async () => { const r = await lireReglageDevisEcran(donnees); return r.etat === 'present' && Array.isArray(r.brut) && r.brut.includes(MODULE_VISITES); },
+  stockage: creerStockageGcs(),
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  comptesEssaiABlanc: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`),
+});
+export const visitesBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
+  if (!getApps().length) initializeApp();
+  return creerAppelVisitesBase({ service: serviceVisitesBase, journal: (e) => process.stdout.write(`${ligneDeJournalVisites(e)}\n`) })(requete);
 });
 
 // Module Rendez-vous (14/11/2026) : les SMS partent DIRECTEMENT par l'API de ClickSend (coeur/sms-direct.js), sans n8n. La connexion (identifiant, clé, jeton de l'adresse de réponse) est dans Secret Manager
