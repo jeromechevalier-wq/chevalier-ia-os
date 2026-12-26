@@ -27,7 +27,12 @@ export const donnees = Object.freeze({
   marquerRelue: (visite_id) => appeler({ action: 'marquer_relue', visite_id }),
   modifierAdresse: (demande_id, adresse) => appeler({ action: 'modifier_demande', demande_id, adresse }),
   modifierEtat: (demande_id, etat) => appeler({ action: 'modifier_demande', demande_id, etat }),
+  retirerElement: (element_id) => appeler({ action: 'retirer_element', element_id }),
+  clients: (texte) => appeler({ action: 'lister_clients', ...(texte ? { texte } : {}), limite: 20 }),
+  demandes: (client_genre, client_id) => appeler({ action: 'lister_demandes', client_genre, client_id }),
+  changerDemande: (d) => appeler({ action: 'changer_demande', ...d }),
 });
 
 /** La phrase d'un refus : le serveur écrit les siennes (avec `details.code`) ; une panne ou un réseau coupé n'en a pas. */
-export const messageRefus = (e) => (e?.details?.code && e.message ? e.message : 'La demande n’a pas abouti. Vérifie ta connexion et réessaie.');
+// Le SDK ajoute « [400] » (statut HTTP) à la fin du message du serveur : retiré.
+export const messageRefus = (e) => (e?.details?.code && e.message ? e.message.replace(/\s*\[\d{3}\]$/, '') : 'La demande n’a pas abouti. Vérifie ta connexion et réessaie.');

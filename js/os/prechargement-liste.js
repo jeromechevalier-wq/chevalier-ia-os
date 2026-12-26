@@ -1086,6 +1086,7 @@ export const PRECHARGEMENT = {
     'js/modules/visites/ecran-visite.js',
     'js/modules/visites/ecrans.js',
     'js/modules/visites/filtres.js',
+    'js/modules/visites/gestes.js',
     'js/modules/visites/logique.js',
     'js/os/etat-adresse.js',
   ] },
