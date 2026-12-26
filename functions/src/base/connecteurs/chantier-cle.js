@@ -1,7 +1,9 @@
 // Connecteur « à clé » d'un logiciel de chantier, en LECTURE seule (rentabilité, L3-B). La partie commune (../tiers-copie.js) ne sait rien de lui : elle ne voit que son interface
 // { code, appels, fenetreMaxJours, tester(), lireChantiers(), lireTaches(ref), lireHeures(du, au), traduireStatut(texte), traduireRefus(reponse) }.
 // Règles : TROIS appels de lecture et pas un de plus (un test le verrouille) ; l'adresse et la clé viennent du réglage (secret), jamais du code ; tout est en POST, la clé dans le corps ; les réponses sont
-// lues comme des données (jamais d'eval) ; une lecture ne vaut « réussie » que si la réponse le dit : toute autre forme est un échec. Le transport (nouveaux essais, délais, taille, redirection) est injecté.
+// lues comme des données (jamais d'eval) ; une lecture ne vaut « réussie » que si la réponse a une forme connue ET porte tous les champs lus (un champ absent ou mal nommé n'est jamais lu comme 0 ou vide).
+// Formes vues en réel : les listes sont à la racine ; une période sans heures répond « refus » avec un message précis (la seule forme de refus qui vaut « aucune ligne ») ; une clé fausse répond `response: {}`.
+// L'ancienne forme (`response.success === true` et la liste dedans) reste acceptée. Le transport (nouveaux essais, délais, taille, redirection) est injecté.
 import { ErreurAppel, ajouterJours } from '../tiers-outils.js';
 
 export const CODE_CHANTIER_CLE = 'chantier_cle';
@@ -10,8 +12,14 @@ export const CHANTIERS_PAR_PAGE = 200;
 export const PAGES_MAX = 10;
 /** Une tranche d'heures : 29 jours au plus, demandée avec un jour de marge de chaque côté (31 jours au plus par appel). */
 export const FENETRE_MAX_JOURS = 29;
+/** Le SEUL message qui veut dire « aucune ligne » (mot pour mot). Tout autre refus reste un échec. */
+export const MESSAGE_AUCUNE_HEURE = 'Aucune ligne d\'heures trouvée pour cette plage de date';
+const CHAMPS_CHANTIER = ['chantier_id', 'chantier_nom', 'client_nom', 'statut', 'date_debut', 'date_fin', 'date_creation', 'montant_vendu'];
+const CHAMPS_TACHE = ['tache_id', 'tache_nom', 'statut', 'date_debut_estimee', 'date_fin_estimee', 'date_debut_reelle', 'date_fin_reelle', 'heures_estimee'];
+const CHAMPS_HEURES = ['date', 'heures', 'cout', 'ouvrier_id', 'ouvrier', 'chantier_id', 'tache_id'];
 const STATUTS = new Map([['à venir', 'en_preparation'], ['en cours', 'en_cours'], ['terminé', 'termine'], ['archivé', 'archive']]);
 const objet = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const porte = (v, champs) => objet(v) && champs.every((c) => Object.hasOwn(v, c));
 
 /** Un même identifiant deux fois (pages qui se chevauchent) : la base refuserait toute la liste ; le dernier état vu reste. */
 const uniques = (liste) => [...new Map(liste.map((x) => [x.ref, x])).values()];
@@ -29,6 +37,8 @@ function dateValide(a, m, j) {
   const d = new Date(Date.UTC(Number(a), Number(m) - 1, Number(j)));
   return d.getUTCFullYear() === Number(a) && d.getUTCMonth() === Number(m) - 1 && d.getUTCDate() === Number(j);
 }
+/** Comme dateIso, mais une date écrite et illisible rend null (et non vide). */
+const dateOuVide = (v) => (v === '' || v === null ? '' : dateIso(v) || null);
 /** JJ/MM/AAAA → AAAA-MM-JJ, null si illisible. */
 export function dateDesHeures(v) {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texte(v));
@@ -65,7 +75,7 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
     const echec = (raison, message = '') => new ErreurAppel(raison, { appel: nom, params, statut: r.statut, message, essais: r.essais });
     let corps;
     try { corps = JSON.parse(reparerJson(r.texte.trim() || '{}')); } catch { throw echec('reponse_illisible'); }
-    const lu = accepter(corps);
+    const lu = accepter(corps, r);
     if (lu === undefined) {
       const refus = traduireRefus(corps);
       throw echec(refus.raison, refus.message);
@@ -74,26 +84,30 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
     return lu;
   }
 
-  // La liste des chantiers n'arrive PAS dans la même enveloppe que les autres réponses : tout est à la racine.
-  const listeChantiers = (corps) => {
-    if (!objet(corps) || !Array.isArray(corps.chantiers) || corps.success === false) return undefined;
+  // La forme réelle : la liste à la racine, sans enveloppe (`status` absent ou « success »).
+  const listeRacine = (cleListe) => (corps) => {
+    if (!objet(corps) || corps.response !== undefined || !Array.isArray(corps[cleListe]) || corps.success === false) return undefined;
     if (corps.status !== undefined && !['success', 'ok', '200'].includes(String(corps.status).toLowerCase())) return undefined;
-    return corps.chantiers;
+    return corps[cleListe];
   };
-  const enveloppe = (cleListe, siAbsente) => (corps) => {
+  const listeChantiers = listeRacine('chantiers');
+  // Tâches et heures : la racine, ou l'ancienne enveloppe (réussite dite ET liste présente : une liste absente n'est pas « vide »).
+  const liste = (cleListe) => (corps) => {
     const r = corps?.response;
+    if (r === undefined) return listeRacine(cleListe)(corps);
     if (!objet(r) || r.success !== true) return undefined;
-    if (r[cleListe] === undefined && siAbsente !== undefined) return siAbsente;
     return Array.isArray(r[cleListe]) ? r[cleListe] : null;
   };
 
   function chantier(c) {
-    const ref = texte(c?.chantier_id);
-    if (!ref) return null;
+    if (!porte(c, CHAMPS_CHANTIER)) return null;
+    const ref = texte(c.chantier_id);
     const vendu = nombre(c.montant_vendu);
+    const [debut, fin, cree] = [c.date_debut, c.date_fin, c.date_creation].map(dateOuVide);
+    if (!ref || vendu === null || [debut, fin, cree].includes(null)) return null;
     return {
       ref, nom: texte(c.chantier_nom), client: texte(c.client_nom), statut_origine: texte(c.statut), statut: traduireStatut(c.statut),
-      date_debut: dateIso(c.date_debut), date_fin: dateIso(c.date_fin), cree_le: dateIso(c.date_creation), vendu_ht: vendu > 0 ? vendu : '',
+      date_debut: debut, date_fin: fin, cree_le: cree, vendu_ht: vendu > 0 ? vendu : '',
     };
   }
 
@@ -131,14 +145,17 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
 
   async function lireTaches(ref) {
     const params = { chantier_id: ref };
-    const lues = await lire('get-taches-by-chantier-id', params, enveloppe('taches', []));
+    const lues = await lire('get-taches-by-chantier-id', params, liste('taches'));
     return uniques(lues.map((t) => {
-      const id = texte(t?.tache_id);
-      if (!id) throw new ErreurAppel('reponse_illisible', { appel: 'get-taches-by-chantier-id', params });
+      const illisible = () => new ErreurAppel('reponse_illisible', { appel: 'get-taches-by-chantier-id', params });
+      if (!porte(t, CHAMPS_TACHE)) throw illisible();
+      const id = texte(t.tache_id);
       const heures = nombre(t.heures_estimee);
+      const [debutPrevu, finPrevue, debutReel, finReelle] = [t.date_debut_estimee, t.date_fin_estimee, t.date_debut_reelle, t.date_fin_reelle].map(dateOuVide);
+      if (!id || heures === null || [debutPrevu, finPrevue, debutReel, finReelle].includes(null)) throw illisible();
       return {
         ref: id, chantier_ref: ref, nom: texte(t.tache_nom), statut_origine: texte(t.statut),
-        debut_prevu: dateIso(t.date_debut_estimee), fin_prevue: dateIso(t.date_fin_estimee), debut_reel: dateIso(t.date_debut_reelle), fin_reelle: dateIso(t.date_fin_reelle),
+        debut_prevu: debutPrevu, fin_prevue: finPrevue, debut_reel: debutReel, fin_reelle: finReelle,
         heures_estimees: heures >= 0 ? heures : '',
       };
     }));
@@ -150,19 +167,28 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
    */
   async function lireHeures(du, au) {
     const params = { date_debut: ajouterJours(du, -1), date_fin: ajouterJours(au, 1) };
-    const lues = await lire('get-lignes-heures', params, enveloppe('lignes_heures'));
+    const lues = await lire('get-lignes-heures', params, (corps, r) => {
+      const refus = corps?.response;
+      if (r.statut === 200 && objet(refus) && refus.success === false && refus.error === MESSAGE_AUCUNE_HEURE && corps.lignes_heures === undefined) {
+        return { appel: 'get-lignes-heures', params, statut: r.statut, message: refus.error, essais: r.essais };
+      }
+      return liste('lignes_heures')(corps);
+    });
+    // « Aucune ligne » : dit à part, la partie commune décide si elle y croit.
+    if (!Array.isArray(lues)) return { lignes: [], du, au, aucune: lues };
     const lignes = [];
     for (const l of lues) {
       const illisible = () => new ErreurAppel('reponse_illisible', { appel: 'get-lignes-heures', params });
-      const jour = dateDesHeures(l?.date);
+      if (!porte(l, CHAMPS_HEURES)) throw illisible();
+      const jour = dateDesHeures(l.date);
       if (!jour) throw illisible();
       if (jour < du || jour > au) continue;
       const heures = nombre(l.heures);
       const cout = nombre(l.cout);
       // Un nombre illisible fait échouer la fenêtre. Sans personne ou négative : la partie commune écarte la ligne et la compte.
-      if (heures === null || heures === undefined || cout === null) throw illisible();
+      if (heures === null || heures === undefined || cout === null || cout === undefined) throw illisible();
       lignes.push({
-        jour, chantier_ref: texte(l.chantier_id), personne_ref: texte(l.ouvrier_id), personne_nom: texte(l.ouvrier), tache_ref: texte(l.tache_id), heures, cout_ht: cout ?? 0,
+        jour, chantier_ref: texte(l.chantier_id), personne_ref: texte(l.ouvrier_id), personne_nom: texte(l.ouvrier), tache_ref: texte(l.tache_id), heures, cout_ht: cout,
       });
     }
     return { lignes, du, au };

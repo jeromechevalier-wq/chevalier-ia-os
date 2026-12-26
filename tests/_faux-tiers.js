@@ -54,7 +54,7 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
         }
         return { rows: [{ tiers_ranger_heures: { lignes_rangees: n } }] };
       }
-      if (sql.includes('historique_complet')) return { rows: [{ fait: b.echanges.some((x) => x.detail?.historique_complet === true) }] };
+      if (sql.includes('historique_complet')) { const complets = b.echanges.filter((x) => x.detail?.historique_complet === true); return { rows: [{ fait: complets.length > 0, a_jour: complets.some((x) => !x.vieux) }] }; }
       if (sql.includes('min(jour)')) return { rows: [{ jour: [...b.jours.keys()].sort()[0] ?? null }] };
       if (sql.includes("genre = 'connexion'")) return { rows: [{ recent: false }] };
       if (sql.includes('v_tiers_connexion')) return { rows: [{ etat: 'jamais' }] };
@@ -68,10 +68,12 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
 }
 
 const fr = (iso) => iso.split('-').reverse().join('/');
+/** La réponse d'une période sans aucune ligne, telle qu'elle arrive. */
+export const AUCUNE_HEURE = Object.freeze({ status: 'success', response: { success: false, error: 'Aucune ligne d\'heures trouvée pour cette plage de date' } });
 const json = (objet, statut = 200) => new Response(typeof objet === 'string' ? objet : JSON.stringify(objet), { status: statut });
 
 /**
- * Le faux logiciel. `heures` : [{ jour, chantier, personne, heures, cout }]. `decalage` : demander J rend J + decalage. `panne(nom, corps)` : rend une Response, lève, ou null.
+ * Le faux logiciel, aux formes du vrai (listes à la racine, « aucune ligne » en refus, tous les champs présents). `heures` : [{ jour, chantier, personne, heures, cout }]. `decalage` : demander J rend J + decalage. `panne(nom, corps)` : rend une Response, lève, ou null.
  */
 export function fauxLogiciel({ chantiers = [], taches = {}, heures = [], decalage = 1, panne = () => null, ordre = [] } = {}) {
   const appels = [];
@@ -82,16 +84,19 @@ export function fauxLogiciel({ chantiers = [], taches = {}, heures = [], decalag
     ordre.push('appel');
     const p = panne(nom, corps);
     if (p) return p;
-    if (nom === 'get-chantiers-list') return json({ status: 'success', chantiers: chantiers.slice(corps.offset, corps.offset + corps.limit), limit: corps.limit });
-    if (nom === 'get-taches-by-chantier-id') return json({ status: 'success', response: { success: true, taches: taches[corps.chantier_id] ?? [] } });
+    if (nom === 'get-chantiers-list') return json({ chantiers: chantiers.slice(corps.offset, corps.offset + corps.limit), limit: corps.limit, offset: corps.offset });
+    if (nom === 'get-taches-by-chantier-id') return json({ taches: (taches[corps.chantier_id] ?? []).map(tacheTiers) });
     const du = ajouterJours(corps.date_debut, decalage);
     const au = ajouterJours(corps.date_fin, decalage);
-    return json({ status: 'success', response: { success: true, lignes_heures: heures.filter((l) => l.jour >= du && l.jour <= au).map((l) => ({ date: fr(l.jour), chantier: 'Chantier', chantier_id: l.chantier ?? '', ouvrier: l.nom ?? 'Personne', ouvrier_id: l.personne ?? 'p1', tache_id: '', heures: l.heures, cout: l.cout })) } });
+    const lignes = heures.filter((l) => l.jour >= du && l.jour <= au).map(ligneTiers);
+    return json(lignes.length ? { lignes_heures: lignes } : AUCUNE_HEURE);
   };
   return { fetch, appels, json };
 }
 
-export const chantierTiers = (ref, plus = {}) => ({ chantier_id: ref, chantier_nom: `Chantier ${ref}`, client_nom: 'Client', statut: 'En cours', date_creation: '2026-01-10', montant_vendu: 1000, ...plus });
+export const chantierTiers = (ref, plus = {}) => ({ chantier_id: ref, chantier_nom: `Chantier ${ref}`, client_nom: 'Client', statut: 'En cours', date_debut: '', date_fin: '', date_creation: '2026-01-10', montant_vendu: 1000, ...plus });
+export const tacheTiers = (t) => ({ tache_nom: 'Tâche', statut: 'À faire', date_debut_estimee: '2026-06-01', date_fin_estimee: '2026-06-02', date_debut_reelle: '', date_fin_reelle: '', heures_estimee: 7, ...t });
+export const ligneTiers = (l) => ({ date: fr(l.jour), chantier: 'Chantier', chantier_id: l.chantier ?? '', ouvrier: l.nom ?? 'Personne', ouvrier_id: l.personne ?? 'p1', tache: '', tache_id: '', heures: l.heures, cout: l.cout });
 
 /** Un connecteur factice : prouve que la partie commune ne dépend d'aucun logiciel. */
 export function connecteurFactice({ chantiers = [], lignes = [], pannes = {} } = {}) {
