@@ -7,6 +7,7 @@ import { crayonGrise } from './crayon.js';
 import { LIBELLE_METTRE_FAVORI, LIBELLE_RETIRER_FAVORI } from './favoris.js';
 
 export const MENTION_ARCHIVE = 'Chantier archivé : lecture seule, désarchive-le pour le modifier.'; // Q5 (06/12/2026)
+export const BULLE_NOM_LOGICIEL = 'Le nom vient du logiciel de chantier : il se change là-bas.';
 export const BULLE_STATUT_LOGICIEL = 'Ce statut vient du logiciel de chantier.';
 export const BULLE_ARCHIVE_LA_BAS = 'Archivé dans le logiciel de chantier : lu comme terminé.';
 
@@ -83,7 +84,8 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
     function peindre() {
       const pastille = h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut));
       remplir(h2,
-        saisie?.champ === 'nom' ? editeur() : [nomDeChantier(c), stylo('nom')], ' ',
+        saisie?.champ === 'nom' ? editeur() : [nomDeChantier(c),
+          c.nom_de_la_bas ? crayonGrise(BULLE_NOM_LOGICIEL, `Modifier : ${STYLOS.nom}`, { champ: 'nom' }) : stylo('nom')], ' ',
         saisie?.champ === 'statut' ? editeur() : [pastille,
           c.vient_de === 'logiciel' // le statut vient du logiciel : stylo grisé, avec la bulle
             ? crayonGrise(c.archive_la_bas ? BULLE_ARCHIVE_LA_BAS : BULLE_STATUT_LOGICIEL, `Modifier : ${STYLOS.statut}`, { champ: 'statut' })

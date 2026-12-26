@@ -3,7 +3,7 @@
 // Règles : rien chez nous tant qu'on n'a pas relu le chantier là-bas ; aucun envoi automatique, aucune boucle ; une fois la demande partie, jamais de 4xx (« à vérifier ») ;
 // réservé aux comptes titulaires (le serveur ne sait pas qu'un compte est en lecture seule) ; jamais un appel sortant pendant qu'une transaction est ouverte. La base (migration 219) fait foi.
 import { creerAccesBase, UTILISATEUR_ROBOT_TIERS } from './porte-base.js';
-import { ErreurPorte } from './porte-requetes.js';
+import { ErreurPorte, relationChantiers } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ErreurAppel, ErreurBudget, creerNettoyeur, creerTransport } from './tiers-outils.js';
 import { CONNECTEURS, MODULE_TIERS, PHRASES_RAISONS, nomSecretTiers, lireReglageTiers } from './tiers-copie.js';
@@ -29,8 +29,8 @@ const COLONNES = `creation_id, nom, client, date_debut::text as date_debut, date
   parti_le, (select c.code from public.chantiers c where c.id = v.chantier_id) as chantier_code`;
 const SQL_DEMANDE = `select ${COLONNES} from public.v_creations_tiers v where creation_id = $1`;
 const SQL_A_VERIFIER = `select ${COLONNES} from public.v_creations_tiers v where etat = 'a_verifier' order by ordre desc limit 50`;
-const SQL_HOMONYMES = `select 'demande' as cote, nom from public.v_creations_tiers where etat in ('a_verifier', 'cree') and public.creation_tiers_nom(nom) = public.creation_tiers_nom($1)
-  union all select 'ici', nom::text from public.chantiers where public.creation_tiers_nom(nom) = public.creation_tiers_nom($1)
+const sqlHomonymes = (chantiers) => `select 'demande' as cote, nom from public.v_creations_tiers where etat in ('a_verifier', 'cree') and public.creation_tiers_nom(nom) = public.creation_tiers_nom($1)
+  union all select 'ici', nom::text from ${chantiers} where public.creation_tiers_nom(nom) = public.creation_tiers_nom($1)
   union all select 'la_bas', nom from public.v_chantiers_tiers where etat = 'present' and public.creation_tiers_nom(nom) = public.creation_tiers_nom($1)`;
 const SQL_PARTIR = 'select public.creation_tiers_partir($1, $2, $3, $4, $5, $6) as essai';
 const SQL_NOTER = 'select public.creation_tiers_noter($1, $2, $3, $4) as resultat';
@@ -205,7 +205,8 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
     if (action === 'creations_homonymes') {
       const nom = texte(d.nom, 200);
       if (!nom) throw demandeInvalide();
-      return { homonymes: (await rangs(config, qui, SQL_HOMONYMES, [nom])).map((l) => ({ cote: l.cote, nom: l.nom })) };
+      const lus = await ecran(config, qui, true, async (cx) => (await cx.interroger(sqlHomonymes(await relationChantiers(cx)), [nom])).rows);   // 221 : le nom en vigueur
+      return { homonymes: lus.map((l) => ({ cote: l.cote, nom: l.nom })) };
     }
     if (!UUID.test(String(d.id ?? ''))) throw demandeInvalide();
     const id = String(d.id).toLowerCase();

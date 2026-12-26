@@ -238,6 +238,16 @@ export function construireCatalogue(lignesRelations, lignesFonctions) {
   return { relations, fonctions };
 }
 
+/** 221 : le nom d'un chantier relié suit le logiciel de chantier. Toute LECTURE de `chantiers` part de la vue « en vigueur » quand le rôle la voit (mêmes colonnes) ; sinon la table. */
+export const VUE_CHANTIERS_EN_VIGUEUR = 'v_chantiers_en_vigueur';
+const sourceDeLecture = (catalogue, nom) => (nom === 'chantiers' && catalogue.relations.has(VUE_CHANTIERS_EN_VIGUEUR) ? VUE_CHANTIERS_EN_VIGUEUR : null);
+/** La même règle pour les lectures SQL écrites à la main (sans catalogue) : la relation à lire, demandée à la base avec les droits du rôle en cours. */
+export const SQL_VUE_CHANTIERS_LISIBLE = `select coalesce(has_table_privilege(to_regclass('public.${VUE_CHANTIERS_EN_VIGUEUR}'), 'select'), false) as oui`;
+export async function relationChantiers(cx) {
+  const oui = (await cx.interroger(SQL_VUE_CHANTIERS_LISIBLE)).rows?.[0]?.oui === true;
+  return oui ? `public.${VUE_CHANTIERS_EN_VIGUEUR}` : 'public.chantiers';
+}
+
 function colonnesDe(catalogue, nom) {
   nomSql(nom, 'nom de table');
   const cols = catalogue.relations.get(nom);
@@ -308,6 +318,8 @@ export function analyserRequete(paires, catalogue, nomRelation) {
     r.filtres.push({ col: cle, ...analyserFiltre(valeur) });
   }
   if (r.colonnes === null) r.colonnes = [...cols.keys()];
+  const source = sourceDeLecture(catalogue, nomRelation);
+  if (source) r.source = source;
   return r;
 }
 
@@ -361,7 +373,7 @@ export function sqlLecture(nomRelation, a) {
   const where = clauseWhere(a.filtres, valeurs);
   const ordre = a.tri.length ? ` order by ${a.tri.map((t) => `"${t.col}" ${t.sens}${t.nulls ? ` ${t.nulls === 'nullsfirst' ? 'nulls first' : 'nulls last'}` : ''}`).join(', ')}` : '';
   valeurs.push(a.limit, a.offset);
-  const sql = `select ${listeCols(a.colonnes)} from public."${nomRelation}"${where ? ` where ${where}` : ''}${ordre} limit $${valeurs.length - 1} offset $${valeurs.length}`;
+  const sql = `select ${listeCols(a.colonnes)} from public."${a.source ?? nomRelation}"${where ? ` where ${where}` : ''}${ordre} limit $${valeurs.length - 1} offset $${valeurs.length}`;
   return { sql, valeurs };
 }
 
@@ -369,7 +381,7 @@ export function sqlLecture(nomRelation, a) {
 export function sqlCompte(nomRelation, a) {
   const valeurs = [];
   const where = clauseWhere(a.filtres, valeurs);
-  return { sql: `select count(*) as total from public."${nomRelation}"${where ? ` where ${where}` : ''}`, valeurs };
+  return { sql: `select count(*) as total from public."${a.source ?? nomRelation}"${where ? ` where ${where}` : ''}`, valeurs };
 }
 
 // ————— Écritures (n8n seulement : porte-base.js le contrôle) —————
@@ -440,6 +452,8 @@ export function resultatRpc(forme, lignes) {
  *  et sur la voie /action (l'écran, achats-base.js qui la ré-exporte). La traduction se fait sur le NOM de la contrainte, jamais sur le texte de `pg`. */
 /** 207 (L3) : en mode relié, la base refuse de créer un chantier à la main (toutes les voies). */
 export const MESSAGE_CHANTIER_MODE_RELIE = 'Les chantiers viennent du logiciel de chantier : crée-le là-bas.';
+/** 221 : le nom d'un chantier relié vient du logiciel de chantier (toutes les voies). */
+export const MESSAGE_CHANTIER_NOM_RELIE = 'Le nom vient du logiciel de chantier : il se change là-bas.';
 export const MESSAGE_UNITE_INCONNUE = 'Unité inconnue : choisis-la dans la liste.';
 export const CONTRAINTE_UNITE_REFERENCE = 'articles_reference_unite_liste';
 /** Vrai pour le refus « unité inconnue » d'un article interne (23514 de la contrainte articles_reference_unite_liste). */
@@ -453,6 +467,7 @@ export function reponseErreur(e) {
   if (e instanceof ErreurPorte) return { statut: e.statut, corps: { code: e.code, message: e.message, details: e.details, hint: null } };
   const code = typeof e?.code === 'string' ? e.code : '';
   if (code === 'P0001' && e.detail === 'chantier_mode_relie') return { statut: 409, corps: { code: 'chantier_mode_relie', message: MESSAGE_CHANTIER_MODE_RELIE, details: e.detail, hint: null } };
+  if (code === 'P0001' && e.detail === 'chantier_nom_relie') return { statut: 409, corps: { code: 'chantier_nom_relie', message: MESSAGE_CHANTIER_NOM_RELIE, details: e.detail, hint: null } };
   if (code === 'P0001') return { statut: 400, corps: { code, message: String(e.message ?? '').slice(0, 500), details: typeof e.detail === 'string' ? e.detail.slice(0, 200) : null, hint: null } };
   if (code === '23505') return { statut: 409, corps: { code, message: 'Doublon refusé par la base.', details: null, hint: null } };
   if (code === '42501') return { statut: 403, corps: { code, message: 'Accès refusé par la base.', details: null, hint: null } };
