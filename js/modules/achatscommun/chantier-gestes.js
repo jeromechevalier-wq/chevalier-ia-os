@@ -4,6 +4,7 @@ import { confirmer, toast } from '../../os/ui.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { fenetreChantier } from './fenetre-chantier.js';
 import { creerDonnees } from './chantiers-donnees.js';
+import { preparerCaseClient } from './chantier-client.js';
 import {
   actionArchivageChantier, annulerArchivage, archiverPuisRelire, champsModifies, saisieChamp, textesArchivage, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ERREUR_PAR_DEFAUT, MESSAGE_REMIS,
 } from './chantiers-logique.js';
@@ -26,9 +27,12 @@ export function ajouterFeuillesChantier() {
 const phrase = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT);
 
 /**
- * La grande fenêtre d'un chantier. `chantier` null = création. Rend { ecrit, message, id, cree } (plus `nom` à la création et `venduRefuse` si le vendu a été refusé) : `ecrit` vrai dès qu'une écriture est passée (même si la fenêtre est ensuite
+ * La grande fenêtre d'un chantier. `chantier` null = création. Rend { ecrit, message, id, cree } (plus `nom` à la création, `venduRefuse` si le vendu a été refusé et `nonRelie` si le client n'a pas pu être relié) : `ecrit` vrai dès qu'une écriture est passée (même si la fenêtre est ensuite
  * fermée après un refus partiel : l'écran se relit). `surRefus` : appelé quand un refus dit que le chantier a changé ailleurs.
  */
+/** Le message d'après la fenêtre : un client non relié se voit (alerte qui reste le temps de le lire). */
+export const direResultatChantier = (r) => toast(r.message, r.nonRelie ? { type: 'erreur', duree: DUREE_ANNULATION } : { duree: DUREE_MESSAGE });
+
 export async function ouvrirFenetreChantier({ client, actions, chantier = null, chantiers = [], chiffres = null, chiffresDisponibles = false, sansChiffres = false, surRefus = null }) {
   const c = typeof client === 'function' ? client : () => client;
   const a = typeof actions === 'function' ? actions : () => actions;
@@ -45,23 +49,29 @@ export async function ouvrirFenetreChantier({ client, actions, chantier = null, 
     }
     vendu = { mode, initial, lu };
   }
+  const caseClient = await preparerCaseClient({ client: c, actions: a, chantier });
   const res = { ecrit: false, message: '', id: chantier?.id ?? null, cree: false };
   let origine = chantier;
   let venduActuel = Number(vendu?.initial) || 0;
   let chantierEcrit = false;
-  const enregistrer = async (champs, montant) => {
+  const enregistrer = async (champs, montant, liaison = null) => {
     try {
       if (creation) {
         const r = await d().creerChantier(champs);
         Object.assign(res, { ecrit: true, cree: true, id: r?.chantier_id ?? null, nom: champs.nom, message: 'Chantier créé' });
+        // Le client relié juste après (creer_chantier ne prend pas de fiche) : raté, le chantier existe quand même et on le dit.
+        const nonRelie = liaison && res.id !== null ? await caseClient.relier(res.id, liaison.champs) : '';
+        if (nonRelie) Object.assign(res, { nonRelie: true, message: `Chantier créé. ${nonRelie}` });
         // Le vendu en second : s'il échoue, le chantier existe (jamais créé deux fois) et on le dit.
         if (montant > 0 && res.id !== null) {
-          try { await changerVenduChantier(a, res.id, montant); } catch (e) { Object.assign(res, { venduRefuse: true, message: `Chantier créé. Le vendu n’a pas pu être enregistré : ${phrase(e)}` }); }
+          try { await changerVenduChantier(a, res.id, montant); } catch (e) { Object.assign(res, { venduRefuse: true, message: `Chantier créé. ${nonRelie ? `${nonRelie} ` : ''}Le vendu n’a pas pu être enregistré : ${phrase(e)}` }); }
         }
         return;
       }
       const modifies = champsModifies(origine, champs);
-      if (await d().enregistrerChantier(origine, champs)) { origine = { ...origine, ...modifies }; chantierEcrit = true; res.ecrit = true; }
+      if (caseClient) delete modifies.client; // la case (ou la panne) décide du client, jamais le texte : `client` ne part pas sur un chantier relié
+      const envoi = { ...modifies, ...(liaison?.champs ?? {}) };
+      if (Object.keys(envoi).length) { await d().modifierChantier(origine.id, envoi); origine = { ...origine, ...modifies }; chantierEcrit = true; res.ecrit = true; }
       if (montant !== null && montant !== venduActuel) {
         try { await changerVenduChantier(a, origine.id, montant); } catch (e) {
           if (!chantierEcrit) throw e;
@@ -76,7 +86,7 @@ export async function ouvrirFenetreChantier({ client, actions, chantier = null, 
       throw e;
     }
   };
-  await fenetreChantier({ chantier, chiffres, chiffresDisponibles, chantiers, vendu, enregistrer, sansChiffres });
+  await fenetreChantier({ chantier, chiffres, chiffresDisponibles, chantiers, vendu, enregistrer, sansChiffres, caseClient });
   return res;
 }
 

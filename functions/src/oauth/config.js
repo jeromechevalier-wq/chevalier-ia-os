@@ -16,6 +16,19 @@ export const ressource = () => `${emetteur()}/mcp`;
 export const urlMetadonneesRessource = () => `${emetteur()}/.well-known/oauth-protected-resource/mcp`;
 
 /**
+ * Seconde adresse, « /assistant » (26/12/2026) : lecture seule, avec SA propre autorisation. Elle a son « serveur d'autorisation » (même adresse que sa ressource,
+ * comme chez les clients) et ses jetons portent la marque ADRESSE_ASSISTANT : refusés par /mcp, et ceux de /mcp refusés par elle (oauth/magasin.js).
+ */
+export const ADRESSE_ASSISTANT = 'assistant';
+export const ressourceAssistant = () => `${emetteur()}/${ADRESSE_ASSISTANT}`;
+export const urlMetadonneesRessourceAssistant = () => `${emetteur()}/.well-known/oauth-protected-resource/${ADRESSE_ASSISTANT}`;
+
+/** Vrai si `resource` (RFC 8707) désigne « /assistant » : les routes /oauth/* de /mcp la refusent. */
+export const designeAssistant = (ressourceDemandee) => {
+  try { return /^\/+assistant(\/|$)/i.test(decodeURIComponent(new URL(ressourceDemandee).pathname)); } catch { return false; }
+};
+
+/**
  * Comptes Google qui peuvent connecter un assistant par l'écran de consentement : la liste comptes_oauth_autorises de la fiche reglages_maison/maison
  * (lue par le serveur seul, cache de 60 s ; fiche illisible = personne). Le compte doit aussi avoir une adresse vérifiée par Google.
  */

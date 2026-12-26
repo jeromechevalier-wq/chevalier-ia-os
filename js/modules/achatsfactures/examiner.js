@@ -60,6 +60,7 @@ import { creerGestesDoublon } from './doublon-gestes.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { creerContactLu } from './contact-lu-vue.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { direNonRelie, preparerCaseClient } from '../achatscommun/chantier-client.js';
 import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
@@ -1467,7 +1468,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Crée un chantier (fenêtre « Nouveau chantier », action `creer_chantier`), relit la liste et renvoie le chantier créé : il est choisi aussitôt. */
   async function creerUnChantier() {
     let saisi = null;
+    const caseClient = await preparerCaseClient({ client: clientBase, actions: actionsBase });
+    if (!vivant) return null;
     const r = await fenetreNouveauChantier({
+      caseClient: caseClient?.element ? caseClient : null,
       fournirClient: fournirClients(() => d.chantiers ?? []),
       executer: async (champs) => {
         saisi = champs;
@@ -1480,6 +1484,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const c = id !== undefined && id !== null ? d.chantiers?.find((x) => String(x.id) === String(id)) : d.chantiers?.find((x) => x.nom === saisi?.nom?.trim());
     if (!c) { void charger(true); return null; } // créé mais introuvable dans la liste relue : l'écran est relu, rien n'est choisi à tort
     if (vivant) toast(`Chantier ajouté : ${c.nom ?? saisi?.nom ?? ''}`.trim(), { duree: DUREE_MESSAGE }); // comme le « + Chantier » du volet
+    if (vivant) direNonRelie(r.nonRelie);
     return { id: c.id, libelle: libelleChantier(c) };
   }
 

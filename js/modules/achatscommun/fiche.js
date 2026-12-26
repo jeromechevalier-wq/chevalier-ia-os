@@ -37,7 +37,9 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  *   le champ saisi. `modifierBloque` (ou `desactive` d'une ligne) : le stylo est grisé, avec la bulle qui dit pourquoi. Des champs liés gardent chacun leur stylo et sont contrôlés ensemble par `surEnregistrer` (fiche chantier : début et fin prévue).
  *   `surDessin` : appelé après chaque dessin (entrée et sortie de saisie comprises).
  *   `type: 'date'` sur une ligne : la saisie est un champ de date (`saisie` au format AAAA-MM-JJ).
- * Renvoie { element, modifier(), enModification() }.
+ * `editeur` (ligne, stylos) : `() => ({ element, focus, valeur })`, une saisie propre à l'écran (ex. la case d'un client) ; `ouvrir` : `async () => bool`, lu AVANT d'ouvrir la saisie (faux : rien ne s'ouvre) ;
+ *   `sansStylo` : la ligne ne s'ouvre que par `modifierChamp` ; `aideSaisie` : une phrase sous la saisie ; `pied` (groupe) : un nœud sous les lignes du bloc.
+ * Renvoie { element, modifier(), modifierChamp(cle) (vrai si la saisie s'est ouverte), montrerErreur(phrase) (sous la saisie), enModification() (vrai aussi pendant la lecture d'ouverture) }.
  */
 export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false, surDessin = null }) {
   const creation = mode === 'creation';
@@ -52,7 +54,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   const groupes = disposition ? disposition.groupes.map((g, i) => {
     const liste = h('dl', { class: 'af-fiche-dl' });
     const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne || disposition.ouverts === true, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
-    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null], ...(g.resume ? { resume: g.resume } : {}) });
+    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null, g.pied ?? null], ...(g.resume ? { resume: g.resume } : {}) });
     return { ...g, liste, bloc };
   }) : null;
   const listes = groupes ? groupes.map((g) => g.liste) : [dl];
@@ -94,7 +96,15 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     champs = new Map();
     const construireLigne = (l) => {
       let case_;
-      if ((stylos ? enEdition === l.cle : modification) && l.modifiable) {
+      if (stylos && l.editeur && enEdition === l.cle && l.modifiable) {
+        const e = l.editeur();
+        e.element.addEventListener('keydown', (ev) => {
+          if (ev.defaultPrevented) return;
+          if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); annuler(); } else if (ev.key === 'Enter' && !ev.isComposing && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); void enregistrer(); }
+        });
+        champs.set(l.cle, { editeur: e, focus: e.focus });
+        case_ = saisieStylo(e.element);
+      } else if ((stylos ? enEdition === l.cle : modification) && l.modifiable) {
         const hauteur = longues.get(l.cle) ?? 0;
         const long = hauteur > 0;
         if (l.suggestions && !long) { // A42 : champ qui propose des valeurs existantes (champ intelligent commun, texte libre) ; même boîte que les autres champs de la fiche
@@ -134,6 +144,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
             l.aide ? h('small', { class: 'aide af-champ-aide', dataset: { role: `aide-${l.cle}` } }, l.aide) : null, avertissement);
         } else { champs.set(l.cle, champ); case_ = champ; }
         if (stylos) case_ = saisieStylo(case_);
+        if (stylos && l.aideSaisie) case_ = h('span', { class: 'af-champ-groupe' }, case_, h('small', { class: 'aide af-champ-aide', dataset: { role: `aide-${l.cle}` } }, l.aideSaisie));
       } else {
         // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une ligne qui ne se modifie pas ici et dont la valeur manque (`l.manque` : le texte de la bulle) montre « – ⓘ ».
         // Cas 9 tranché par Jérôme : un champ MODIFIABLE vide est un champ à remplir, pas une donnée manquante : son affichage ne change pas. La valeur de la ligne
@@ -141,7 +152,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         const manque = l.manque && !l.modifiable && valeurVide(l.valeur);
         case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, manque ? valeurManquante(l.manque, l.libelle) : l.valeur); // texte entier, jamais coupé : pas d'infobulle
         // Stylos : un petit stylo après la valeur de chaque ligne modifiable ; grisé avec sa raison quand la ligne ne peut pas se modifier ici.
-        if (stylos && l.modifiable && (surEnregistrer || modifierBloque)) {
+        if (stylos && l.modifiable && !l.sansStylo && (surEnregistrer || modifierBloque)) {
           const raison = modifierBloque ?? l.desactive ?? null;
           const stylo = raison ? crayonGrise(raison, `Modifier : ${l.libelle}`, { champ: l.cle })
             : h('button', { type: 'button', class: 'af-crayon af-stylo', 'aria-label': `Modifier : ${l.libelle}`, title: 'Modifier', disabled: occupe || enEdition !== null, dataset: { action: 'modifier-champ', champ: l.cle }, onclick: () => modifierChamp(l.cle) }, icone('pencil', { taille: 14 }));
@@ -173,16 +184,24 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   }
 
   /** Stylos : met la ligne `cle` seule en saisie (une ligne à la fois). */
-  function modifierChamp(cle) {
+  let ouverture = false;
+  async function modifierChamp(cle) {
     const l = modifiables.find((x) => x.cle === cle);
-    if (!stylos || modification || occupe || !l || modifierBloque || l.desactive || !surEnregistrer) return;
+    if (!stylos || modification || occupe || !l || modifierBloque || l.desactive || !surEnregistrer) return false;
+    if (l.ouvrir) { // une lecture avant la saisie : ratée, rien ne s'ouvre (l'écran dit pourquoi)
+      occupe = true; ouverture = true; surDessin?.(); // une seule saisie : les autres stylos sont grisés pendant la lecture
+      let ok = false;
+      try { ok = await l.ouvrir(); } finally { occupe = false; ouverture = false; }
+      if (!ok || !element.isConnected) { surDessin?.(); return false; }
+    }
     enEdition = cle; modification = true; montrerErreur(null); dessiner();
     const champ = champs.get(cle);
-    champ?.focus(); champ?.select?.();
+    champ?.focus?.(); champ?.select?.();
+    return true;
   }
 
   function modifier() {
-    if (stylos) { modifierChamp(modifiables.find((l) => !l.desactive)?.cle); return; }
+    if (stylos) { void modifierChamp(modifiables.find((l) => !l.desactive && !l.sansStylo)?.cle); return; }
     if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
     // Un bloc replié qui porte un champ à modifier s'ouvre : jamais de champs cachés (relecture du 05/12/2026).
@@ -206,7 +225,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     if (occupe || !modification || !surEnregistrer) return; // double clic : un seul envoi
     // Une date tapée à moitié se lit comme vide : elle ne doit jamais effacer la date enregistrée.
     if ([...champs.values()].some((c) => c.validity?.badInput)) { montrerErreur('Écris la date en entier (jour, mois, année).'); return; }
-    const valeurs = Object.fromEntries([...champs].map(([cle, c]) => [cle, c.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()])); // un texte collé sur plusieurs lignes devient une seule ligne
+    const valeurs = Object.fromEntries([...champs].map(([cle, c]) => [cle, c.editeur ? c.editeur.valeur() : c.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()])); // un texte collé sur plusieurs lignes devient une seule ligne
     occupe = true; montrerErreur(null);
     const boutons = () => (stylos ? element.querySelectorAll('.af-stylo-boutons button') : bas.querySelectorAll('button'));
     for (const b of boutons()) b.disabled = true;
@@ -224,5 +243,5 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   }
 
   dessiner();
-  return { element, modifier, enModification: () => modification };
+  return { element, modifier, modifierChamp, montrerErreur, enModification: () => modification || ouverture };
 }
