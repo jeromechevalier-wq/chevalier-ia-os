@@ -14,14 +14,17 @@ do $$ begin
 end $$;
 
 -- 1. Les réglages déjà posés sur « n8n » passent à « notre_code », espace par espace ; la trace au journal (qui = « migration ») est écrite par le déclencheur du socle.
+-- Espace par espace : la sécurité par ligne forcée s'applique aussi au compte propriétaire (Cloud SQL, sans superutilisateur) ; sans espace posé, il ne verrait aucune ligne.
 do $$
-declare v record;
+declare v_e text; v_id uuid;
 begin
-  for v in select r.id, r.espace_id, r.lecture_factures_moteur from public.reglages_lecture_factures r where r.lecture_factures_moteur = 'n8n' loop
-    perform set_config('app.espace_id', v.espace_id, true);
-    perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
-    update public.reglages_lecture_factures set lecture_factures_moteur = 'notre_code' where id = v.id;
-    perform set_config('app.reglage_lecture_par_fonction', '', true);
+  foreach v_e in array public.espaces_connus() loop
+    perform set_config('app.espace_id', v_e, true);
+    for v_id in select r.id from public.reglages_lecture_factures r where r.espace_id = v_e and r.lecture_factures_moteur = 'n8n' loop
+      perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
+      update public.reglages_lecture_factures set lecture_factures_moteur = 'notre_code' where id = v_id;
+      perform set_config('app.reglage_lecture_par_fonction', '', true);
+    end loop;
   end loop;
   perform set_config('app.espace_id', '', true);
 end $$;

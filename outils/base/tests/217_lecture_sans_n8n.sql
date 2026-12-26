@@ -16,11 +16,23 @@ begin
 end $$;
 create or replace function pg_temp.moteur(p_espace text) returns text language plpgsql as $$
 begin perform pg_temp.entrer(p_espace, ''); return public.moteur_lecture_factures(); end $$;
-create or replace function pg_temp.traces(p_espace text) returns int language sql as $$
-  select count(*)::int from public.journal_modifications
-   where espace_id = p_espace and table_nom = 'reglages_lecture_factures' and par_ou = 'migration' and qui = 'migration'
-     and apres ->> 'lecture_factures_moteur' = 'notre_code'
-$$;
+-- « Comme Cloud SQL » : le compte qui joue les tests est soumis à la sécurité par ligne : on entre dans l'espace avant de compter.
+create or replace function pg_temp.traces(p_espace text) returns int language plpgsql as $$
+begin
+  perform pg_temp.entrer(p_espace, '');
+  return (select count(*)::int from public.journal_modifications
+    where espace_id = p_espace and table_nom = 'reglages_lecture_factures' and par_ou = 'migration' and qui = 'migration'
+      and apres ->> 'lecture_factures_moteur' = 'notre_code');
+end $$;
+create or replace function pg_temp.lignes() returns bigint language plpgsql as $$
+declare v bigint := 0; v_e text;
+begin
+  foreach v_e in array array['espace-a', 'espace-b', 'espace-sans-ligne'] loop
+    perform pg_temp.entrer(v_e, '');
+    v := v + (select count(*) from public.reglages_lecture_factures where espace_id = v_e);
+  end loop;
+  return v;
+end $$;
 
 -- L'état d'avant 217 : la liste à deux valeurs.
 create or replace function public.liste_moteurs_lecture() returns text[] language sql immutable parallel safe as $$ select array['n8n', 'notre_code']::text[] $$;
@@ -29,7 +41,7 @@ do $$ begin perform pg_temp.poser_ancien('espace-a'); perform pg_temp.poser_anci
 do $$ begin
   perform pg_temp.egal(pg_temp.moteur('espace-a'), 'n8n', '217 : l''ancien état est posé');
 end $$;
-create temp table avant as select (select count(*) from public.reglages_lecture_factures) as lignes, pg_temp.traces('espace-a') as a, pg_temp.traces('espace-b') as b;
+create temp table avant as select pg_temp.lignes() as lignes, pg_temp.traces('espace-a') as a, pg_temp.traces('espace-b') as b;
 
 \ir ../migrations/217_lecture_factures_sans_n8n.sql
 
@@ -38,7 +50,7 @@ do $$ declare v record; begin
   perform pg_temp.egal(pg_temp.moteur('espace-a'), 'notre_code', '217 : espace-a passe à notre code');
   perform pg_temp.egal(pg_temp.moteur('espace-b'), 'notre_code', '217 : espace-b passe à notre code');
   perform pg_temp.egal(pg_temp.moteur('espace-sans-ligne'), 'notre_code', '217 : un espace sans ligne lit par notre code');
-  perform pg_temp.egal((select count(*) from public.reglages_lecture_factures), v.lignes, '217 : aucune ligne ajoutée ni supprimée');
+  perform pg_temp.egal(pg_temp.lignes(), v.lignes, '217 : aucune ligne ajoutée ni supprimée');
   perform pg_temp.egal(pg_temp.traces('espace-a'), v.a + 1, '217 : une trace « migration » pour espace-a');
   perform pg_temp.egal(pg_temp.traces('espace-b'), v.b + 1, '217 : une trace « migration » pour espace-b');
   perform pg_temp.egal(public.liste_moteurs_lecture(), array['notre_code']::text[], '217 : la liste fermée');
