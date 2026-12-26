@@ -1,7 +1,8 @@
-// Module « Visites » : le SEUL fichier qui parle au réseau. Tout passe par la fonction appelable `visitesBase` (le serveur contrôle à chaque appel le compte, le module,
+// Module « Visites » : le SEUL fichier qui parle au réseau (le fichier du PDF est lu par la couche d'accès, js/os/supabase.js). Tout passe par la fonction appelable `visitesBase` (le serveur contrôle à chaque appel le compte, le module,
 // la réserve au titulaire et l'accès à la base). Seules les actions de ACTIONS_APPELEES (logique.js) partent.
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { app } from '../../os/firebase.js';
+import { lireLienSigne } from '../../os/supabase.js';
 import { ACTIONS_APPELEES, lireToutesLesVisites } from './logique.js';
 
 export async function appeler(demande) {
@@ -21,10 +22,7 @@ export const donnees = Object.freeze({
   /** Le PDF : la fonction `visitesPdf` rend un lien signé court ; le fichier est lu tout de suite pour être enregistré sous SON nom. */
   async pdf(visite_id) {
     const r = (await httpsCallable(getFunctions(app, 'europe-west9'), 'visitesPdf', { timeout: 300_000 })({ visite_id })).data; // le serveur a 300 s ; 70 s par défaut ici
-    if (typeof r.lien !== 'string' || !r.lien.startsWith('https://')) throw new Error('lien refusé');
-    const reponse = await fetch(r.lien, { redirect: 'error' });
-    if (!reponse.ok) throw new Error('fichier illisible');
-    return { nom: r.nom, fichier: await reponse.blob() };
+    return { nom: r.nom, fichier: await lireLienSigne(r.lien) };
   },
   marquerRelue: (visite_id) => appeler({ action: 'marquer_relue', visite_id }),
   modifierAdresse: (demande_id, adresse) => appeler({ action: 'modifier_demande', demande_id, adresse }),
