@@ -850,7 +850,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
     if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
     boutonExport.hidden = toutes.length === 0;
-    if (surNegociations) boutonExport.setAttribute('aria-haspopup', 'menu'); else boutonExport.removeAttribute('aria-haspopup');
+    if (surNegociations) { boutonExport.setAttribute('aria-haspopup', 'menu'); if (!boutonExport.hasAttribute('aria-expanded')) boutonExport.setAttribute('aria-expanded', 'false'); } else { boutonExport.removeAttribute('aria-haspopup'); boutonExport.removeAttribute('aria-expanded'); }
     majBarreNegociations();
     majFiltres();
     if (toutes.length === 0) { remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE), blocPlus())); return; }
@@ -925,7 +925,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       ouvrirMenu(e.currentTarget, [{ libelle: TEXTE_EXPORT_LISTE, icone: 'download', action: () => { void exporterListe(); } }, { libelle: TEXTE_EXPORT_DETAIL, icone: 'download', action: () => { void exporterDetail(); } }]);
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
-    boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => ouvrirFiltres(null) });
+    boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', dataset: { action: 'filtres' }, onclick: () => ouvrirFiltres(null) });
     zonePastilles = h('div', { class: 'pastilles-actives' });
     avis = h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-lecture' }, hidden: !message }, message || '');
     choixTri = selecteurTri({ options: CRITERES_TRI_FOURNISSEURS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });

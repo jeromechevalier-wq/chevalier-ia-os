@@ -1,6 +1,7 @@
 // Porte de la base (basePorte, 26/11/2026) : contrôles de l'appelant, transaction, écritures, stockage et liens signés (functions/src/base/porte-base.js),
 // avec un faux `pg`, un faux stockage et un faux vérificateur de jeton Firebase. Aussi : le connecteur Cloud SQL (base/cloudsql.js) avec de faux paquets,
 // et le branchement dans functions/src/index.js (aucun secret lié au déploiement).
+import { creerServiceEcheances } from '../functions/src/base/echeances-base.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -67,7 +68,7 @@ const JETONS = {
   inconnu: { email: 'intrus@exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
 };
 
-function porte({ base = fausseBase(), stockage, config = async () => CONFIG, cle = async () => CLE_N8N, maintenant = () => 1_800_000_000_000, comptes = ['lea@exemple.fr'], originesParDefaut = () => [ORIGINE] } = {}) {
+function porte({ base = fausseBase(), stockage, config = async () => CONFIG, cle = async () => CLE_N8N, maintenant = () => 1_800_000_000_000, comptes = ['lea@exemple.fr'], originesParDefaut = () => [ORIGINE], servicesEcran = [] } = {}) {
   const evenements = [];
   const fichiers = new Map();
   const stock = stockage ?? {
@@ -86,6 +87,7 @@ function porte({ base = fausseBase(), stockage, config = async () => CONFIG, cle
     ouvrirConnexion: base.ouvrir,
     originesParDefaut,
     stockage: stock,
+    servicesEcran,
     maintenant,
     journal: (e) => evenements.push(e),
   });
@@ -383,7 +385,8 @@ describe('3 ce que chaque voie peut faire', () => {
       // 207 (L3-B) : ouvertes avant l'écran (PR L3-C), qui vide cette liste d'attente.
       'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
       // 208 : ouvertes avant l'écran (L2-B)
-      'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes'];
+      'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes',
+      'v_chantiers_fiche_client' /* 213 : ouverte avant l'écran (CL-C), qui la retire de cette liste */];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {
@@ -991,5 +994,29 @@ describe('P8 préférences par personne : la porte', () => {
     const base2 = fausseBase((sql) => { if (/lister_preferences_personnes/.test(sql)) throw new Error('panne inattendue'); return { rows: [] }; });
     const r2 = await appeler(porte({ base: base2 }), 'POST', '/rest/v1/rpc/lister_preferences_personnes', { entetes: NAV, corps: CORPS.lister_preferences_personnes });
     assert.equal(r2.statut, 500);
+  });
+});
+
+describe('étoile d\'un module éteint : la porte refuse avant la base', () => {
+  const garde = (modules) => creerServiceEcheances({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => { throw new Error('jamais'); }, lireReglageModules: async () => ({ etat: 'present', brut: modules }),
+    modulesActifs: (b) => b, modulesReserves: (r) => (r.brut.includes('reserve') ? ['echeances'] : []), comptesTitulaires: [] });
+  const poser = (p, genre) => appeler(p, 'POST', '/rest/v1/rpc/basculer_favori_os', { entetes: NAV, corps: { p_genre: genre, p_cle: 'x' } });
+  test('éteint ou réservé à un autre : 403, base jamais ouverte, pour les trois genres', async () => {
+    for (const modules of [[], ['echeances', 'reserve']]) {
+      const base = fausseBase();
+      let ouvertures = 0;
+      const ouvrir = base.ouvrir;
+      base.ouvrir = async (...a) => { ouvertures += 1; return ouvrir(...a); };
+      const p = porte({ base, servicesEcran: [garde(modules)] });
+      for (const genre of ['echeance', 'echeance_salarie', 'echeance_objet']) assert.equal((await poser(p, genre)).statut, 403, `${genre} ${modules}`);
+      assert.equal(ouvertures, 0);
+    }
+  });
+  test('allumé : l\'étoile passe la garde ; les autres genres ne la voient pas, module éteint ou non', async () => {
+    const fonctions = [...FONCTIONS];
+    for (const [modules, genre] of [[['echeances'], 'echeance'], [[], 'chantier']]) {
+      const r = await poser(porte({ base: fausseBase(undefined, { fonctions }), servicesEcran: [garde(modules)] }), genre);
+      assert.notEqual(r.statut, 403, genre);
+    }
   });
 });

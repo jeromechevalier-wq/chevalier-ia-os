@@ -1,9 +1,13 @@
-// Logiciel de chantier relié (L3-C) : LOGIQUE PURE (aucun écran, aucun réseau). Les textes du bandeau, des Réglages et de l'historique de connexion. Jamais un nom de logiciel ni d'outil :
-// « le logiciel de chantier » (R22). Les raisons en français viennent du serveur (`phrase`) ; rien n'est deviné ici.
+// Logiciel de chantier relié (L3-C) : LOGIQUE PURE (aucun écran, aucun réseau). Les textes du bandeau, des Réglages et de l'historique de connexion. Dans les phrases : « le logiciel de chantier » ;
+// le nom de l'outil ne sert qu'à nommer le mode (R22, ajustée le 26/12/2026). Les raisons en français viennent du serveur (`phrase`) ; rien n'est deviné ici.
 import { dateFr } from '../achatscommun/dates.js';
 
+// 26/12/2026, propriétaire : les deux modes se nomment « Autonome » et « Outil tiers : Suivi Chantier ». Le nom de l'outil relié n'est écrit qu'ici (le seul connecteur codé).
+export const NOM_OUTIL = 'Suivi Chantier';
+export const NOM_MODE_TIERS = `Outil tiers : ${NOM_OUTIL}`;
+
 export const TEXTES_TIERS = Object.freeze({
-  relie: 'Relié au logiciel de chantier',
+  relie: NOM_MODE_TIERS,
   derniere: 'Dernière copie : ',
   contenu: ' (vendu, heures, tâches)',
   aucune: 'Aucune copie pour l\'instant.',
