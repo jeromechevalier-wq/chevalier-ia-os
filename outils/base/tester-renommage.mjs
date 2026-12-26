@@ -350,7 +350,7 @@ function principal() {
   });
 
   // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55) ; robot_tiers : 207 (tester.js).
-  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers, robot_comptage to current_user with set true, inherit false');
   // 182 et 146 partent d'une base SANS facture ni achat : ils se jouent sur une base d'avant restée vide, mise à jour par le même flux.
   sql('postgres', 'create database base_vide');
   for (let passe = 0; passe < 2; passe += 1) for (const f of anciennes) jouer('base_vide', path.join(ANCIEN, 'migrations', f));

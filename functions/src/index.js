@@ -49,6 +49,7 @@ import { creerServiceLectureAssistant } from './base/assistant-lecture.js';
 import { creerBranchementAssistant } from './assistant-branchement.js';
 import { avecSecondeAdresse } from './adresses.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
+import { creerPorteComptageMensuel, ligneDeJournalComptage } from './base/comptage-mensuel.js';
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
@@ -1305,6 +1306,20 @@ export const consoleConformiteRobot = onRequest(
     dbOs,
     ...actionsRobotConformite({ db: dbOs, dbApp, ouvrirBase: ouvrirBaseMaison, projetCourant: projetOuNull, horodatage: () => FieldValue.serverTimestamp() }),
     journal: (e) => process.stdout.write(`${ligneDeJournalRobot(e)}\n`),
+  })(req, res),
+);
+
+// `comptageMensuel` (rapport mensuel, étape 1) : porte en lecture seule qui ne rend que des nombres pour un mois (base/comptage-mensuel.js). Jeton d'identité Google du SEUL compte
+// désigné par la fiche de la maison (`comptage_robot_compte`) ; sans ce champ, inerte. Absente de la plateforme (RESERVEES_JEROME).
+export const comptageMensuel = onRequest(
+  { region: 'europe-west9', maxInstances: 1, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: compteDeService('porte-serveur') },
+  (req, res) => creerPorteComptageMensuel({
+    verifierJeton: verifierJetonRobot,
+    audience: () => adresseFonction('comptageMensuel'),
+    compteRobot: async () => (await lireReglagesMaison()).comptage_robot_compte,
+    lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+    ouvrirConnexion: ouvreurPorte,
+    journal: (e) => process.stdout.write(`${ligneDeJournalComptage(e)}\n`),
   })(req, res),
 );
 

@@ -33,6 +33,7 @@ const AVANT_OS = Object.freeze({
   automatisationsRenommer: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   baseAccorderAcces: "base-acces@chevalier-ia-os.iam.gserviceaccount.com",
   basePorte: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 26/11/2026 (porte de la base), compte déjà existant
+  comptageMensuel: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // porte du rapport mensuel, compte déjà existant
   consoleBatiments: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 28/11/2026 (registre des bâtiments), compte déjà existant (seul lecteur de l'immeuble)
   consoleConformite: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 28/11/2026 (tableau de conformité), compte déjà existant (seul lecteur de l'immeuble)
   consoleConformiteRobot: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 28/11/2026 (porte du robot mensuel), compte déjà existant (seul lecteur de l'immeuble)
