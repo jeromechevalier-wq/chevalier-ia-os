@@ -68,10 +68,14 @@ const sansGeste = (texte, actions) => texte
   .replace(new RegExp(`\\s*\\(par l[’']assistant : ${GESTE}\\)`, 'g'), '')
   .replace(new RegExp(`(avec )?\\b(${GESTE})`, 'g'), (tout, avec, nom) => (actions.includes(nom) ? tout : 'à l’écran'));
 
+// Aucun e-mail de personne ne sort : « qui a fait quoi » (decidePar, par, qui, posePar, reconnu_par…) est retiré quand c'est une adresse ; un nom reste.
+const CLE_AUTEUR = /(Par|_par)$|^(par|qui)$/;
+const estAuteurAvecEmail = (cle, v) => CLE_AUTEUR.test(cle) && typeof v === 'string' && v.includes('@');
+
 /** Toute la réponse : chaque texte masqué ; un champ « iban… » est masqué quoi qu'il contienne. */
 function propreAvantEnvoi(v, actions, cle = '') {
   if (Array.isArray(v)) return v.map((x) => propreAvantEnvoi(x, actions, cle));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, propreAvantEnvoi(x, actions, k)]));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k, x]) => !estAuteurAvecEmail(k, x)).map(([k, x]) => [k, propreAvantEnvoi(x, actions, k)]));
   if (typeof v !== 'string') return v;
   if (/iban/i.test(cle) && /^[A-Za-z]{2}[\dA-Za-z .-]{12,}$/.test(v.trim())) return court(v.replace(/[^A-Za-z0-9]/g, ''));
   return masquerIban(sansGeste(v, actions));

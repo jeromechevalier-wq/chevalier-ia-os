@@ -143,4 +143,15 @@ describe('garde', () => {
     assert.doesNotMatch(JSON.stringify(r), /qui@exemple/);
     assert.equal(r.donnees.controles[0].acquitte.le, '2026-12-01');
   });
+  test('aucun e-mail de qui a fait quoi : lire_facture_achat ne rend pas decidePar ; un nom sans e-mail reste', async () => {
+    const d = donnees();
+    d.factures[1].decide_par = 'decideur@exemple.test';
+    const m = monter({ d });
+    const r = await m.appeler('lire_facture_achat', { facture: id(2) });
+    assert.ok(r.donnees.facture.montantHt !== undefined);
+    assert.equal(r.donnees.facture.decidePar, undefined);
+    assert.doesNotMatch(JSON.stringify(r), /decideur@/);
+    const autres = reponse({ espace: 'E', resume: 'r', donnees: { qui: 'a@exemple.test', supprimePar: 'b@exemple.test', reconnu_par: 'c@exemple.test', decidePar: 'Une Personne', email: 'contact@exemple.test', parOu: 'écran' } });
+    assert.deepEqual(autres.donnees, { decidePar: 'Une Personne', email: 'contact@exemple.test', parOu: 'écran' });
+  });
 });
