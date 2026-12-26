@@ -2,6 +2,7 @@
 // chantier proposé, raison, ordre des chantiers du jour) ; ici on ne fait que ranger et dessiner. Jamais un nombre d'heures, un coût ni une absence : la porte n'en rend aucun.
 import { h } from '../../os/ui.js';
 import { caseChoix, ouvrirListe } from '../regles/liste-choix.js';
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { MOTS_PERSONNE, MOTS_OU, raisonPersonne } from './affectation-mots.js';
 import { TEXTES_LIEN_IA, modeDecrit } from '../regles/textes.js';
 
@@ -47,9 +48,8 @@ export function ligneLue(cle, rangee, date, { pasLui = null, annuler = null, des
 /** La liste « Qui est-ce ? » : les personnes qui correspondent au texte d'abord, puis les autres. */
 export function listePersonnes(zone, rangee, liste, choisir) {
   const candidats = new Set((rangee.candidats ?? []).map(cleDe));
-  const contient = (p, saisie) => String(p.nom ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().includes(saisie.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim());
   ouvrirListe(zone, { libelle: MOTS_PERSONNE.quiEstCe, recherche: { texte: MOTS_PERSONNE.chercher, role: 'chercher-personne' }, aucun: MOTS_PERSONNE.aucun, entrees: (saisie) => {
-    const vues = liste.filter((p) => contient(p, saisie));
+    const vues = liste.filter((p) => correspondSaisie(saisie, [p.nom], { separateurs: true }));
     const entree = (p) => ({ texte: p.nom, role: 'entree-personne', choisir: () => choisir(p) });
     const tete = vues.filter((p) => candidats.has(cleDe(p))).map(entree);
     const autres = vues.filter((p) => !candidats.has(cleDe(p))).map(entree);
