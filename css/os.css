@@ -306,6 +306,15 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .bouton-plus { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--esp-3); min-height: 38px; margin: var(--esp-2) var(--esp-5) 0; border: 0; border-radius: var(--rayon); background: var(--accent); color: var(--sur-accent); font: inherit; font-weight: var(--poids-moyen); cursor: pointer; transition: background var(--transition); }
 .bouton-plus:hover { background: var(--accent-survol); }
 .bouton-plus[hidden] { display: none; }
+/* Ce que « + Nouveau » crée, écrit dessous (25/12/2026) ; le petit « + » n'existe que menu replié. */
+.ligne-plus { flex: none; margin: var(--esp-2) var(--esp-5) 0; color: var(--texte2); font-size: var(--fs-petit); text-align: center; line-height: 1.35; }
+.menu-plus-mini { flex: none; display: none; place-items: center; width: 34px; height: 34px; margin-bottom: var(--esp-2); border: 0; border-radius: var(--rayon); background: var(--accent); color: var(--sur-accent); cursor: pointer; }
+.menu-plus-mini:hover { background: var(--accent-survol); }
+.menu-plus-mini[hidden] { display: none; }
+@media (min-width: 768px) {
+  .coquille[data-menu='replie'] .menu-plus-mini:not([hidden]) { display: grid; }
+  .coquille[data-menu='replie'].menu-survol .menu-plus-mini { visibility: hidden; }
+}
 .menu-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--esp-5) var(--esp-4); display: flex; flex-direction: column; }
 /* Pas de titres de groupes (18/10/2026) : des blocs d'entrées séparés par une fine ligne. Une ligne n'apparaît qu'entre deux blocs qui ont des entrées
    (un bloc vide n'est pas fabriqué, voir shell.js). */
@@ -431,7 +440,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
   .menu-compte { justify-content: flex-start; }
   .menu-groupe:not(.montre) { display: flex; }
   .menu [data-infobulle]:hover::after { display: none; }
-  .menu-repli, .menu-modules, .menu-titre-module, .menu .bouton-plus, .menu-poignee { display: none; }
+  .menu-repli, .menu-modules, .menu-titre-module, .menu .bouton-plus, .menu .ligne-plus, .menu-poignee { display: none; }
   .coquille[data-menu='elargi'] .menu-nav { margin-right: 0; }
   .voile-menu { position: fixed; inset: 0; z-index: 35; background: var(--voile); }
   .coquille.menu-ouvert .voile-menu { display: block; }
@@ -788,6 +797,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .recherche-globale { flex: 0 1 460px; }
 .bouton-aide { margin-left: auto; flex: none; justify-self: end; }
 .bouton-plus-mobile, .bouton-recherche-mobile { display: none; }
+.bouton-plus-mobile[hidden] { display: none !important; }
 @media (max-width: 767px) {
   .barre-outils { display: none; padding: var(--esp-3) var(--esp-5); height: auto; }
   .coquille.recherche-ouverte .barre-outils { display: flex; }

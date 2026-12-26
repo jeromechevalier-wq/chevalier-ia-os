@@ -9,9 +9,9 @@ export const reglages = E.reglages;
 export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 export const actionsRapides = []; // rien dans la liste commune à l'espace
-/** « + Nouveau » du menu « Chantier » (L6) : la même grande fenêtre que « + Chantier ». Le module Chantiers propose la même (même `id` : une seule entrée). */
+/** « + Nouveau » du menu « Chantier » (L6) : la grande fenêtre d'un chantier. Le module Chantiers propose la même (même `id` : une seule entrée). */
 export const creationsDuModule = [{
-  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', get desactive() { return compteLecteur(); },
+  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !compteLecteur(), // un compte lecteur ne crée pas
   action: () => import('../achatscommun/chantier-creation.js').then((m) => m.creerDepuisLeMenu()),
 }];
 

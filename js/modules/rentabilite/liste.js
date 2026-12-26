@@ -87,11 +87,10 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     recherche: { placeholder: TEXTES_LISTE.recherche, libelleAria: TEXTES_LISTE.recherche, valeur: '', surSaisie: (v) => { criteres = { ...criteres, recherche: v }; dessiner(); } },
     elements: { filtres: filtres.element, pastilles: zonePastilles }, tri: choixTri.element,
   });
-  const boutonNouveau = h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => { void creer(); } }, icone('plus', { taille: 16 }), 'Chantier');
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   // Les deux modules montés : le titre est le bouton « Vue » ; la rentabilité seule garde son titre.
   const titre = h('div', { class: 'rentabilite-titre' }, lesDeuxMontes() ? titreDesVues('rentabilite') : h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
-  const tete = enteteListe({ titre, actions: [boutonExport, boutonNouveau] });
+  const tete = enteteListe({ titre, actions: [boutonExport] });
   const phraseRelie = h('p', { class: 'aide', hidden: true, dataset: { role: 'chantiers-relie' } }, PHRASE_RELIE_CHANTIERS);
   const actions = tete.querySelector('.page-actions');
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, phraseRelie, zoneBandeau, zoneOnglets, barre.element, zone));
@@ -213,8 +212,6 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     zoneOnglets.hidden = !avecChantiers;
     barre.element.hidden = !avecChantiers;
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
-    boutonNouveau.hidden = compteLecteur() || relie || (pret && modeLu && mode === null) || (pret && !modeLu);
-    boutonNouveau.disabled = !pret;
     phraseRelie.hidden = !relie;
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
@@ -227,7 +224,12 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }
     const avisMode = modeLu && mode === null && !relie ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'mode-illisible' } }, TEXTES_TIERS.modeIllisible) : null;
-    if (!avecChantiers) { remplir(zone, avisMode, etatPlein('vide', relie ? TEXTES_LISTE.videRelie : compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide)); return; }
+    if (!avecChantiers) {
+      const vide = etatPlein('vide', relie ? TEXTES_LISTE.videRelie : compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide);
+      // Le bouton du milieu : seulement en mode autonome lu, pour un compte qui écrit, et tant qu'il n'y a aucun chantier.
+      if (!relie && !compteLecteur() && modeLu && mode !== null) vide.append(h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => { void creer(); } }, icone('plus', { taille: 16 }), 'Chantier'));
+      remplir(zone, avisMode, vide); return;
+    }
     dessinerOnglets();
     dessinerPastilles();
     remplir(zone,

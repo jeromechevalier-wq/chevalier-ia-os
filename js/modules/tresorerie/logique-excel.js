@@ -24,7 +24,7 @@ export const TEXTES_EXCEL = Object.freeze({
   totauxEntier: 'Totaux de l’onglet entier',
   sauvegardeTitre: 'Sauvegarde',
   // T1a : le bouton de la section « Sauvegarde » télécharge la sauvegarde COMPLÈTE (cinq onglets de plus) ; le bouton « Excel » du tableau garde le fichier d'avant.
-  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, le Solde à venir, puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
+  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, le Solde à venir, puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses récurrentes et les soldes saisis. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
   sauvegardeAide2: 'Le fichier Excel de l’Échéancier, lui, contient seulement les mois et le Solde à venir.',
   sauvegardeBouton: 'Télécharger le fichier Excel',
   copieTitre: 'Copie de secours de chaque nuit',

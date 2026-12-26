@@ -4,8 +4,7 @@ import { debrancherGoogle } from './google-simule.js';
 import {
   test, expect, connecter, allerA, allerAuxReglagesCrm, choisirDansMenuUtilisateur, basculerThemeParMenu, creerPersonne, creerOrganisation, creerAffaire, creerActivite, lireDocument, listerDocuments, ecrireDocument,
   jour, estTelephone, valeurObjectif, JEROME, CHARLES, ouvrirDocuments, filtrerHistorique,
-  cocherFiltre,
-} from './outils.js';
+  cocherFiltre, creer } from './outils.js';
 
 // Les scénarios de ce fichier sont indépendants (chacun repart d'une base vide) : ils se répartissent sur plusieurs workers.
 test.describe.configure({ mode: 'parallel' });
@@ -14,9 +13,9 @@ const dialogue = (page) => page.getByRole('dialog');
 const suggestions = (page, nom = 'Organisation') => dialogue(page).locator(`ul.suggestions[aria-label="Suggestions : ${nom}"]`);
 
 async function ouvrirCreation(page, quoi) {
-  const liste = { personne: ['Personnes', 'nouvelle-personne'], organisation: ['Organisations', 'nouvelle-organisation'], affaire: ['Affaires', 'nouvelle-affaire'] }[quoi];
+  const liste = { personne: ['Personnes'], organisation: ['Organisations'], affaire: ['Affaires'] }[quoi];
   await allerA(page, liste[0]);
-  await page.locator(`.page-actions [data-action="${liste[1]}"]`).click();
+  await creer(page, { personne: 'Personne', organisation: 'Organisation', affaire: 'Affaire' }[quoi]);
   await expect(dialogue(page)).toBeVisible();
 }
 
@@ -168,7 +167,7 @@ test('C5 doublon : « Cette personne existe déjà » avec lien, « Créer quand
   await expect(dialogue(page)).toHaveCount(0);
   await expect.poll(async () => (await listerDocuments('crm_personnes')).length).toBe(2);
   // Doublon par email
-  await page.locator('.page-actions [data-action="nouvelle-personne"]').click();
+  await creer(page, 'Personne');
   await dialogue(page).getByLabel('Nom', { exact: true }).fill('Quelqu’un d’autre');
   await dialogue(page).getByRole('textbox', { name: 'Email 1' }).fill(' MARIE@exemple.fr ');
   await expect(dialogue(page).locator('.bandeau-doublon')).toBeVisible();
@@ -1126,7 +1125,7 @@ test('C23 aucun défilement horizontal de la page sur les écrans principaux et 
   await sansDebordement('filtres');
   await page.keyboard.press('Escape');
   await expect(dialogue(page)).toHaveCount(0);
-  await page.locator('[data-action="nouvelle-personne"]').click();
+  await creer(page, 'Personne');
   await sansDebordement('création');
 });
 

@@ -43,7 +43,8 @@ export const AIDE = 'Les chantiers de l’espace, lus dans la base.';
 const ROUTE = 'achatschantiers/liste';
 const ICONE_ACTION = { modifier: 'pencil', archiver: 'archive', desarchiver: 'archive-restore' };
 const MESSAGE_LECTURE = 'Impossible de charger les chantiers. Vérifie ta connexion, puis réessaie.';
-const MESSAGE_VIDE = 'Aucun chantier pour l’instant. Crée le premier avec « + Chantier ».';
+const MESSAGE_VIDE = 'Aucun chantier pour l’instant. Crée le premier avec « + Nouveau », à gauche.';
+const MESSAGE_VIDE_SANS_CREATION = 'Aucun chantier pour l’instant.'; // compte lecteur, ou chantiers venus d'un logiciel relié
 const ICONES_ETAT = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 
 /** Montre l'état de l'accès quand il n'est pas bon (connexion non réglée, badge à renouveler, réglages illisibles), avec le bouton qui convient. */
@@ -177,20 +178,18 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   }
   const choixTri = selecteurTri({ options: CRITERES_TRI_CHANTIERS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
   function changerTri(t) { tri = { critere: t.critere, sens: t.sens }; ecrirePreference('tri.achatschantiers', `${tri.critere}:${tri.sens}`); rendre(); }
-  const boutonNouveau = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => ouvrirFenetre(null) }, icone('plus', { taille: 16 }), 'Chantier');
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un chantier', libelleAria: 'Rechercher un chantier', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, vues: bascule, pastilles: zonePastilles }, tri: choixTri.element,
   });
   barre.element.hidden = true;
-  boutonNouveau.disabled = true;
   boutonExport.disabled = true;
 
   // Les deux modules montés : le titre est le bouton « Vue » (jamais sur la vue d'un seul chantier).
   const titre = lesDeuxMontes() && seul === null ? titreDesVues('suivi') : TITRE;
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-achats-chantiers', dataset: { module: 'achats' } },
-    enteteListe({ titre, compteur, actions: [boutonExport, boutonNouveau] }),
+    enteteListe({ titre, compteur, actions: [boutonExport] }),
     phraseRelie, barre.element, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
@@ -361,9 +360,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const vuesPossibles = [['kanban', 'Kanban', 'square-kanban'], ['liste', 'Liste', 'list'], ...(seul !== null ? [] : [['archives', 'Archives', 'archive']])];
     remplir(bascule, basculeVues({ vues: vuesPossibles, courante: seulArchive && vue === 'kanban' ? 'liste' : vue, surChangement: changerVue }));
     const pret = etatAcces === 'connecte' && lecture === 'ok';
-    boutonNouveau.disabled = !pret;
     // « + Chantier » : jamais pour un compte lecteur, ni en mode relié (les chantiers viennent alors du logiciel de chantier, dit sous l'en-tête).
-    boutonNouveau.hidden = compteLecteur() || mode === 'relie';
     phraseRelie.hidden = mode !== 'relie';
     barre.element.hidden = !(pret && chantiers.length > 0);
     avis.hidden = !(pret && avertissement) && !(pret && !favorisDispo) && !(pret && relectureRatee);
@@ -374,7 +371,12 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
     if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
     if (lecture === 'erreur') { remplir(zone, etatErreur(MESSAGE_LECTURE, () => charger(false))); boutonExport.disabled = true; return; }
-    if (chantiers.length === 0) { remplir(zone, etatVide(MESSAGE_VIDE)); boutonExport.disabled = true; return; }
+    if (chantiers.length === 0) {
+      const creable = !compteLecteur() && mode !== 'relie'; // le bouton du milieu : seulement quand on peut créer, et seulement tant qu'il n'y a aucun chantier
+      const zoneVide = etatVide(creable ? MESSAGE_VIDE : MESSAGE_VIDE_SANS_CREATION);
+      if (creable) zoneVide.append(h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => ouvrirFenetre(null) }, icone('plus', { taille: 16 }), 'Chantier'));
+      remplir(zone, zoneVide); boutonExport.disabled = true; return;
+    }
     const archives = vue === 'archives';
     const unSeul = seul !== null ? chantierSeul(chantiers, seul) : null;
     const dansLaVue = unSeul ?? chantiersDeVue(chantiers, vue);
@@ -492,7 +494,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   let imageDefilement = 0;
   const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
   if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
-  const surCreation = () => { if (vivant) void charger(true); }; // créé par « + Nouveau » du menu
+  const surCreation = () => { if (!vivant) return; if (seul !== null) { naviguer(ROUTE); return; } void charger(true); }; // créé par « + Nouveau » du menu (vue d'un seul chantier : la liste complète, pour le voir)
   window.addEventListener(EVENEMENT_CHANTIERS, surCreation);
   // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste de la visite d'avant, dessinée juste après le montage (après la remise à zéro du défilement
   // faite par ecrans.js, pour que la position gardée soit reprise) ; elle est relue en arrière-plan.

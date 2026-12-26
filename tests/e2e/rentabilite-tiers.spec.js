@@ -37,7 +37,7 @@ test('L3-C1 aucune clé : ni bandeau ni bouton de mise à jour ; les Réglages d
   await ouvrir(page, { chantiers: CHANTIERS() });
   await expect(role(page, 'chantiers')).toBeVisible();
   await expect(role(page, 'bandeau')).toHaveCount(0);
-  await expect(action(page, 'nouveau-chantier')).toBeVisible();
+  await expect(action(page, 'nouveau-chantier')).toHaveCount(0); // liste remplie : créer par « + Nouveau »
   await capturer(page, 'l3c1-liste-sans-cle');
   await page.evaluate(() => { location.hash = '#/reglages/rentabilite'; });
   await expect(role(page, 'etat-cle')).toHaveText('Aucune clé');
@@ -176,7 +176,7 @@ for (const [action, vues] of [['action_inconnue', 'lecture_refusee'], ['pas_inst
     await expect(role(page, 'chantiers')).toBeVisible();
     await expect(role(page, 'bandeau')).toHaveCount(0);
     await expect(role(page, 'etat-connexion-illisible')).toHaveCount(0);
-    await expect(action_(page, 'nouveau-chantier')).toBeVisible();
+    await expect(action_(page, 'nouveau-chantier')).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#/reglages/rentabilite'; });
     await expect(page.locator('#reglages-rentabilite-connexion')).toContainText('n\'est pas encore installée dans cet espace');
     await expect(page.locator('#reglages-rentabilite-relier')).toBeHidden();

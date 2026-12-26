@@ -42,6 +42,11 @@ const ENTREES_SOCLE = [
   { id: 'organisation', libelle: 'Organisation', icone: 'building-2', action: avecEcrans((m) => m.ouvrirCreationOrganisation()) },
 ];
 export const actionsRapides = [ENTREE_DEVIS];
+// « + Nouveau » du module (25/12/2026) : Devis, Article, puis Client et Organisation quand aucun CRM ne les fournit. Recomposée à chaque demarrer().
+const ENTREE_ARTICLE = { id: 'article', libelle: 'Article', icone: 'tag', action: avecEcrans((m) => m.creerArticleDepuisLeMenu()) };
+export const creationsDuModule = [ENTREE_DEVIS, ENTREE_ARTICLE];
+// Dans « + Nouveau », sans Affaires, on dit « Client » (la touche « n » garde sa fenêtre).
+const ENTREE_CLIENT = { id: 'personne', libelle: 'Client', icone: 'user-plus', action: avecEcrans((m) => m.ouvrirCreationPersonne({ clients: true })) };
 
 let retirerPastille = null;
 let retirerEtat = null;
@@ -80,6 +85,7 @@ export function demarrer({ cheminBase = '' } = {}) {
   ajouterFeuille(); // aussi pour la page Réglages, qui montre une section du module
   D.demarrer(cheminBase);
   actionsRapides.splice(0, actionsRapides.length, ...(D.surSocleSeul() ? ENTREES_SOCLE : []), ENTREE_DEVIS); // splice : le module reste en cache d'un client à l'autre
+  creationsDuModule.splice(0, creationsDuModule.length, ENTREE_DEVIS, ENTREE_ARTICLE, ...(D.surSocleSeul() ? [ENTREE_CLIENT, ...ENTREES_SOCLE.slice(1)] : []));
   // Pastille « Devis : … » sur les cartes et fiches d'affaire (seulement tant que le module tourne : éteint, le CRM n'affiche rien).
   retirerPastille?.(); retirerEtat?.(); retirerOnglet?.(); retirerAction?.(); retirerDevisARelancer?.(); arretSignal?.();
   retirerPastille = inscrirePastilleAffaire((affaireId) => (D.estPretDevis() ? pastilleDevisDeAffaire(D.etat.devis, affaireId, { aujourdhui: CRM.ctx().aujourdhui }) : null));

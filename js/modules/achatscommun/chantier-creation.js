@@ -1,4 +1,4 @@
-// « + Nouveau » → « Chantier » (L6, 25/12/2026) : la même grande fenêtre que le bouton « + Chantier » des deux vues. Chargé au clic seulement.
+// « + Nouveau » → « Chantier » (L6, 25/12/2026) : la grande fenêtre d'un chantier, la même que le bouton du milieu des deux vues vides. Chargé au clic seulement.
 import { toast } from '../../os/ui.js';
 import { naviguer, routeCourante } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -8,7 +8,7 @@ import { creerDonnees } from './chantiers-donnees.js';
 import { ouvrirFenetreChantier } from './chantier-gestes.js';
 import { adresseRentabiliteChantier } from './onglet-chantier-liens.js';
 import { lireModeChantier, PHRASE_RELIE_CHANTIERS } from './vendu-chantier.js';
-import { rentabiliteMontee } from './module-voisin.js';
+import { chantiersMontes, rentabiliteMontee } from './module-voisin.js';
 
 /** Annonce aux listes de chantiers qu'un chantier vient d'être créé (elles se relisent). */
 export const EVENEMENT_CHANTIERS = 'chantiers-changes';
@@ -28,7 +28,7 @@ export async function creerDepuisLeMenu() {
     if (!r.ecrit) return;
     toast(r.message, { duree: DUREE_MESSAGE });
     const route = String(routeCourante() ?? '').split('?')[0];
-    if ((route.startsWith('rentabilite') || r.venduRefuse) && r.id !== null) naviguer(adresseRentabiliteChantier(r.id));
+    if ((route.startsWith('rentabilite') || r.venduRefuse || !chantiersMontes()) && r.id !== null) naviguer(adresseRentabiliteChantier(r.id));
     else if (route.startsWith('achatschantiers/liste')) window.dispatchEvent(new CustomEvent(EVENEMENT_CHANTIERS));
     else naviguer('achatschantiers/liste');
   } finally { enCours = false; }

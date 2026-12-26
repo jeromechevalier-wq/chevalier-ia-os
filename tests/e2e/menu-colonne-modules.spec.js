@@ -139,7 +139,7 @@ test('6 « + Nouveau » en haut du menu : dans Achats, Facture et Bon de livrais
   await page.keyboard.press('Escape');
   await moduleDe(page, 'achats').click();
   await plus.click();
-  await expect(choix).toHaveText(['Facture', 'Bon de livraison (bientôt disponible)']);
+  await expect(choix).toHaveText(['Facture', 'Bon de livraison (bientôt disponible)', 'Chantier', 'Fournisseur']);
   await expect(choix.nth(1)).toBeDisabled();
   await capture(page, '6-nouveau-achats');
 });

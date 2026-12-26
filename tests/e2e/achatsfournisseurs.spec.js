@@ -6,7 +6,7 @@
 // La connexion est celle d'une base « porte » (Cloud SQL) : la création d'un fournisseur part vers /action/creer_fournisseur de la base, avec le badge.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, ouvrirSectionReglages, cocherFiltre } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, ouvrirSectionReglages, cocherFiltre, creer } from './outils.js';
 import { jeuDemo } from '../fixtures/achats/fournisseurs.js';
 import { AN, AVANT, colonneCout, libelleCout } from './_couts-hausses.js';
 
@@ -178,7 +178,7 @@ test('F4 le tri « Nom » range les fournisseurs, la flèche inverse le sens, et
 test('I17 cas vide : aucune ligne dans la base : la phrase qui explique d\'où viennent les fournisseurs, sans tableau ni barre', async ({ page }, info) => {
   await poserBase(page, { file: [], fournisseurs: [] });
   await connecter(page, undefined, { route: ROUTE });
-  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue, ou avec le bouton « + Fournisseur ».');
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue, ou avec « + Nouveau », à gauche.');
   await expect(page.locator('table')).toHaveCount(0);
   await expect(page.getByRole('searchbox')).toBeHidden();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -299,11 +299,8 @@ const creations = async (page) => (await requetes(page)).filter((r) => r.chemin 
 test('A49-1 « + Fournisseur » : bouton jaune, fenêtre (SIREN ou SIRET, nom, ville, e-mail) pré-remplie par l’annuaire ; plus d’IBAN ni de case « vérifié » ; le fournisseur créé apparaît sans IBAN', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  const plus = page.locator('[data-action="nouveau-fournisseur"]');
-  await expect(plus).toHaveText('Fournisseur');
-  await expect(plus).toHaveClass(/bouton-principal/);
-  await expect(plus).toBeEnabled();
-  await plus.click();
+  await expect(page.locator('[data-action="nouveau-fournisseur"]')).toHaveCount(0); // liste remplie : « + Nouveau » seulement
+  await creer(page, 'Fournisseur');
   const f = fenetreFournisseur(page);
   await expect(f).toBeVisible();
   await capturer(page, info, 'A49-1-fenetre-vide');
@@ -336,7 +333,7 @@ test('A49-3 SIREN déjà connu refusé, « Ouvrir sa fiche » montre sa ligne ; 
   await poserBase(page);
   await ouvrir(page);
   await page.evaluate(() => { window.__mode.annuaire = { ok: true, disponible: false }; });
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   const f = fenetreFournisseur(page);
   await f.locator('[data-champ="numero-fournisseur"]').fill('900000001');
   await expect(f.locator('[data-role="annuaire"]')).toContainText('ne répond pas');
@@ -349,7 +346,7 @@ test('A49-3 SIREN déjà connu refusé, « Ouvrir sa fiche » montre sa ligne ; 
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
   await expect(ligne(page, 'f-aciers')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('');
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   await f.locator('[data-champ="numero-fournisseur"]').fill('123456782');
   await f.locator('[data-champ="nom-fournisseur"]').fill('Sans Case Essai');
   await page.locator('[data-action="creer-fournisseur"]').click();
@@ -359,12 +356,13 @@ test('A49-3 SIREN déjà connu refusé, « Ouvrir sa fiche » montre sa ligne ; 
   await capturer(page, info, 'A49-3-sans-iban');
 });
 
-test('A49-4 chez Supabase (base de la maison) : « + Fournisseur » grisé, la raison écrite dessous', async ({ page }, info) => {
+test('A49-4 chez Supabase (base de la maison) : « + Nouveau › Fournisseur » grisé, la raison au survol', async ({ page }, info) => {
   await poserBase(page, jeuDemo(), undefined, { ...FICHE(), adresseBase: https('abcdefghijklmnop.supabase.co') });
   await ouvrir(page);
-  const plus = page.locator('[data-action="nouveau-fournisseur"]');
-  await expect(plus).toBeDisabled();
-  await expect(page.locator('[data-role="raison-plus"]')).toHaveText('Pas encore possible avec cette base.');
+  await page.locator('[data-role="bouton-plus"]').click();
+  const entree = page.locator('.menu-pop').getByRole('menuitem', { name: /^Fournisseur/ });
+  await expect(entree).toBeDisabled();
+  await expect(entree).toHaveAttribute('title', 'Pas encore possible avec cette base.');
   await capturer(page, info, 'A49-4-supabase-grise');
 });
 
@@ -375,7 +373,7 @@ test('A49-5 « Nouveau fournisseur » : le curseur est posé sur le SIREN à l�
   const f = fenetreFournisseur(page);
   const numero = f.locator('[data-champ="numero-fournisseur"]');
   const nom = f.locator('[data-champ="nom-fournisseur"]');
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   await expect(numero).toBeFocused();
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
   await expect(f).toHaveCount(0);
@@ -391,7 +389,7 @@ test('A49-5 « Nouveau fournisseur » : le curseur est posé sur le SIREN à l�
       }).observe(document.body, { childList: true, subtree: true });
     });
   });
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   await page.evaluate(() => window.__deuxImages);
   await page.keyboard.type('Doublon Essai');
   await expect(nom).toHaveValue('Doublon Essai');
@@ -405,7 +403,7 @@ test('R3 « Ouvrir sa fiche » depuis « Négociations » (sans onglets) repasse
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
   await expect(page.locator('.page-fournisseurs .bouton-vue-nom')).toHaveText('Négociations');
   await page.evaluate(() => { window.__mode.annuaire = { ok: true, disponible: false }; });
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   const f = fenetreFournisseur(page);
   await f.locator('[data-champ="numero-fournisseur"]').fill('900000001');
   await f.locator('[data-champ="nom-fournisseur"]').fill('Doublon Essai');
@@ -420,7 +418,7 @@ test('R3 « Ouvrir sa fiche » depuis « Négociations » (sans onglets) repasse
 test('A49-7 changer de SIREN vide le nom et la ville pré-remplis pour l’ancien numéro ; un nom tapé à la main est gardé', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   const f = fenetreFournisseur(page);
   await f.locator('[data-champ="numero-fournisseur"]').fill('123456782');
   await expect(f.locator('[data-champ="nom-fournisseur"]')).toHaveValue('MATERIAUX ESSAI');
@@ -509,7 +507,7 @@ test('I15 pas de défilement horizontal : liste, « + 1 autre » déplié et fen
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await ligne(page, 'f-quinc').locator('[data-action="autres-iban"]').click();
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await creer(page, 'Fournisseur');
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'I15-fenetre-ouverte');

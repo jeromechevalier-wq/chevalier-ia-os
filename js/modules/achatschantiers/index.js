@@ -13,9 +13,9 @@ export const preparerReglages = E.preparerReglages; // la page Réglages l'atten
 let lecteur = false;
 
 export const actionsRapides = []; // rien dans la liste commune à l'espace : la création de chantier est celle du menu « Chantier », ci-dessous
-/** « + Nouveau » du menu « Chantier » (L6) : la même grande fenêtre que « + Chantier ». Le module Rentabilité propose la même (même `id` : une seule entrée). */
+/** « + Nouveau » du menu « Chantier » (L6) : la grande fenêtre d'un chantier. Le module Rentabilité propose la même (même `id` : une seule entrée). */
 export const creationsDuModule = [{
-  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', get desactive() { return lecteur; },
+  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !lecteur, // un compte lecteur ne crée pas
   action: () => import('../achatscommun/chantier-creation.js').then((m) => m.creerDepuisLeMenu()),
 }];
 

@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer as creerParNouveau } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxRentabilite, CHANTIERS, idDe, ligne, couleurTheme } from './_faux-rentabilite.js';
 
@@ -179,7 +179,7 @@ test('RC3-E7 une rangée s’ouvre avec Entrée ; « rentabilite », « chantier
 
 test('RC3-E8 « + Chantier » : la grande fenêtre (L6), les seuls champs remplis, refus gardé dans la fenêtre, puis la fiche du nouveau chantier', ATTENDUES, async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-action="nouveau-chantier"]').click();
+  await creerParNouveau(page, 'Chantier');
   const fenetre = page.getByRole('dialog', { name: 'Nouveau chantier' });
   await expect(fenetre.locator('[data-champ="nom"]')).toBeVisible();
   await expect(fenetre.locator('[data-champ="budget_ht"]')).toBeVisible();
@@ -206,7 +206,7 @@ test('RC3-E8 « + Chantier » : la grande fenêtre (L6), les seuls champs rempli
 
 test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; espace relié : le titre et la phrase, rien d’autre', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeVisible();
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toHaveCount(0); // liste remplie : créer par « + Nouveau »
   await page.evaluate(async () => {
     const zone = document.querySelector('.page-rentabilite').parentElement;
     (await import('/js/modules/rentabilite/ecrans.js')).afficher(zone, ['liste'], { compte: { role: 'lecteur' } });
@@ -248,7 +248,7 @@ test('RC3-E10 export : les chantiers affichés, dans l’ordre affiché ; rien �
 
 test('RC3-E11 cas vide : aucun chantier, onglet vide', async ({ page }) => {
   await ouvrir(page, { chantiers: [] });
-  await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun chantier pour l\'instant. Crée le premier avec « + Chantier ».');
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun chantier pour l\'instant. Crée le premier avec « + Nouveau », à gauche.');
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeEnabled();
   await expect(page.locator('[data-action="exporter-chantiers"]')).toBeDisabled();
   await expect(page.locator('[data-onglet]:visible')).toHaveCount(0);
@@ -281,7 +281,7 @@ test('RC3-E12 lecture en panne : « Réessayer » relit', ATTENDUES, async ({ pa
 test('RC3-E12 accès à renouveler : la phrase et « Réessayer »', async ({ page }) => {
   await ouvrir(page, { sansAcces: true });
   await expect(page.locator('[data-etat="acces"]')).toContainText('Reconnecte-toi');
-  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeDisabled();
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toHaveCount(0);
 });
 
 test('RC3-E12 base sans la migration : la phrase, sans message dans la console', async ({ page }) => {

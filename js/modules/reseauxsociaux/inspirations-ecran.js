@@ -3,6 +3,7 @@
 // Un exemple = le LIEN d'un post et son ANALYSE (accroche, structure, longueur, format, pilier, service, pourquoi ça marche) et ses chiffres relevés. Jamais le texte du post (droit d'auteur).
 // Les adresses s'ouvrent dans un nouvel onglet (rel noopener) ; elles sont revalidées à l'affichage (https, et domaine linkedin.com pour un profil), jamais prises telles que lues en base.
 // Les textes viennent de l'utilisateur : toujours posés comme texte (la fabrique `h` crée des nœuds texte), jamais en HTML.
+import { direAjout } from '../../os/apres-creation.js';
 import { h, icone, remplir, dialogue, toast } from '../../os/ui.js';
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { boutonFiltres, fenetreFiltres } from '../crm/filtres.js';
@@ -239,6 +240,12 @@ function carteSource(ligne, reelles, surChangement, { filtre = false, surOuvrirP
   return h('section', { class: `carte-section carte-inspiration rs-source rs-source-${source.type}`, dataset: { inspiration: source.id, type: source.type, ouverte: String(ouverte) } }, entete, corps);
 }
 
+/** « + Nouveau › Source d'inspiration » (25/12/2026) : la fenêtre « Nouvelle source », là où l'on est. */
+export async function creerSourceDepuisLeMenu() {
+  ajouterFeuille();
+  if (await ouvrirSource()) direAjout('Source ajoutée', 'reseauxsociaux/inspirations');
+}
+
 // ---------------------------------------------------------------- écran
 
 export function rendreInspirations(conteneur) {
@@ -247,7 +254,6 @@ export function rendreInspirations(conteneur) {
   const zone = h('div', { class: 'zone-inspirations' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const nouveau = () => ouvrirSource();
-  const bouton = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvelle-inspiration' }, onclick: nouveau }, icone('plus', { taille: 16 }), 'Source');
 
   const filtres = boutonFiltres({ auClic: async () => {
     const r = await fenetreFiltres({
@@ -268,7 +274,7 @@ export function rendreInspirations(conteneur) {
     elements: { filtres: filtres.element, vues, pastilles: zonePastilles },
   });
   conteneur.append(h('div', { class: 'page page-liste page-reseauxsociaux page-inspirations' },
-    enteteListe({ titre: 'Inspirations', compteur, actions: [bouton] }), ongletsReseauxSociaux('reseauxsociaux/inspirations'), barre.element, zone));
+    enteteListe({ titre: 'Inspirations', compteur }), ongletsReseauxSociaux('reseauxsociaux/inspirations'), barre.element, zone));
 
   const retirer = (cle, valeur) => { criteres = { ...criteres, [cle]: cle === 'sansPiste' ? false : criteres[cle].filter((x) => x !== valeur) }; rendre(); };
   function pastillesActives() {

@@ -3,7 +3,7 @@
 // Captures dans CAPTURES_L6, sinon tests/e2e/captures/chantiers-reuni/ (jamais commitées). Données inventées.
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { test, expect, connecter, attendreCalme, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, attendreCalme, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxRentabilite, venduLe, ID } from './_faux-rentabilite.js';
 
@@ -145,7 +145,7 @@ test('MU8 Chantiers seuls : l’écran d’avant, sans vue ni volet ni vendu', a
   await expect(titreVue(page)).toHaveCount(0);
   await expect.poll(async () => (await entreesMenu(page)).filter((c) => c.startsWith('achatschantiers') || c.startsWith('rentabilite'))).toEqual(['achatschantiers/liste']);
   await capturer(page, 'mu8-chantiers-seuls-liste');
-  await visible(page, '[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await expect(r(page, 'formulaire-chantier')).toBeVisible();
   await expect(r(page, 'chantier-vendu')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -206,7 +206,7 @@ test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
 
 test('B-D1 B-D2 B-D7 la fenêtre : « Vendu HT » sous le budget, montant invalide bloqué, création avec 48 000', async ({ page }) => {
   await ouvrir(page);
-  await visible(page, '[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await expect(r(page, 'chantier-vendu')).toBeVisible();
   await page.locator('[data-champ="nom"]').fill('Chantier B');
   await page.locator('[data-champ="vendu_ht"]').fill('douze');
@@ -222,7 +222,7 @@ test('B-D1 B-D2 B-D7 la fenêtre : « Vendu HT » sous le budget, montant invali
 
 test('B-D4 la création passe mais le vendu est refusé : le chantier existe, le message le dit', async ({ page }) => {
   await ouvrir(page, { refus: { statut: 400, code: 'vendu_refuse', message: 'Vendu refusé.' } });
-  await visible(page, '[data-action="nouveau-chantier"]').click();
+  await creer(page, 'Chantier');
   await page.locator('[data-champ="nom"]').fill('Chantier B');
   await page.locator('[data-champ="vendu_ht"]').fill('500');
   await page.getByRole('button', { name: 'Créer le chantier' }).click();
@@ -278,7 +278,7 @@ const REFUS_VENDU = { statut: 400, code: 'vendu_refuse', message: 'Vendu refusé
 
 test('B-D4 depuis « Suivi », au bouton et au menu : le chantier créé s’ouvre sur son volet « Rentabilité »', async ({ page }) => {
   await ouvrir(page, { refus: REFUS_VENDU });
-  await bouton(page, 'nouveau-chantier').click();
+  await creer(page, 'Chantier');
   await creerAvecVendu(page);
   await expect(page).toHaveURL(new RegExp(`#/rentabilite/chantier/${NOUVEAU}$`));
   await expect(page.getByText('Le vendu n’a pas pu être enregistré : Vendu refusé.', { exact: false })).toBeVisible();
@@ -459,13 +459,12 @@ test('MU1b les Réglages : mêmes sections, et les deux noms dans « Modules act
 });
 
 for (const [jeu, modules, route] of [['les deux', LES_DEUX, 'achatschantiers/liste'], ['Chantiers seuls', CHANTIERS_SEULS, 'achatschantiers/liste'], ['Rentabilité seule', RENTA_SEULE, 'rentabilite/liste']]) {
-  test(`B-G1 ${jeu} : « Exporter » puis « + Chantier » jaune tout à droite`, async ({ page }) => {
+  test(`B-G1 ${jeu} : « Exporter » tout à droite, plus de bouton « + Chantier » en haut`, async ({ page }) => {
     await ouvrir(page, { modules, route });
     const verifier = async () => {
       const actions = visible(page, '.page-actions button');
-      await expect(actions.last()).toHaveAttribute('data-action', 'nouveau-chantier');
-      await expect(actions.last()).toHaveClass(/bouton-principal/);
-      await expect(actions.nth((await actions.count()) - 2)).toContainText('Exporter');
+      await expect(actions.last()).toContainText('Exporter');
+      await expect(visible(page, '.page-actions [data-action="nouveau-chantier"]')).toHaveCount(0);
     };
     await verifier();
     if (jeu === 'les deux') { await aller(page, 'rentabilite/liste'); await expect(titreVue(page)).toContainText('Rentabilité'); await verifier(); }
@@ -487,7 +486,7 @@ test('B-G3 un ⓘ suit le bouton de vue, avec sa bulle, sur les deux vues', asyn
 test('B-G4 « + Chantier » : la même fenêtre depuis « Rentabilité », le refus y reste, puis le volet « Rentabilité » s’ouvre', async ({ page }) => {
   await ouvrir(page, { route: 'rentabilite/liste' });
   await page.evaluate(() => { window.__faux.refusCreation = { statut: 409, code: 'code_pris', message: 'Ce code est déjà pris.' }; });
-  await bouton(page, 'nouveau-chantier').click();
+  await creer(page, 'Chantier');
   await expect(r(page, 'formulaire-chantier')).toBeVisible();
   await expect(r(page, 'chantier-vendu')).toBeVisible();
   await page.locator('[data-champ="nom"]').fill('Chantier B');
