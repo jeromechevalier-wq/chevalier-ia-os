@@ -9,6 +9,7 @@ import { totauxPeriode, celluleTotal, compterFactures, STATUTS_FOURNISSEUR, arti
 import { lireStatutsFournisseurs } from '../../partage/modules/achatscommun/statuts-fournisseurs.js';
 import { idFicheDeFacture } from '../../partage/modules/achatscommun/fiche-de-facture.js';
 import { ibansDuFournisseur } from '../../partage/modules/achatscommun/fiche-fournisseur-logique.js';
+import { seriesGroupe, fenetrePeriode } from '../../partage/modules/achatscommun/courbe-prix.js';
 import { correspondSaisie, exact } from '../../partage/recherche-texte.js';
 import { listerRapport } from './rapport-categories-assistant.js';
 import { LIMITE_MAX } from './porte-requetes.js';
@@ -18,6 +19,7 @@ export const MESSAGE_FOURNISSEUR_INTROUVABLE = 'Fournisseur introuvable.';
 export const PAGES_MAX = 20;
 const PAS_INSTALLE = 'Ce n’est pas encore installé dans cet espace.';
 
+const MORCEAU = 500;
 const nombre = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /**
@@ -201,5 +203,35 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
   /** A2 par catégorie : le rapport de l'écran « Rapports » (la fonction de la base), un mois à la fois. */
   const depensesCategories = (email, { mois, maintenant }) => transaction(email, 'depenses_achats', (cx, cat) => listerRapport({ cx, cat, mois, maintenant: () => maintenant.getTime(), journal, avertissement: undefined }));
 
-  return Object.freeze({ tableau, fournisseurs, fournisseur, depensesFournisseurs, depensesMois, depensesCategories });
+  /**
+   * A36 : la courbe de la fiche d'un article interne (les articles validés, la période de l'espace), avec la fonction de l'écran (seriesGroupe).
+   * L'écran part de la vue des lignes d'achat, fermée ici : mêmes factures (v_td_factures : comptées, ni avoir ni date future), seulement pour CET article.
+   * Ne sort qu'un prix par jour et par article : ni quantité, ni montant, ni facture, ni chantier. Une lecture manquante ou coupée = pas de courbe.
+   */
+  const courbeArticle = (email, articleInterneId, { maintenant }) => dans(email, 'lire_article_achat', async (c) => {
+    const liens = await secours(c, 'rapprochements_articles', { colonnes: ['article_fournisseur_id', 'coefficient'], filtres: [['article_reference_id', 'eq', articleInterneId], ['valide_le', 'not.is', 'null']], tri: ['article_fournisseur_id'] });
+    const reglage = await secours(c, 'v_reglages_achats', { colonnes: ['periode_mois'], tri: ['periode_mois'] });
+    const mois = Number(reglage?.[0]?.periode_mois);
+    const periodeMois = Number.isInteger(mois) && mois > 0 ? mois : 12;
+    if (!liens) return null;
+    const lignes = liens.length ? await secours(c, 'lignes_facture', { colonnes: ['id', 'article_fournisseur_id', 'facture_id', 'quantite', 'montant_ht'], filtres: [['article_fournisseur_id', 'in', liens.map((l) => l.article_fournisseur_id)], ['quantite', 'gt', 0], ['montant_ht', 'gt', 0]], tri: ['id'] }) : [];
+    if (!lignes) return null;
+    const ids = [...new Set(lignes.map((l) => l.facture_id).filter(Boolean))];
+    const dates = new Map();
+    for (let i = 0; i < ids.length; i += MORCEAU) {
+      const factures = await secours(c, VUE_FACTURES, { colonnes: ['facture_id', 'date_ref', 'date_future'], filtres: [['facture_id', 'in', ids.slice(i, i + MORCEAU)], ['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']], tri: ['facture_id'] });
+      if (!factures) return null;
+      for (const f of factures) if (f.date_future !== true && f.date_ref) dates.set(String(f.facture_id), String(f.date_ref).slice(0, 10));
+    }
+    const achats = lignes.filter((l) => dates.has(String(l.facture_id)))
+      .map((l) => ({ article_fournisseur_id: l.article_fournisseur_id, date_prix: dates.get(String(l.facture_id)), quantite: Number(l.quantite), montant_ht: Number(l.montant_ht) }));
+    const fenetre = fenetrePeriode(periodeMois, maintenant);
+    const series = seriesGroupe(achats, liens.map((l) => ({ article_fournisseur_id: l.article_fournisseur_id, coefficient: Number(l.coefficient) })));
+    return {
+      periodeMois, du: fenetre.du, au: fenetre.au,
+      series: series.map((s) => ({ articleFournisseurId: s.id, points: s.points.filter((p) => p.date >= fenetre.du && p.date <= fenetre.au).map((p) => ({ date: p.date, prixHt: p.prix })) })),
+    };
+  });
+
+  return Object.freeze({ tableau, fournisseurs, fournisseur, depensesFournisseurs, depensesMois, depensesCategories, courbeArticle });
 }
