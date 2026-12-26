@@ -145,6 +145,8 @@ end $$;
 -- ------------------------------------------------------------------ Les vues d'avant 103 (103-revenir.sql), gardées et recopiées ; puis 103 réinstallée
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
+-- 221 redéfinit ces vues après 103 : la comparaison « mot pour mot » porte sur les définitions de 103, on la retire d'abord.
+\ir ../scripts/221-revenir.sql
 create temp table defs_103 as
   select c.relname::text as vue, pg_get_viewdef(c.oid) as def from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relname in (select vue from six);

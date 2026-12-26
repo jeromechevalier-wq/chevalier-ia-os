@@ -494,11 +494,14 @@ create or replace function pg_temp.schema_207() returns text language sql as $$
 $$;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 create temp table schema_avant as select pg_temp.schema_207() as s;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : rejouer 207 deux fois : même base');
 \ir ../migrations/187_rentabilite_socle.sql
 -- 187 rejouée SEULE (207 oubliée) : n8n crée encore un chantier.
@@ -508,15 +511,18 @@ select pg_temp.egal(pg_temp.detail_de('select public.creer_chantier(''Après 187
 reset role;
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 187 puis 207 : même base');
 \ir ../scripts/207-revenir.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 207-revenir puis 207 : même base');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.droits_tiers(), (select attendu from droits_207), 'L3-A21 : après un rejeu de 007');
 select pg_temp.egal(has_table_privilege('robot_reflets', 'public.chantiers_tiers', 'select, insert') or has_table_privilege('indicateurs', 'public.tiers_echanges', 'select')
   or has_table_privilege('robot_reflets', 'public.v_heures', 'select') or has_function_privilege('robot_reflets', 'public.relier_chantier_tiers(text, text, text, uuid)', 'execute'), false, 'L3-A21 : après un rejeu de 007 : n8n n''a rien');
@@ -529,4 +535,5 @@ select pg_temp.egal(to_regclass('public.v_heures') is null and to_regprocedure('
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 \echo 207 : L3-A1 à L3-A23 : vert

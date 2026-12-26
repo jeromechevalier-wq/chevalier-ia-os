@@ -11,7 +11,7 @@
 --   - toute vue qui lisait le nom dans `chantiers` lit la vue en vigueur, et les fonctions qui cherchent par nom aussi (mêmes colonnes, mêmes droits).
 --
 -- APRÈS TOUT REJEU d'une migration antérieure qui redéfinit une de ces vues ou fonctions (ou de 007, 187, 207) : REJOUER 221. Retour arrière : scripts/221-revenir.sql
--- (207-revenir le joue tout seul).
+-- (207-revenir et 210-revenir le jouent tout seuls).
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 

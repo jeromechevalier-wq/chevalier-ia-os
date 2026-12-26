@@ -55,6 +55,9 @@ begin
   perform pg_temp.egal(pg_temp.montre(), 'Maison des Chênes|Atelier Sud 1', 'renommé là-bas');
   perform pg_temp.egal((select to_jsonb(t)::text like '%Maison des Chênes%' from public.v_td_chantiers t where chantier_id = pg_temp.id()), true, 'tableau des chantiers');
   perform pg_temp.egal((select code from public.v_chantiers_en_vigueur where id = pg_temp.id()), v_code, 'numéro inchangé');
+  -- 7 : le nom lu sur une facture reconnaît leur nom, plus l'ancien.
+  perform pg_temp.egal((select chantier_id from public.proposition_chantier_lu('Maison des Chênes')), pg_temp.id(), 'nom lu sur facture : leur nom');
+  perform pg_temp.egal((select raison from public.proposition_chantier_lu('Atelier Sud 1')), 'inconnu', 'nom lu sur facture : l''ancien');
   -- 3 : refus, sous la porte et sous n8n ; leur nom et les autres champs passent.
   perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, ''{"nom":"Autre"}'', ''alice@exemple.test'')', pg_temp.id()), 'chantier_nom_relie');
   perform pg_temp.doit_echouer(format('update public.chantiers set nom = ''Autre'' where id = %L', pg_temp.id()), 'chantier_nom_relie');
@@ -91,7 +94,6 @@ create or replace function pg_temp.lectrices() returns text language sql as $$
    join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid and a.attname = 'nom'
    where d.refclassid = 'pg_class'::regclass and d.refobjid = 'public.chantiers'::regclass and c.relname <> 'v_chantiers_en_vigueur' $$;
 select pg_temp.egal(pg_temp.lectrices(), '', 'vues encore sur la table');
-select pg_temp.egal((select bool_and(prosrc ~ 'v_chantiers_en_vigueur') from pg_proc where pronamespace = 'public'::regnamespace and proname = 'proposition_chantier_lu'), true, 'nom lu sur facture');
 -- 9 : retour arrière, rejouable, puis réinstallation.
 \ir ../scripts/221-revenir.sql
 \ir ../scripts/221-revenir.sql
