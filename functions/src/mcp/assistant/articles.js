@@ -38,7 +38,7 @@ export const lister_articles_achat = {
 export const adresseArticleInterne = (baseLien, id) => `${baseLien}/#/achatsarticles/article/${encodeURIComponent(id)}`;
 
 /** Ce qui ne sert pas ici : les notes (à l'écran) et ce qui n'existe pas encore. */
-const ficheSansNotes = ({ message, avertissement, notes, raisonNotes, nbArticlesVenteRelies, raisonNbArticlesVenteRelies, ...r }) => r;
+const ficheSansNotes = ({ message, avertissement, notes, raisonNotes, nbArticlesVenteRelies, raisonNbArticlesVenteRelies, articleInterne: { nom, ...article }, ...r }) => ({ articleInterne: { ...article, nomArticle: nom }, ...r });
 
 export const lire_article_achat = {
   nom: 'lire_article_achat',
@@ -70,7 +70,7 @@ export const lire_article_achat = {
     const seul = exacts.length === 1 ? exacts[0] : choix.size === 1 && !r.incomplet ? [...choix.values()][0] : null;
     if (!seul) {
       const candidats = [...choix.values()].slice(0, CANDIDATS_MAX).map(({ interne, a }) => (interne
-        ? { id: a.articleInterne.id, nom: a.articleInterne.nom }
+        ? { id: a.articleInterne.id, nomArticle: a.articleInterne.nom }
         : { id: a.articleFournisseurId, designation: a.designation, fournisseur: a.fournisseur }));
       return {
         resume: choix.size ? 'Plusieurs articles correspondent : précise lequel.' : 'Aucun article ne correspond.',

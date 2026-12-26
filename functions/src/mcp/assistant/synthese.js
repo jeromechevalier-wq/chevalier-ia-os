@@ -2,11 +2,12 @@
 import { z } from 'zod';
 import { ErreurAssistant } from './erreurs.js';
 import { bornes, PERIODES } from './periodes.js';
-import { designer } from './noms.js';
+import { designer, reponseSous } from './noms.js';
 import { jourAParis } from './qui-suis-je.js';
 
 export const REGROUPEMENTS = Object.freeze(['fournisseur', 'mois', 'categorie']);
-const MODULE_DU_REGROUPEMENT = Object.freeze({ fournisseur: 'achatsfournisseurs', mois: 'tableauachats', categorie: 'tableauachats' });
+// Par mois : les mêmes modules que la case « Achats » du tableau de bord.
+const MODULES_DU_REGROUPEMENT = Object.freeze({ fournisseur: ['achatsfournisseurs'], mois: ['tableauachats', 'achatsfactures'], categorie: ['tableauachats'] });
 const RAISONS_COUT = Object.freeze({ absente: 'Pas encore installé dans cet espace.', panne: 'Non lu pour l’instant.', trop: 'Trop long à lire : à voir à l’écran.', sans_carnet: 'Pas encore de calcul.' });
 const DIX = 10;
 
@@ -27,7 +28,7 @@ function cases({ aControler, achats, rangees, budgets, hausses }) {
     ...(rangees ? { rangees: { mois: rangees.mois.slice(0, 7), nbFactures: rangees.nbFactures, chantiers: taux(rangees.chantier), bonsDeLivraison: taux(rangees.bons) } } : {}),
     ...(budgets ? {
       budgets: {
-        chantiers: budgets.lignes.slice(0, 20).map((l) => ({ id: l.id, nom: l.nom, budgetHt: l.budget, depenseHt: euros(l.depense), attenteHt: euros(l.attente), partPct: l.pct })),
+        chantiers: budgets.lignes.slice(0, 20).map((l) => ({ id: l.id, nomChantier: l.nom, budgetHt: l.budget, depenseHt: euros(l.depense), attenteHt: euros(l.attente), partPct: l.pct })),
         total: budgets.lignes.length, nbA90PctOuPlus: budgets.nbPlus90, nbSansBudget: budgets.nbSansBudget,
         sansChantier: budgets.sansChantier ? { nb: budgets.sansChantier.nb, montantHt: euros(budgets.sansChantier.montant) } : null,
       },
@@ -79,7 +80,7 @@ export const depenses_achats = {
   ].join('\n'),
   async executer({ args, email, lire, maintenant, modules }) {
     const { regrouper_par: par = 'fournisseur', periode, date_du: du, date_au: au, fournisseur } = args;
-    if (!modules.includes(MODULE_DU_REGROUPEMENT[par])) throw new ErreurAssistant('Ce regroupement n’est pas allumé pour toi dans cet espace.', 'module');
+    if (!MODULES_DU_REGROUPEMENT[par].every((m) => modules.includes(m))) throw new ErreurAssistant('Ce regroupement n’est pas allumé pour toi dans cet espace.', 'module');
     if (par !== 'fournisseur' && (du || au || fournisseur || (par === 'mois' && periode))) throw new ErreurAssistant('Ces réglages ne valent que pour le regroupement par fournisseur.', 'parametre');
     const jour = jourAParis(maintenant);
     if (par === 'categorie') {
@@ -104,7 +105,7 @@ export const depenses_achats = {
     let choisi = null;
     if (fournisseur) {
       const f = await designer(lire, email, 'fournisseurs', fournisseur, modules);
-      if (f.reponse) return f.reponse;
+      if (f.reponse) return reponseSous(f.reponse, 'nomFournisseur');
       choisi = f.trouve;
     }
     const r = await lire.depensesFournisseurs(email, { maintenant, criteres: { periodeDe: b.du ?? '', periodeA: b.au ?? '' } });
@@ -112,7 +113,7 @@ export const depenses_achats = {
     const total = groupes.some((g) => g.totalHt === null) ? null : groupes.reduce((s, g) => s + Math.round(g.totalHt * 100), 0) / 100;
     return {
       resume: `${groupes.length} fournisseur(s), du ${b.du ?? 'début'} au ${b.au ?? 'dernier jour'}.`,
-      donnees: { periode: b, groupes: groupes.slice(0, 100), totalHt: total, incomplet: groupes.length > 100 },
+      donnees: { periode: b, groupes: groupes.slice(0, 100).map(({ nom, ...g }) => ({ ...g, nomFournisseur: nom })), totalHt: total, incomplet: groupes.length > 100 },
       alertes: [
         'Factures comptées seulement, avoirs déduits ; celles sans fiche fournisseur ne sont pas comptées.',
         ...(total === null ? ['Un montant manque sur une facture : total non calculable.'] : []),

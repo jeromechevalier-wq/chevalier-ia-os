@@ -1,7 +1,7 @@
 // Les fournisseurs (A23, A24) sur « /assistant » : lecture seule, les chiffres de l'écran des Fournisseurs. N'importe que les fichiers de ce dossier et zod.
 import { z } from 'zod';
 import { bornes, PERIODES } from './periodes.js';
-import { designer, compacter, estReference } from './noms.js';
+import { designer, compacter, estReference, reponseSous } from './noms.js';
 import { jourAParis } from './qui-suis-je.js';
 import { ErreurAssistant } from './erreurs.js';
 
@@ -33,15 +33,17 @@ export const lister_fournisseurs = {
   },
   description: [
     'Fait : liste les fournisseurs avec leurs chiffres.',
-    'Rend : nom, SIREN, nombre de factures, total dépensé HT sur la période, coût des hausses, négociations par état, jours sans nouvelles.',
+    'Rend : nom, SIREN, nombre de factures, total dépensé HT sur la période ; si le Tableau de bord est allumé, coût des hausses, négociations par état, jours sans nouvelles.',
     'Avant : rien.',
     'Confirmation : aucune.',
     'Après : lire_fournisseur pour la fiche.',
     'Ne fait pas : aucune modification, aucun message au fournisseur.',
   ].join('\n'),
-  async executer({ args, email, lire, maintenant }) {
+  async executer({ args, email, lire, maintenant, modules }) {
+    const suivi = modules.includes('tableauachats');
+    if (!suivi && (args.vue === 'negociations' || args.tri === 'cout_hausses')) throw new ErreurAssistant('Les négociations et le coût des hausses ne sont pas allumés pour toi dans cet espace.', 'module');
     const { texte, vue = 'tous', tri = 'derniere_facture', page = 1, limite = 50 } = args;
-    const r = await lire.fournisseurs(email, { maintenant, criteres: criteresDe(args.periode, maintenant) });
+    const r = await lire.fournisseurs(email, { maintenant, criteres: criteresDe(args.periode, maintenant), suivi });
     if (vue === 'negociations' && !r.negociationsLues) throw new ErreurAssistant('Les négociations n’ont pas pu être lues : réessaie dans un instant.', 'negociations');
     const cherche = texte ? compacter(texte) : '';
     const trouves = r.lignes.filter((f) => (vue === 'tous' || f.enNegociation) && (!cherche || compacter(f.nom).includes(cherche) || compacter(f.siren).includes(cherche)));
@@ -53,7 +55,7 @@ export const lister_fournisseurs = {
       return (typeof a[cle] === 'number' ? b[cle] - a[cle] : String(b[cle]).localeCompare(String(a[cle]))) || parNom(a, b);
     });
     const debut = (page - 1) * limite;
-    const lignes = trouves.slice(debut, debut + limite).map(({ enNegociation, nonComptees, ...f }) => f);
+    const lignes = trouves.slice(debut, debut + limite).map(({ enNegociation, nonComptees, nom, ...f }) => ({ ...f, nomFournisseur: nom }));
     return {
       resume: `${trouves.length} fournisseur(s).`,
       donnees: { fournisseurs: lignes, total: trouves.length, incomplet: trouves.length > debut + lignes.length },
@@ -82,11 +84,12 @@ export const lire_fournisseur = {
     let id = args.fournisseur;
     if (!estReference(id)) {
       const f = await designer(lire, email, 'fournisseurs', args.fournisseur, modules);
-      if (f.reponse) return f.reponse;
+      if (f.reponse) return reponseSous(f.reponse, 'nomFournisseur');
       id = f.trouve.id;
     }
-    const r = await lire.fournisseur(email, id, { maintenant, criteres: criteresDe(args.periode, maintenant), avecFactures: modules.includes('achatsfactures') });
-    const { enNegociation, nonComptees, ...fournisseur } = r.fournisseur;
+    const r = await lire.fournisseur(email, id, { maintenant, criteres: criteresDe(args.periode, maintenant), suivi: modules.includes('tableauachats'), avecFactures: modules.includes('achatsfactures') });
+    const { enNegociation, nonComptees, nom, ...reste } = r.fournisseur;
+    const fournisseur = { ...reste, nomFournisseur: nom };
     const alertes = nonComptees ? [`${nonComptees} facture(s) sans date lisible ou datées après la période ne sont pas dans le total.`] : [];
     // Une partie qui ne se lit pas vaut « vide » avec une alerte : la fiche reste rendue.
     const partie = async (quoi, lecture) => {
@@ -96,15 +99,15 @@ export const lire_fournisseur = {
         return null;
       }
     };
-    const donnees = { ...r, fournisseur };
+    const donnees = { ...r, fournisseur, agences: r.agences?.map(({ ville, ...a }) => ({ ...a, villeAgence: ville })) ?? null };
     donnees.contacts = await partie('Contacts', async () => ((await lire.contacts({ email, fournisseurId: id })).contacts ?? [])
-      .map(({ nom, telephone, principal }) => ({ nom, telephone, principal })));
-    if (modules.includes('tableauachats') && fournisseur.nom) {
+      .map((c) => ({ nomContact: c.nom, telephone: c.telephone, principal: c.principal })));
+    if (modules.includes('tableauachats') && nom) {
       donnees.coutDesHausses = await partie('Coût des hausses', async () => { const { message, avertissement, ...x } = await lire.coutHausses({ email, fournisseurId: id }); return x; });
       // Seulement les siennes : la recherche par nom peut en ramener d'un voisin au nom proche.
-      donnees.negociations = await partie('Négociations', async () => ((await lire.negociations({ email, filtre: 'toutes', fournisseur: fournisseur.nom, limite: 100 })).negociations ?? [])
-        .filter((n) => compacter(n.fournisseur) === compacter(fournisseur.nom)));
-    } else delete donnees.fournisseur.negociations;
+      donnees.negociations = await partie('Négociations', async () => ((await lire.negociations({ email, filtre: 'toutes', fournisseur: nom, limite: 100 })).negociations ?? [])
+        .filter((n) => compacter(n.fournisseur) === compacter(nom)));
+    }
     donnees.adresse_fiche = adresseFournisseur(baseLien, id);
     return { resume: 'Voici le fournisseur demandé.', donnees, alertes, suite: ['lire_facture_achat'] };
   },

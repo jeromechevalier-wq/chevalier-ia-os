@@ -7,7 +7,6 @@ import { filtrerFacturesParParts } from '../../partage/modules/tableauachats/fil
 import { sansChantier } from '../../partage/modules/tableauachats/calculs.js';
 import { totauxPeriode, celluleTotal, compterFactures, STATUTS_FOURNISSEUR, articlesAuxStatuts } from '../../partage/modules/achatsfournisseurs/logique.js';
 import { lireStatutsFournisseurs } from '../../partage/modules/achatscommun/statuts-fournisseurs.js';
-import { lireNegociations } from '../../partage/modules/achatscommun/negociations-donnees.js';
 import { idFicheDeFacture } from '../../partage/modules/achatscommun/fiche-de-facture.js';
 import { ibansDuFournisseur } from '../../partage/modules/achatscommun/fiche-fournisseur-logique.js';
 import { listerRapport } from './rapport-categories-assistant.js';
@@ -112,8 +111,8 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
     const parFournisseur = await couts('v_carnets_hausses_fournisseurs', ['fournisseur_id', 'date_depart', 'total_euros', 'pourcentage', 'nb_articles_sans_calcul'], ['fournisseur_id']);
     const parMois = await couts('v_carnets_hausses_mois', ['fournisseur_id', 'date_depart', 'mois', 'total_euros'], ['fournisseur_id', 'mois']);
     const aTraiter = await secours(c, VUE_A_TRAITER, { colonnes: COLONNES_A_TRAITER, tri: ['article_fournisseur_id'] });
-    let negociations = null;
-    try { negociations = await lireNegociations({}, c); } catch { negociations = null; }
+    // Seulement les colonnes que le compte regarde (jamais « qui a décidé » ni « qui a saisi »).
+    const negociations = await secours(c, 'v_negociations', { colonnes: ['decision_id', 'etat', 'decision_archivee_le', 'jours_depuis'], tri: ['decision_id'] });
     const fiches = await secours(c, VUE_FOURN_FICHES, { colonnes: ['fournisseur_id', 'fournisseur'], tri: ['fournisseur_id'] });
     const noms = new Map((fiches ?? []).map((f) => [String(f.fournisseur_id), f.fournisseur ?? '']));
     rendu.hausses = calculerHausses({ couts: parFournisseur, parMois, aDecider: aTraiter ? aTraiter.length : null, negociations, noms, vraisNoms: noms, anneeDepart: annee - 1, anneeCourante: annee });
@@ -121,16 +120,17 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
   });
 
   /** Ce que la liste et la fiche des Fournisseurs montrent, pour toutes les fiches (mêmes fonctions que l'écran). */
-  async function chargerFournisseurs(c, { maintenant, criteres, avecIban = false }) {
+  // `suivi` faux (Tableau de bord éteint pour la personne) : ni négociations, ni coût des hausses, ni jours sans nouvelles, et rien n'est lu pour eux.
+  async function chargerFournisseurs(c, { maintenant, criteres, suivi = false, avecIban = false }) {
     const fiches = await obligatoire(c, 'fournisseurs', ['id', 'siren', 'nom'], ['id']);
     const factures = await obligatoire(c, 'factures', ['id', 'fournisseur_siren', 'etablissement_id', 'numero', 'date_facture', 'montant_ttc', 'statut', 'type_document', 'created_at', ...(avecIban ? ['iban_normalise'] : [])], ['id']);
     const agences = (await secours(c, 'etablissements_fournisseur', { colonnes: ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'], tri: ['id'] }));
     const depenses = await secours(c, VUE_FOURN_FACTURES, { colonnes: ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'], tri: ['date_ref.desc', 'facture_id'] });
     const totaux = depenses ? totauxPeriode(depenses, criteres, maintenant) : null;
     const annee = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric' }).format(maintenant)) - 1;
-    const couts = await secours(c, 'v_carnets_hausses_fournisseurs', { colonnes: ['fournisseur_id', 'date_depart', 'total_euros', 'pourcentage', 'nb_articles_sans_calcul'], filtres: [['date_depart', 'eq', `${annee}-01-01`]], tri: ['fournisseur_id'] });
+    const couts = !suivi ? null : await secours(c, 'v_carnets_hausses_fournisseurs', { colonnes: ['fournisseur_id', 'date_depart', 'total_euros', 'pourcentage', 'nb_articles_sans_calcul'], filtres: [['date_depart', 'eq', `${annee}-01-01`]], tri: ['fournisseur_id'] });
     const coutDe = new Map((couts ?? []).map((x) => [String(x.fournisseur_id), x]));
-    const statuts = await lireStatutsFournisseurs(c, maintenant);
+    const statuts = suivi ? await lireStatutsFournisseurs(c, maintenant) : null;
     const comptes = compterFactures(factures, fiches, agences ?? []);
     const ligne = (f) => {
       const compte = comptes.get(f.id);
@@ -141,10 +141,12 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
         id: f.id, nom: f.nom ?? null, siren: f.siren ?? null,
         nbFactures: compte?.nb ?? 0, derniereFacture: compte?.derniere ? String(compte.derniere).slice(0, 10) : null,
         totalDepenseHt: total.montant,
-        coutDesHaussesHt: cout ? nombre(cout.total_euros) : null, coutDepuis: `${annee}-01-01`,
-        negociations: statuts ? Object.fromEntries(STATUTS_FOURNISSEUR.map((k) => [k, s?.statuts[k].length ?? 0])) : null,
-        joursSansNouvelles: s?.inactivite?.jours ?? null,
-        enNegociation: statuts ? articlesAuxStatuts(s, STATUTS_FOURNISSEUR) > 0 : null,
+        ...(suivi ? {
+          coutDesHaussesHt: cout ? nombre(cout.total_euros) : null, coutDepuis: `${annee}-01-01`,
+          negociations: statuts ? Object.fromEntries(STATUTS_FOURNISSEUR.map((k) => [k, s?.statuts[k].length ?? 0])) : null,
+          joursSansNouvelles: s?.inactivite?.jours ?? null,
+          enNegociation: statuts ? articlesAuxStatuts(s, STATUTS_FOURNISSEUR) > 0 : null,
+        } : {}),
         nonComptees: (total.sansDate ?? 0) + (total.apres ?? 0),
       };
     };
@@ -194,7 +196,7 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
   });
 
   /** A2 par catégorie : le rapport de l'écran « Rapports » (la fonction de la base), un mois à la fois. */
-  const depensesCategories = (email, { mois, maintenant }) => transaction(email, 'depenses_achats', (cx, cat) => listerRapport({ cx, cat, mois, maintenant: maintenant.getTime(), journal, avertissement: undefined }));
+  const depensesCategories = (email, { mois, maintenant }) => transaction(email, 'depenses_achats', (cx, cat) => listerRapport({ cx, cat, mois, maintenant: () => maintenant.getTime(), journal, avertissement: undefined }));
 
   return Object.freeze({ tableau, fournisseurs, fournisseur, depensesFournisseurs, depensesMois, depensesCategories });
 }

@@ -429,7 +429,7 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     assert.equal(pg.sql.length, 0);
   });
   test('statique : dans les fichiers neufs, aucune écriture, aucune base en direct, aucun import d’un module d’écriture', () => {
-    const fichiers = [...readdirSync(new URL('functions/src/mcp/assistant/', RACINE)).map((f) => `functions/src/mcp/assistant/${f}`), 'functions/src/base/assistant-lecture.js', 'functions/src/base/assistant-lecture-chantiers.js', 'functions/src/base/assistant-lecture-synthese.js', 'functions/src/assistant-branchement.js', 'functions/src/adresses.js'];
+    const fichiers = [...readdirSync(new URL('functions/src/mcp/assistant/', RACINE)).map((f) => `functions/src/mcp/assistant/${f}`), 'functions/src/base/assistant-lecture.js', 'functions/src/base/assistant-lecture-chantiers.js', 'functions/src/base/assistant-lecture-synthese.js', 'functions/src/base/rapport-categories-assistant.js', 'functions/src/assistant-branchement.js', 'functions/src/adresses.js'];
     const permis = {
       'porte.js': ['zod', '@modelcontextprotocol/sdk/server/mcp.js', '@modelcontextprotocol/sdk/server/streamableHttp.js', '../../securite/jetons.js', '../../securite/journaux.js', '../../securite/limites.js', '../../oauth/magasin.js', '../../version.js', '../voie-assistant.js', './actions.js', './erreurs.js', './espace.js', './instructions.js', './reponses.js'],
       'adresses.js': ['./oauth/config.js', './securite/journaux.js'],
@@ -440,13 +440,17 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
       'assistant-lecture.js': ['./assistant-achats.js', './recherche-achats.js', './porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js', './assistant-lecture-chantiers.js', './assistant-lecture-synthese.js'],
       'assistant-lecture-chantiers.js': ['../../partage/achats-fiche-logique.js', '../mcp/assistant/erreurs.js'],
       'assistant-lecture-synthese.js': [...['tableauachats/une-page-logique', 'tableauachats/colonnes', 'tableauachats/filtrage', 'tableauachats/calculs', 'achatsfournisseurs/logique', 'achatscommun/statuts-fournisseurs', 'achatscommun/negociations-donnees', 'achatscommun/fiche-de-facture', 'achatscommun/fiche-fournisseur-logique'].map((f) => `../../partage/modules/${f}.js`), './rapport-categories-assistant.js', './porte-requetes.js', '../mcp/assistant/erreurs.js'],
+      'rapport-categories-assistant.js': ['./porte-requetes.js', '../../partage/achats-rapport-logique.js', '../../partage/achats-rapport-mots.js'],
       'assistant-branchement.js': ['./mcp/assistant/porte.js', './mcp/assistant/qui-suis-je.js', './mcp/outils-maison.js', '../partage/maison-modules.js', './oauth/routeur.js', './oauth/magasin.js', './oauth/config.js', './coeur/config.js', './securite/maison.js', './securite/reglages-maison.js'],
     };
     for (const f of fichiers) {
       const code = lireFichier(f).replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '$1');
       const imports = [...code.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)].map((x) => x[1]);
       assert.deepEqual(imports.filter((i) => !(permis[f.split('/').pop()] ?? []).includes(i)), [], `${f} : imports`);
-      assert.doesNotMatch(code, /\.(appliquer|mettreAJour|save|commit|upload|writeFile|batch|collection)\(|\bfetch\(|getStorage|getFirestore|\b(insert into|delete from|update \w+ set)\b|executerEcritures|sqlRpc|sqlEcriture|'begin'/i, f);
+      // Le rapport par catégorie appelle UNE fonction de la base, celle de l'écran (dans la transaction « lecture seule ») : elle seule, une fois ; le reste vaut pour lui aussi.
+      const rapport = f.endsWith('/rapport-categories-assistant.js');
+      if (rapport) assert.deepEqual([...code.matchAll(/sqlRpc\((\w+)/g)].map((x) => x[1]), ['FONCTION_RAPPORT']);
+      assert.doesNotMatch(rapport ? code.replace(/\bsqlRpc\b/g, '') : code, /\.(appliquer|mettreAJour|save|commit|upload|writeFile|batch|collection)\(|\bfetch\(|getStorage|getFirestore|\b(insert into|delete from|update \w+ set)\b|executerEcritures|sqlRpc|sqlEcriture|'begin'/i, f);
       if (f.includes('/mcp/assistant/')) assert.doesNotMatch(code, /from '[./]*\/(base|partage|coeur)\//, f);
     }
     const lecture = lireFichier('functions/src/base/assistant-lecture.js');
