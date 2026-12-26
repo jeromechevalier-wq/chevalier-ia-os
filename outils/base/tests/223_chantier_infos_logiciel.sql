@@ -117,3 +117,8 @@ select pg_temp.egal(to_regclass('public.v_chantiers_infos_recues') is null and t
 select pg_temp.egal(to_regclass('public.v_chantiers_infos_recues') is null and to_regclass('public.v_chantiers_en_vigueur') is null, true, '221-revenir joue 223-revenir');
 \ir ../migrations/221_nom_chantier_logiciel.sql
 \ir ../migrations/223_chantier_infos_logiciel.sql
+-- 221 rejouée SEULE retire les valeurs reçues de la vue « en vigueur » sans erreur (la garde de 01_structure le voit) ; 223 rejouée les remet.
+\ir ../migrations/221_nom_chantier_logiciel.sql
+select pg_temp.egal(position('v_chantiers_infos_recues' in pg_get_viewdef('public.v_chantiers_en_vigueur'::regclass)), 0, '221 seule : la garde se déclenche');
+\ir ../migrations/223_chantier_infos_logiciel.sql
+select pg_temp.egal(position('v_chantiers_infos_recues' in pg_get_viewdef('public.v_chantiers_en_vigueur'::regclass)) > 0, true, '221 puis 223 : rétabli');
