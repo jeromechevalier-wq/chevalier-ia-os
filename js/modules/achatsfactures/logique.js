@@ -213,6 +213,11 @@ export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
   phrasePasLue: 'Cette facture n’a pas été lue : la lecture automatique n’a pas abouti. Regarde le PDF et complète-la à la main.',
   enAttente: 'En attente',
 });
+/** Pourquoi une facture attend, hors limite du jour : la clé de lecture manque dans l'espace, ou on est sur le site de test (aucune lecture n'y tourne). */
+export const PHRASES_ATTENTE = Object.freeze({
+  cle_absente: 'La lecture attend : elle n’est pas réglée dans cet espace.',
+  site_de_test: 'La lecture ne tourne pas sur le site de test.',
+});
 /** La limite du jour des lectures par l'IA est atteinte (11/12/2026) : pourquoi la facture attend. */
 export const texteLimiteDuJour = (limite) => `En attente : la limite du jour est atteinte (${limite} factures lues par l’IA). Sa lecture reprend toute seule demain.`;
 export const texteBandeauLimite = (limite, nombre) => `Limite du jour atteinte (${limite} factures lues par l’IA) : ${nombre > 1 ? `${nombre} factures attendent, leur lecture reprend` : '1 facture attend, sa lecture reprend'} toute seule demain.`;
@@ -229,15 +234,22 @@ export async function marquerAttenteLecture(liste, actions) {
   if (!liste.some(attendSaLecture)) return rien;
   let etat = null;
   try { etat = await (typeof actions === 'function' ? actions() : actions)?.etatLecture?.(); } catch { return rien; }
+  // Site de test : aucune lecture n'y tourne, toutes les factures qui attendent le disent.
+  if (etat?.site_de_test === true) {
+    const nombre = liste.filter(attendSaLecture).length;
+    return { liste: liste.map((f) => (attendSaLecture(f) ? { ...f, lecture_attente: { limite: null, raison: 'site_de_test' } } : f)), limite: { raison: 'site_de_test', nombre } };
+  }
   if (!Array.isArray(etat?.en_attente)) return rien;
   const attendues = new Set(etat.en_attente);
   const limite = etat.limite_atteinte === true ? etat.limite : null;
+  const raison = etat.raison === 'cle_absente' ? etat.raison : null;
   let nombre = 0;
   const marquees = liste.map((f) => {
     if (!attendSaLecture(f) || !attendues.has(f.id)) return f;
     nombre += 1;
-    return { ...f, lecture_attente: { limite } };
+    return { ...f, lecture_attente: { limite, ...(raison ? { raison } : {}) } };
   });
+  if (raison) return { liste: marquees, limite: nombre ? { raison, nombre } : null };
   return { liste: marquees, limite: limite !== null && nombre ? { limite, nombre } : null };
 }
 
@@ -250,6 +262,7 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
   const T = TEXTES_LECTURE_DIFFEREE;
   const decidee = f.statut !== 'a_valider' && f.pdf_rattache !== true;
   const attente = decidee ? null : f.lecture_attente;
+  if (attente?.raison) { const t = PHRASES_ATTENTE[attente.raison]; return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   if (attente && attente.limite !== null) { const t = texteLimiteDuJour(attente.limite); return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   const arrivee = Date.parse(f.created_at ?? '');
   // Le serveur dit qu'elle est encore dans la file : jamais « Pas lue », même arrivée depuis longtemps (gros import).

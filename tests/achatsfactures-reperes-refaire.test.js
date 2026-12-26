@@ -358,12 +358,9 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
     assert.deepEqual(base.ecritures, []);
   });
 
-  test('A15 textes : cas vide, moteur n8n, table absente, refus, panne', async () => {
+  test('A15 textes : cas vide, table absente, refus, panne', async () => {
     const vide = monde();
     assert.equal((await vide.s.executer(ecran, demander({ tout_l_espace: true }))).message, 'Aucune facture dans cette portée.');
-    const n8n = monde({ base: fausseBase({ moteur: 'n8n' }) });
-    n8n.base.ajouterFacture();
-    assert.equal((await n8n.s.executer(ecran, demander({ tout_l_espace: true }))).message, 'La lecture des factures de cet espace n\'est pas faite par notre code : aucun cadre.');
     const absente = monde({ base: fausseBase({ installee: false }) });
     absente.base.ajouterFacture();
     assert.equal((await absente.s.executer(ecran, demander({ tout_l_espace: true }))).message, 'Les cadres ne sont pas installés dans cet espace.');

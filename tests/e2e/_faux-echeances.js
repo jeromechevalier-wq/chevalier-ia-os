@@ -46,6 +46,19 @@ export async function poserFauxEcheances(page, options = {}) {
     const jour = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d); };
     const docs = () => o.catalogue.flatMap((f) => f.documents.map((d) => ({ d, f })));
     const cible = (id) => Object.values(o.cibles).flat().find((c) => c.id === id);
+    // Les salariés : ceux des cibles « salarie », avec leur poste et leur dossier (rangés dans le module) ; « pas concerné » en mémoire.
+    o.dossiers ??= {};
+    o.nonConcernes ??= [];
+    const pasConcerne = (d, p) => o.nonConcernes.includes(`${d}|${p}`);
+    const docsSalarie = () => docs().filter(({ d }) => d.sorte === 'salarie');
+    const enCoursDe = (documentNom, id) => o.fiches.find((x) => x.documentNom === documentNom && x.cible === id && !x.retiree && !x.remplacee);
+    const salarie = (s) => {
+      const attendus = docsSalarie().filter(({ d, f }) => d.attendu_pour_tous && d.actif && f.active && !pasConcerne(d.id, s.id));
+      const manque = attendus.filter(({ d }) => !enCoursDe(d.nom, s.id));
+      const renouveler = o.fiches.filter((x) => x.cible === s.id && !x.retiree && !x.remplacee).map(ligne).filter((x) => x.a_traiter);
+      return { personne_id: s.id, nom: s.nom, poste: o.dossiers[s.id]?.poste ?? '', dossier: o.dossiers[s.id]?.dossier ?? '', nb_attendus: attendus.length,
+        nb_a_jour: attendus.length - manque.length, manquants: manque.map(({ d }) => d.nom), a_renouveler: renouveler.map((x) => x.document.nom) };
+    };
     const ligne = (x) => {
       const { d, f } = docs().find((y) => y.d.nom === x.documentNom);
       const jours = x.sans_fin || x.jours === null ? null : x.jours;
@@ -57,7 +70,9 @@ export async function poserFauxEcheances(page, options = {}) {
     const manquants = () => {
       if (o.manquants) return o.manquants;
       return docs().filter(({ d, f }) => f.active && d.actif && d.sorte === 'entreprise' && !o.fiches.some((x) => x.documentNom === d.nom && !x.retiree && !x.remplacee))
-        .map(({ d, f }) => ({ document: { id: d.id, nom: d.nom }, famille: { id: f.id, nom: f.nom }, concerne: { sorte: 'entreprise', id: null, nom: null } }));
+        .map(({ d, f }) => ({ document: { id: d.id, nom: d.nom }, famille: { id: f.id, nom: f.nom }, concerne: { sorte: 'entreprise', id: null, nom: null } }))
+        .concat((o.cibles.salarie ?? []).flatMap((s) => docsSalarie().filter(({ d, f }) => d.attendu_pour_tous && d.actif && f.active && !pasConcerne(d.id, s.id) && !enCoursDe(d.nom, s.id))
+          .map(({ d, f }) => ({ document: { id: d.id, nom: d.nom }, famille: { id: f.id, nom: f.nom }, concerne: { sorte: 'salarie', id: s.id, nom: s.nom } }))));
     };
     const trouver = (id) => o.fiches.find((x) => x.id === id);
     const jourDe = (date) => Math.round((Date.parse(date) - Date.parse(jour(0))) / 86400000);
@@ -71,6 +86,7 @@ export async function poserFauxEcheances(page, options = {}) {
       fiche_retiree: [409, 'Cette échéance est retirée : remets-la d’abord.'], nom_obligatoire: [400, 'Donne un nom (assez court).'], famille_existe: [409, 'Une famille porte déjà ce nom : utilise-la.'],
       document_existe: [409, 'Un document porte déjà ce nom dans la famille : utilise-le.'], objet_existe: [409, 'Un élément du même type porte déjà ce nom : utilise-le.'],
       derniere_famille: [409, 'Garde au moins une famille active.'], plaque_sans_vehicule: [400, 'La plaque est réservée aux véhicules.'], fichier_refuse: [400, 'Ce fichier n’est pas un PDF lisible.'],
+      adresse_invalide: [400, 'Vérifie les adresses e-mail (10 au plus).'],
     };
     class Refus extends Error { constructor(code) { super(code); this.code = code; } }
     const non = (code) => { throw new Refus(code); };
@@ -78,6 +94,7 @@ export async function poserFauxEcheances(page, options = {}) {
     const TYPES = {
       uuid: (v) => typeof v === 'string' && UUID.test(v), bool: (v) => typeof v === 'boolean', entier: (v) => Number.isInteger(v) && v >= 0 && v <= 100000,
       date: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), texte: (v) => typeof v === 'string' && v.length <= 1000, champs: (v) => v && typeof v === 'object' && Object.keys(v).length >= 1,
+      adresses: (v) => Array.isArray(v) && v.length <= 50 && v.every((a) => typeof a === 'string' && a.length <= 1000),
     };
     // « ! » : obligatoire.
     const FORMES = {
@@ -86,9 +103,12 @@ export async function poserFauxEcheances(page, options = {}) {
       renouveler: { fiche_id: 'uuid!', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte' }, retirer: { fiche_id: 'uuid!' }, remettre: { fiche_id: 'uuid!' },
       joindre_fichier: { fiche_id: 'uuid!', nom: 'texte!', contenu: 'contenu!' }, retirer_fichier: { fichier_id: 'uuid!' }, remettre_fichier: { fichier_id: 'uuid!' }, creer_famille: { nom: 'texte!' },
       creer_document: { famille_id: 'uuid!', nom: 'texte!', sorte: 'texte!', rappel_jours: 'entier', duree_mois: 'entier', attendu_pour_tous: 'bool' }, activer: { genre: 'texte!', id: 'uuid!', actif: 'bool!' },
+      lire_reglages: {}, regler_courriel: { actif: 'bool', adresses: 'adresses' },
       creer_objet: { nom: 'texte!', type: 'texte!', plaque: 'texte' }, regler_objet: { objet_id: 'uuid!', champs: 'champs!' },
+      lire_salaries: {}, lire_dossier_salarie: { personne_id: 'uuid!' }, poser_non_concerne: { document_id: 'uuid!', cible_id: 'uuid!' }, remettre_concerne: { document_id: 'uuid!', cible_id: 'uuid!' },
+      regler_dossier: { personne_id: 'uuid!', poste: 'texte', dossier: 'texte' },
     };
-    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier'];
+    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier', 'lire_salaries', 'lire_dossier_salarie', 'lire_reglages'];
     const verifier = (nom, c) => {
       const forme = FORMES[nom];
       const ecrit = !LECTURES.includes(nom);
@@ -232,7 +252,34 @@ export async function poserFauxEcheances(page, options = {}) {
         Object.assign(b, c.champs);
         return { ecrit: true, id: c.objet_id };
       },
+      lire_reglages: () => ({ ...o.courriel }),
+      regler_courriel: (c) => {
+        const adresses = [...new Set((c.adresses ?? []).map((a) => a.trim().toLowerCase()))];
+        if (adresses.length > 10 || adresses.some((a) => !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(a))) non('adresse_invalide');
+        Object.assign(o.courriel, { courriel_actif: c.actif === true, adresses });
+        return { ecrit: true, id: neuf() };
+      },
       exporter: () => ({ ok: true, familles: o.catalogue, echeances: o.fiches.map(ligne) }),
+      lire_salaries: () => ({ salaries: (o.cibles.salarie ?? []).map(salarie) }),
+      lire_dossier_salarie: (c) => {
+        const s = (o.cibles.salarie ?? []).find((x) => x.id === c.personne_id);
+        if (!s) return refus(404, 'personne_introuvable', 'Cette personne n’existe pas.');
+        const familles = o.catalogue.map((f) => ({ id: f.id, nom: f.nom, documents: f.documents.filter((d) => d.sorte === 'salarie').flatMap((d) => {
+          const x = enCoursDe(d.nom, s.id);
+          const attendu = d.attendu_pour_tous && d.actif && f.active;
+          if (!x && !attendu) return [];
+          const l = x ? ligne(x) : null;
+          return [{ id: d.id, nom: d.nom, attendu, non_concerne: pasConcerne(d.id, s.id), fiche: l ? { id: l.id, date_fin: l.date_fin, sans_fin: l.sans_fin, etat: l.etat, jours: l.jours, a_traiter: l.a_traiter, nb_fichiers: l.nb_fichiers } : null }];
+        }) })).filter((f) => f.documents.length);
+        return { ...salarie(s), familles };
+      },
+      poser_non_concerne: (c) => { o.nonConcernes.push(`${c.document_id}|${c.cible_id}`); return { ecrit: true, id: neuf() }; },
+      remettre_concerne: (c) => { o.nonConcernes = o.nonConcernes.filter((x) => x !== `${c.document_id}|${c.cible_id}`); return { ecrit: true, id: neuf() }; },
+      regler_dossier: (c) => {
+        const avant = o.dossiers[c.personne_id] ?? { poste: '', dossier: '' };
+        o.dossiers[c.personne_id] = { poste: c.poste ?? avant.poste, dossier: c.dossier ?? avant.dossier };
+        return { ecrit: true, id: neuf() };
+      },
     };
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
@@ -240,6 +287,7 @@ export async function poserFauxEcheances(page, options = {}) {
       window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
       const nom = /^\/action\/echeances_(\w+)$/.exec(u.pathname)?.[1];
       if (nom) {
+        if (o.lent?.includes(nom)) await new Promise((f) => { setTimeout(f, 600); });
         if (o.sansInstall) return refus(503, 'non_installe', 'Pas installé.');
         if (o.panne.includes(nom)) return refus(500, 'panne', 'Panne.');
         if (o.refus[nom]) return refus(o.refus[nom].statut, o.refus[nom].code, o.refus[nom].message);
@@ -258,6 +306,6 @@ export async function poserFauxEcheances(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(o.lecteur ? { lecture_seule: true } : {}) } };
-  }, { o: { fiches: FICHES(), catalogue: CATALOGUE(), cibles: CIBLES(), objets: OBJETS(), manquants: null, sansInstall: false, panne: [], refus: {}, lecteur: false, ...options } });
+  }, { o: { fiches: FICHES(), catalogue: CATALOGUE(), cibles: CIBLES(), objets: OBJETS(), manquants: null, sansInstall: false, panne: [], refus: {}, lecteur: false, courriel: { courriel_actif: false, adresses: [], branche: true, dernier_envoi_le: null }, ...options } });
 }
 export const appels = (page, action) => page.evaluate((a) => window.__appels.filter((x) => x.chemin === `/action/echeances_${a}`).map((x) => x.corps), action);

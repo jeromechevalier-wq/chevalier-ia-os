@@ -180,24 +180,11 @@ try {
     assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${b.fiche}'`), /Lecture impossible/);
   });
 
-  await verifier('7b.7 une facture venue de Courrier va toujours à notre moteur, quel que soit l\'interrupteur (n8n par défaut ET notre_code)', async () => {
+  await verifier('7b.7 une facture venue de Courrier va à notre moteur, quel que soit un ancien réglage (aucune ligne : « n8n » avant 217, « notre_code » après)', async () => {
     remettre();
-    const reglage = () => admin("select coalesce((select lecture_factures_moteur from public.reglages_lecture_factures where archive_le is null limit 1), 'n8n')");
-    assert.equal(reglage(), 'n8n');
     const a = nouveauScan();
     await service.routine();
-    assert.equal(lecturesDe(a.id), 1, 'lue avec l\'interrupteur sur n8n');
-    // Jérôme (compte autorisé, voie de l'écran) bascule sur notre_code : la lecture est la même ; le refus pour les autres est prouvé dans tests/lecture-courrier.test.js.
-    const achats = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, comptesEssai: ['jerome@exemple.test'] });
-    await achats.executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' });
-    assert.equal(reglage(), 'notre_code');
-    const b = nouveauScan();
-    await service.routine();
-    assert.equal(lecturesDe(b.id), 1, 'lue avec l\'interrupteur sur notre_code');
-    await achats.executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'n8n' });
-    assert.equal(reglage(), 'n8n');
-    await assert.rejects(achats.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' }), (e) => e.code === 'moteur_lecture_reserve');
-    assert.equal(reglage(), 'n8n');
+    assert.equal(lecturesDe(a.id), 1, 'lue sans aucun réglage posé');
   });
 
   await verifier('069 un PDF à deux documents : une fiche chacun avec ses lignes ; rejoué, rien de doublé ; un document déjà connu n\'est pas ajouté', async () => {

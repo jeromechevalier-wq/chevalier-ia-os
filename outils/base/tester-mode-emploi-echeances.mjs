@@ -40,7 +40,11 @@ try {
   exiger(lancer('pg_ctl', ['start', '-D', D, '-w', '-t', '60', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]), 'démarrage');
   psql('postgres', ['-c', 'create role admin_cloudsql login createrole createdb nosuperuser nobypassrls noreplication'], 'plan_admin');
   psql('postgres', ['-c', 'create database une_fois']);
-  const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((f) => f.endsWith('.sql') && !f.startsWith('215_')).sort();
+  const toutes = fs.readdirSync(path.join(ICI, 'migrations')).filter((f) => f.endsWith('.sql') && !f.startsWith('215_')).sort();
+  // L'état des espaces qui ont 211 : installées une fois AVANT 213. 213 refait le mode d'emploi (remplir_mode_emploi) et corrige déjà la phrase au passage :
+  // avec elle dans la base de départ, le défaut que 215 corrige n'y est plus. Les migrations d'après sont essayées à part, plus bas.
+  const migrations = toutes.filter((f) => f < '213');
+  const suivantes = toutes.filter((f) => f >= '213');
   for (const f of migrations) psql('une_fois', ['-f', path.join(ICI, 'migrations', f)]);   // UNE seule fois
   for (const e of ['esp-a', 'esp-b']) psql('une_fois', ['-c', `select public.preparer_espace('${e}')`]);
   for (const b of ['par_215', 'rejouee']) psql('postgres', ['-c', `create database ${b} template une_fois`]);
@@ -50,6 +54,14 @@ try {
   fs.writeFileSync(rejeu, `${migrations.map((f) => `\\i ${path.join(ICI, 'migrations', f)}`).join('\n')}\n`);
   psql('rejouee', ['-1', '-f', rejeu]);
   const par215 = releve('par_215');
+  // Et avec TOUTES les migrations d'aujourd'hui : installées une fois puis 215, comme un rejeu complet.
+  psql('postgres', ['-c', 'create database tout_une_fois template une_fois']);
+  for (const f of suivantes) psql('tout_une_fois', ['-f', path.join(ICI, 'migrations', f)]);
+  jouer('tout_une_fois', 'migrations', '215_mode_emploi_echeances.sql');
+  psql('postgres', ['-c', 'create database tout_rejouee template une_fois']);
+  const rejeuTout = path.join(racine, 'rejeu-tout.sql');
+  fs.writeFileSync(rejeuTout, `${toutes.map((f) => `\\i ${path.join(ICI, 'migrations', f)}`).join('\n')}\n`);
+  psql('tout_rejouee', ['-1', '-f', rejeuTout]);
   verifier('215 corrige la phrase des champs d\'une base installée une fois, dans le modèle et les espaces', () => {
     for (const e of ESPACES) for (const champ of ['nom', 'code']) {
       assert.ok(avant.some((l) => l.startsWith(`${e}|echeances_documents|${champ}|saisi|non|Rempli par la base`)), `${e} ${champ} : le défaut n'est pas là au départ`);
@@ -57,6 +69,7 @@ try {
     }
   });
   verifier('215 = un rejeu complet : même mode d\'emploi (modèle et espaces, tous les objets)', () => assert.deepEqual(par215, releve('rejouee')));
+  verifier('toutes les migrations d\'aujourd\'hui une fois puis 215 = un rejeu complet de toutes', () => assert.deepEqual(releve('tout_une_fois'), releve('tout_rejouee')));
   verifier('215 ne change rien d\'autre que le mode d\'emploi', () => {
     const empreinte = (b) => psql(b, ['-f', path.join(ICI, 'empreinte-schema.sql')]).split('\n').filter((l) => !l.startsWith('mode_emploi_champ|')).join('\n');
     assert.equal(empreinte('par_215'), empreinte('une_fois'));

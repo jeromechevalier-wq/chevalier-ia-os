@@ -8,7 +8,8 @@ import { fenetreDepot } from './fenetre-depot.js';
 import { messageAjouts } from './ajout-messages.js';
 import { saisiePossible, fenetreSaisieMain } from './saisie-main.js';
 import { messageSaisie } from './saisie-main-logique.js';
-import { DUREE_MESSAGE } from './logique.js';
+import { DUREE_MESSAGE, PHRASES_ATTENTE } from './logique.js';
+import { estServeurTest } from '../../os/serveur.js';
 
 let ecouteurs = [];
 /** La liste affichée s'abonne : une facture ajoutée depuis le menu la relit aussi. Rend la fonction pour se désabonner. */
@@ -52,6 +53,6 @@ export async function ouvrirAjoutFacture() {
       apresAjout: (resultat) => marquerSiTest(donnees, resultat), surSerieFinie: relire,
     });
     if (r?.main) await saisirALaMain(donnees);
-    else if (r?.ok) toast(messageAjouts(r.lignes, { allume }), { duree: DUREE_MESSAGE });
+    else if (r?.ok) toast(estServeurTest() ? `${messageAjouts(r.lignes, { allume })}. ${PHRASES_ATTENTE.site_de_test}` : messageAjouts(r.lignes, { allume }), { duree: DUREE_MESSAGE });
   } finally { ouverte = false; }
 }

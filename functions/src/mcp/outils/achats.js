@@ -6,7 +6,7 @@
 // Ces écritures (refuser, relier, créer une agence) passent par le service des Achats, le même que l'écran (PR A6 du 28/11/2026,
 // PR A1 du 29/11/2026 pour les autres, « une porte par action »), avec la voie de l'assistant (voieDeLAssistant, d'après l'acteur du jeton vérifié) ; la base note
 // la personne et « par où » (assistant:claude, assistant:chatgpt, assistant). Pas par le journal Firestore : restaurer_depuis_audit ne les annule pas (dit dans
-// chaque description). L'ajout d'une facture (lien d'envoi) passe par notre code quand l'interrupteur de lecture de l'espace le dit (base/ajout-facture.js), sinon par n8n.
+// chaque description). L'ajout d'une facture (lien d'envoi) passe par notre code seul (base/ajout-facture.js).
 import { z } from 'zod';
 import { emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS, MESSAGE_PDF_TROP_GROS } from '../../coeur/depot-lien.js';
 import { HAUSSES_LOT_MAX } from '../../coeur/hausses-lot.js';

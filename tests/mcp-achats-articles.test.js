@@ -181,10 +181,10 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     }
   });
 
-  test('C4 cinq relations ouvertes à l’assistant, toujours un sous-ensemble de l’écran ; RPC_ASSISTANT = ticket puis liste_unites ; aucun outil ne prend un nom de fonction', () => {
+  test('C4 cinq relations ouvertes à l’assistant, toujours un sous-ensemble de l’écran ; RPC_ASSISTANT = liste_unites (plus de ticket) ; aucun outil ne prend un nom de fonction', () => {
     for (const t of ['articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons', 'notes_articles_reference']) assert.ok(LECTURES_ASSISTANT.includes(t), t); // C5-3 : + les notes
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), t);
-    assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n', 'liste_unites', 'rapport_categories_achat']); // 195 : + le rapport par catégorie (lecture seule)
+    assert.deepEqual([...RPC_ASSISTANT], ['liste_unites', 'rapport_categories_achat']); // 195 : + le rapport par catégorie (lecture seule) ; 26/12/2026 : plus de ticket n8n
     for (const o of OUTILS_ACHATS) for (const k of Object.keys(o.schema ?? {})) assert.doesNotMatch(k, /^(fonction|rpc|table|sql)/i, `${o.nom}.${k}`);
   });
 
