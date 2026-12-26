@@ -13,6 +13,8 @@ test.use({ viewport: { width: 1400, height: 900 } });
 const RELIE = () => ({ mode: 'relie', chantiers: CHANTIERS().map((c) => ({ ...c, mode: 'relie' })) });
 const role = (page, r) => page.locator(`[data-role="${r}"]`);
 const bouton = (page, a) => page.locator(`[data-action="${a}"]`);
+const fenetre = (page, titre) => expect(page.getByRole('dialog').getByRole('heading', { name: titre })).toBeVisible();
+const appels = (page, a) => page.evaluate((x) => window.__appels.filter((y) => y.chemin === `/action/${x}`).length, a);
 const envois = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/creations_envoyer').length);
 
 async function ouvrir(page, creation, { route = 'rentabilite/liste' } = {}) {
@@ -44,7 +46,8 @@ test('C1 à C3 saisie, récapitulatif, « Oui », ça a marché', async ({ page 
   expect(await envois(page)).toBe(0);
   await capturer(page, 'creation-2-recapitulatif');
   await page.getByRole('button', { name: 'Oui, créer dans Outil Exemple' }).click();
-  await expect(role(page, 'creation-reponse')).toContainText('Ça a marché');
+  await expect(role(page, 'creation-reponse')).toContainText('Il est bien dans le logiciel de chantier');
+  await fenetre(page, 'Chantier créé');
   await expect(role(page, 'creation-reponse')).toContainText('CH-0042');
   expect(await envois(page)).toBe(1);
   await capturer(page, 'creation-3-marche');
@@ -63,7 +66,8 @@ test('C4 refus : la saisie est gardée', async ({ page }) => {
   await ouvrir(page, { possible: true, envoi: 'refuse' });
   await saisir(page);
   await page.getByRole('button', { name: 'Oui, créer dans le logiciel de chantier' }).click();
-  await expect(role(page, 'creation-reponse')).toContainText('Refusé');
+  await expect(role(page, 'creation-reponse')).toContainText('a refusé la demande');
+  await fenetre(page, 'Refusé');
   await capturer(page, 'creation-4-refuse');
   await page.getByRole('button', { name: 'Corriger' }).click();
   await expect(role(page, 'formulaire-creation-tiers').locator('[data-champ="nom"]')).toHaveValue('Extension garage, Les Tilleuls');
@@ -73,23 +77,46 @@ test('C5 pas de réponse : à vérifier, jamais un second envoi', { annotation: 
   await ouvrir(page, { possible: true, envoi: 'coupure', verification: 'absent' });
   await saisir(page);
   await page.getByRole('button', { name: 'Oui, créer dans le logiciel de chantier' }).click();
-  await expect(role(page, 'creation-reponse')).toContainText('Ne le ressaisis pas');
+  await expect(role(page, 'creation-reponse')).toContainText('Ne le recrée pas : il risquerait d’être en double.');
+  await fenetre(page, 'Le logiciel de chantier n’a pas répondu');
+  await expect(page.getByRole('button', { name: 'Plus tard' })).toBeVisible();
   await capturer(page, 'creation-5-a-verifier');
-  await page.getByRole('button', { name: 'Vérifier là-bas' }).click();
-  await expect(role(page, 'creation-reponse')).toContainText('n’y est pas');
+  await page.getByRole('button', { name: 'Vérifier', exact: true }).click();
+  await expect(role(page, 'creation-reponse')).toContainText('n’y est pas encore');
+  await fenetre(page, 'Pas trouvé pour l’instant');
   expect(await envois(page)).toBe(1);
 });
 
-test('bandeau « à vérifier » : « Renvoyer » et « Abandonner » éteints', async ({ page }) => {
-  await ouvrir(page, { possible: true, demandes: [{ id: '11111111-2222-4333-8444-555555555555', nom: 'Extension garage', client: 'Famille Exemple', vides: 2, renvoi_possible: false }] });
-  await expect(role(page, 'creation-bandeau')).toContainText('1 chantier à vérifier');
-  await expect(bouton(page, 'creations_renvoyer')).toBeDisabled();
-  await expect(bouton(page, 'creations_abandonner')).toBeDisabled();
+const DEMANDE = (parti_le) => ({ id: '11111111-2222-4333-8444-555555555555', nom: 'Extension garage', client: 'Famille Exemple', vides: 2, renvoi_possible: false, parti_le });
+
+test('bandeau des envois sans réponse : « J’ai regardé moi-même », « Il n’y est pas »', async ({ page }) => {
+  await ouvrir(page, { possible: true, demandes: [DEMANDE('2026-03-12T09:05:00')] });
+  await expect(role(page, 'creation-bandeau')).toContainText('1 chantier envoyé sans réponse');
+  await expect(role(page, 'creation-bandeau')).toContainText('Extension garage · Famille Exemple · envoyé le 12/03 à 09 h 05');
+  await expect(bouton(page, 'creations_renvoyer')).toHaveCount(0);
+  await expect(bouton(page, 'creations_abandonner')).toHaveCount(0);
   await capturer(page, 'creation-6-bandeau');
   await bouton(page, 'creations_fermer').click();
+  await fenetre(page, 'Tu as regardé dans le logiciel de chantier ?');
   await expect(page.getByRole('button', { name: 'Annuler' })).toBeFocused();
-  await page.getByRole('button', { name: 'J’ai vérifié, fermer' }).click();
-  await expect(role(page, 'creation-reponse')).toContainText('Demande fermée');
+  await capturer(page, 'creation-7-regarde');
+  await page.getByRole('button', { name: 'Il n’y est pas' }).click();
+  await fenetre(page, 'C’est noté');
+  await expect(role(page, 'creation-reponse')).toContainText('Tu peux le créer à nouveau avec « + Chantier ».');
+  await capturer(page, 'creation-8-note');
+  expect(await appels(page, 'creations_fermer')).toBe(1);
+  expect(await envois(page)).toBe(0);
+});
+
+test('bandeau : « Il y est » ferme aussi la demande ; grisé les 5 premières minutes', async ({ page }) => {
+  await ouvrir(page, { possible: true, demandes: [DEMANDE('2026-03-12T09:05:00'), { ...DEMANDE(new Date().toISOString()), id: '22222222-2222-4333-8444-555555555555' }] });
+  await expect(role(page, 'creation-bandeau')).toContainText('2 chantiers envoyés sans réponse');
+  await expect(bouton(page, 'creations_fermer').nth(1)).toBeDisabled();
+  await expect(bouton(page, 'creations_fermer').nth(1)).toHaveAttribute('title', 'Possible 5 minutes après l’envoi');
+  await bouton(page, 'creations_fermer').first().click();
+  await page.getByRole('button', { name: 'Il y est' }).click();
+  await expect(role(page, 'creation-reponse')).toHaveText('Ne le recrée pas.');
+  expect(await appels(page, 'creations_fermer')).toBe(1);
   expect(await envois(page)).toBe(0);
 });
 

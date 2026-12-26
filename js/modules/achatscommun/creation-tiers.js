@@ -1,4 +1,4 @@
-// « Créer un chantier » quand l'espace est relié à un logiciel de chantier (écran 7 validé le 26/12) : la saisie, le récapitulatif et le « Oui », la réponse, et le bandeau des demandes à vérifier.
+// « Créer un chantier » quand l'espace est relié à un logiciel de chantier (écran 7 validé le 26/12) : la saisie, le récapitulatif et le « Oui », la réponse, et le bandeau des envois sans réponse.
 // Le serveur décide (actions `creations_*`) : sans réponse « possible » (compte non titulaire, clé absente, base sans la migration), les écrans ne changent pas.
 // Rien n'est renvoyé tout seul : un appel par clic. Une panne ou une réponse perdue se dit « à vérifier », jamais « refusé ».
 import { h, icone, dialogue, champIntelligent } from '../../os/ui.js';
@@ -16,16 +16,21 @@ export const TEXTES_CREATION = Object.freeze({
   effacer: 'Un chantier créé là-bas ne peut pas être effacé d’ici.',
   homonyme: 'Un chantier de ce nom existe déjà.',
   refus: 'Le logiciel de chantier a refusé la demande. Rien n’est enregistré ici. Ta saisie est gardée.',
-  aVerifier: 'On ne sait pas s’il a été créé là-bas. Rien n’est enregistré ici comme créé. Ne le ressaisis pas.',
-  absent: 'Le logiciel de chantier répond, mais ce chantier n’y est pas.',
-  injoignable: 'La liste là-bas n’a pas pu être lue en entier. Réessaie dans un instant.',
-  tropTot: 'Trop tôt pour conclure : réessaie dans une minute.',
-  doublon: 'Deux chantiers là-bas portent cette demande. Regarde dans le logiciel de chantier : rien n’est enregistré ici.',
-  nomDifferent: 'Le chantier trouvé là-bas porte un autre nom. Regarde dans le logiciel de chantier : rien n’est enregistré ici.',
+  // Textes validés par le propriétaire le 26/12 (question 36).
+  aVerifier: 'Ton chantier y est peut-être, peut-être pas. Ne le recrée pas : il risquerait d’être en double. Attends une minute, puis clique sur Vérifier.',
+  bandeau: 'Le logiciel de chantier n’a pas répondu : le chantier y est peut-être, peut-être pas. Ne le recrée pas avant d’avoir vérifié.',
+  absent: 'Le logiciel de chantier répond, mais le chantier n’y est pas encore. Revérifie dans une minute.',
+  absentSur: 'Vérifié deux fois : il n’est pas dans le logiciel de chantier. Clique sur « J’ai regardé moi-même », puis « Il n’y est pas », et recrée-le.',
+  injoignable: 'La liste des chantiers n’a pas pu être lue. Réessaie dans quelques minutes.',
+  tropTot: 'L’envoi date de moins d’une minute. Réessaie dans une minute.',
+  doublon: 'Ce chantier est en double dans le logiciel de chantier. Supprime celui en trop là-bas, puis clique sur Vérifier.',
+  nomDifferent: (nom) => `Remets le nom « ${nom} » dans le logiciel de chantier, puis clique sur Vérifier.`,
   pasPartie: 'Rien n’est parti. Tu peux le ressaisir.',
-  autreIdentifiant: 'Le chantier trouvé là-bas ne porte pas la référence de cette demande. Regarde dans le logiciel de chantier : rien n’est enregistré ici.',
-  fermer: 'Rien ne part. Vérifie d’abord dans le logiciel de chantier : si le chantier y est, ne le ressaisis pas. Fermer la demande libère seulement son nom ici.',
+  autreIdentifiant: 'Le chantier est dans le logiciel de chantier. Clique sur « J’ai regardé moi-même », puis « Il y est ».',
+  fermer: (nom) => `Dis ce que tu as vu pour « ${nom} ». Rien n’est envoyé ni effacé dans le logiciel de chantier.`,
   ferme: 'Rien n’a été envoyé. Si le chantier est dans le logiciel de chantier, ne le ressaisis pas.',
+  vuPresent: 'Ne le recrée pas.',
+  vuAbsent: 'Tu peux le créer à nouveau avec « + Chantier ».',
   fermerTropTot: 'La demande vient de partir : attends quelques minutes avant de la fermer.',
 });
 
@@ -59,22 +64,37 @@ export const champsAEnvoyer = (c) => ({
   vendu_ht: nombre(c.vendu), budget_ht: lireBudget(c.budget),
 });
 
-/** La réponse à montrer (couleur, titre, texte), à partir de l'issue rendue par le serveur. */
-export function reponseDe(issue, { demande = null, phrase = null } = {}) {
+/** La réponse à montrer (couleur, titre, texte), à partir de l'issue rendue par le serveur. `vu` : ce que la personne dit avoir vu avant de fermer la demande. */
+export function reponseDe(issue, { demande = null, phrase = null, vu = null } = {}) {
   const t = TEXTES_CREATION;
-  if (issue === 'cree') return { ton: 'bon', titre: 'Ça a marché', texte: `Chantier créé dans le logiciel de chantier et enregistré ici${demande?.code ? ` (${demande.code})` : ''}.` };
+  const attente = (titre, texte) => ({ ton: 'attente', titre, texte: phrase ?? texte });
+  if (issue === 'cree') return { ton: 'bon', titre: 'Chantier créé', texte: `Il est bien dans le logiciel de chantier. Il est maintenant enregistré ici${demande?.code ? ` (${demande.code})` : ''}.` };
   if (issue === 'refuse') return { ton: 'refus', titre: 'Refusé', texte: t.refus };
   if (issue === 'rien_parti') return { ton: 'refus', titre: 'Rien n’est parti', texte: phrase ?? t.pasPartie };
   if (issue === 'pas_partie') return { ton: 'refus', titre: 'Rien n’est parti', texte: t.pasPartie };
   if (issue === 'abandonne') return { ton: 'attente', titre: 'Demande abandonnée', texte: 'Rien n’est enregistré ici.' };
-  if (issue === 'ferme') return { ton: 'attente', titre: 'Demande fermée', texte: t.ferme };
-  const texte = { autre_identifiant: t.autreIdentifiant, fermer_trop_tot: t.fermerTropTot, absent: t.absent, injoignable: t.injoignable, trop_tot: t.tropTot, doublon: t.doublon, nom_different: t.nomDifferent }[issue];
-  return { ton: 'attente', titre: 'Pas de réponse : à vérifier', texte: phrase ?? texte ?? t.aVerifier };
+  if (issue === 'ferme') return { ton: 'attente', titre: 'C’est noté', texte: vu === 'present' ? t.vuPresent : vu === 'absent' ? t.vuAbsent : t.ferme };
+  if (issue === 'absent') return demande?.vides >= 2 ? attente('Le chantier n’y est pas', t.absentSur) : attente('Pas trouvé pour l’instant', t.absent);
+  if (issue === 'trop_tot') return attente('Trop tôt pour le dire', t.tropTot);
+  if (issue === 'fermer_trop_tot') return attente('Trop tôt pour le dire', t.fermerTropTot);
+  if (issue === 'injoignable') return attente('Vérification impossible pour l’instant', t.injoignable);
+  if (issue === 'nom_different') return attente('Trouvé, mais sous un autre nom', t.nomDifferent(demande?.nom ?? ''));
+  if (issue === 'doublon') return attente('Trouvé deux fois', t.doublon);
+  if (issue === 'autre_identifiant') return attente('Trouvé, mais impossible à relier', t.autreIdentifiant);
+  return attente('Le logiciel de chantier n’a pas répondu', t.aVerifier);
 }
 /** Une panne entre l'écran et notre serveur : « rien n'est parti » seulement sur un refus net (4xx) ; tout le reste est « à vérifier ». */
 export const issueDePanne = (e) => (e?.statut >= 400 && e.statut < 500 && e.codeServeur !== 'creation_deja_partie' ? { issue: 'rien_parti', phrase: e.message } : { issue: 'a_verifier' });
 
-const carte = (r) => h('div', { class: `creation-reponse ${r.ton}`, role: 'status', dataset: { role: 'creation-reponse', ton: r.ton } }, h('strong', {}, r.titre), h('p', {}, r.texte));
+const carte = (r) => h('div', { class: `creation-reponse ${r.ton}`, role: 'status', dataset: { role: 'creation-reponse', ton: r.ton } }, h('p', {}, r.texte));
+/** « envoyé le JJ/MM à HH h MM », à l'heure du poste. */
+const envoyeLe = (quand) => {
+  const d = new Date(quand);
+  if (!quand || Number.isNaN(d.getTime())) return null;
+  const n = (x) => String(x).padStart(2, '0');
+  return `envoyé le ${n(d.getDate())}/${n(d.getMonth() + 1)} à ${n(d.getHours())} h ${n(d.getMinutes())}`;
+};
+const DELAI_FERMETURE_MS = 5 * 60_000;
 
 async function saisir(c, etat, chantiers) {
   let bouton = null;
@@ -158,16 +178,16 @@ async function montrer(client, resultat) {
     const reponse = reponseDe(r.issue, r);
     const contenu = h('div', {}, carte(reponse));
     let suivant = null;
-    const boutons = [{ libelle: 'Fermer', valeur: 'fermer' }];
+    const boutons = [{ libelle: r.issue === 'a_verifier' ? 'Plus tard' : 'Fermer', valeur: 'fermer' }];
     if (r.issue === 'cree') boutons.push({ libelle: 'Ouvrir le chantier', valeur: 'ouvrir', style: 'principal' });
     else if (reponse.ton === 'refus') boutons.push({ libelle: 'Corriger', valeur: 'corriger', style: 'principal' });
     else if (!['abandonne', 'ferme'].includes(r.issue)) {
-      boutons.push({ libelle: 'Vérifier là-bas', valeur: 'verifier', style: 'principal', avantFermeture: async () => {
+      boutons.push({ libelle: 'Vérifier', valeur: 'verifier', style: 'principal', avantFermeture: async () => {
         try { suivant = await client.action('creations_verifier', { id: r.id }); } catch (e) { suivant = { issue: 'a_verifier', phrase: e?.statut < 500 ? e.message : null }; }
         return true;
       } });
     }
-    const choix = await dialogue({ titre: 'Nouveau chantier', classe: 'dialogue-formulaire dialogue-chantier', contenu, boutons });
+    const choix = await dialogue({ titre: reponse.titre, classe: 'dialogue-formulaire dialogue-chantier', contenu, boutons });
     if (choix === 'verifier' && suivant) { r = { ...suivant, id: r.id }; continue; }
     if (choix === 'ouvrir' && r.demande?.chantier) naviguer(adresseRentabiliteChantier(r.demande.chantier));
     return choix === 'corriger' ? 'corriger' : null;
@@ -196,7 +216,7 @@ export async function ouvrirCreationTiers({ client, etat, chantiers = [], apres 
   }
 }
 
-/** Le bouton « + Chantier » et le bandeau « à vérifier » d'une liste en mode relié. La zone est vidée dès que ce n'est pas possible. L'état est lu UNE fois (la liste se redessine souvent). */
+/** Le bouton « + Chantier » et le bandeau des envois sans réponse d'une liste en mode relié. La zone est vidée dès que ce n'est pas possible. L'état est lu UNE fois (la liste se redessine souvent). */
 export async function peindreCreationTiers(zone, { relie, lecteur, client, chantiers = () => [], apres = null }) {
   if (!relie || lecteur) { zone.replaceChildren(); zone.hidden = true; delete zone.dataset.lu; return; }
   if (zone.dataset.lu) return;
@@ -205,32 +225,37 @@ export async function peindreCreationTiers(zone, { relie, lecteur, client, chant
   if (!etat || (!etat.possible && !etat.demandes.length)) { zone.replaceChildren(); zone.hidden = true; return; }
   ajouterFeuillesChantier();
   const relire = () => { delete zone.dataset.lu; apres?.(); void peindreCreationTiers(zone, { relie, lecteur, client, chantiers, apres }); };
-  const agir = async (action, d) => {
+  const agir = async (action, d, vu = null) => {
     let r;
     try { r = await client().action(action, { id: d.id }); } catch (e) { r = { issue: 'a_verifier', phrase: e?.statut < 500 ? e.message : null }; }
-    await montrer(client(), { ...r, id: d.id });
+    await montrer(client(), { ...r, id: d.id, vu });
     relire();
   };
-  // Sortie à la main d'une demande que la vérification ne tranche pas : une confirmation, focus sur « Annuler ».
+  // Sortie à la main d'une demande que la vérification ne tranche pas : on dit ce qu'on a vu, focus sur « Annuler ». Les deux réponses ferment la demande.
   const fermer = async (d) => {
-    const oui = await dialogue({ titre: 'Fermer cette demande ?', contenu: h('p', {}, TEXTES_CREATION.fermer), auMontage: ({ boutons }) => boutons[0].focus(),
-      boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'J’ai vérifié, fermer', valeur: true, style: 'principal' }] });
-    if (oui === true) await agir('creations_fermer', d);
+    const vu = await dialogue({ titre: 'Tu as regardé dans le logiciel de chantier ?', contenu: h('p', {}, TEXTES_CREATION.fermer(d.nom)), auMontage: ({ boutons }) => boutons[0].focus(),
+      boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Il n’y est pas', valeur: 'absent' }, { libelle: 'Il y est', valeur: 'present' }] });
+    if (vu === 'absent' || vu === 'present') await agir('creations_fermer', d, vu);
   };
   const demande = (d) => {
-    const vide = d.vides >= 2 && !d.accepte;
-    const bouton = (libelle, action, classe) => h('button', { type: 'button', class: `bouton ${classe}`, disabled: action !== 'creations_verifier' && !d.renvoi_possible,
-      title: action !== 'creations_verifier' && !d.renvoi_possible ? 'Pas encore ouvert.' : null, dataset: { action }, onclick: () => agir(action, d) }, libelle);
+    const bouton = (libelle, action, classe, clic = () => agir(action, d)) => h('button', { type: 'button', class: `bouton ${classe}`, dataset: { action }, onclick: clic }, libelle);
+    const moiMeme = bouton('J’ai regardé moi-même', 'creations_fermer', 'bouton-secondaire', () => fermer(d));
+    // La base refuse la fermeture pendant 5 minutes après l'envoi : le bouton est grisé, puis s'ouvre tout seul.
+    const attente = new Date(d.parti_le ?? 0).getTime() + DELAI_FERMETURE_MS - Date.now();
+    if (attente > 0) {
+      moiMeme.disabled = true;
+      moiMeme.title = 'Possible 5 minutes après l’envoi';
+      setTimeout(() => { moiMeme.disabled = false; moiMeme.removeAttribute('title'); }, Math.min(attente, DELAI_FERMETURE_MS));
+    }
     return h('div', { class: 'creation-demande', dataset: { demande: d.id } },
-      h('span', {}, h('strong', {}, d.nom), ' · ', d.client, vide ? ` · ${TEXTES_CREATION.absent}` : ''),
-      h('span', { class: 'creation-gestes' }, bouton('Vérifier là-bas', 'creations_verifier', 'bouton-principal'),
-        vide ? bouton('Renvoyer', 'creations_renvoyer', 'bouton-secondaire') : null, vide ? bouton('Abandonner la demande', 'creations_abandonner', 'bouton-secondaire') : null,
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'creations_fermer' }, onclick: () => fermer(d) }, 'Fermer sans rien envoyer')));
+      h('span', {}, h('strong', {}, d.nom), ...[d.client, envoyeLe(d.parti_le)].filter(Boolean).map((x) => ` · ${x}`)),
+      h('span', { class: 'creation-gestes' }, bouton('Vérifier', 'creations_verifier', 'bouton-principal'),
+        d.renvoi_possible ? bouton('Renvoyer', 'creations_renvoyer', 'bouton-secondaire') : null, moiMeme));
   };
   const n = etat.demandes.length;
   zone.hidden = false;
   zone.replaceChildren(...[
-    n ? h('div', { class: 'creation-reponse attente', dataset: { role: 'creation-bandeau' } }, h('strong', {}, `${n} chantier${n > 1 ? 's' : ''} à vérifier`), h('p', {}, TEXTES_CREATION.aVerifier), ...etat.demandes.map(demande)) : null,
+    n ? h('div', { class: 'creation-reponse attente', dataset: { role: 'creation-bandeau' } }, h('strong', {}, `${n} chantier${n > 1 ? 's envoyés' : ' envoyé'} sans réponse`), h('p', {}, TEXTES_CREATION.bandeau), ...etat.demandes.map(demande)) : null,
     etat.possible ? h('div', {}, h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier-tiers' },
       onclick: () => ouvrirCreationTiers({ client: client(), etat, chantiers: chantiers(), apres: relire }) }, icone('plus', { taille: 16 }), 'Chantier')) : null,
   ].filter(Boolean));

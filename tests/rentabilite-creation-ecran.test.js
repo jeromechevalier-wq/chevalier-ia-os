@@ -17,3 +17,18 @@ test('C5 une panne entre l’écran et le serveur n’est jamais un refus', () =
   assert.equal(reponseDe('a_verifier').ton, 'attente');
   assert.match(reponseDe('cree', { demande: { code: 'CH-0042' } }).texte, /\(CH-0042\)\.$/);
 });
+test('un titre par cas après « Vérifier » (textes du 26/12)', () => {
+  const titre = (issue, plus) => reponseDe(issue, plus).titre;
+  assert.equal(titre('a_verifier'), 'Le logiciel de chantier n’a pas répondu');
+  assert.equal(titre('cree'), 'Chantier créé');
+  assert.equal(titre('absent', { demande: { vides: 1 } }), 'Pas trouvé pour l’instant');
+  assert.equal(titre('absent', { demande: { vides: 2 } }), 'Le chantier n’y est pas');
+  assert.equal(titre('trop_tot'), 'Trop tôt pour le dire');
+  assert.equal(titre('injoignable'), 'Vérification impossible pour l’instant');
+  assert.equal(titre('nom_different'), 'Trouvé, mais sous un autre nom');
+  assert.match(reponseDe('nom_different', { demande: { nom: 'Extension' } }).texte, /« Extension »/);
+  assert.equal(titre('doublon'), 'Trouvé deux fois');
+  assert.equal(titre('autre_identifiant'), 'Trouvé, mais impossible à relier');
+  assert.equal(reponseDe('ferme', { vu: 'present' }).texte, 'Ne le recrée pas.');
+  assert.equal(reponseDe('ferme', { vu: 'absent' }).texte, 'Tu peux le créer à nouveau avec « + Chantier ».');
+});
