@@ -50,6 +50,7 @@ test('D2b.1 ouverture (dessins 1 et 2) : Bénéficiaire *, Montant *, Échéance
   const f = fenetre(page);
   await expect(f.getByRole('heading', { name: 'Ajouter un décaissement' })).toBeVisible();
   await expect(f.getByRole('heading', { name: /Bénéficiaire/ })).toBeVisible();
+  await expect(caseQui(page)).toHaveAttribute('aria-label', 'Bénéficiaire'); // pilotabilité : la case a un nom
   await expect(f.getByText('Montant', { exact: false }).first()).toBeVisible();
   await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'Échéance' })).toContainText('*');
   await expect(f.locator('[data-role="obligatoire"]')).toHaveText('* obligatoire');

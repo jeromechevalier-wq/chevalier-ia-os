@@ -129,7 +129,7 @@ export function rendreEcran(conteneur) {
       await ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, obtenirArticles: () => donnees?.articles ?? [], recharger: () => charger(), estQuitte: () => quitte });
     } finally { ficheOuverte = false; }
   }
-  const boutonAjout = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => creerArticleCatalogue() }, icone('plus', { taille: 16 }), 'Article');
+  const boutonAjout = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, 'aria-label': 'Nouvel article', onclick: () => creerArticleCatalogue() }, icone('plus', { taille: 16 }), 'Article');
   const sansAjout = surArticleCree(() => charger(), obtenirUnites, () => donnees);
 
   async function reverifier() {

@@ -17,8 +17,8 @@ import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './log
 
 export const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
 /** Des choix en pastilles (comme le dessin 5) : une seule valeur ; la pastille choisie s'allume. */
-export function pastilles({ nom, options, valeur, role, surChoix }) {
-  const groupe = h('div', { class: 'tresorerie-actions', role: 'radiogroup', dataset: { role } });
+export function pastilles({ nom, libelle = null, options, valeur, role, surChoix }) {
+  const groupe = h('div', { class: 'tresorerie-actions', role: 'radiogroup', 'aria-label': libelle, dataset: { role } });
   for (const o of options) {
     const entree = h('input', { type: 'radio', name: nom, value: o.valeur, checked: o.valeur === valeur, onchange: () => { surChoix(o.valeur); for (const l of groupe.children) l.classList.toggle('choisie', l.dataset.valeur === o.valeur); } });
     groupe.append(h('label', { class: `tresorerie-action${o.valeur === valeur ? ' choisie' : ''}`, dataset: { valeur: o.valeur } }, entree, o.libelle));
@@ -168,7 +168,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   const selectSociete = () => {
     const societes = societesDuChoix(data.societes, data.echeances);
     if (!societes.length) return h('p', { class: 'tresorerie-aide', dataset: { role: 'aucune-societe' } }, T.aucuneSociete);
-    const s = h('select', { class: 'champ', dataset: { role: 'choix-societe' }, onchange: (ev) => { etat.cle = ev.target.value; etat.id = null; etat.action = null; initialiserChamps(); const dispo = pasPayees(); if (dispo.length === 1) { etat.id = dispo[0].echeance_id; initialiserChamps(); } dessiner(); } },
+    const s = h('select', { class: 'champ', 'aria-label': 'Société', dataset: { role: 'choix-societe' }, onchange: (ev) => { etat.cle = ev.target.value; etat.id = null; etat.action = null; initialiserChamps(); const dispo = pasPayees(); if (dispo.length === 1) { etat.id = dispo[0].echeance_id; initialiserChamps(); } dessiner(); } },
       h('option', { value: '' }, T.choisirSociete), societes.map((x) => h('option', { value: x.cle, selected: x.cle === etat.cle }, x.nom)));
     return champEcrire(s);
   };
@@ -434,7 +434,7 @@ export async function ouvrirRetirees({ donnees, surFait }) {
           h('div', { class: 'tresorerie-retiree-texte' }, h('strong', {}, l.nom ?? valeurManquante(BULLES.nom, 'Société')), ' ', l.numero ?? valeurManquante(BULLES.numero, 'N° de facture'), ', ', l.date_piece ? `du ${dateCourte(l.date_piece)}` : valeurManquante(bulleManquante({ origine: l.origine }, 'date'), 'Date de la facture'),
             h('span', { class: 'tresorerie-retiree-montant' }, m ?? valeurManquante(bulleManquante({ origine: l.origine }, 'montant'), 'Montant'))),
           h('small', { class: 'tresorerie-aide' }, l.auto ? T.retireeAuto : (l.raison ?? '')),
-          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'remettre' }, onclick: async () => {
+          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': [`${T.remettreLigne} :`, l.nom, l.numero, l.date_piece ? `du ${dateCourte(l.date_piece)}` : null, m].filter(Boolean).join(' '), dataset: { role: 'remettre' }, onclick: async () => {
             erreur.hidden = true;
             try { const res = await donnees.remettre(l.ligne_id); modifie = true; direAvertissements(res); await charger(); } catch (e) { erreur.textContent = messageEcriture(e); erreur.hidden = false; }
           } }, icone('rotate-ccw', { taille: 14 }), T.remettreLigne));
