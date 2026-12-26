@@ -341,7 +341,7 @@ describe('6 adresses, signets, bouton Retour', () => {
   });
   test('6 le routeur ne change pas : js/os/router.js est intact et le mécanisme est une ligne de table (POSTES_DE_CHOSE)', () => {
     assert.doesNotMatch(sansComm(lire('js/os/router.js')), /sous-onglet|fournisseur-sans-fiche/);
-    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 8); // 25/12/2026 : + la fiche d'une échéance, + la fiche d'un salarié (E2) ; la ligne de l'article seul (07/12/2026) + deux lignes de fournisseur + une ligne de chantier + une ligne d'article + la ligne « Nouvel article » du rapprochement (rang 4, 05/12/2026)
+    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 9); // 26/12/2026 : + la ligne d'une visite (module Visites). 25/12/2026 : + la fiche d'une échéance, + la fiche d'un salarié (E2) ; la ligne de l'article seul (07/12/2026) + deux lignes de fournisseur + une ligne de chantier + une ligne d'article + la ligne « Nouvel article » du rapprochement (rang 4, 05/12/2026)
     assert.equal(posteDeChose('achatsfactures/liste', lienDe), null);
   });
   test('6 un chantier : une ligne de table, fiche dans un module et factures dans un autre, UN onglet père de type chantier', () => {

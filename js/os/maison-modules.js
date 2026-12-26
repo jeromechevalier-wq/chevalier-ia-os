@@ -142,6 +142,8 @@ export function lireModulesJeromeSeul(brut, { modulesBrut } = {}) {
 /** Les modules réservés EFFECTIFS : les réservés, plus les modules de `actifs` dont une dépendance (même lointaine) est réservée. Ordre de MODULES_DECLARES. */
 export function modulesReservesEffectifs(reserves = [], actifs = []) {
   const effectifs = new Set(reserves);
+  // Les Visites montrent les clients des fiches : réservées dès que le module `affaires` l'est, sans en dépendre (même règle que le serveur, `visitesReservees`).
+  if (effectifs.has('affaires') && actifs.includes('visites')) effectifs.add('visites');
   for (let change = true; change;) {
     change = false;
     for (const id of actifs) {

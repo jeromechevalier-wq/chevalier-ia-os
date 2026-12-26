@@ -154,3 +154,18 @@ test('aucun autre chemin : ni lecture directe des tables, ni dossier de fichiers
   for (const nom of [...LECTURES_NAVIGATEUR, ...LECTURES_ASSISTANT]) assert.doesNotMatch(nom, /visites|crmsql_affaires/);
   assert.ok(!DOSSIERS.includes('visites'));
 });
+
+test('VB-3 réserve : « visites » ou « affaires » réservé, un autre compte ne lit ni n\'écrit, et la base n\'est jamais ouverte', async () => {
+  for (const jeromeSeul of [['visites'], ['affaires']]) {
+    let ouvertures = 0;
+    const service = creerVisitesBase({
+      lireConfiguration: async () => ({ espace: 'essai', bucket: 'reserve-essai' }),
+      ouvrirConnexion: async () => { ouvertures += 1; return { interroger: async () => ({ rows: [] }), liberer: () => {} }; },
+      moduleAllume: creerVisitesOuvertes({ lireReglageModules: async () => ({ etat: 'present', brut: ['visites'], jeromeSeul }), comptesTitulaires: ['titulaire@exemple.test'] }),
+    });
+    for (const d of [{ action: 'lister_visites' }, { action: 'lire_visite', visite_id: V }, { action: 'corriger_texte', element_id: E, texte: 'a' }]) await assert.rejects(service.executer(ECRAN, d), code('module_eteint'));
+    assert.equal(ouvertures, 0);
+    await service.executer({ ...ECRAN, email: 'titulaire@exemple.test' }, { action: 'lister_visites' });
+    assert.equal(ouvertures, 1);
+  }
+});

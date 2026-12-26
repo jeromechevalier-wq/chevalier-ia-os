@@ -41,7 +41,7 @@ export const OUTILS_CATALOGUE_FIREBASE = Object.freeze([
 export const MODULE_VISITES_ASSISTANT = 'visites';
 // Visites (26/12/2026) : les visites lisent et écrivent le répertoire (les contacts), dont les écrans « Personnes » et « Organisations » sont ceux du module `affaires`.
 // Répertoire réservé au titulaire = visites réservées aussi. `affaires` compte même éteint (fermé par défaut) ; `visites` nommé lui-même compte aussi.
-// « visites » n'est pas au registre des modules : lu dans la liste brute.
+// Lu dans la liste brute ; l'écran applique la même règle (maison-modules.js, modulesReservesEffectifs : test croisé dans tests/visites-bureau.test.js).
 const RESERVENT_LES_VISITES = Object.freeze(['affaires', MODULE_VISITES_ASSISTANT]);
 export const visitesAllumees = (reglage) => reglage?.etat === 'present' && Array.isArray(reglage.brut) && reglage.brut.includes(MODULE_VISITES_ASSISTANT);
 /** Champ présent mais mal formé (pas une liste, ou une entrée qui n'est pas un texte) : pour les visites, compté comme réservé (fermé par défaut, relecture Fable du 26/12). */

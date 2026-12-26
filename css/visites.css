@@ -1,0 +1,26 @@
+/* Module Visites (ordinateur seulement). Orange : « À relire » ; vert : « Relue » ; le jaune reste aux boutons d'action et au cadre du champ en cours. */
+.vis-periode { width: auto; }
+.vis-etat { display: inline-flex; align-items: center; gap: var(--esp-3); padding: 2px var(--esp-4); border: 1px solid var(--bordure); border-radius: 999px; font-size: var(--fs-menu); white-space: nowrap; }
+.vis-etat::before { content: ''; width: 8px; height: 8px; border-radius: 50%; }
+.vis-etat-a-relire::before { background: var(--attention); }
+.vis-etat-relue::before { background: var(--succes); }
+/* os.css écrit les phrases d'un état vide en couleur normale : une lecture en échec reste en rouge. */
+.page-visites .etat-vide[data-etat='erreur'] p, .page-visite .etat-vide[data-etat='erreur'] p { color: var(--retard); }
+.page-visites .cellule-nom { display: block; overflow-wrap: anywhere; font-weight: var(--poids-moyen); color: var(--texte); }
+.page-visite { display: flex; flex-direction: column; gap: var(--esp-7); }
+.vis-retour { display: inline-flex; align-items: center; gap: var(--esp-2); background: none; border: 0; padding: 0; margin-bottom: var(--esp-4); color: var(--texte2); font: inherit; cursor: pointer; }
+.vis-retour:hover { color: var(--texte); }
+.page-visite .page-tete h1 { margin-bottom: var(--esp-3); overflow-wrap: anywhere; }
+.vis-garde-grille { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-5) var(--esp-7); margin: var(--esp-5) 0 0; }
+.vis-garde-grille dd { margin: var(--esp-2) 0 0; overflow-wrap: anywhere; }
+.vis-adresse { display: flex; align-items: center; gap: var(--esp-3); }
+.vis-adresse-saisie { display: flex; flex-direction: column; gap: var(--esp-3); flex: 1; }
+.vis-boutons { display: flex; gap: var(--esp-3); }
+.vis-demande { width: auto; }
+.vis-bloc { display: flex; flex-direction: column; gap: var(--esp-5); }
+.vis-photos { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
+.vis-photo { width: 200px; height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp-3); border-radius: var(--rayon-carte); background: var(--survol); overflow: hidden; }
+.vis-photo img { width: 100%; height: 100%; object-fit: cover; }
+.vis-texte { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; padding: var(--esp-4); border: 1px solid transparent; border-radius: var(--rayon-carte); background: transparent; color: var(--texte); font: inherit; line-height: 1.5; }
+.vis-texte:hover { border-color: var(--bordure); }
+.vis-texte:focus { border-color: var(--accent); outline: 3px solid var(--accent-a33); outline-offset: 0; }

@@ -57,6 +57,11 @@ export const POSTES_DE_CHOSE = Object.freeze([
     segments: Object.freeze(['echeances', 'salarie']), type: 'salarie', titreProvisoire: 'Salarié', rangs: Object.freeze([1]), entreeMenu: 'echeances/salaries', famille: 'echeances',
     fiche: Object.freeze({ titre: 'Fiche salarié', icone: 'users' }),
   }),
+  // Une visite (module Visites) : son compte rendu s'ouvre dans son onglet.
+  Object.freeze({
+    segments: Object.freeze(['visites', 'visite']), type: 'visite', titreProvisoire: 'Visite', rangs: Object.freeze([1]), famille: 'visites',
+    fiche: Object.freeze({ titre: 'Compte rendu de visite', icone: 'camera' }),
+  }),
   // Un rapprochement d'articles vers un article interne QUI N'EXISTE PAS ENCORE (« Nouvel article », étiquette « à créer ») : un seul sous-onglet fixe, « Rapprochement » ; à l'enregistrement, l'onglet est
   // remplacé par celui de l'article (`remplacerParCelui`). Quand l'article interne existe déjà, le rapprochement est un sous-onglet de SON onglet (élément `rapprochement` de la ligne `article`, plus bas).
   // Placée AVANT la ligne `article` : les deux partagent le début d'adresse `achatsarticles/rapprochement`, mais pas le nombre de segments (1 contre 2 après lui).
@@ -103,6 +108,7 @@ export const FAMILLES_DE_TRAVAIL = Object.freeze([
     id: 'echeances', prefixes: Object.freeze(['echeances/liste', 'echeances/fiche', 'echeances/salaries', 'echeances/salarie', 'echeances/materiel']), defaut: 'echeances/liste',
     principaux: Object.freeze([principal('echeances', 'echeances/liste', ['echeances/liste', 'echeances/fiche'], 'Échéances'), principal('salaries', 'echeances/salaries', ['echeances/salaries', 'echeances/salarie'], 'Salariés'), principal('materiel', 'echeances/materiel', ['echeances/materiel'], 'Véhicules et matériel')]),
   }),
+  Object.freeze({ id: 'visites', prefixes: Object.freeze(['visites']), defaut: 'visites/liste', principaux: Object.freeze([principal('visites', 'visites/liste', ['visites'], 'Visites')]) }),
   Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null, principaux: Object.freeze([]) }),
 ]);
 

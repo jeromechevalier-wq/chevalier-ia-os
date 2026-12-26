@@ -155,6 +155,13 @@ describe('MJ11 script modules-jerome-seul (Firestore simulé)', () => {
     const g = simuler({ ecran: { ...ECRAN(), modules: ['affaires', 'projets', 'devis'] } });
     await lancer(['--modules', 'projets'], g);
     assert.match(g.etat.sorties.join('\n'), /groupe du menu « Affaires et projets » n'est réservé qu'en partie \(1 module\(s\) sur 2/);
+    // Le bloc Devis (`siActif`) n'existe au menu que si les Visites sont allumées.
+    const avec = simuler({ ecran: { ...ECRAN(), modules: ['devis', 'visites'] } });
+    await lancer(['--modules', 'visites'], avec);
+    assert.match(avec.etat.sorties.join('\n'), /groupe du menu « Devis » n'est réservé qu'en partie \(1 module\(s\) sur 2/);
+    const sans = simuler({ ecran: { ...ECRAN(), modules: ['devis', 'devisbase'] } });
+    await lancer(['--modules', 'devisbase'], sans);
+    assert.doesNotMatch(sans.etat.sorties.join('\n'), /groupe du menu « Devis »/);
     // Listes identiques (casse et espaces ignorés) : aucun avertissement de listes.
     const m = simuler({ maison: { comptes_jerome_seul: ['  Titulaire@Exemple.TEST '] } });
     await lancer(['--modules', ACHATS.join(',')], m);

@@ -42,6 +42,7 @@
     "espaces-creation.test.js"
   ],
   "fonctions": [
+    "visites-bureau.test.js",
     "pdf-trop-gros.test.js",
     "recherche-commune.test.js",
     "achatsfactures-liste-de-choix.test.js",
