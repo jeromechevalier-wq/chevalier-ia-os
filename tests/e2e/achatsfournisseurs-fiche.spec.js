@@ -96,8 +96,12 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await ouvrir(page);
   // Aucune lecture de la fiche tant qu'aucune fiche n'est ouverte : la liste reste aussi légère qu'avant.
   // (le nombre « Factures en cours » du menu, lu une fois après son affichage, ne demande que les identifiants : il n'est pas une lecture de la fiche)
-  const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id' && r.select !== 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at')); // la liste lit elle-même les factures (IBAN, 12/12/2026) sans l'agence ni l'analyse
-  expect(lecturesFiche).toEqual([]);
+  // La liste lit elle-même, UNE fois chacune, les factures (IBAN 12/12/2026, compte F2 26/12/2026) et le rattachement des agences : rien d'autre, et jamais l'analyse ni le détail des agences.
+  const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id'));
+  expect(lecturesFiche.map((r) => `${r.chemin} ${r.select}`).sort()).toEqual([
+    '/rest/v1/etablissements_fournisseur id,siret,fournisseur_id',
+    '/rest/v1/factures id,fournisseur_siren,iban_normalise,statut,date_facture,created_at,etablissement_id',
+  ]);
   await nom(page, 'Quincaillerie Fictive').click();
   await expect(vueFiche(page)).toBeVisible();
   await expect(page.locator('table.tableau-fournisseurs')).toBeHidden(); // la fiche prend la place de la liste
