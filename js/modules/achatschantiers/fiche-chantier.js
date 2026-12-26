@@ -1,5 +1,5 @@
 // Fiche d'un chantier : le sous-onglet fixe « Fiche chantier » de l'onglet d'un chantier (gabarit « onglets à deux niveaux », rang 2 sur 4, dessins validés le 05/12/2026).
-// Entre « Résumé » et « Détails », quand la base le sait : le bloc « Client » (la fiche du répertoire, bloc-client.js) ; sinon la ligne « Client » reste dans « Détails ».
+// Entre « Résumé » et « Détails », quand la base le sait : le bloc « Client » (la fiche de la personne ou de l’organisation, bloc-client.js) ; sinon la ligne « Client » reste dans « Détails ».
 // De haut en bas : le titre et ses boutons (Favori, « … »), la ligne des chiffres clés avec le niveau du budget en mots et la barre, puis deux colonnes : à gauche « Résumé » (l'argent) et
 // « Détails » (l'identité du chantier), à droite « Factures reliées » (celles à valider d'abord) et « Dépenses, mois par mois » (replié, le total sur sa ligne sous le titre). Plus de bouton « Modifier » : un stylo par information (nom et statut dans le titre ; budget, client, adresse et dates sur leur ligne).
 // Route : achatschantiers/chantier/<id> (ecrans.js). Les factures s'ouvrent en sous-onglets de l'onglet du chantier (route achatsfactures/chantier/<id>/<facture>, montée par le module Factures).
