@@ -1,0 +1,34 @@
+// Module Échéances : TOUT passe par les actions `echeances_*` de la porte (jamais une table ni une vue en direct). Aucun appel réseau écrit ici.
+import { clientBase } from '../../os/acces-base.js';
+
+const action = (nom, corps = {}) => clientBase().action(`echeances_${nom}`, corps);
+const ecrire = (nom, corps) => action(nom, { ...corps, confirme: true });
+
+export const donnees = Object.freeze({
+  liste: () => action('lire_liste', { retirees: true }),
+  fiche: (id) => action('lire_fiche', { fiche_id: id }),
+  catalogue: () => action('lire_catalogue'),
+  cibles: (sorte, texte = '') => action('chercher_cible', { sorte, texte }),
+  objets: () => action('lire_objets'),
+  compteur: () => action('compteur'),
+  ajouter: (c) => ecrire('ajouter', c),
+  modifier: (fiche_id, champs) => ecrire('modifier', { fiche_id, champs }),
+  renouveler: (c) => ecrire('renouveler', c),
+  retirer: (fiche_id) => ecrire('retirer', { fiche_id }),
+  remettre: (fiche_id) => ecrire('remettre', { fiche_id }),
+  joindre: (fiche_id, nom, contenu) => ecrire('joindre_fichier', { fiche_id, nom, contenu }),
+  lireFichier: (fichier_id) => action('lire_fichier', { fichier_id }),
+  retirerFichier: (fichier_id) => ecrire('retirer_fichier', { fichier_id }),
+  remettreFichier: (fichier_id) => ecrire('remettre_fichier', { fichier_id }),
+  creerFamille: (nom) => ecrire('creer_famille', { nom }),
+  creerDocument: (c) => ecrire('creer_document', c),
+  activer: (genre, id, actif) => ecrire('activer', { genre, id, actif }),
+  creerObjet: (c) => ecrire('creer_objet', c),
+  reglerObjet: (objet_id, champs) => ecrire('regler_objet', { objet_id, champs }),
+  exporter: () => action('exporter'),
+});
+
+export const TEXTE_PAS_INSTALLE = 'Les échéances ne sont pas encore installées dans cet espace.';
+export const estPasInstalle = (e) => e?.codeServeur === 'non_installe' || e?.codeServeur === 'action_inconnue';
+/** La phrase d'un refus (la porte écrit ses messages elle-même). */
+export const messageRefus = (e) => (estPasInstalle(e) ? TEXTE_PAS_INSTALLE : e?.message || 'La demande n’a pas abouti. Réessaie.');

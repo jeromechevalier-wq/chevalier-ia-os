@@ -4,7 +4,7 @@
 // Captures dans tests/e2e/captures/tresorerie-mode-clair/ (jamais commitées) : la barre latérale rognée (l'image est ensuite ramenée à 900 px de large pour la recette).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, LIGNES, previsionDe } from './_tresorerie-faux.js';
 
@@ -249,8 +249,7 @@ for (const theme of THEMES) {
       { ligne_id: 'r2', nom: 'Société B', numero: null, date_piece: null, montant: null, signe: 1, origine: 'achats', raison: null, auto: true, retiree_le: '2026-12-11 10:00:00+00' },
     ];
     await ouvrir(page, theme, { retirees });
-    await page.locator('[data-role="ajouter"]').click();   // PR C : « + Ajouter ▾ » remplace « + Facture »
-    await page.locator('#menu-ajouter [role="menuitem"]').first().click();
+    await creer(page, 'Décaissement');
     await fenetre(page).locator('[data-role="saisie-avec-qui"]').fill('Fournisseur Essai');   // D2b : la case « Bénéficiaire » ; la liste ouverte est lue aussi
     await expect(fenetre(page).locator('[data-role="option-avec-qui"]').first()).toBeVisible();
     await fenetre(page).locator('[data-role="saisie-montant"]').fill('100,00');
@@ -265,8 +264,8 @@ for (const theme of THEMES) {
     await capturer(page, `T3.4-retirees-${theme}`);
   });
 
-  // ————— T3.5 : Sociétés, Dépenses qui reviennent, Réglages —————
-  test(`T3.5 (${theme}) Sociétés et Dépenses qui reviennent : lisibles`, async ({ page }) => {
+  // ————— T3.5 : Sociétés, Dépenses récurrentes, Réglages —————
+  test(`T3.5 (${theme}) Sociétés et Dépenses récurrentes : lisibles`, async ({ page }) => {
     const societes = [
       { id: 's1', nom: 'Société A', sens: 'fournisseur', famille: 'normal', salaires: false, fournisseur_id: 'f1', fournisseur_nom: 'Fournisseur A', nb_lignes: 3, nb_repetitions: 1, derniere_activite: '2026-12-02' },
       { id: 's2', nom: 'Société B', sens: 'client', famille: 'normal', salaires: false, fournisseur_id: null, fournisseur_nom: null, nb_lignes: 1, nb_repetitions: 0, derniere_activite: '2026-11-20' },
@@ -283,7 +282,7 @@ for (const theme of THEMES) {
     await page.goto(page.url().replace(/#.*$/, '#/tresorerie/repetitions'));
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await expect(page.locator('[data-ecran="repetitions"] table')).toBeVisible();
-    expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), 'Dépenses qui reviennent').toEqual([]);
+    expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), 'Dépenses récurrentes').toEqual([]);
     await capturer(page, `T3.5-repetitions-${theme}`);
   });
 
@@ -384,7 +383,7 @@ test('A.1 thème sombre : les cases du tableau des mois sont blanches et le text
   await capturerFeuille(page, 'A1-tableau-septembre-sombre');
 });
 
-test('A.2 thème sombre : Sociétés et Dépenses qui reviennent sont aussi sur la feuille blanche', async ({ page }) => {
+test('A.2 thème sombre : Sociétés et Dépenses récurrentes sont aussi sur la feuille blanche', async ({ page }) => {
   await ouvrir(page, 'sombre', { route: 'tresorerie/societes', societes: SOCIETES_A, fournisseursLibres: [{ id: 'f2', nom: 'Fournisseur B' }], repetitions: REPETITIONS_A });
   await expect(page.locator('table.feuille-excel tr[data-societe]')).toHaveCount(3);
   await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(7);
@@ -399,7 +398,7 @@ test('A.2 thème sombre : Sociétés et Dépenses qui reviennent sont aussi sur 
   await expect(page.locator('table.feuille-excel tr[data-repetition]')).toHaveCount(3);
   await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(6);
   casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
-  expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'Dépenses qui reviennent, sombre').toEqual([]);
+  expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'Dépenses récurrentes, sombre').toEqual([]);
   await capturerFeuille(page, 'A2-repetitions-sombre');
 });
 

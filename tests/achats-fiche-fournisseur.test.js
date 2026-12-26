@@ -71,8 +71,9 @@ describe('A53 la même fiche sur les deux écrans', () => {
     const ecran = lire('js/modules/achatsfournisseurs/ecran.js');
     assert.match(ecran, /dataset: \{ action: 'ouvrir-fiche', fournisseur: f\.fournisseurId \}/);
     assert.match(ecran, /dataset: \{ action: 'retour-liste' \}/);
-    // A49 (PR 831, après la 827) : « + Fournisseur » ouvre LA fenêtre commune des Achats, comme dans le volet.
-    assert.match(ecran, /fenetreNouveauFournisseur\(\{/);
+    // A49 (PR 831, après la 827) : « + Fournisseur » ouvre LA fenêtre commune des Achats, comme dans le volet ; depuis le 25/12/2026 par le même geste que « + Nouveau ».
+    assert.match(ecran, /creerFournisseur\(\{/);
+    assert.match(lire('js/modules/achatsfournisseurs/nouveau-fournisseur-geste.js'), /fenetreNouveauFournisseur\(\{/);
     assert.doesNotMatch(ecran.replace(/\/\/.*$/gm, ''), /Annuler/);
   });
   test('A53 données de la fiche, branchées sur les lectures de l’écran Fournisseurs : le même résultat que l’application Factures pour un même jeu', async () => {

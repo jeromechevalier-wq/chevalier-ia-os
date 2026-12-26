@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, poserDebutEtDuree, ouvrirSectionReglages, ecrireDocument, lireDocument, estTelephone, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
+import { test, expect, poserDebutEtDuree, ouvrirSectionReglages, ecrireDocument, lireDocument, estTelephone, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/recette-portail/', import.meta.url));
 const capturer = async (page, info, nom, { pleine = true } = {}) => { mkdirSync(DOSSIER, { recursive: true }); await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: pleine, animations: 'disabled' }); };
@@ -122,7 +122,7 @@ test('R1 le parcours complet : client, devis depuis le catalogue, finalisation, 
   await expect(page.getByText('Ajoute ton premier client, il suffit de son nom.')).toBeVisible();
   await auditer(page, 'clients vide');
   await capturer(page, info, '02-clients-vide');
-  await page.locator('[data-action="nouvelle-personne"]').click();
+  await creer(page, 'Client');
   await expect(page.getByRole('dialog').getByText('Ajouter un client')).toBeVisible();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Nom' }).fill('Marie Durand');
   await capturer(page, info, '03-clients-creation');
@@ -141,7 +141,7 @@ test('R1 le parcours complet : client, devis depuis le catalogue, finalisation, 
 
   // R1.4 « + Devis » : client, deux lignes du catalogue, début et durée des travaux
   await cliquerMenu(page, 'devis/liste');
-  await page.locator('[data-action="nouveau-devis"]').first().click();
+  await creer(page, 'Devis');
   await expect(page.locator('.page-editeur-devis[data-devis]')).toBeVisible();
   await attendreCalme(page);
   await surLaPage(page, /espace\/devisseul\/portail-devis\/devis\/editeur\//);

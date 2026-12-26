@@ -5,3 +5,6 @@ import { modulesMontes } from '../../os/badges.js';
 export const chantiersMontes = () => modulesMontes(['achatschantiers']);
 export const rentabiliteMontee = () => modulesMontes(['rentabilite']);
 export const lesDeuxMontes = () => modulesMontes(['achatschantiers', 'rentabilite']);
+
+// « Espace relié » appris (os/badges.js : la coque le garde, pour ne pas charger ce fichier au démarrage).
+export { noterModeRelie, modeRelieConnu } from '../../os/badges.js';

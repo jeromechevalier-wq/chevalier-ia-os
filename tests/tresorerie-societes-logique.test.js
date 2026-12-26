@@ -1,4 +1,4 @@
-// Module Trésorerie, PR 5 : la logique pure des écrans « Sociétés » et « Dépenses qui reviennent » (js/modules/tresorerie/logique-societes.js) et l'archive des modules. Aucun réseau, aucune horloge,
+// Module Trésorerie, PR 5 : la logique pure des écrans « Sociétés » et « Dépenses récurrentes » (js/modules/tresorerie/logique-societes.js) et l'archive des modules. Aucun réseau, aucune horloge,
 // données inventées (« Société A », 100 / 1 000 €). Les règles métier (fusion, date d'après, lignes à créer) sont dans la base : tests/outils/base/tests/84_tresorerie_societes.sql.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,7 +35,7 @@ describe('T-PR5.40 la liste des sociétés', () => {
   });
   test('les phrases de la fusion : déplacé, quitte la liste, sens différent, rien sur la famille, marque Salaires gardée', () => {
     const p = phrasesFusion(S[0], S[2]);
-    assert.match(p[0], /0 facture \(plus les retirées\) et 2 dépenses qui reviennent de « Société C » passent à « Société A »/);
+    assert.match(p[0], /0 facture \(plus les retirées\) et 2 dépenses récurrentes de « Société C » passent à « Société A »/);
     assert.match(p[1], /ne se défait pas/);
     assert.ok(!p.some((x) => /famille/i.test(x)), 'SF-4 : la famille n’est plus dite');
     assert.ok(p.some((x) => /Salaires/.test(x)));
@@ -47,7 +47,7 @@ describe('T-PR5.40 la liste des sociétés', () => {
   });
 });
 
-describe('T-PR5.41 les dépenses qui reviennent', () => {
+describe('T-PR5.41 les dépenses récurrentes', () => {
   const R = [
     { societe_nom: 'Société A', arretee: false }, { societe_nom: 'Société B', arretee: true }, { societe_nom: 'Société C', arretee: false },
   ];
@@ -81,7 +81,7 @@ describe('T-PR5.42 les routes, les actions et la coque', () => {
     assert.equal(ROUTE_REPETITIONS, 'tresorerie/repetitions');
     const registre = lire('js/os/registre.js');
     assert.match(registre, /route: 'tresorerie\/societes', libelle: 'Sociétés'/);
-    assert.match(registre, /route: 'tresorerie\/repetitions', libelle: 'Dépenses qui reviennent'/);
+    assert.match(registre, /route: 'tresorerie\/repetitions', libelle: 'Dépenses récurrentes'/);
   });
   test('les actions de l\'écran sont dans la liste fermée du serveur, et SEULEMENT là (jamais n8n ni l\'assistant)', () => {
     for (const a of [...Object.values(ACTIONS_ECRITURE_PR5), ...Object.values(ACTIONS_LECTURE_PR5)]) assert.ok(ACTIONS_TRESORERIE.includes(a), a);
