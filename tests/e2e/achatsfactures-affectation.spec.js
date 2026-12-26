@@ -1310,3 +1310,144 @@ test('C7-9 même facture sans lignes_lues : tableau « Les lignes » et étape �
     await page.screenshot({ path: `${dossier}/6-etape-chantiers-meme-cadre.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
   }
 });
+
+// ------------------------------------------------------------ 220 (26/12/2026) : « Pris par » sur un bon : « Qui est-ce ? » et le chantier proposé d'après les heures (R2). Données inventées.
+const [CA, CB, CC, , CE] = CHANTIERS.map((c) => c.id);
+const P1 = { source: 'tiers', ref: 'p1', nom: 'Bruno Lefèvre' };
+const P2 = { source: 'tiers', ref: 'p2', nom: 'Bruno Marchal' };
+const P3 = { source: 'tiers', ref: 'p3', nom: 'Karim Benali' };
+const bon = (numero, plus = {}) => ({ bon: numero, texte: 'PRIS PAR BRUNO', raison: 'personne_inconnue', lien_id: null, personne: null, candidats: [], chantier_propose_id: null, chantiers_du_jour: [], ...plus });
+const connu = (numero, raison, plus = {}) => bon(numero, { raison, lien_id: 'lien-1', personne: P1, candidats: [P1], ...plus });
+const lusDe = (numeros, texte = 'PRIS PAR BRUNO') => ({ af1: numeros.map((n) => ({ bon_numero: n, chantier_lu: texte, chantier_propose_id: null, raison: 'depot' })) });
+const reponse = (bons, gens = [P1, P3]) => ({ af1: { personnes: gens, bons } });
+const ligneBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"]`);
+const luPersonne = (page, n) => ligneBon(page, n).locator('[data-role="lu-personne"]');
+const caseQui = (page, n) => ligneBon(page, n).locator('[data-role="case-qui"]');
+const dits = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/dire_personne_lue').map((a) => a.corps));
+const liensFaits = { af1: [] };
+const ouvrirR2 = async (page, options) => { await ouvrirFiche(page, 'af1', { propositions: lusDe(['8812']), liensIa: liensFaits, ...options }); await ouvrirEtape(page); };
+
+test('R2-1 « PRIS PAR BRUNO » jamais vu : « (une personne) », « Qui est-ce ? », chantier « À choisir » ; je valide la personne, elle est retenue et le chantier proposé', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { lu: reponse([bon('8812', { personne: P1, candidats: [P1] })]), apresDire: reponse([connu('8812', 'personne_un_chantier', { chantier_propose_id: CA, chantiers_du_jour: [CA] })]) } });
+  await expect(luPersonne(page, '8812')).toHaveText('Lu sur le bon : « PRIS PAR BRUNO » (une personne)');
+  await expect(ligneBon(page, '8812')).not.toContainText('pas un chantier');
+  await expect(ligneBon(page, '8812')).not.toContainText('rien de lu');
+  await expect(ligneBon(page, '8812').locator('[data-role="rangee-qui"] .etape-rangee-nom')).toHaveText('Qui est-ce ?');
+  await expect(caseBon(page, '8812')).toContainText('À choisir');
+  await expect(caseQui(page, '8812')).toContainText('Bruno Lefèvre');
+  await expect(caseQui(page, '8812')).toHaveAttribute('data-style', 'proposee');
+  await expect(ligneBon(page, '8812').locator('[data-role="personne-unique"]')).toContainText('une seule personne de l’équipe');
+  await capturer(page, 'R2-1-qui-est-ce', etape(page));
+  await ligneBon(page, '8812').locator('[data-role="rangee-qui"] [data-action="valider-case"]').click();
+  await expect(caseQui(page, '8812')).toHaveCount(0);
+  expect(await dits(page)).toEqual([{ facture_id: 'af1', endroit: 'bon:8812', source: 'tiers', ref: 'p1', lien_vu: null }]);
+  await expect(luPersonne(page, '8812')).toContainText('(une personne : Bruno Lefèvre) · ce n’est pas lui');
+});
+
+test('R2-2 deux Bruno : rien de choisi, les deux en tête de la liste ; la recherche sans résultat le dit', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { lu: reponse([bon('8812', { candidats: [P1, P2] })], [P3, P1, P2]) } });
+  await expect(caseQui(page, '8812')).toContainText('À choisir');
+  await caseQui(page, '8812').click();
+  const menu = page.locator('[data-role="menu-case"]');
+  await expect(menu.getByRole('option')).toHaveText(['Bruno Lefèvre', 'Bruno Marchal', 'Karim Benali']);
+  await expect(menu.locator('[data-role="fin-candidats"]')).toHaveCount(1);
+  await menu.locator('[data-role="chercher-personne"]').fill('zzz');
+  await expect(menu).toContainText('Aucun résultat');
+});
+
+test('R2-4 un seul chantier ce jour-là : proposé avec la phrase jaune, compris par « Valider les propositions » ; « ce n’est pas lui » rouvre « Qui est-ce ? »', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { lu: reponse([connu('8812', 'personne_un_chantier', { chantier_propose_id: CA, chantiers_du_jour: [CA] })]) } });
+  await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
+  await expect(caseBon(page, '8812')).toContainText('chantier A');
+  await expect(ligneBon(page, '8812').locator('[data-role="raison-personne"]')).toHaveText('Bruno Lefèvre a des heures sur ce chantier le 02/12/2026.');
+  await expect(etape(page).locator('[data-action="valider-propositions"]')).toContainText('(1)');
+  await capturer(page, 'R2-4-un-chantier', etape(page));
+  await luPersonne(page, '8812').locator('[data-action="pas-lui"]').click();
+  await expect(page.locator('[data-role="menu-case"] [data-role="entree-personne"]')).toHaveCount(2);
+  await page.locator('[data-role="menu-case"]').getByRole('option', { name: 'Karim Benali' }).click();
+  expect(await dits(page)).toEqual([{ facture_id: 'af1', endroit: 'bon:8812', source: 'tiers', ref: 'p3', lien_vu: 'lien-1' }]);
+});
+
+test('R2-6 deux chantiers : rien de choisi, les deux en haut sous leur titre, le plus d’heures d’abord ; aucun nombre (R2-12) ; un terminé reste barré (R2-8)', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { lu: reponse([connu('8812', 'personne_plusieurs', { chantiers_du_jour: [CC, CB, CE] })]) } });
+  await expect(caseBon(page, '8812')).toContainText('À choisir');
+  await caseBon(page, '8812').click();
+  const menu = page.locator('[data-role="menu-case"]');
+  await expect(menu.locator('[data-role="titre-du-jour"]')).toHaveText('Bruno Lefèvre a des heures ici le 02/12/2026');
+  await expect(menu.getByRole('option')).toHaveText(['chantier C le plus d’heures', 'chantier B', 'Comme la facture (à choisir)', 'Aucun chantier', 'Stock', 'chantier A', 'chantier D', 'chantier E terminé']);
+  await expect(menu.locator('[data-role="titre-tous"]')).toHaveText('Tous les chantiers');
+  await expect(menu).not.toContainText('€');
+  await expect(menu).not.toContainText(/\d\s?h\b/);
+  await expect(ligneBon(page, '8812').locator('[data-role="rangee-ou"]')).not.toContainText('€');
+  await capturer(page, 'R2-6-plusieurs', ligneBon(page, '8812'), 'start');
+});
+
+test('R2-7 R2-13 R2-18 aucune proposition : chaque raison a sa phrase en petit gris, case « À choisir », pas de coche', async ({ page }) => {
+  const cas = [
+    ['8812', 'personne_sans_heure', 'aucune heure le 02/12/2026'],
+    ['8813', 'personne_chantier_ferme', 'son chantier de ce jour-là est terminé'],
+    ['8817', 'personne_sans_heures_connues', 'pas d’heures connues pour cette personne'],
+    ['8820', 'personne_heures_pas_copiees', 'heures pas encore copiées pour ce jour'],
+    ['8824', 'personne_chantier_non_relie', 'un de ses chantiers de ce jour-là n’est pas relié'],
+  ];
+  await ouvrirR2(page, { propositions: lusDe(cas.map((c) => c[0])), personnes: { lu: reponse(cas.map(([n, r]) => connu(n, r))) } });
+  for (const [n, , phrase] of cas) {
+    await expect(luPersonne(page, n)).toHaveText(`Lu sur le bon : « PRIS PAR BRUNO » (une personne : Bruno Lefèvre, ${phrase}) · ce n’est pas lui`);
+    await expect(caseBon(page, n)).toContainText('À choisir');
+    await expect(ligneBon(page, n).locator('[data-action="valider-case"]')).toHaveCount(0);
+  }
+  await capturer(page, 'R2-7-raisons', etape(page));
+});
+
+test('R2-7b bon sans date et facture sans bon : « pas de date de bon : aucun chantier proposé », « Qui est-ce ? » reste', async ({ page }) => {
+  const tete = bon(null, { raison: 'personne_sans_date', personne: P1, candidats: [P1] });
+  await ouvrirFiche(page, 'af2', { propositions: { af2: [] }, propositionFacture: { af2: { chantier_lu: 'PRIS PAR BRUNO', chantier_propose_id: null, raison: 'depot' } }, personnes: { lu: { af2: { personnes: [P1], bons: [], facture: tete } } } });
+  await ouvrirEtape(page);
+  const rang = etape(page).locator('[data-role="toute-la-facture"]');
+  await expect(rang.locator('[data-role="lu-personne"]')).toHaveText('Lu sur la facture : « PRIS PAR BRUNO » (une personne, pas de date de bon : aucun chantier proposé)');
+  await expect(rang.locator('[data-role="case-qui"]')).toContainText('Bruno Lefèvre');
+  await expect(caseFacture(page)).toContainText('À choisir');
+});
+
+test('R2-14 compte sans « Chantier » (403) ou base sans 220 : écran d’aujourd’hui, « (pas un chantier) », aucune case « Qui est-ce ? »', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { reserve: true } });
+  await expect(ligneBon(page, '8812')).toContainText('(pas un chantier)');
+  await expect(etape(page).locator('[data-role="case-qui"], [data-role="lu-personne"], [data-role="personnes-illisibles"]')).toHaveCount(0);
+});
+
+test('R2-17 mot seul : avec des heures sur ce chantier il est proposé ; sinon rien de choisi, le chantier est rappelé et « Qui est-ce ? » montré', async ({ page }) => {
+  const propositions = { af1: ['8812', '8813'].map((n) => ({ bon_numero: n, chantier_lu: 'BRUNO', chantier_propose_id: CB, raison: null })) };
+  const seul = (n, plus) => bon(n, { texte: 'BRUNO', personne: P1, candidats: [P1], ...plus });
+  await ouvrirR2(page, { propositions, personnes: { lu: reponse([seul('8812', { raison: 'personne_un_chantier', chantier_propose_id: CB, chantiers_du_jour: [CB] }), seul('8813', { raison: 'personne_plusieurs', chantiers_du_jour: [CA] })]) } });
+  await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
+  await expect(caseBon(page, '8812')).toContainText('chantier B');
+  await expect(caseBon(page, '8813')).toContainText('À choisir');
+  await expect(ligneBon(page, '8813').locator('[data-role="proposition-rappel"]')).toContainText('chantier B');
+  await expect(caseQui(page, '8813')).toContainText('Bruno Lefèvre');
+});
+
+test('R2-E lecture des personnes en panne : « – ⓘ », l’étape marche ; un refus de « Qui est-ce ? » est dit sous la case ; « sans IA » : le texte seul, l’étoile reste', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { panne: true } });
+  await expect(etape(page).locator('[data-role="personnes-illisibles"]')).toContainText('–');
+  await choisir(page, caseBon(page, '8812'), 'chantier A');
+  await expect(caseBon(page, '8812')).toContainText('chantier A');
+});
+
+test('R2-F un refus de la porte sur « Qui est-ce ? » est dit sous la case, rien ne change', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { refus: 'Ce lien vient de changer. Recharge la page.', lu: reponse([bon('8812', { personne: P1, candidats: [P1] })]) } });
+  await ligneBon(page, '8812').locator('[data-role="rangee-qui"] [data-action="valider-case"]').click();
+  await expect(ligneBon(page, '8812').locator('[data-role="erreur-personne"]')).toHaveText('Ce lien vient de changer. Recharge la page.');
+  await expect(caseQui(page, '8812')).toContainText('Bruno Lefèvre');
+});
+
+test('R2-9 lien « ne pas utiliser l’IA » : le texte seul, ni proposition ni « Qui est-ce ? » ; « automatique » est grisé', async ({ page }) => {
+  await ouvrirR2(page, { personnes: { lu: reponse([connu('8812', 'sans_ia', { personne: null })]) } });
+  await expect(luPersonne(page, '8812')).toHaveText('Lu sur le bon : « PRIS PAR BRUNO »');
+  await expect(caseQui(page, '8812')).toHaveCount(0);
+  await expect(caseBon(page, '8812')).toContainText('À choisir');
+  await ligneBon(page, '8812').locator('[data-role="rangee-ou"] [data-action="regler-ia"]').click();
+  const menu = page.locator('[data-role="menu-case"]');
+  await expect(menu.locator('[data-mode="auto"]')).toBeDisabled();
+  await expect(menu.locator('[data-mode="auto"]')).toContainText('Pas encore');
+  await capturer(page, 'R2-9-etoile', ligneBon(page, '8812'), 'start');
+});

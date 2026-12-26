@@ -80,7 +80,8 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
     const actuel = modeDe(l);
     ouvrirListe(zone, { libelle: motsDe(l).menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, motsDe(l).menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
       texte: h('b', {}, m.long), signe: etoileIA(m.mode), role: 'choix-etoile', mode: m.mode, coche: m.mode === actuel,
-      sousTitre: motsDe(l).choix[m.mode], choisir: () => choisir(l, m.mode) })) });
+      // 220 : un lien sans validation automatique (une personne) montre ce choix, grisé.
+      ferme: m.mode === 'auto' && l.sansAuto === true, sousTitre: motsDe(l).choix[m.mode], choisir: () => choisir(l, m.mode) })) });
   }
 
   return {

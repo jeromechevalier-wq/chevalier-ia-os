@@ -196,3 +196,32 @@ export const MOTS_LU_FACTURE = Object.freeze({
     return `Lu sur la facture : « ${texte} »${suite ? ` (${suite})` : ''}`;
   },
 });
+
+// ------------------------------------------------------------ 220 (26/12/2026, spec et dessin « chantier proposé d'après Pris par ») : la personne écrite sur un bon.
+export const MOTS_PERSONNE = Object.freeze({
+  quiEstCe: 'Qui est-ce ?',
+  unePersonne: 'une personne',
+  pasLui: 'ce n’est pas lui',
+  chercher: 'Chercher une personne',
+  aucun: 'Aucun résultat',
+  uneSeule: 'Proposé parce qu’une seule personne de l’équipe s’appelle ainsi. Tu valides avec la coche, ou tu choisis quelqu’un d’autre.',
+  panne: 'Les noms des personnes n’ont pas pu être lus. Recharge la page dans un instant.',
+  nom: 'Personnes',
+  plusDHeures: 'le plus d’heures',
+  tousLesChantiers: 'Tous les chantiers',
+  pasEncore: 'Pas encore : tu valides à chaque fois.',
+  lu: (ou, texte) => `Lu sur ${ou === 'facture' ? 'la facture' : 'le bon'} : « ${texte} »`,
+  aDesHeures: (nom, date) => `${nom} a des heures sur ce chantier le ${date}.`,
+  titreDuJour: (nom, date) => `${nom} a des heures ici le ${date}`,
+});
+/** La suite de la parenthèse « (une personne : …) », d'après la raison donnée par la base ; « '' » : rien à ajouter. `date` : le jour du bon, ou null. */
+export function raisonPersonne(raison, date) {
+  return {
+    personne_sans_heure: date ? `aucune heure le ${date}` : 'aucune heure ce jour-là',
+    personne_chantier_ferme: 'son chantier de ce jour-là est terminé',
+    personne_chantier_non_relie: 'un de ses chantiers de ce jour-là n’est pas relié',
+    personne_heures_pas_copiees: 'heures pas encore copiées pour ce jour',
+    personne_sans_date: 'pas de date de bon : aucun chantier proposé',
+    personne_sans_heures_connues: 'pas d’heures connues pour cette personne',
+  }[raison] ?? '';
+}

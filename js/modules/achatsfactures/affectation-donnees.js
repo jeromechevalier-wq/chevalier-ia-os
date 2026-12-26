@@ -133,5 +133,21 @@ export function creerDonneesAffectation({ client, actions }) {
   const retirerNomLu = (id) => valeur(actions).appelerActionMetier('retirer_nom_chantier_lu', { id });
   /** 177 : l'étoile d'un lien (`modeVu` : le réglage affiché). Lève ErreurAction si la porte refuse. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
-  return { lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 181 */, categories: creerDonneesCategories({ client, actions }) /* 190 */ };
+  // 220 : les personnes écrites sur les bons. null : rien à montrer (base ou porte sans 220, compte sans « Chantier ») ; { panne: true } : la lecture a échoué. Ne lève jamais.
+  async function lirePersonnes(factureId) {
+    const a = valeur(actions);
+    if (typeof a?.lirePersonnesLues !== 'function') return null;
+    try { return await a.lirePersonnesLues('personnes_lues_facture', { facture_id: factureId }); } catch (err) {
+      console.warn('Facture : personnes lues illisibles', err?.code ?? err?.message);
+      return { panne: true };
+    }
+  }
+  /** Réglages : les liens « texte → personne ». null : aucun à montrer ; une panne lève. */
+  async function lirePersonnesRetenues() {
+    const a = valeur(actions);
+    if (typeof a?.lirePersonnesLues !== 'function') return null;
+    return a.lirePersonnesLues('personnes_lues_retenues', {});
+  }
+  const direPersonne = (corps) => valeur(actions).appelerActionMetier('dire_personne_lue', corps);
+  return { lirePersonnes, lirePersonnesRetenues, direPersonne, lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 181 */, categories: creerDonneesCategories({ client, actions }) /* 190 */ };
 }
