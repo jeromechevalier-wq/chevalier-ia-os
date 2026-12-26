@@ -107,12 +107,12 @@ export function creerDonnees({ client, actions }) {
   const lireARelier = async () => (await valeur(client).lire(VUE_A_RELIER, { colonnes: COLONNES_A_RELIER, tri: ['cote', 'nom', 'chantier_ref', 'chantier_id'] })).lignes;
   const lireChantiersTiers = async () => (await valeur(client).lire(VUE_CHANTIERS_TIERS, { colonnes: COLONNES_CHANTIERS_TIERS, tri: ['nom', 'chantier_ref'] })).lignes;
 
-  /** Les chantiers dont les achats viennent du logiciel de chantier (`id` : un seul). Base sans la migration 224 : aucun, comme avant. Une panne est levée. */
+  /** Les chantiers dont les achats viennent du logiciel de chantier (`id` : un seul). Base sans la migration 224 : aucun, comme avant. Une panne ou une lecture refusée est levée : la source n'est alors PAS connue. */
   async function lireSourcesAchats(id = null) {
     try {
       return (await valeur(client).lire(VUE_ACHATS_VIGUEUR, { colonnes: COLONNES_ACHATS_VIGUEUR, ...(id === null ? {} : { filtres: unChantier(id) }), tri: ['chantier_id'] })).lignes.filter((l) => l.source === 'tiers');
     } catch (e) {
-      if (vueAbsenteDeLaBase(e)) return [];
+      if (e?.codeServeur !== 'lecture_refusee' && vueAbsenteDeLaBase(e)) return [];
       throw e;
     }
   }

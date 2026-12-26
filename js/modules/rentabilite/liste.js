@@ -70,7 +70,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
   let modeLu = false;
   let connexion = null; // l'état de la connexion (tiers.js lireEtat) ; null tant qu'il n'est pas lu
   let relies = null; // mode relié : les chantiers reliés
-  let achatsRecus = false; // au moins un chantier dont les achats viennent du logiciel de chantier (224)
+  let achatsRecus = false; // au moins un chantier dont les achats viennent du logiciel de chantier (224) ; null = source non lue
   let heuresLa = true; // mode autonome : false = base sans la migration 208, la main-d'œuvre n'est pas comptée
   let refusCopie = '';
   let numeroLecture = 0;
@@ -131,7 +131,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     }
     let recusLus = false;
     if (modeRecu === 'relie') {
-      try { recusLus = (await donnees.lireSourcesAchats()).length > 0; } catch (e) { console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
+      try { recusLus = (await donnees.lireSourcesAchats()).length > 0; } catch (e) { recusLus = null; console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
     }
     const installees = modeRecu === 'autonome' ? await donnees.heuresInstallees() : true;
     if (perimee()) return;
@@ -223,11 +223,12 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     barre.element.hidden = !avecChantiers;
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
     phraseRelie.hidden = !relie;
-    phraseAchats.hidden = !(relie && achatsRecus);
+    phraseAchats.hidden = !(relie && achatsRecus !== false);
+    phraseAchats.textContent = achatsRecus === null ? TEXTES.sourceListeInconnue : TEXTES.listeAchatsTiers;
     if (pret) void peindreCreationTiers(zoneCreation, { relie, lecteur: compteLecteur(), client: clientBase, chantiers: () => lignes, apres: () => { void charger(true); } });
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
-      surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
+      achats: achatsRecus === true, surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
     boutonExport.disabled = affiches.length === 0;
     boutonExport.title = affiches.length === 0 ? TEXTES_LISTE.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
 

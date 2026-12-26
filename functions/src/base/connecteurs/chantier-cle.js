@@ -248,8 +248,8 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
       recu = { statut: r.statut, essais: r.essais };
       return liste('achats_affectes')(corps);
     });
-    if (!lus.length) return { lignes: [], du, au, aucune: { appel: 'get-achats-affectes-list', params, message: '', ...recu } };
     const lignes = [];
+    const vus = new Map();   // identifiant → ce qui a été lu : le même deux fois avec un autre contenu = on ne sait pas lequel croire
     for (const a of lus) {
       const illisible = () => new ErreurAppel('reponse_illisible', { appel: 'get-achats-affectes-list', params });
       if (!porte(a, CHAMPS_ACHAT)) throw illisible();
@@ -260,13 +260,22 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
       const quantite = nombreExact(a.quantite);
       const unitaire = nombreExact(a.prix_unitaire);
       if (!ref || !valide || date === null || total === null || total === undefined || quantite === null || unitaire === null) throw illisible();
-      if (valide < du || valide > au) continue;
-      lignes.push({
+      const ligne = {
         ref, chantier_ref: texte(a.chantier_id), tache_ref: texte(a.tache_id), categorie: texte(a.categorie), designation: texte(a.designation),
         quantite: quantite ?? '', prix_unitaire: unitaire ?? '', total_ht: total, date_achat: date, date_validation: valide,
-      });
+      };
+      // Contrôlé AVANT d'écarter la marge : un identifiant reçu avec deux dates de validation est aussi une contradiction.
+      const contenu = JSON.stringify(ligne);
+      if (vus.has(ref)) {
+        if (vus.get(ref) !== contenu) throw illisible();
+        continue;
+      }
+      vus.set(ref, contenu);
+      if (valide >= du && valide <= au) lignes.push(ligne);
     }
-    return { lignes: uniques(lignes), du, au };
+    // Aucune ligne UTILE (liste vide, ou seulement des jours de marge) : dit à part, la partie commune décide si elle y croit.
+    if (!lignes.length) return { lignes, du, au, aucune: { appel: 'get-achats-affectes-list', params, message: '', ...recu } };
+    return { lignes, du, au };
   }
 
   return { code: CODE_CHANTIER_CLE, appels: APPELS, fenetreMaxJours: FENETRE_MAX_JOURS, tester, lireChantiers, creerChantier, lireTaches, lireHeures, lireAchats, traduireStatut, traduireRefus };

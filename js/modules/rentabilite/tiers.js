@@ -64,7 +64,7 @@ export function derniereCopie(connexion, { contenu = '', prefixe = T.derniere } 
  * Le bandeau de la liste, posé dans `zone`. `relie` : le mode en service (sans clé ni mode relié, rien : l'écran d'avant).
  * `apresCopie` : relire la liste.
  */
-export function dessinerBandeau(zone, { etat, relie, lecteur, donnees, refus = '', surRefus, apresCopie, reessayer }) {
+export function dessinerBandeau(zone, { etat, relie, lecteur, donnees, achats = false, refus = '', surRefus, apresCopie, reessayer }) {
   if (!etat || etat.absent) { remplir(zone); return; }
   if (etat.panne) {
     remplir(zone, relie ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'etat-connexion-illisible' } }, T.etatIllisible, ' ',
@@ -85,7 +85,7 @@ export function dessinerBandeau(zone, { etat, relie, lecteur, donnees, refus = '
   remplir(zone, h('section', { class: 'rentabilite-bandeau', 'aria-label': T.relie, dataset: { role: 'bandeau' } },
     h('div', { class: 'rentabilite-bandeau-ligne' },
       h('span', { class: 'rentabilite-pastille rentabilite-pastille-relie' }, T.relie),
-      h('div', { class: 'rentabilite-bandeau-texte' }, derniereCopie(etat.connexion, { contenu: T.contenu })),
+      h('div', { class: 'rentabilite-bandeau-texte' }, derniereCopie(etat.connexion, { contenu: achats ? T.contenuAchats : T.contenu })),
       bouton),
     alerte ? h('p', { class: `rentabilite-avis ${etat.illisible ? 'rentabilite-erreur' : classeProbleme(probleme, etat.probleme)}`, role: 'alert', dataset: { role: 'bandeau-probleme' } }, alerte, etat.illisible ? null : [' ',
       h('a', { href: lien(`reglages/rentabilite/${ID_HISTORIQUE}`), dataset: { action: 'voir-historique' }, onclick: () => viserEchange(etat.probleme?.echange_id ?? etat.connexion?.dernier_probleme_id ?? null) }, T.voirHistorique)]) : null,

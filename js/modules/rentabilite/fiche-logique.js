@@ -47,6 +47,7 @@ export const TEXTES = Object.freeze({
   nosFactures: 'Nos factures (non comptées dans la marge)',
   sourceInconnue: 'La source des achats n\'a pas pu être lue : aucun total n\'est donné ici.',
   listeAchatsTiers: 'Les achats des chantiers reliés viennent du logiciel de chantier : nos factures n\'y sont pas comptées.',
+  sourceListeInconnue: 'La source des achats n\'a pas pu être lue.',
   chargement: 'Chargement du chantier…',
   chargementBloc: 'Chargement…',
   erreur: 'Les chiffres n\'ont pas pu être lus.',

@@ -246,11 +246,17 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     // Les achats (dates de VALIDATION), relus EN ENTIER chaque nuit. `achatsVides` : des achats retirés par « aucun achat » ; la lecture n'est alors pas tenue pour complète.
     let achatsComplets = false;
     let achatsVides = false;
+    const achatsVus = new Set();
     const rangerAchats = async (du, au) => {
       const lu = await connecteur.lireAchats(du, au);
       if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
       nombres.nb_lus += lu.lignes.length;
       let retires = 0;
+      // Le même identifiant dans deux tranches (deux dates de validation) avec la lecture en cours : contradiction, dite et jamais tenue pour complète.
+      for (const l of lu.lignes) {
+        if (achatsVus.has(l.ref)) throw new ErreurAppel('reponse_illisible', { appel: 'achats', params: { du, au } });
+        achatsVus.add(l.ref);
+      }
       // Par paquets de jours entiers, comme les heures ; `jour` ne sert qu'au découpage.
       const lignes = lu.lignes.map((l) => ({ ...propre(l), jour: l.date_validation }));
       for (const p of plagesDeRangement(du, au, lignes).reverse()) {
@@ -260,7 +266,9 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       }
       nombres.nb_retires += retires;
       if (lu.aucune && retires) {
+        // La copie est « partielle » : l'alerte part, quelqu'un regarde.
         achatsVides = true;
+        raisons.push('autre');
         notes.push(`« aucun achat » reçu : ${retires} achats retirés, à regarder (du ${du} au ${au})`);
       }
     };

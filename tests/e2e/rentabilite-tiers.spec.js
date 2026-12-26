@@ -267,5 +267,6 @@ test('AL-9 et AL-10 achats du logiciel de chantier : la carte, leur tableau avec
   await capturer(page, 'al9-fiche-achats-logiciel');
   await page.evaluate(() => { location.hash = '#/rentabilite/liste'; });
   await expect(page.locator('p[data-role="achats-tiers"]')).toHaveText('Les achats des chantiers reliés viennent du logiciel de chantier : nos factures n\'y sont pas comptées.');
+  await expect(role(page, 'derniere-copie')).toContainText('(vendu, heures, achats, tâches)');
   await capturer(page, 'al10-liste-achats-logiciel');
 });

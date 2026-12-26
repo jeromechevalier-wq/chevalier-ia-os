@@ -119,8 +119,40 @@ describe('AL-3 « aucun achat »', () => {
     const t = service({ base, logiciel: fauxLogiciel({ chantiers }) });
     await t.s.passage();
     assert.equal(base.achats.size, 0);
+    assert.equal(fin(base).resultat, 'partiel');
+    assert.equal(fin(base).raison, 'autre');
     assert.match(fin(base).detail.notes.join(' '), /« aucun achat » reçu : 1 achats retirés/);
     assert.equal(fin(base).detail.achats_complets, undefined);
+  });
+});
+
+describe('AL-3 retraits sans ligne utile', () => {
+  test('AL-3 seulement des jours de marge : même chose qu\'une liste vide (note, « partiel », alerte)', async () => {
+    const base = fausseBase({ avec224: true });
+    base.achats.set('a1', { ref: 'a1', date_validation: '2026-06-10' });
+    // Le seul achat reçu est au 17/06 : après « demain », donc dans la marge de la dernière tranche seulement.
+    const t = service({ base, logiciel: fauxLogiciel({ chantiers, achats: [{ ref: 'marge', jour: '2026-06-17' }] }) });
+    await t.s.passage();
+    assert.equal(base.achats.size, 0);
+    assert.equal(fin(base).resultat, 'partiel');
+    assert.ok(t.journal.some((j) => j.severity === 'ERROR'));
+  });
+});
+
+describe('AL-1 le même identifiant deux fois', () => {
+  const a = achatTiers({ ref: 'x', jour: '2026-06-01' });
+  test('AL-1 contenu différent (y compris dans la marge) : illisible ; strictement identique : une fois', async () => {
+    for (const autre of [{ ...a, prix_total: 999 }, achatTiers({ ref: 'x', jour: '2026-05-31' })]) {
+      await assert.rejects(connecteur(brut(a, autre)).c.lireAchats('2026-06-01', '2026-06-29'), (e) => e.raison === 'reponse_illisible');
+    }
+    assert.equal((await connecteur(brut(a, a)).c.lireAchats('2026-06-01', '2026-06-29')).lignes.length, 1);
+  });
+  test('AL-1 dans deux tranches différentes : la copie le dit et ne se tient pas pour complète', async () => {
+    const t = service({ base: fausseBase({ avec224: true }), logiciel: fauxLogiciel({ chantiers, achats: [{ ref: 'x', jour: '2026-06-10' }, { ref: 'x', jour: '2026-01-10' }] }) });
+    await t.s.passage();
+    assert.equal(fin(t.base).resultat, 'partiel');
+    assert.equal(fin(t.base).raison, 'reponse_illisible');
+    assert.equal(fin(t.base).detail.achats_complets, undefined);
   });
 });
 
@@ -154,5 +186,6 @@ describe('AL-9 et AL-10 l\'écran (logique)', () => {
     const d = (erreur) => creerDonnees({ client: { lire: async () => { throw erreur; } }, actions: {} });
     assert.deepEqual(await d({ statut: 404 }).lireSourcesAchats(), []);
     await assert.rejects(d({ statut: 500 }).lireSourcesAchats());
+    await assert.rejects(d({ statut: 403, codeServeur: 'lecture_refusee' }).lireSourcesAchats());
   });
 });

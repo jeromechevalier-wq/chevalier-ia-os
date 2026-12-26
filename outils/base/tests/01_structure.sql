@@ -162,6 +162,12 @@ begin
     end if;
   end loop;
 
+  -- 224 : tant que les achats du logiciel de chantier existent, la marge lit la source en vigueur (la vue de 212 ou d'avant, rejouée sans 224, remettrait nos factures à la place des leurs).
+  if to_regclass('public.achats_tiers') is not null
+     and position('v_achats_chantier_en_vigueur' in pg_get_viewdef('public.v_rentabilite_chantiers'::regclass)) = 0 then
+    raise exception '224 : v_rentabilite_chantiers ne lit pas les achats en vigueur (rejouer 224)';
+  end if;
+
   -- Règle 1 : toute unicité d'une table à espace commence par espace_id (sauf la clé primaire uuid, unique partout).
   select string_agg(i.indexrelid::regclass::text, ', ') into v_liste
     from pg_index i join pg_class c on c.oid = i.indrelid
