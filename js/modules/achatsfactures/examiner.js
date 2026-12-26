@@ -60,9 +60,11 @@ import { creerGestesDoublon } from './doublon-gestes.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { creerContactLu } from './contact-lu-vue.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { direNonRelie, preparerCaseClient } from '../achatscommun/chantier-client.js';
 import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
+import { emplacementEcheances } from '../achatscommun/echeances-liees.js';
 import { dessinAjoutNom, messageRefusNom, montreNomLu, BULLE_TITRE_DESTINATAIRE } from './nom-entreprise.js';
 import { remplacerAliasEcran } from '../../os/comptes-maison.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
@@ -1466,7 +1468,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Crée un chantier (fenêtre « Nouveau chantier », action `creer_chantier`), relit la liste et renvoie le chantier créé : il est choisi aussitôt. */
   async function creerUnChantier() {
     let saisi = null;
+    const caseClient = await preparerCaseClient({ client: clientBase, actions: actionsBase });
+    if (!vivant) return null;
     const r = await fenetreNouveauChantier({
+      caseClient: caseClient?.element ? caseClient : null,
       fournirClient: fournirClients(() => d.chantiers ?? []),
       executer: async (champs) => {
         saisi = champs;
@@ -1479,6 +1484,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const c = id !== undefined && id !== null ? d.chantiers?.find((x) => String(x.id) === String(id)) : d.chantiers?.find((x) => x.nom === saisi?.nom?.trim());
     if (!c) { void charger(true); return null; } // créé mais introuvable dans la liste relue : l'écran est relu, rien n'est choisi à tort
     if (vivant) toast(`Chantier ajouté : ${c.nom ?? saisi?.nom ?? ''}`.trim(), { duree: DUREE_MESSAGE }); // comme le « + Chantier » du volet
+    if (vivant) direNonRelie(r.nonRelie);
     return { id: c.id, libelle: libelleChantier(c) };
   }
 
@@ -1925,6 +1931,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     h('div', { class: 'bl-facture-cachee', hidden: true }, facture)];
   }
 
+  // E3 : l'alerte d'un sous-traitant dont un document est expiré. Information seule (ni contrôle, ni statut, ni compteur), lue une fois par facture ouverte.
+  let alerteEcheances = { cle: null, element: null };
+  function alerteSousTraitant(f) {
+    const agence = d.agences?.find((a) => a.id === f.etablissement_id);
+    const fournisseurId = agence?.fournisseur_id ?? (f.fournisseur_siren ? d.agences?.fiches?.find((x) => x.siren === f.fournisseur_siren)?.id : null);
+    if (!fournisseurId) return null;
+    const cle = `${f.id}|${fournisseurId}`;
+    if (alerteEcheances.cle !== cle) alerteEcheances = { cle, element: emplacementEcheances('alerte-echeances', (m, element) => m.poserAlerte(element, fournisseurId)) };
+    return alerteEcheances.element;
+  }
+
   function panneau(f) {
     const controles = controlesDe();
     const probleme = problemeLecture(f);
@@ -1935,7 +1952,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const enTete = etape.etapeOuverte() === 'controles' ? blocControles(controles) : null;
     const decision = f.statut === 'acceptee' ? [blocChamps(f), blocDecision()] : [blocDecision(), blocChamps(f)];
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
-      ligneDeLecture(f, probleme), enTete,
+      ligneDeLecture(f, probleme), alerteSousTraitant(f), enTete,
       ...decision, lignes, sansBarre ? blocControles(controles) : null, corrections.historique(), historique.element);
   }
 

@@ -241,7 +241,7 @@ export const MODULES_DECLARES = geler([
     // Échéances (25/12/2026, E1-B) : les documents à renouveler. Ouvert à tous les utilisateurs de l'espace qui l'allume ; bloc à part au menu, avec ses pages « Salariés » et « Véhicules et matériel ».
     id: 'echeances',
     nom: 'Échéances',
-    version: '0.2.0',
+    version: '0.3.0',
     libelleMenu: 'Échéances',
     iconeMenu: 'calendar-check',
     prefixe: 'echeances',
@@ -448,7 +448,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatschantiers',
     nom: 'Chantier',
-    version: '1.1.0',
+    version: '1.2.0',
     libelleMenu: 'Chantiers',
     iconeMenu: 'folder-kanban',
     prefixe: 'achatschantiers',
@@ -483,7 +483,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfactures',
     nom: 'Factures',
-    version: '1.1.0', // 1.1.0 (26/12/2026) : « + Facture » et la lecture passent seulement par notre code (plus de n8n)
+    version: '1.2.0', // 1.2.0 (26/12/2026) : le client devient une fiche du répertoire ; 1.1.0 (26/12/2026) : « + Facture » et la lecture passent seulement par notre code (plus de n8n)
     libelleMenu: 'Factures',
     iconeMenu: 'file-text',
     prefixe: 'achatsfactures',

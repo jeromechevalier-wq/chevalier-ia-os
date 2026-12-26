@@ -565,6 +565,9 @@ describe('D5 Serveur MCP (étape 2) : déploiement, versions figées, sécurité
       { source: '/.well-known/oauth-protected-resource/mcp', run: vers },
       { source: '/.well-known/oauth-authorization-server', run: vers },
       { source: '/oauth/**', run: vers },
+      { source: '/assistant', run: vers }, // seconde adresse, en lecture seule (26/12/2026)
+      { source: '/.well-known/oauth-protected-resource/assistant', run: vers },
+      { source: '/.well-known/oauth-authorization-server/assistant', run: vers },
       { source: '/porte', run: { serviceId: 'porte', region: 'europe-west9' } },
       { source: '/depot/**', run: { serviceId: 'depotdocument', region: 'europe-west9' } }, // lien d'envoi temporaire d'un fichier (17/11/2026)
       { source: '/tableau-de-bord', run: { serviceId: 'tableaudebord', region: 'europe-west9' } },

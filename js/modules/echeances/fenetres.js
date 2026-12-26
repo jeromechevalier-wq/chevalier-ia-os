@@ -1,14 +1,18 @@
 // Module Échéances : les fenêtres « Ajouter / Renouveler une échéance », « Créer un nouveau document » et « Véhicule ou matériel ». Toute écriture passe par donnees.js.
 import { h, icone, dialogue, champIntelligent, toast, remplir } from '../../os/ui.js';
 import { modeTestAllume } from '../../os/mode-test.js';
-import { verifierAcces } from '../../os/acces-base.js';
+import { verifierAcces, actionsBase } from '../../os/acces-base.js';
+import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
+import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
+import { groupesSousTraitants } from './sur-fournisseur-logique.js';
 import { enBase64, PDF_MAX } from './fichiers.js';
-import { correspondSaisie } from '../crm/recherche-texte.js';
+import { correspondSaisie, normaliserNom } from '../crm/recherche-texte.js';
 import { donnees, messageRefus } from './donnees.js';
 import { SORTES, TYPES_OBJETS, RAPPELS, lireDateFr, dateFr, ajouterMois, rappelTexte, nomConcerne } from './logique.js';
 import { champ, direErreur } from './commun.js';
 import { fenetreSalarieNeuf } from './salaries-creer.js';
 
+const ATTENTE_RECHERCHE = 300; // ms sans frappe avant de demander au serveur
 const TEXTE_DATE = 'Cette date n’est pas valide (jj/mm/aaaa).';
 const CHAMP_DU_REFUS = { date_fin_obligatoire: 'date', date_invalide: 'date', rappel_invalide: 'rappel', note_interdite: 'note', note_trop_longue: 'note',
   cible_invalide: 'concerne', cible_introuvable: 'concerne', cible_inactive: 'concerne' };
@@ -92,6 +96,23 @@ export async function fenetreObjetNeuf({ sorte = null, nom = '' } = {}) {
   return r === 'ok' ? cree : null;
 }
 
+/** « + Créer » d'un sous-traitant : la fenêtre commune « Nouveau fournisseur ». Rend { id, nom, neuf } ou null ; SIREN déjà connu : on peut choisir ce fournisseur. */
+export async function fenetreSousTraitantNeuf() {
+  let existant = null;
+  const r = await fenetreNouveauFournisseur({ gestes: creerGestesFournisseur({ actions: actionsBase() }), ouvrirExistant: (id) => { existant = id; }, libelleExistant: 'Choisir ce fournisseur' });
+  if (existant) return { id: existant, neuf: false };
+  return r ? { id: r.fournisseur_id, nom: r.saisie.nom.trim(), neuf: true } : null;
+}
+
+/** Coche « Sous-traitant » sans jamais faire échouer le geste en cours. */
+async function cocher(id, dejaDits) {
+  try { await donnees.cocherSousTraitant(id, true); return true; } catch {
+    if (!dejaDits.has(id)) toast('La case « Sous-traitant » n’a pas pu être cochée. Coche-la sur la fiche du fournisseur.', { type: 'erreur', duree: 8000 });
+    dejaDits.add(id); // un échec à la création puis à l'enregistrement : un seul message
+    return false;
+  }
+}
+
 /** « Créer un nouveau document » : famille (ou nouvelle famille), nom, ce qu'il concerne, rappel. Rend le document créé { id, nom, sorte, famille, rappel_jours } ou null. */
 export async function fenetreDocument({ catalogue, nom = '', familleId = null }) {
   const familles = catalogue.familles.filter((f) => f.active);
@@ -153,6 +174,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
   let cible = null;
   let boutonOk = null;
   let enregistree = null;
+  const caseDite = new Set(); // les fournisseurs dont on a déjà dit que la case n'a pas pu être cochée
   const test = modeTestAllume();
 
   const zoneDoc = h('div', {});
@@ -193,24 +215,74 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
     cCible.element.hidden = !doc || doc.sorte === 'entreprise';
     if (!doc || doc.sorte === 'entreprise') { pret(); return; }
     const sorte = doc.sorte;
-    const creable = sorte === 'vehicule_engin' || sorte === 'materiel_local' || sorte === 'salarie';
+    const sousTraitant = sorte === 'sous_traitant';
     let cibles = [];
     try { cibles = (await donnees.cibles(sorte)).cibles; } catch (e) { cCible.dire(messageRefus(e)); }
     if (doc?.sorte !== sorte) return;
+    const garde = (saisie) => (c) => correspondSaisie(saisie, [c.nom, c.detail]);
+    const creer = async (texte) => {
+      const nom = texte === '…' ? '' : texte;
+      if (sousTraitant) {
+        const st = await fenetreSousTraitantNeuf();
+        if (!st) return null;
+        const connu = cibles.find((c) => c.id === st.id);
+        let nomChoisi = connu?.nom ?? st.nom;
+        if (!nomChoisi) { // fiche absente de la liste lue : relue ; la liste ne contient pas les fiches archivées
+          let lues;
+          try { lues = (await donnees.cibles(sorte)).cibles; } catch (e) { toast(messageRefus(e), { type: 'erreur', duree: 8000 }); return null; }
+          nomChoisi = lues.find((c) => c.id === st.id)?.nom;
+          if (!nomChoisi) { toast('La fiche de ce fournisseur est archivée : il ne peut pas être choisi ici.', { type: 'erreur', duree: 8000 }); return null; }
+        }
+        const coche = st.neuf && !test ? await cocher(st.id, caseDite) : connu?.sous_traitant === true; // mode test : la vraie fiche n’est jamais cochée
+        cibles = [...cibles.filter((c) => c.id !== st.id), { id: st.id, nom: nomChoisi, detail: connu?.detail ?? null, sous_traitant: coche }];
+        return { id: st.id, libelle: nomChoisi };
+      }
+      const neuf = sorte === 'salarie' ? await fenetreSalarieNeuf({ nom }) : await fenetreObjetNeuf({ sorte, nom });
+      if (neuf) cibles = [...cibles, { id: neuf.id, nom: neuf.libelle, detail: null }];
+      return neuf;
+    };
+    // Sous-traitant : le serveur dit, pour le texte tapé, si un fournisseur archivé porte ce nom (alors pas de « + Créer »). Nom → true, false, 'panne', ou null tant qu'on attend.
+    // La question part après une courte pause dans la frappe ; en panne, pas de « + Créer » (un autre texte puis le même refait la question).
+    const archives = new Map();
+    let minuterie = null;
+    let aPartir = null; // le nom dont la question n'est pas encore partie
+    const archive = (saisie) => {
+      const nom = normaliserNom(saisie);
+      if (!sousTraitant || !nom) return false;
+      for (const [autre, reponse] of archives) if (autre !== nom && reponse === 'panne') archives.delete(autre);
+      if (!archives.has(nom)) {
+        clearTimeout(minuterie);
+        if (aPartir !== null) archives.delete(aPartir);
+        archives.set(nom, null);
+        aPartir = nom;
+        const retenir = (reponse) => {
+          archives.set(nom, reponse);
+          const entree = champCible.element.querySelector('input');
+          if (document.activeElement === entree && normaliserNom(entree.value) === nom) entree.dispatchEvent(new Event('input')); // la liste ouverte se redessine
+        };
+        minuterie = setTimeout(() => {
+          aPartir = null;
+          donnees.cibles(sorte, saisie.trim()).then((lu) => retenir((lu.archives ?? []).some((x) => normaliserNom(x) === nom)), () => retenir('panne'));
+        }, ATTENTE_RECHERCHE);
+      }
+      return archives.get(nom);
+    };
+    const messageVide = (saisie) => {
+      const a = archive(saisie);
+      if (a === 'panne') return h('span', { class: 'ech-texte-manque' }, 'La recherche n’a pas marché : réessaie.');
+      return a ? 'Ce fournisseur est archivé.' : a === null ? 'Recherche…' : 'Aucun pour l’instant.';
+    };
     const champCible = champIntelligent({
       etiquette: SORTES[sorte], placeholder: 'Tape son nom…', ouvrirAuFocus: true,
-      fournir: (saisie) => ({ resultats: cibles.filter((c) => correspondSaisie(saisie, [c.nom, c.detail])).map((c) => ({ id: c.id, libelle: c.nom, sousTitre: c.detail ?? undefined })), creer: creable ? (saisie.trim() || '…') : undefined }),
-      surCreation: creable ? async (texte) => {
-        const nom = texte === '…' ? '' : texte;
-        const neuf = sorte === 'salarie' ? await fenetreSalarieNeuf({ nom }) : await fenetreObjetNeuf({ sorte, nom });
-        if (neuf) cibles = [...cibles, { id: neuf.id, nom: neuf.libelle, detail: null }];
-        return neuf;
-      } : null,
-      creerToujours: creable, messageVide: () => 'Aucun pour l’instant.',
-      surChoix: (c) => { cible = c; pret(); },
+      fournir: (saisie) => ({
+        ...(sousTraitant ? { groupes: groupesSousTraitants(cibles, garde(saisie)) } : { resultats: cibles.filter(garde(saisie)).map((c) => ({ id: c.id, libelle: c.nom, sousTitre: c.detail ?? undefined })) }),
+        // Sous-traitant : rien de tapé, archivé, pas encore su ou recherche en panne = pas de « + Créer ». Les autres : toujours proposé.
+        creer: !sousTraitant ? saisie.trim() || '…' : saisie.trim() && archive(saisie) === false ? saisie.trim() : undefined,
+      }),
+      surCreation: creer, creerToujours: !sousTraitant, messageVide,
+      surChoix: (c) => { cible = c ? { ...c, sousTraitant: sousTraitant && cibles.find((x) => x.id === c.id)?.sous_traitant === true } : null; pret(); },
     });
-    remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[sorte]), champCible.element,
-      creable ? null : h('p', { class: 'aide', dataset: { role: 'creation-fermee' } }, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: true }, '+ Créer'), ' La création d’un sous-traitant arrive bientôt.'));
+    remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[sorte]), champCible.element);
     if (prerempli.cible && !cible && (prerempli.cible.sorte ?? sorte) === sorte) champCible.definir({ id: prerempli.cible.id, libelle: prerempli.cible.nom });
     pret();
   }
@@ -272,6 +344,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
         ? await donnees.renouveler({ fiche_id: renouveler.id, ...commun })
         : await donnees.ajouter({ document_id: doc.id, cible_id: doc.sorte === 'entreprise' ? null : cible.id, ...commun, test });
       enregistree = r.id;
+      if (!renouveler && !test && doc.sorte === 'sous_traitant' && !cible.sousTraitant) await cocher(cible.id, caseDite);
     } catch (e) {
       const ou = { date: cDate, rappel: cRappel, note: cNote, concerne: cCible }[CHAMP_DU_REFUS[e?.codeServeur]] ?? cDoc;
       (ou.element.hidden ? cDate : ou).dire(messageRefus(e));
