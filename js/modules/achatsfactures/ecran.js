@@ -382,7 +382,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
         ouvrirMenu(e.currentTarget, [
           { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
           ...entreesTest(f),
-          ...(supprimes === null ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
+          ...(supprimes === null || compteLecteur() ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
         ]);
       },
       onkeydown: (e) => e.stopPropagation(),
