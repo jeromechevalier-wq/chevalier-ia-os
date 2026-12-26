@@ -44,7 +44,8 @@ test('aide : la saisie à la main seulement si la fonction est là ; le Courrier
   const sans = articlesVisibles(['achatsfactures']);
   assert.equal(sans.some((a) => a.id === 'saisir-une-facture'), saisieMainPresente());
   const phrases = (liste, id) => liste.find((a) => a.id === id).parties.flatMap((p) => p.etapes.map(([phrase]) => phrase)).join(' ');
-  assert.equal(phrases(sans, 'ajouter-une-facture').includes('J’ai le PDF'), saisieMainPresente());
+  assert.ok(phrases(sans, 'ajouter-une-facture').includes('Glisse tes factures ici'));
+  if (saisieMainPresente()) assert.ok(phrases(sans, 'saisir-une-facture').includes('la saisir à la main'));
   const bons = (liste) => liste.find((a) => a.id === 'bons-de-livraison');
   assert.ok(!`${bons(sans).intro} ${phrases(sans, 'bons-de-livraison')}`.includes('Courrier'));
   assert.ok(`${bons(articlesVisibles(['achatsfactures', 'courrier'])).intro}`.includes('Courrier'));
