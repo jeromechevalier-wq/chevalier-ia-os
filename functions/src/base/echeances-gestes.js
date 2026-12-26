@@ -92,7 +92,9 @@ export async function chercherCible(cx, { sorte, texte }) {
     lignes = await toutes(cx, 'select f.id, f.nom, f.siren as detail, f.sous_traitant from public.fournisseurs f where f.archive_le is null order by f.nom, f.id');
   }
   const trouves = lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail]));
-  return { cibles: trouves.slice(0, sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
+  // Les noms des fournisseurs archivés (noms seuls) : l'écran ne propose pas de les recréer.
+  const archives = sorte === 'sous_traitant' ? (await toutes(cx, 'select f.nom from public.fournisseurs f where f.archive_le is not null order by f.nom, f.id limit $1::int', [MAX_FOURNISSEURS])).map((l) => l.nom) : null;
+  return { ...(archives ? { archives } : {}), cibles: trouves.slice(0, sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
 }
 
 export async function lireObjets(cx) {

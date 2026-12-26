@@ -25,7 +25,8 @@ async function ouvrirAjout(page, options = {}) {
   await poserFauxEcheances(page, options);
   await connecter(page, JEROME, { route: 'echeances/liste', attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();
-  await page.locator('[data-action="ajouter-echeance"]').click();
+  await page.getByRole('button', { name: /Nouveau/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Échéance', exact: true }).click();
   await fenetre(page).locator('[data-champ="document"] input[role="combobox"]').fill('Attestation F');
   await page.getByRole('option', { name: /Attestation F/ }).first().click();
 }
@@ -43,7 +44,7 @@ test('E3-1 « Concerne » : les cochés d’abord, puis les fournisseurs déjà 
   const options = fenetre(page).locator('[data-champ="concerne"] [role="option"]');
   await expect(options.first()).toContainText('Sous-traitant A');
   await expect(page.getByText('Fournisseurs déjà enregistrés : en choisir un le coche comme sous-traitant')).toBeVisible();
-  await expect(options.last()).toContainText('Créer');
+  await expect(options.filter({ hasText: 'Créer' })).toHaveCount(0); // rien de tapé : pas de « + Créer « … » »
   await capturer(page, 'E3-1-concerne');
   await page.getByRole('option', { name: /Fournisseur C/ }).click();
   expect(await actions(page, 'modifier_fournisseur')).toEqual([]);
@@ -102,6 +103,19 @@ test('E3-1 case impossible à cocher après « + Créer » : un seul message, l�
   await enregistrer(page);
   expect(await actions(page, 'modifier_fournisseur')).toHaveLength(2); // nouvel essai à l'enregistrement
   await expect(page.getByText('La case « Sous-traitant » n’a pas pu être cochée')).toHaveCount(1);
+});
+
+test('E3-1 un fournisseur archivé : pas de « + Créer », le champ le dit ; un autre nom reste créable', async ({ page }) => {
+  await ouvrirAjout(page, { archives: ['Fournisseur Archivé'] });
+  const creer = fenetre(page).locator('[data-champ="concerne"] [role="option"]').filter({ hasText: 'Créer' });
+  await concerne(page).fill('  fournisseur archive ');
+  await expect(fenetre(page).getByText('Ce fournisseur est archivé.')).toBeVisible();
+  await expect(creer).toHaveCount(0);
+  await capturer(page, 'E3-1-archive-sans-creer');
+  await concerne(page).fill('Autre Nom');
+  await expect(creer).toHaveCount(1);
+  await concerne(page).fill('');
+  await expect(creer).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------- Une facture

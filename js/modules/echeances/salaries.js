@@ -146,7 +146,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
     const colonne = COLONNES_SALARIES.find((c) => c.id === tri.critere);
     remplir(phrase, phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` salarié${n > 1 ? 's' : ''} · trié par ` }, { texte: tri.critere === 'manque' ? 'ce qui manque' : colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueSalariesParId(vueCourante).phrase}` }] }));
     if (l.length) { remplir(zone, tableau(l)); return; }
-    if (!toutes.length) { remplir(zone, vide('vide', h('p', {}, 'Aucun salarié pour l’instant. Ajoute le premier avec « + Salarié ».'))); return; }
+    if (!toutes.length) { remplir(zone, vide('vide', h('p', {}, 'Aucun salarié pour l’instant. Ajoute le premier avec « + Salarié ».'), boutonPlus())); return; }
     if (deLaVueSalaries(vueCourante, toutes).length) {
       remplir(zone, vide('sans-resultat', h('p', {}, 'Aucun salarié ne correspond à ta recherche.'), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => {
         recherche = ''; filtres = { ...FILTRES_SALARIES_VIDES }; barre.champ.value = ''; changer();
@@ -156,7 +156,7 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
     remplir(zone, vide('vide-vue', h('p', {}, 'Aucun salarié dans cette vue.')));
   }
 
-  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport, boutonPlus()].filter(Boolean) }); };
+  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport] }); };
 
   async function charger() {
     const n = ++numero;

@@ -106,11 +106,16 @@ test('une vue enregistrée des salariés ne range ni la recherche, ni le filtre 
 
 test('E2-1 « + Salarié » : le nom va au répertoire avec le type « Salarié », le poste au module ; même nom : « Créer quand même »', ATTENDUES, async ({ page }) => {
   const recus = await ouvrir(page, 'echeances/salaries', options(), { doublon: true });
-  await page.locator('[data-action="ajouter-salarie"]').click();
+  await expect(page.locator('[data-action="ajouter-salarie"]')).toHaveCount(0); // « + Nouveau » seule porte
+  await page.getByRole('button', { name: /Nouveau/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Salarié', exact: true }).click();
   await fenetre(page).getByLabel('Nom', { exact: true }).fill('Salarié D');
   await fenetre(page).getByLabel('Poste', { exact: true }).fill('Apprenti');
   await fenetre(page).getByRole('button', { name: 'Créer', exact: true }).click();
   await expect(fenetre(page).locator('[data-erreur="nom"]')).toContainText('porte déjà ce nom');
+  await expect(fenetre(page).locator('[data-erreur="nom"]')).not.toContainText('409');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await expect(fenetre(page).locator('[data-erreur="nom"]')).toHaveCSS('color', 'rgb(154, 83, 0)');
   await capturer(page, 'E2-1-doublon');
   await fenetre(page).getByRole('button', { name: 'Créer quand même' }).click();
   await expect(lignes(page)).toHaveCount(4);
@@ -225,7 +230,7 @@ test('E2-7 salarié archivé (absent du serveur) : hors de la liste, sa fiche le
 
 test('E2-9 cas vide', async ({ page }) => {
   await ouvrir(page, 'echeances/salaries', options({ cibles: { ...CIBLES(), salarie: [] }, fiches: FICHES() }));
-  await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun salarié pour l’instant. Ajoute le premier avec « + Salarié ».');
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun salarié pour l’instant. Ajoute le premier avec « + Salarié ».');
   await capturer(page, 'E2-9-vide');
 });
 
@@ -239,7 +244,8 @@ test('E2-9 panne : la phrase et « Réessayer »', ATTENDUES, async ({ page }) =
 
 test('E2-1 la fenêtre d’ajout crée un salarié au fil de l’eau', async ({ page }) => {
   await ouvrir(page, 'echeances/liste/toutes');
-  await page.locator('[data-action="ajouter-echeance"]').click();
+  await page.getByRole('button', { name: /Nouveau/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Échéance', exact: true }).click();
   await fenetre(page).locator('[data-champ="document"] input[role="combobox"]').fill('Carte professionnelle');
   await page.getByRole('option', { name: /Carte professionnelle/ }).first().click();
   await fenetre(page).locator('[data-champ="concerne"] input[role="combobox"]').fill('Salarié E');
@@ -249,4 +255,10 @@ test('E2-1 la fenêtre d’ajout crée un salarié au fil de l’eau', async ({ 
   await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2031');
   await fenetre(page).getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.locator('.tableau-echeances')).toContainText('Salarié E');
+});
+
+test('liste des salariés vide : le bouton du milieu reste', async ({ page }) => {
+  await ouvrir(page, 'echeances/salaries', options({ cibles: { ...CIBLES(), salarie: [] }, dossiers: {} }));
+  await page.locator('[data-etat="vide"] [data-action="ajouter-salarie"]').click();
+  await expect(fenetre(page).getByRole('heading', { name: 'Créer un salarié' })).toBeVisible();
 });

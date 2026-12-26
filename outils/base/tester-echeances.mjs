@@ -78,7 +78,9 @@ try {
   r = psql('plan', ['-c', `set role porte; select set_config('app.espace_id','esp-a',false), set_config('app.utilisateur','${QUI}',false), set_config('app.par_ou','ecran',false);
     select public.crmsql_poser_etiquettes_protegees();
     select public.crmsql_creer_personne('Salarié A', null, null, null, null, null, null, null, array[(select id from public.crmsql_etiquettes where code = 'salarie')], false, '${QUI}');
-    insert into public.fournisseurs (siren, nom, statut) values ('732829320', 'Sous-traitant A', 'a_verifier');`]);
+    insert into public.fournisseurs (siren, nom, statut) values ('732829320', 'Sous-traitant A', 'a_verifier');
+    insert into public.fournisseurs (siren, nom, statut) values ('500000005', 'Ancien Fournisseur', 'a_verifier');
+    update public.fournisseurs set archive_le = now() where siren = '500000005';`]);
   if (r.status) throw new Error(r.stderr);
   const ids = {};
   await verifier('les listes se posent à la première lecture du catalogue', async () => {
@@ -97,6 +99,8 @@ try {
     const st = (await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: 'sous-traitant a' })).cibles[0];
     assert.equal(st.sous_traitant, false);
     ids.fournisseur = st.id;
+    const tous = await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: '' });
+    assert.deepEqual([tous.archives, tous.cibles.map((x) => x.nom)], [['Ancien Fournisseur'], ['Sous-traitant A']]);
   });
   await verifier('E1A-T1 sans « confirme », rien n\'est écrit ; avec, la fiche existe', async () => {
     const demande = { document_id: ids.entreprise, date_fin: jour(10), note: 'Note inventée' };

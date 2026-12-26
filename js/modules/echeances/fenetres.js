@@ -6,7 +6,7 @@ import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
 import { groupesSousTraitants } from './sur-fournisseur-logique.js';
 import { enBase64, PDF_MAX } from './fichiers.js';
-import { correspondSaisie } from '../crm/recherche-texte.js';
+import { correspondSaisie, normaliserNom } from '../crm/recherche-texte.js';
 import { donnees, messageRefus } from './donnees.js';
 import { SORTES, TYPES_OBJETS, RAPPELS, lireDateFr, dateFr, ajouterMois, rappelTexte, nomConcerne } from './logique.js';
 import { champ, direErreur } from './commun.js';
@@ -140,7 +140,7 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
   const r = await dialogue({
     titre: 'Créer un nouveau document', classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' }, cFam.element, cNouv.element, cNom.element,
-      h('fieldset', { class: 'bloc-champ' }, h('legend', { class: 'etiquette' }, 'Ce document concerne :'), h('div', { class: 'cases' }, radios)), cRappel.element),
+      h('fieldset', { class: 'bloc-champ ech-concerne' }, h('legend', { class: 'etiquette' }, 'Ce document concerne :'), h('div', { class: 'cases' }, radios)), cRappel.element),
     boutons: [{ libelle: 'Annuler', valeur: null }, { libelle: 'Créer', valeur: 'ok', style: 'principal', avantFermeture: async () => {
       [cFam, cNouv, cNom, cRappel].forEach((c) => c.dire(''));
       if (!nomEntree.value.trim()) { cNom.dire('Donne un nom.'); return false; }
@@ -216,11 +216,13 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
     const sorte = doc.sorte;
     const sousTraitant = sorte === 'sous_traitant';
     let cibles = [];
-    try { cibles = (await donnees.cibles(sorte)).cibles; } catch (e) { cCible.dire(messageRefus(e)); }
+    let archives = new Set(); // fournisseurs archivés : on ne propose pas de les recréer
+    const archive = (nom) => archives.has(normaliserNom(nom));
+    try { const lu = await donnees.cibles(sorte); cibles = lu.cibles; archives = new Set((lu.archives ?? []).map(normaliserNom)); } catch (e) { cCible.dire(messageRefus(e)); }
     if (doc?.sorte !== sorte) return;
     const garde = (saisie) => (c) => correspondSaisie(saisie, [c.nom, c.detail]);
     const creer = async (texte) => {
-      const nom = texte === '…' ? '' : texte;
+      const nom = texte;
       if (sousTraitant) {
         const st = await fenetreSousTraitantNeuf();
         if (!st) return null;
@@ -244,9 +246,9 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       etiquette: SORTES[sorte], placeholder: 'Tape son nom…', ouvrirAuFocus: true,
       fournir: (saisie) => ({
         ...(sousTraitant ? { groupes: groupesSousTraitants(cibles, garde(saisie)) } : { resultats: cibles.filter(garde(saisie)).map((c) => ({ id: c.id, libelle: c.nom, sousTitre: c.detail ?? undefined })) }),
-        creer: saisie.trim() || '…',
+        creer: saisie.trim() && !archive(saisie) ? saisie.trim() : undefined, // rien de tapé, ou archivé : pas de « + Créer »
       }),
-      surCreation: creer, creerToujours: true, messageVide: () => 'Aucun pour l’instant.',
+      surCreation: creer, messageVide: (saisie) => (archive(saisie) ? 'Ce fournisseur est archivé.' : 'Aucun pour l’instant.'),
       surChoix: (c) => { cible = c ? { ...c, sousTraitant: sousTraitant && cibles.find((x) => x.id === c.id)?.sous_traitant === true } : null; pret(); },
     });
     remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[sorte]), champCible.element);
