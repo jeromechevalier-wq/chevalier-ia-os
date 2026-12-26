@@ -12,7 +12,7 @@
 //    et que la porte devisBase) : les 8 outils du catalogue Firestore (OUTILS_CATALOGUE_FIREBASE) sont retirés et les outils `*_vente` (`outilsDevisBase`) ajoutés, une seule fois.
 //    Source absente ou autre valeur : rien ne change.
 //  - Visites (26/12/2026) : `outilsVisites`, seulement si `visites` est dans la liste brute des modules, à une connexion avec e-mail (`connecte`) ; réservé : titulaire seul.
-// L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`, puis celui de `outilsCourrier`, puis celui de `outilsTresorerie`.
+// L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`, puis celui de `outilsCourrier`, puis celui de `outilsTresorerie`, puis celui de `outilsVisites`.
 //  - Modules réservés au titulaire (16/12/2026, champ facultatif `modules_jerome_seul`, valeur `reglage.jeromeSeul` de lireReglageMaisonEcran) : pour un appelant qui n'est PAS
 //    `titulaire`, les outils des modules réservés effectifs (réservés + modules allumés qui en dépendent) sont retirés ; si UN des cinq modules Achats est réservé, TOUS les outils
 //    Achats le sont. Champ absent, [] ou sans le champ `modules` : rien ne change. `titulaire` vaut faux par défaut (fermé) ; il n'agit que si quelque chose est réservé.

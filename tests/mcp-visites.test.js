@@ -10,7 +10,7 @@ import { OUTILS } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_VISITES } from '../functions/src/mcp/outils/visites.js';
 import { creerVisitesBase, SQL_VISITES } from '../functions/src/base/visites-base.js';
 import { creerAssistantVisites, identifiantPhoto } from '../functions/src/base/visites-assistant.js';
-import { creerGestionnaireDepot, DUREE_DEPOT_MS } from '../functions/src/coeur/depot-lien.js';
+import { creerGestionnaireDepot, DUREE_DEPOT_MS, ESSAIS_PAR_LIEN, TAILLE_DEPOT_MAX_OCTETS } from '../functions/src/coeur/depot-lien.js';
 import { creerGestionnaireBasePorte, validerConfiguration, jetonLienValide, DOSSIERS } from '../functions/src/base/porte-base.js';
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerLimiteur } from '../functions/src/securite/limites.js';
@@ -227,8 +227,12 @@ describe('Visites par l\'assistant', () => {
     assert.equal(photosDe(s).length, 30);
     assert.equal(liensDe(s).find((l) => l.restantes === 30) !== undefined, true);
     photosDe(s).find((p) => p.element_id === identifiantPhoto(V, photo(2))).retire = true;
+    const comptees = () => liensDe(s).map((l) => l.restantes);
+    const avantRetiree = comptees();
     const retiree = await s.envoyerPhoto(second, photo(2));
+    assert.equal(retiree.statut, 409);
     assert.match(retiree.corps.erreur, /retirée du compte rendu/);
+    assert.deepEqual([comptees(), photosDe(s).length], [avantRetiree, 30]); // non comptée
     s.horloge.t += DUREE_DEPOT_MS + 1;
     assert.equal((await s.envoyerPhoto(second, photo(40))).statut, 404);
   });
@@ -247,6 +251,31 @@ describe('Visites par l\'assistant', () => {
       assert.match(r.corps.erreur, message);
     }
     assert.equal(photosDe(s).length, 0);
+  });
+
+  test('VA-6 essais plafonnés ; photo trop grosse : message de photo ; réservé : le titulaire dépose', async () => {
+    const s = await demarrer({ ecran: { modules: ['visites'], modules_jerome_seul: ['visites'], comptes_jerome_seul: [TITULAIRE] } });
+    const demander = async () => (await s.oui('demander_lien_photos_visite', await s.ok('demander_lien_photos_visite', { visite_id: V }, TITULAIRE_J), TITULAIRE_J)).lien;
+    const lien = await demander();
+    const grosse = await s.envoyerPhoto(lien, Buffer.alloc(TAILLE_DEPOT_MAX_OCTETS + 1));
+    assert.equal(grosse.statut, 413);
+    assert.match(grosse.corps.erreur, /^Photo trop grosse/);
+    assert.equal((await s.envoyerPhoto(lien, photo(1))).statut, 200);
+    assert.equal(photosDe(s).length, 1);
+    for (let i = 1; i < ESSAIS_PAR_LIEN; i += 1) assert.equal((await s.envoyerPhoto(lien, Buffer.from('pas une photo'))).statut, 422);
+    const fin = await s.envoyerPhoto(lien, photo(2));
+    assert.equal(fin.statut, 409);
+    assert.match(fin.corps.erreur, /Trop d'essais/);
+    assert.deepEqual([photosDe(s).length, liensDe(s)[0].restantes], [1, 29]);
+  });
+
+  test('VA-11 bis élément retiré : le texte d\'origine n\'est plus lisible', async () => {
+    const s = await demarrer();
+    s.pg.etat().elements[0].retire = true;
+    const r = await s.appeler('lire_texte_origine_visite', { element_id: E });
+    assert.equal(r.isError, true);
+    assert.match(r.texte, /Élément introuvable/);
+    assert.match(SQL_VISITES.texte_origine, /e\.archive_le is null and v\.archive_le is null/); // visite archivée aussi (vraie base : tester-visites.mjs)
   });
 
   test('VA-6 bis visite existante : récapitulatif tiré de la visite ; client ou demande différents à la confirmation : rien d\'écrit', async () => {
@@ -334,18 +363,29 @@ describe('Visites par l\'assistant', () => {
     assert.equal(jetonLienValide(CONFIG.cle_liens, `visites/essai/${V}/${P}.jpg`, u.searchParams.get('token'), t), true);
     assert.equal(jetonLienValide(CONFIG.cle_liens, `visites/essai/${V}/autre.jpg`, u.searchParams.get('token'), t), false);
     assert.deepEqual([...DOSSIERS], ['factures', 'courrier']);
+    let horlogePorte = Date.now();
     const porte = creerGestionnaireBasePorte({
-      lireConfiguration: async () => CONFIG, lireCleN8n: async () => 'x'.repeat(48), verifierJeton: async () => null, estCompteAutorise: async () => false,
+      lireConfiguration: async () => CONFIG, lireCleN8n: async () => 'x'.repeat(48), estCompteAutorise: async () => true,
+      verifierJeton: async () => ({ email: ALICE, email_verified: true, role: 'authenticated', espace_base: 'essai' }), maintenant: () => horlogePorte,
       ouvrirConnexion: s.pg.ouvrir, stockage: { lire: async () => ({ contenu: photo(1), contentType: 'image/jpeg' }) },
     });
     const entetes = {}; let statut = 0;
     const res = { status(c) { statut = c; return this; }, set(x, y) { Object.assign(entetes, typeof x === 'string' ? { [x]: y } : x); return this; }, setHeader(x, y) { entetes[x] = y; }, send() { return this; }, json() { return this; }, end() { return this; } };
     await porte({ method: 'GET', url: u.pathname + u.search, originalUrl: u.pathname + u.search, path: u.pathname, headers: {}, get: () => undefined }, res);
     assert.deepEqual([statut, entetes['Cache-Control']], [200, 'no-store']);
-    for (const url of [`/storage/v1/object/visites/essai/${V}/${P}.jpg`, `/storage/v1/object/sign/visites/essai/${V}/${P}.jpg`]) {
-      await porte({ method: 'POST', url, originalUrl: url, path: url, headers: { 'content-type': 'image/jpeg' }, get: () => undefined, body: {}, rawBody: photo(1) }, res);
-      assert.ok(statut >= 400, `${url} : ${statut}`);
+    // Identités VALIDES (clé n8n pour le dépôt, écran pour la signature) : « visites » reste un dossier inconnu.
+    for (const [url, entetesDe] of [
+      [`/storage/v1/object/visites/essai/${V}/${P}.jpg`, { 'x-porte-cle': 'x'.repeat(48), 'content-type': 'image/jpeg' }],
+      [`/storage/v1/object/sign/visites/essai/${V}/${P}.jpg`, { authorization: 'Bearer bon' }],
+    ]) {
+      statut = 0;
+      await porte({ method: 'POST', url, originalUrl: url, path: url, headers: entetesDe, get: (n) => entetesDe[n.toLowerCase()], body: {}, rawBody: photo(1) }, res);
+      assert.equal(statut, 404, url);
     }
+    // Le lien de lecture périmé est refusé.
+    horlogePorte += 11 * 60_000;
+    await porte({ method: 'GET', url: u.pathname + u.search, originalUrl: u.pathname + u.search, path: u.pathname, headers: {}, get: () => undefined }, res);
+    assert.equal(statut, 400);
   });
 
   test('VA-10 sans service branché : la liste des autres outils ne change pas, et un outil répond « pas branché »', async () => {

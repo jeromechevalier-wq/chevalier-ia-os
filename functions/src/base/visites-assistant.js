@@ -1,6 +1,6 @@
 // Les Visites vues par l'assistant (outils mcp/outils/visites.js et lien des photos) : la même porte que l'écran (base/visites-base.js), avec en plus ce que le service
 // ne contrôle pas : la RÉSERVE au titulaire, rejouée à chaque appel et à chaque photo déposée ; la création d'un client (par le répertoire, fonction fermée) ;
-// le dépôt d'une photo reçue par le lien. Ni lien, ni nom, ni contenu au journal. Absent chez les clients de la plateforme (pas de Cloud SQL).
+// le dépôt d'une photo reçue par le lien. Ni lien, ni nom, ni contenu au journal. Absent chez les clients de la plateforme (pas de base SQL).
 import { createHash } from 'node:crypto';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { visitesAllumees, visitesReservees } from '../mcp/outils-maison.js';

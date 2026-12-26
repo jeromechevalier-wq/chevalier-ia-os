@@ -1,4 +1,4 @@
-// Lien d'envoi temporaire (17/11/2026) : un assistant qui ne peut pas transmettre les octets d'un fichier (PDF, photo) demande un LIEN à usage unique ; le fichier est ensuite envoyé à ce lien,
+// Lien d'envoi temporaire (17/11/2026) : un assistant qui ne peut pas transmettre les octets d'un fichier (PDF, photo) demande un LIEN (à usage unique, sauf les photos d'une visite, 3e genre ci-dessous) ; le fichier est ensuite envoyé à ce lien,
 // soit par une commande `curl` lancée par l'assistant quand il a un terminal, soit par une petite page où l'utilisateur choisit le fichier.
 //  - le lien est un secret de 256 bits (43 caractères) valable DUREE_DEPOT_MS ; il n'est stocké que par son empreinte SHA-256, dans la collection serveur `mcp_codes` (déjà celle des codes de confirmation) ;
 //  - à usage unique : il est « réclamé » par une suppression atomique AVANT l'écriture (deux envois en même temps : un seul passe) ; si le fichier est refusé (type, taille), le lien est remis pour un nouvel essai ;
@@ -9,7 +9,7 @@
 // le fichier n'est pas rangé ici, il est passé à `deposerAchat` (injecté depuis index.js : base/assistant-achats.js), qui le fait suivre à n8n avec un ticket neuf. Sans `deposerAchat`
 // (plateforme des clients, ou serveur qui ne l'a pas branché), un tel lien répond « plus valable ». Aucun import de base/ ici (ce dossier est copié chez les clients).
 // 3e genre (26/12/2026) : `depot_visite`, les photos d'UNE visite (outil MCP demander_lien_photos_visite) : plusieurs photos par le même lien (30 au plus), réduites dans l'appareil et
-// envoyées une à une ; le lien est réclamé puis remis, sans jamais prolonger l'échéance ; le compte ne diminue qu'après une écriture réussie. Le fichier est passé à `deposerPhotoVisite`
+// envoyées une à une ; le lien est réclamé puis remis, sans jamais prolonger l'échéance ; le compte des photos ne diminue qu'après une écriture réussie, et les essais (réussis ou non) sont plafonnés. Le fichier est passé à `deposerPhotoVisite`
 // (injecté depuis index.js : base/visites-assistant.js), qui rejoue les contrôles ; sans lui, « plus valable ».
 import { createHash, randomBytes } from 'node:crypto';
 import { COLLECTIONS as C } from './donnees.js';
@@ -25,13 +25,16 @@ export const MESSAGE_PDF_TROP_GROS = messagePdfTropGros();
 const MOTIF_CHEMIN = /^\/depot\/([A-Za-z0-9_-]{43})\/?$/;
 
 const idDe = (jeton) => `depot_${createHash('sha256').update(jeton).digest('hex').slice(0, 40)}`;
-/** Genres de liens d'envoi : un document d'une fiche (onglet « Documents ») ou une facture d'achat (PDF transmis au service des achats). */
+/** Genres de liens d'envoi : un document d'une fiche (onglet « Documents »), une facture d'achat (PDF transmis au service des achats) ou les photos d'une visite. */
 export const GENRES_DEPOT = Object.freeze(['depot', 'depot_achat', 'depot_visite']);
 export const PHOTOS_PAR_LIEN = 30;
+/** Essais d'envoi (réussis ou non) acceptés par un lien de photos : trois par photo permise. */
+export const ESSAIS_PAR_LIEN = 3 * PHOTOS_PAR_LIEN;
 
 /**
  * Crée un lien. Rend le jeton (à mettre dans l'adresse, une seule fois). `maintenant` : millisecondes. `jeton` : identifiant du jeton MCP du demandeur (pour le journal).
- * genre `depot` (défaut) : pour une affaire ou un projet (`cibleType`, `cibleId`) ; genre `depot_achat` : pour une facture d'achat, avec `email` (compte vérifié du demandeur, recontrôlé au dépôt).
+ * genre `depot` (défaut) : pour une affaire ou un projet (`cibleType`, `cibleId`) ; genre `depot_achat` : pour une facture d'achat, avec `email` (compte vérifié du demandeur, recontrôlé au dépôt) ;
+ * genre `depot_visite` : les photos d'une visite (`visite`), avec `email` et `profil`, recontrôlés à chaque photo.
  */
 export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, cibleId, email, profil, visite, acteur, jeton: jetonMcp = acteur, maintenant, aleatoire = () => randomBytes(32).toString('base64url') }) {
   if (!GENRES_DEPOT.includes(genre)) throw new Error(`genre de lien inconnu : ${genre}`);
@@ -42,7 +45,7 @@ export async function emettreLienDepot({ donnees, genre = 'depot', cibleType, ci
   const contenu = genre === 'depot_visite'
     ? {
       genre, email: email.toLowerCase(), profil, acteur, jetonMcp, visite_id: visite.visite_id, client_genre: visite.client_genre ?? null, client_id: visite.client_id ?? null,
-      demande_id: visite.demande_id ?? null, adresse: visite.adresse ?? null, restantes: PHOTOS_PAR_LIEN, valideJusqua: maintenant + DUREE_DEPOT_MS,
+      demande_id: visite.demande_id ?? null, adresse: visite.adresse ?? null, restantes: PHOTOS_PAR_LIEN, essais: ESSAIS_PAR_LIEN, valideJusqua: maintenant + DUREE_DEPOT_MS,
     }
     : genre === 'depot_achat'
     ? { genre, email: email.toLowerCase(), acteur, jetonMcp, valideJusqua: maintenant + DUREE_DEPOT_MS }
@@ -238,6 +241,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       let apercu = null;
       try { apercu = await lireLien(donnees(), jeton, t); } catch { apercu = null; } // le lien n'est pas consommé : un nouvel essai reste possible
       if (apercu?.genre === 'depot_achat') return json(res, 413, { ok: false, erreur: messagePdfTropGros(octets.length) });
+      if (apercu?.genre === 'depot_visite') return json(res, 413, { ok: false, erreur: 'Photo trop grosse (5 Mo au plus) : choisis-la depuis la page du lien, qui la réduit toute seule.' });
       return json(res, 413, { ok: false, erreur: `Fichier trop gros pour ce lien (${TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024} Mo au plus) : onglet « Documents » de la fiche, bouton « Ajouter un fichier ».` });
     }
 
@@ -253,10 +257,14 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
         await restituerLien(base, jeton, lien);
         return json(res, 409, { ok: false, erreur: `Ce lien a déjà reçu ${PHOTOS_PAR_LIEN} photos : demande un nouveau lien à l'assistant.` });
       }
+      if (!(lien.essais > 0)) {
+        await restituerLien(base, jeton, lien);
+        return json(res, 409, { ok: false, erreur: 'Trop d\'essais avec ce lien : demande un nouveau lien à l\'assistant.' });
+      }
       let r;
       try { r = await deposerPhotoVisite({ octets, lien }); } catch { r = { statut: 500, corps: { ok: false, erreur: 'La photo n\'a pas pu être enregistrée. Réessaie.' }, comptee: false }; }
       // Remis avec la MÊME échéance ; le compte ne diminue qu'après une écriture réussie.
-      await restituerLien(base, jeton, { ...lien, restantes: lien.restantes - (r.comptee === true ? 1 : 0) });
+      await restituerLien(base, jeton, { ...lien, essais: lien.essais - 1, restantes: lien.restantes - (r.comptee === true ? 1 : 0) });
       journal({ action: 'depot_visite', statut: r.statut === 200 ? 'ok' : 'refus', http: r.statut });
       return json(res, r.statut, r.corps);
     }

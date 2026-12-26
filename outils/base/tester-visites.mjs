@@ -102,6 +102,17 @@ try {
   assert.equal((await ia({ action: 'lire_visite', visite_id: visite })).elements.find((e) => e.element_id === propre).corrige, true);
   assert.deepEqual((await ia({ action: 'lister_clients', client_id: societe.id })).clients.map((c) => c.id), [societe.id]);
   assert.match((await ia({ action: 'lire_photo', element_id: photo })).lien, /\/storage\/v1\/object\/sign\/visites\/espace-a\//);
+  // Le texte d'origine ne se lit plus : élément retiré, puis visite archivée.
+  const retire = uuid(); const garde = uuid();
+  for (const element_id of [retire, garde]) await ex({ action: 'envoyer', visite_id: visite, element_id, genre: 'texte', texte: 'à relire' });
+  await ex({ action: 'retirer_element', element_id: retire });
+  await assert.rejects(ia({ action: 'lire_texte_origine', element_id: retire }), (e) => e.code === 'element_introuvable');
+  assert.equal((await ia({ action: 'lire_texte_origine', element_id: garde })).texte, 'à relire');
+  r = psql('plan', ['-c', `begin; select set_config('app.espace_id', 'espace-a', true), set_config('app.visites_porte', '1', true), set_config('app.utilisateur', 'personne-a@exemple.test', true), set_config('app.par_ou', 'ecran', true); update public.visites set archive_le = now(), archive_par = 'personne-a@exemple.test' where id = '${visite}'; commit;`]);
+  if (r.status) throw new Error(r.stderr);
+  await assert.rejects(ia({ action: 'lire_texte_origine', element_id: garde }), (e) => e.code === 'element_introuvable');
+  r = psql('plan', ['-c', `begin; select set_config('app.espace_id', 'espace-a', true), set_config('app.visites_porte', '1', true), set_config('app.utilisateur', 'personne-a@exemple.test', true), set_config('app.par_ou', 'ecran', true); update public.visites set archive_le = null, archive_par = null where id = '${visite}'; commit;`]);
+  if (r.status) throw new Error(r.stderr);
   // La visite change de demande : l'ancienne, vidée, n'est plus proposée.
   const neuve = uuid();
   await ex({ action: 'changer_demande', visite_id: visite, demande_id: neuve, ...client });
