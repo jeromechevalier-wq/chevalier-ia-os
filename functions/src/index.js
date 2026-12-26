@@ -63,6 +63,7 @@ import { creerServiceRefaireCadres } from './base/factures-reperes-refaire.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceTiers, ligneDeJournalTiers } from './base/tiers-copie.js';
+import { creerServiceCreations } from './base/tiers-creation.js';
 import { creerServiceEnvois } from './base/tiers-envoi.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
@@ -684,6 +685,16 @@ const serviceTiersPorte = creerServiceTiers({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
 });
+// Rentabilité : créer un chantier chez le logiciel de chantier (actions `creations_`, écran seulement, comptes titulaires). Sans 219 : « pas encore installé », l'écran ne change pas.
+const serviceCreationsPorte = creerServiceCreations({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireSecret: lecteurSecretsPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee'),
+  journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+});
 // Rentabilité (L5-A) : « Envoyer les achats » (actions `envois_`, écran seulement). Aucun connecteur d'envoi en production : le service répond « pas branché » à tout geste d'envoi.
 const serviceEnvoisPorte = creerServiceEnvois({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
@@ -736,7 +747,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

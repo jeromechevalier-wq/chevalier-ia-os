@@ -65,6 +65,16 @@ export async function poserFauxRentabilite(page, options = {}) {
       // L3 : les actions `tiers_` (mêmes réponses que la porte : toujours `ok: true`) et les trois vues de 207.
       const t = o.tiers ?? {};
       // Pas encore en ligne (`absent`, code des actions) ou pas installé (`vues`, code des trois lectures de 207).
+      // Créer un chantier chez le logiciel de chantier : sans option `creation`, « pas possible » (les écrans ne changent pas).
+      if (u.pathname.startsWith('/action/creations_')) {
+        const c = o.creation ?? {};
+        const nom = u.pathname.slice('/action/'.length);
+        if (nom === 'creations_etat') return rep({ ok: true, possible: c.possible === true, nom_logiciel: c.logiciel ?? null, demandes: c.demandes ?? [] });
+        if (nom === 'creations_homonymes') return rep({ ok: true, homonymes: c.homonymes ?? [] });
+        if (nom === 'creations_envoyer') return c.envoi === 'coupure' ? rep({ code: 'base', message: 'panne' }, 500) : rep({ ok: true, issue: c.envoi ?? 'accepte', demande: null });
+        if (nom === 'creations_verifier') return rep({ ok: true, issue: c.verification ?? 'cree', demande: { chantier: ID, code: 'CH-0042' } });
+        return rep({ ok: true, issue: nom === 'creations_fermer' ? 'ferme' : 'abandonne', demande: null });
+      }
       if (u.pathname.startsWith('/action/tiers_') && t.absent) return rep({ code: t.absent, message: 'Pas disponible.' }, t.absent === 'pas_installe' ? 503 : 404);
       if (/^\/rest\/v1\/(v_rentabilite_heures|v_chantiers_a_relier|v_chantiers_tiers)$/.test(u.pathname) && t.vues) return rep({ code: t.vues, message: 'Pas disponible.' }, t.vues === 'lecture_refusee' ? 403 : 404);
       if (u.pathname === '/rest/v1/v_chantiers_a_relier' && t.aRelierEnPanne) return rep({ code: 'base', message: 'La base a un souci.' }, 500);
