@@ -349,17 +349,25 @@ function principal() {
     }
   });
 
-  // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55).
-  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
+  // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55) ; robot_tiers : 207 (tester.js).
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
+  // Les tests d'aujourd'hui supposent l'interrupteur de 145 ALLUMÉ (état d'une base neuve, 182). Une base qui avait des factures le garde éteint : on le vérifie,
+  // puis on l'allume comme le ferait le propriétaire (en-tête de 145).
+  verifier('A5.4 bis base A (qui avait des factures) : l\'interrupteur de 145 reste éteint après l\'installation', () => egal(sql('base_a', 'select public.sans_validation_actif()'), 'f', 'interrupteur'));
+  sql('base_a', 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$');
+  // 182 et 146 partent d'une base SANS facture ni achat : ils se jouent sur une base d'avant restée vide, mise à jour par le même flux.
+  sql('postgres', 'create database base_vide');
+  for (let passe = 0; passe < 2; passe += 1) for (const f of anciennes) jouer('base_vide', path.join(ANCIEN, 'migrations', f));
+  exiger(psql('base_vide', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'flux sur la base vide');
   const dossierTests = path.join(ICI, 'tests');
   const dossierMigrations = path.join(ICI, 'migrations');
   fs.writeFileSync(REJEU, scriptDuRejeu(fs.readdirSync(dossierMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => path.join(dossierMigrations, f))));
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
-  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
+  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée (146 et 182 : base d'avant vide, mise à jour)`, () => {
     const rates = [];
     tests.forEach((f, i) => {
       const nom = `essai_t${i}`;
-      copier('base_a', nom);
+      copier(/^(146|182)_/.test(f) ? 'base_vide' : 'base_a', nom);
       const t = psql(nom, ['-f', path.join(dossierTests, f)]);
       if (t.status) rates.push(`${f} : ${(t.stderr || t.stdout).split('\n').find((l) => /ERROR|ERREUR/.test(l)) ?? t.stderr.slice(0, 200)}`);
     });
