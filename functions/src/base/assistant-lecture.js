@@ -9,6 +9,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { analyserRequete, sqlLecture, LIMITE_MAX, ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ErreurAssistant } from '../mcp/assistant/erreurs.js';
+import { creerLecturesChantiersEtBons } from './assistant-lecture-chantiers.js';
 
 /**
  * Les vues que « /assistant » peut lire : toutes déjà ouvertes à l'ÉCRAN (LECTURES_NAVIGATEUR) ; la plupart aussi à l'assistant d'avant (LECTURES_ASSISTANT).
@@ -45,6 +46,13 @@ export const HORS_LISTE_ASSISTANT = Object.freeze({
   vues: Object.freeze(['v_factures_points_acquittes', 'v_bons_deja_factures']),
   fonctions: Object.freeze(['sans_validation_actif', 'facture_meme_a_trancher', 'facture_meme_confirmee', 'liste_unites']),
 });
+/** Colonnes qui ne sortent JAMAIS de ces vues : un chemin de fichier et les e-mails des personnes. */
+export const COLONNES_INTERDITES = Object.freeze({
+  v_bl_recus: Object.freeze(['fichier_path', 'lu_par']),
+  v_td_factures: Object.freeze(['decide_par']),
+  v_hausses_a_traiter: Object.freeze(['decide_par']),
+  v_factures_points_acquittes: Object.freeze(['cree_par']),
+});
 /** Sans la vue (ou sans réglage), la base compare sur 12 mois (même règle que l'écran). */
 export const PERIODE_SANS_REGLAGE = 12;
 export const MESSAGE_PAS_BRANCHEE = 'La base n’est pas encore branchée dans cet espace.';
@@ -52,10 +60,12 @@ export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const MESSAGE_ACCES_REFUSE = 'Ce compte n’a pas accès à la base de cet espace.';
 
 /** Lecteur d'UNE transaction : seulement LECTURES_ASSISTANT_V2, colonnes nommées, tri obligatoire (requêtes fabriquées par porte-requetes.js, jamais à la main). */
-function lecteur(cx, catalogue) {
+export function lecteur(cx, catalogue) {
   const lire = async (vue, { colonnes, filtres = [], tri, limite = LIMITE_MAX }) => {
     if (!LECTURES_ASSISTANT_V2.includes(vue)) throw new ErreurAssistant('Cette lecture n’est pas ouverte à l’assistant : à voir à l’écran.', 'lecture_refusee');
     if (!colonnes?.length || !tri?.length) throw new ErreurAssistant(MESSAGE_SOUCI, 'lecture_mal_formee');
+    const interdites = COLONNES_INTERDITES[vue] ?? [];
+    if ([...colonnes, ...filtres.map(([c]) => c), ...tri.map((t) => t.split('.')[0])].some((c) => interdites.includes(c))) throw new ErreurAssistant(MESSAGE_SOUCI, 'colonne_interdite');
     const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', '0'], ...filtres];
     const requete = sqlLecture(vue, analyserRequete(paires, catalogue, vue));
     return (await cx.interroger(requete.sql, requete.valeurs)).rows;
@@ -93,6 +103,8 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
   const achats = creerLecturesAchats({ transactionLecture: transaction, estCompteAutorise, lireIdentite, maintenant, journal });
   const recherche = creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal, transactionLecture: transaction });
 
+  const chantiersEtBons = creerLecturesChantiersEtBons({ transaction, lecteur });
+
   /** Seules NOS phrases sortent : un refus des lectures garde la sienne, le reste devient un message général. */
   const traduire = (fonction) => async (...args) => {
     try { return await fonction(...args); } catch (err) {
@@ -125,5 +137,8 @@ export function creerServiceLectureAssistant({ lireConfiguration, ouvrirConnexio
     negociations: traduire((demande) => achats.listerNegociations(demande)),
     contacts: traduire((demande) => achats.listerContactsFournisseur(demande)),
     articles: traduire((demande) => achats.listerArticlesAchat(demande)),
+    chantiers: traduire(chantiersEtBons.chantiers),
+    chantier: traduire(chantiersEtBons.chantier),
+    bons: traduire(chantiersEtBons.bons),
   });
 }
