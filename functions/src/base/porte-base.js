@@ -1218,7 +1218,11 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       const appelant = aBlanc ? { ...reconnu, aBlanc: true } : reconnu;
       autoriser(appelant, route, methode);
       if (route.type === 'table') return await (methode === 'GET' ? lireTable(req, res, config, appelant, route) : ecrireTable(req, res, config, appelant, route, methode));
-      if (route.type === 'rpc') return await appelerFonction(req, res, config, appelant, route);
+      if (route.type === 'rpc') {
+        // Un service d'écran peut refuser une fonction commune qui touche à son module (ex. l'étoile d'un module éteint), avant d'ouvrir la base.
+        for (const s of servicesDEcran) if (typeof s.gardeRpc === 'function') await s.gardeRpc(route.nom, req.body, appelant);
+        return await appelerFonction(req, res, config, appelant, route);
+      }
       if (route.type === 'signer') {
         if (!DOSSIERS.includes(route.dossier)) throw new ErreurPorte(404, 'introuvable', 'Dossier inconnu.');
         return signerLien(req, res, config, route);
