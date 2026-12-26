@@ -276,7 +276,12 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
       if (u.protocol === 'https:' && !u.username && !u.password) base = u.origin;
     } catch { base = null; }
     if (!base || !config.cle_liens) throw refus('lien_impossible');
-    const ligne = await dans(false, (cx) => G.noterOuverture(cx, d));
+    // Un fichier retiré n'est plus montré à l'écran : aucun lien (le refus annule aussi la trace).
+    const ligne = await dans(false, async (cx) => {
+      const l = await G.noterOuverture(cx, d);
+      if (l?.retire) throw refus('fichier_introuvable');
+      return l;
+    });
     if (!ligne) throw refus('fichier_introuvable');
     const expiration = Math.floor(maintenant() / 1000) + DUREE_LIEN_MAX_S;
     return { nom: ligne.nom, lien: `${base}/storage/v1/object/sign/${encoderChemin(ligne.chemin)}?token=${jetonLien(config.cle_liens, ligne.chemin, expiration)}`, lienValableMinutes: DUREE_LIEN_MAX_S / 60 };

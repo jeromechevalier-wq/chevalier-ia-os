@@ -13,6 +13,10 @@ import { creerGestesEcheances } from '../functions/src/base/echeances-assistant.
 import { creerServiceEcheances } from '../functions/src/base/echeances-base.js';
 import { ErreurCrmsqlBase } from '../functions/src/base/crmsql-base.js';
 import { ficheRendue } from '../functions/src/base/echeances-gestes.js';
+import { annotationsDe } from '../functions/src/mcp/outils/index.js';
+import { creerCrmsqlBase } from '../functions/src/base/crmsql-base.js';
+import { creerServiceAchatsBase } from '../functions/src/base/achats-base.js';
+import { ErreurLimite } from '../functions/src/securite/limites.js';
 import { jetonLienValide } from '../functions/src/base/porte-base.js';
 import { creerGestionnaireDepot } from '../functions/src/coeur/depot-lien.js';
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
@@ -38,7 +42,7 @@ const FICHES = [etat(), etat({ id: u(11), date_fin: '2031-01-31', etat: 'a_jour'
   etat({ id: u(12), date_fin: '2020-01-31', etat: 'expire', cible_sorte: 'entreprise', cible_id: null, cible_nom: null })];
 
 /** Fausse base : répond aux requêtes du service ; note les fonctions d'écriture jouées, et si la transaction a été validée. */
-function fausseBase({ documentActif = false, familleActive = false, fournisseurs = [{ id: FOURNISSEUR, nom: 'Sous-traitant A', detail: '111111111', sous_traitant: false }], salaries = [], erreur = null } = {}) {
+function fausseBase({ documentActif = false, familleActive = false, fournisseurs = [{ id: FOURNISSEUR, nom: 'Sous-traitant A', detail: '111111111', sous_traitant: false }], salaries = [], erreur = null, fichierRetire = false } = {}) {
   const sqls = [];
   const ecrits = [];
   const reglages = [];
@@ -66,8 +70,8 @@ function fausseBase({ documentActif = false, familleActive = false, fournisseurs
       if (sql.includes('from public.echeances_documents d order by')) return rows([{ id: DOC, famille_id: FAMILLE, nom: 'Contrôle', sorte: 'vehicule_engin', rappel_jours: 30, duree_mois: 12, actif: documentActif, fourni: true, attendu_pour_tous: false, nb_usages: 0 }]);
       if (sql.includes('from public.fournisseurs f where f.archive_le is null')) return rows(fournisseurs);
       if (sql.includes('select s.personne_id as id, s.nom, s.poste as detail')) return rows(salaries);
-      if (sql.includes('from public.v_echeances_salaries s where')) return rows([{ personne_id: PERSONNE, nom: 'Salarié A', poste: null, dossier: null, nb_attendus: 1, nb_a_jour: 0 }]);
-      if (sql.includes('select f.chemin, f.nom')) return rows([{ chemin: `echeances/${FICHE}/abc.pdf`, nom: 'attestation.pdf' }]);
+      if (sql.includes('from public.v_echeances_salaries s where')) return rows([{ personne_id: PERSONNE, nom: 'Salarié A', poste: null, dossier: null, nb_attendus: 1, nb_a_jour: 0, dossier: 'dossier-inventé' }]);
+      if (sql.includes('select f.chemin, f.nom')) return rows([{ chemin: `echeances/${FICHE}/abc.pdf`, nom: 'attestation.pdf', retire: fichierRetire }]);
       return rows([]);
     },
     liberer() {},
@@ -79,7 +83,8 @@ function monter({ base = fausseBase(), modules = ['echeances'], reserves = [], c
   const depots = [];
   const appelsCrm = [];
   const appelsAchats = [];
-  const reglage = async () => ({ etat: 'present', brut: modules, jeromeSeul: reserves.length ? reserves : undefined });
+  const allumes = [...modules];
+  const reglage = async () => ({ etat: 'present', brut: allumes, jeromeSeul: reserves.length ? reserves : undefined });
   const service = creerServiceEcheances({
     lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'reserve-essai', cle_liens: CLE }),
     ouvrirConnexion: base.ouvrir,
@@ -103,7 +108,7 @@ function monter({ base = fausseBase(), modules = ['echeances'], reserves = [], c
     return demande.action === 'creer_fournisseur' ? { fournisseur_id: NEUF, agence_id: u(20) } : {};
   } };
   const gestes = creerGestesEcheances({ echeances: service, crmsql, achats, lireReglageModules: reglage, comptesTitulaires: [TITULAIRE] });
-  return { base, service, gestes, depots, appelsCrm, appelsAchats };
+  return { base, service, gestes, depots, appelsCrm, appelsAchats, eteindre: () => allumes.splice(0) };
 }
 
 // ————— Le vrai gestionnaire HTTP —————
@@ -115,14 +120,14 @@ const arrets = [];
 afterEach(async () => { while (arrets.length) await arrets.pop()(); });
 beforeEach(() => viderCacheConfigurationMaison());
 
-async function demarrer({ ecran = { modules: ['echeances'] }, p = monter(), limiteur, gestes = p.gestes } = {}) {
+async function demarrer({ ecran = { modules: ['echeances'] }, p = monter(), limiteur, gestes = p.gestes, limites } = {}) {
   viderCacheConfigurationMaison();
   const collections = structuredClone(baseDonnees);
   if (ecran) collections.reglages_maison = [{ id: 'ecran', personnes: [], ...structuredClone(ecran) }];
   const donnees = creerAccesMemoire(collections);
   const entrees = Object.keys(STATIQUES).map((profil) => ({ jeton: `essai-${profil}`, acteur: `essai-${profil}`, profil: profil === 'n8n' || profil === 'claude-code' ? 'complet' : profil, empreinte: empreinte(jetonStatique(profil)), actif: true }));
   const magasin = creerMagasin({ lire: async () => JSON.stringify(entrees), dureeCacheMs: 0 });
-  const oauth = { traiter: async () => false, verifierAcces: async (b) => (OAUTH[b] ? { jeton: `google_${b.slice(3, 9)}`, acteur: 'claude-ai-essai', ...OAUTH[b], actif: true } : null) };
+  const oauth = { traiter: async () => false, verifierAcces: async (b) => (OAUTH[b] ? { jeton: `google_${b.slice(3, 9)}`, acteur: 'claude-ai-essai', ...OAUTH[b], ...(limites ? { limites } : {}), actif: true } : null) };
   const vrai = creerLimiteur({ donnees, maintenant: () => MAINTENANT.getTime() });
   const reservations = [];
   const compte = { ...vrai, requete: (...a) => vrai.requete(...a), reserver: async (...a) => { reservations.push(a); return vrai.reserver(...a); }, suppressionsRestantes: (...a) => vrai.suppressionsRestantes(...a) };
@@ -226,7 +231,9 @@ describe('E5-2 sans « confirme »', () => {
 
   test('l\'ajout annonce le document et la famille qui vont s\'allumer', async () => {
     const eteints = await demarrer();
-    assert.equal((await eteints.appeler('ajouter_echeance', ARGS.ajouter_echeance)).r.seraActive, 'Cet ajout activera le document « Contrôle » et la famille « Véhicules ».');
+    const recap = (await eteints.appeler('ajouter_echeance', ARGS.ajouter_echeance)).r;
+    assert.deepEqual(recap.seraActive, { document: 'Contrôle', famille: 'Véhicules' });
+    assert.doesNotMatch(recap.aFaire, /Contrôle|Véhicules/);
     const allumes = await demarrer({ p: monter({ base: fausseBase({ documentActif: true, familleActive: true }) }) });
     assert.equal((await allumes.appeler('ajouter_echeance', ARGS.ajouter_echeance)).r.seraActive, undefined);
   });
@@ -327,7 +334,50 @@ describe('E5-7 profil « lecture » (connexion d\'essai)', () => {
   });
 });
 
+describe('E5 plafonds et compte autorisé (vrais services)', () => {
+  const qui = { voie: 'assistant', email: QUI, profil: 'ecriture' };
+  /** Les VRAIS répertoire et Achats ; la base ne doit pas être ouverte par une demande refusée. */
+  function vrais({ autorise }) {
+    const ouvertures = [];
+    const commun = { lireConfiguration: async () => ({ espace: 'esp-a' }), ouvrirConnexion: async () => { ouvertures.push(1); throw new Error('ouverte'); }, estCompteAutorise: async () => autorise };
+    const p = monter();
+    const gestes = creerGestesEcheances({ echeances: p.service, crmsql: creerCrmsqlBase(commun), achats: creerServiceAchatsBase(commun),
+      lireReglageModules: async () => ({ etat: 'present', brut: ['echeances'] }), comptesTitulaires: [TITULAIRE] });
+    const ecritures = (avant) => [() => gestes.creerPersonne(qui, { nom: 'Salarié A', type: TYPE_SALARIE }, avant), () => gestes.creerFournisseur(qui, { siren: '222222222', nom: 'Entreprise B' }, avant),
+      () => gestes.cocher(qui, { id: FOURNISSEUR, sous_traitant: true }, avant)];
+    return { ouvertures, ecritures };
+  }
+  test('compte non autorisé par le répertoire ou les Achats : refus, aucun plafond consommé, base non ouverte', async () => {
+    const s = vrais({ autorise: false });
+    let consommes = 0;
+    for (const ecrit of s.ecritures(async () => { consommes += 1; })) await assert.rejects(ecrit(), { code: 'acces_refuse' });
+    assert.equal(consommes, 0);
+    assert.equal(s.ouvertures.length, 0);
+  });
+  test('plafond atteint : le vrai service s\'arrête avant d\'ouvrir la base', async () => {
+    const s = vrais({ autorise: true });
+    for (const ecrit of s.ecritures(async () => { throw new ErreurLimite('ecritures_heure', 1, 60); })) await assert.rejects(ecrit(), { name: 'ErreurLimite' });
+    assert.equal(s.ouvertures.length, 0);
+  });
+  test('par l\'assistant, avec le vrai limiteur : la seconde écriture de l\'heure est refusée, rien de plus n\'est écrit', async () => {
+    const s = await demarrer({ limites: { ecrituresParHeure: 1 } });
+    assert.equal((await s.appeler('retirer_echeance', { fiche_id: FICHE, confirme: true })).isError, false);
+    const r = await s.appeler('retirer_echeance', { fiche_id: FICHE, confirme: true });
+    assert.equal(r.isError, true);
+    assert.match(r.texte, /Plafond atteint/);
+    assert.deepEqual(s.base.fonctions(), ['echeances_retirer']);
+  });
+});
+
 describe('E5 salariés', () => {
+  test('le champ « Dossier » ne sort par aucune réponse', async () => {
+    const s = await demarrer();
+    for (const r of [await s.appeler('lister_salaries_echeances', {}), await s.appeler('lire_dossier_salarie', { personne_id: PERSONNE })]) {
+      assert.equal(r.isError, false, r.texte);
+      assert.doesNotMatch(r.texte, /"dossier"|dossier-inventé/);
+    }
+  });
+
   test('creer_salarie : le nom et le type seuls ; un salarié qui ressemble arrête tout ; un homonyme du répertoire est montré', async () => {
     const s = await demarrer();
     const r = await s.appeler('creer_salarie', { nom: 'Salarié A', confirme: true });
@@ -419,7 +469,22 @@ describe('E5-10 le lien d\'un fichier', () => {
     const s = await demarrer({ p: monter({ base: fausseBase({ erreur: { fonction: 'echeances_noter_ouverture', code: 'XX000' } }) }) });
     const r = await s.appeler('obtenir_fichier_echeance', { fichier_id: FICHIER });
     assert.equal(r.isError, true);
+    assert.doesNotMatch(r.texte, /token|secret de la base/);
+    assert.match(r.texte, /réessaie dans un instant/);
+  });
+  test('un fichier retiré : aucun lien, et la trace est annulée', async () => {
+    const s = await demarrer({ p: monter({ base: fausseBase({ fichierRetire: true }) }) });
+    const r = await s.appeler('obtenir_fichier_echeance', { fichier_id: FICHIER });
+    assert.equal(r.isError, true);
     assert.doesNotMatch(r.texte, /token/);
+    assert.deepEqual(s.base.fonctions(), []);
+  });
+  test('jamais annoncé « lecture seule » ni idempotent, mais ouvert au profil « lecture »', () => {
+    const o = OUTILS_ECHEANCES.find((x) => x.nom === 'obtenir_fichier_echeance');
+    assert.deepEqual(annotationsDe(o), { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
+    assert.doesNotMatch(o.description, /Lecture seule/);
+    assert.ok(o.profils.includes('lecture'));
+    assert.equal(annotationsDe(OUTILS_ECHEANCES.find((x) => x.nom === 'lire_echeance')).readOnlyHint, true);
   });
 });
 
@@ -454,6 +519,17 @@ describe('E5-11 le lien de dépôt', () => {
     assert.equal(s.depots.length, 1);
     assert.doesNotMatch(JSON.stringify(d.journal), /Salarié|exemple\.test|echeances\//);
     assert.equal(s.donnees && (await depotsDe(s)).length, 0);
+  });
+
+  test('module éteint après la remise du lien : rien n\'est joint', async () => {
+    const s = await demarrer();
+    const d = await depot(s);
+    s.eteindre();
+    const r = await d.envoyer(PDF);
+    assert.equal(r.corps.ok, false, JSON.stringify(r.corps));
+    assert.ok(r.statut >= 400);
+    assert.deepEqual(s.base.fonctions(), []);
+    assert.equal(s.depots.length, 0);
   });
 
   test('serveur sans le service (plateforme) : « plus valable », le lien n\'est pas consommé', async () => {

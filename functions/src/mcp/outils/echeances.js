@@ -102,9 +102,10 @@ export const lister_echeances = lecture('lister_echeances',
 export const lire_echeance = lecture('lire_echeance', `Lit une échéance : sa fiche, ses fichiers (retirés compris) et son historique. ${SANTE}`,
   { fiche_id: id }, async ({ a, faire }) => faire({ action: 'echeances_lire_fiche', fiche_id: a.fiche_id }));
 
-export const obtenir_fichier_echeance = lecture('obtenir_fichier_echeance',
-  `Rend un lien vers le PDF d'une échéance, valable 10 minutes. Attention : quiconque a ce lien peut ouvrir le fichier, sans compte : donne-le à la personne seulement, ne le recopie nulle part. L'ouverture est tracée. ${SANTE}`,
-  { fichier_id: id }, async ({ a, faire }) => faire({ action: 'echeances_lien_fichier', fichier_id: a.fichier_id }));
+// Ouvert au profil « lecture » comme l'écran, mais PAS annoncé « lecture seule » : chaque appel écrit la trace d'ouverture et fabrique un lien au porteur.
+export const obtenir_fichier_echeance = outil({ nom: 'obtenir_fichier_echeance', profils: [...PROFILS_LECTURE_ECHEANCES_MCP], lectureSeule: false,
+  description: `Rend un lien vers le PDF d'une échéance (pas d'un fichier retiré), valable 10 minutes. À n'appeler que si la personne demande à voir ce fichier. Attention : quiconque a ce lien peut ouvrir le fichier, sans compte : donne-le à la personne seulement, ne le recopie nulle part. L'ouverture est tracée. ${SANTE} ${DONNEES}`,
+  schema: { fichier_id: id } }, async ({ a, faire }) => faire({ action: 'echeances_lien_fichier', fichier_id: a.fichier_id }));
 
 export const ajouter_echeance = ecriture('ajouter_echeance', `Ajoute une échéance (document_id : lister_documents_echeances ; cible_id : la personne, le matériel ou le fournisseur, rien pour l'entreprise). ${DATE} ${SANTE}`,
   { document_id: id, cible_id: id.optional(), date_fin: date.optional(), sans_fin: z.boolean().optional(), rappel_jours: rappel.optional(), note: note.optional(), test: z.boolean().optional() },
@@ -113,9 +114,9 @@ export const ajouter_echeance = ecriture('ajouter_echeance', `Ajoute une échéa
     const champs = definis(a, ['document_id', 'cible_id', 'date_fin', 'sans_fin', 'rappel_jours', 'note', 'test']);
     if (a.confirme === true) return geste(c, 'echeances_ajouter', champs);
     const trouve = documentDe(await faire({ action: 'echeances_lire_catalogue' }), a.document_id);
-    // La base allume la famille éteinte et le document éteint à l'ajout : le dire avant.
-    const allume = [trouve && !trouve.document.actif ? `le document « ${trouve.document.nom} »` : null, trouve && !trouve.famille.active ? `la famille « ${trouve.famille.nom} »` : null].filter(Boolean);
-    return geste(c, 'echeances_ajouter', champs, allume.length ? { seraActive: `Cet ajout activera ${allume.join(' et ')}.` } : {});
+    // La base allume la famille éteinte et le document éteint à l'ajout : le dire avant. Les noms restent des champs à part, jamais dans une phrase de consigne.
+    const allume = { ...(trouve && !trouve.document.actif ? { document: trouve.document.nom } : {}), ...(trouve && !trouve.famille.active ? { famille: trouve.famille.nom } : {}) };
+    return geste(c, 'echeances_ajouter', champs, Object.keys(allume).length ? { seraActive: allume } : {});
   });
 
 export const modifier_echeance = ecriture('modifier_echeance', `Corrige l'échéance EN COURS (date de fin, sans fin, rappel, note ; note vide = effacée). ${DATE} ${SANTE}`,
@@ -194,11 +195,14 @@ export const modifier_materiel = ecriture('modifier_materiel', 'Règle un véhic
 
 // ———————————————————— livraison B : les salariés et les sous-traitants. Sans « confirme », AUCUN appel d'écriture, même à blanc.
 
+/** Le champ « Dossier » d'un salarié ne sort pas par l'assistant. */
+const sansDossier = ({ dossier: _dossier, ...reste }) => reste;
+
 export const lister_salaries_echeances = lecture('lister_salaries_echeances', `Liste les salariés avec ce qui manque et ce qui est à renouveler. ${SANTE}`,
   { recherche, ...pages },
-  async ({ a, faire }) => paginer((await faire({ action: 'echeances_lire_salaries' })).salaries.filter((s) => correspondSaisie(a.recherche ?? '', [s.nom, s.poste])), a));
+  async ({ a, faire }) => paginer((await faire({ action: 'echeances_lire_salaries' })).salaries.map(sansDossier).filter((s) => correspondSaisie(a.recherche ?? '', [s.nom, s.poste])), a));
 export const lire_dossier_salarie = lecture('lire_dossier_salarie', `Lit le dossier d'un salarié : ses documents par famille. ${SANTE}`,
-  { personne_id: id }, async ({ a, faire }) => faire({ action: 'echeances_lire_dossier_salarie', personne_id: a.personne_id }));
+  { personne_id: id }, async ({ a, faire }) => sansDossier(await faire({ action: 'echeances_lire_dossier_salarie', personne_id: a.personne_id })));
 
 export const marquer_pas_concerne = ecriture('marquer_pas_concerne', 'Marque qu\'un salarié n\'est pas concerné par un document attendu (concerne = true pour le remettre).',
   { personne_id: id, document_id: id, concerne: z.boolean().optional().describe('Vrai : le salarié est de nouveau concerné.') },
@@ -227,7 +231,7 @@ export const creer_salarie = ecriture('creer_salarie', 'Crée un salarié dans l
       return { ecrit: true, personne_id: r.id };
     } catch (e) {
       if (e?.name !== 'ErreurCrmsqlBase' || e.code !== 'doublon_nom') throw e;
-      return { ecrit: false, existants: [e.details?.fiche_existante].filter(Boolean), aFaire: `${e.message} Montre-la à la personne ; creer_quand_meme = true seulement si elle confirme que c'est quelqu'un d'autre.` };
+      return { ecrit: false, existants: [e.details?.fiche_existante].filter(Boolean), raison: e.message, aFaire: `Montre la fiche existante à la personne ; creer_quand_meme = true seulement si elle confirme que c'est quelqu'un d'autre.` };
     }
   });
 

@@ -269,5 +269,5 @@ export async function ajouterFichier(cx, { fiche_id, chemin, nom, taille, emprei
 /** S8 : la trace d'ouverture ; rend le chemin et le nom à lire APRÈS la validation de la transaction. */
 export async function noterOuverture(cx, { fichier_id }) {
   await appeler(cx, 'select public.echeances_noter_ouverture($1::uuid) as r', [fichier_id]);
-  return une(cx, 'select f.chemin, f.nom from public.echeances_fichiers f where f.id = $1::uuid', [fichier_id]);
+  return une(cx, 'select f.chemin, f.nom, (f.retire_le is not null) as retire from public.echeances_fichiers f where f.id = $1::uuid', [fichier_id]);
 }

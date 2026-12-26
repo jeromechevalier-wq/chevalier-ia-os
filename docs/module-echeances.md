@@ -7,5 +7,5 @@
 - Qui peut : une personne, à l'écran ou avec son assistant. n8n et les robots sont refusés. Un assistant en lecture seule ne fait que lire.
 - Toute écriture se fait en deux temps : sans `confirme: true`, le serveur rend le récapitulatif et n'écrit rien.
 - Fichiers : PDF seulement, 10 Mo au plus ; chaque ouverture est tracée avant de rendre le contenu.
-- Assistant (E5) : outils MCP `functions/src/mcp/outils/echeances.js`, gestes fermés `functions/src/base/echeances-assistant.js`. Proposés seulement avec le module allumé et une connexion Google (jamais un jeton fixe). Rien ne se supprime ; l'accord avant écriture est porté par l'assistant seul. Lien de lecture et lien de dépôt : 10 minutes. Absent chez les clients de la plateforme.
+- Assistant (E5) : outils MCP `functions/src/mcp/outils/echeances.js`, gestes fermés `functions/src/base/echeances-assistant.js`. Proposés seulement avec le module allumé et une connexion Google (jamais un jeton fixe). Rien ne se supprime ; l'accord avant écriture est porté par l'assistant seul. Lien de lecture (jamais d'un fichier retiré) et lien de dépôt : 10 minutes. Absent chez les clients de la plateforme.
 - Tests : `npm run test:module echeances`, `node outils/base/tester.js --seul 211`, `node outils/base/tester-echeances.mjs`.
