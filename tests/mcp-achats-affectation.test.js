@@ -23,6 +23,7 @@ import {
 import { CODES_CATEGORIES, CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE } from '../js/modules/achatsfactures/affectation-mots.js';
 import { resteAChoisir, resteACategoriser } from '../js/modules/achatsfactures/affectation-logique.js';
 import { service, fausseBase, donneesDeBase, EMAIL, INTRUS, FONCTIONS, id } from './_achats-essai.js';
+import { SQL_CATALOGUE_RELATIONS } from '../functions/src/base/porte-requetes.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 
@@ -151,6 +152,41 @@ describe('AF6 lire_affectation_facture_achat', () => {
     assert.deepEqual([inconnu.chantierLu, 'chantierPropose' in inconnu], ['Les Oliviers', false]);
     for (const sans of [await rendre(null), await rendre(null, false)]) assert.ok(!('chantierLu' in sans) && !('chantierPropose' in sans));
     assert.match(lire_affectation_facture_achat.description, /Une facture sans bon peut porter elle-même chantierLu et chantierPropose/);
+  });
+
+  test('R2-19 (220) l’assistant rend la même proposition et la même raison que l’écran au compte ouvert, et rien à un autre ; R2-12 aucune heure', async () => {
+    const f = 1;
+    const vues = ['v_personnes_lues_bons', 'v_personnes_lues_factures'];
+    const colonnes = ['facture_id', 'bon_numero', 'texte_lu', 'raison', 'lien_id', 'personne_source', 'personne_ref', 'personne_nom', 'candidats', 'chantier_propose_id', 'chantiers_du_jour'];
+    const jouer = async (personnesFermees) => {
+      const d = factureAvecBons();
+      // La proposition par le seul nom disait Chantier A ; celle des heures dit Chantier B : c'est elle qui sort, comme à l'écran.
+      d.v_chantiers_lus_bons = [{ espace_id: 'espace-essai', facture_id: fid(f), bon_numero: 'BL-1', chantier_lu: 'RIVAGE', chantier_propose_id: CH_A, source: 'nom', raison: null }];
+      d.v_personnes_lues_bons = [{ facture_id: fid(f), bon_numero: 'BL-1', texte_lu: 'RIVAGE', raison: 'personne_un_chantier', lien_id: id(7301), personne_source: 'tiers', personne_ref: 'p7',
+        personne_nom: 'Paul Rivage', candidats: [], chantier_propose_id: CH_B, chantiers_du_jour: [CH_B], heures: 7.5 }];
+      d.v_personnes_heures = [{ source: 'tiers', ref: 'p7', nom: 'Paul Rivage' }];
+      const b = base({ donnees: d, avec136: true });
+      const vraie = b.ouvrir;
+      b.ouvrir = async (c) => {
+        const cx = await vraie(c);
+        return { ...cx, interroger: async (sql, valeurs) => {
+          const r = await cx.interroger(sql, valeurs);
+          if (sql !== SQL_CATALOGUE_RELATIONS) return r;
+          return { rows: [...r.rows, ...[...vues.flatMap((v) => colonnes.map((c2) => ({ relation: v, colonne: c2, type: c2 === 'facture_id' ? 'uuid' : 'text' }))),
+            ...['source', 'ref', 'nom'].map((c2) => ({ relation: 'v_personnes_heures', colonne: c2, type: 'text' }))]] };
+        }, liberer: cx.liberer };
+      };
+      return lire_affectation_facture_achat.executer(ctx(service({ base: b, personnesFermees }).s, { factureId: fid(f) }));
+    };
+    const r = await jouer(async () => false);
+    assert.deepEqual([r.bons[0].chantierPropose, r.bons[0].personneLue.raison, r.bons[0].personneLue.personne, r.bons[0].personneLue.confirmee], [{ id: CH_B, nom: 'Chantier B' }, 'personne_un_chantier', 'Paul Rivage', true]);
+    assert.deepEqual(Object.keys(r.bons[0].personneLue), ['raison', 'explication', 'personne', 'confirmee', 'chantiersDuJour']);
+    assert.ok(!JSON.stringify(r).match(/heures"|7\.5/));
+    for (const garde of [async () => true, async () => { throw new Error('illisible'); }, undefined]) {
+      const autre = await jouer(garde);
+      assert.ok(!('personneLue' in autre.bons[0]) && !JSON.stringify(autre).includes('Paul Rivage'));
+      assert.deepEqual(autre.bons[0].chantierPropose, { id: CH_A, nom: 'Chantier A' }, 'comme aujourd’hui');
+    }
   });
 
   test('AF6.2 cas complet : endroits avec ordre, origine, qui, quand, par où ; ligne partagée 3 + 3 + 4 (100 € / 3 : la dernière part prend le reste) ; vientDe ; catégorie d’un bon', async () => {

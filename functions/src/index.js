@@ -40,7 +40,7 @@ import { creerServiceAliasClient } from './base/alias-client.js';
 import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
-import { creerServiceEcheances } from './base/echeances-base.js';
+import { creerServiceEcheances, creerGardePersonnes } from './base/echeances-base.js';
 import { creerGestesEcheances } from './base/echeances-assistant.js';
 import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
@@ -251,11 +251,14 @@ const rechercheAchats = creerServiceRechercheAchats({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_recherche', ...e })}\n`),
 });
+// Les personnes des heures (proposer le chantier d'un bon) : module « rentabilite » allumé et, s'il est réservé, le titulaire. Même lecture des réglages que les portes « Échéances ».
+const personnesFermees = creerGardePersonnes({ lireReglageModules: () => lireReglageMaisonEcran(donnees) });
 const serviceAchatsPorte = avecRecherche(creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   fournisseursFermes: (qui) => serviceEcheancesPorte.fournisseursFermes(qui), // Achats réservés au titulaire : même lecture des réglages que les portes « Échéances » (service créé plus bas, appelé à la demande)
+  personnesFermees,
   chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
@@ -826,6 +829,7 @@ const assistantAchats = creerAssistantAchats({
   lireSecret: lecteurSecretsPorte,
   lireLimiteJour: lireLimiteLecturesIa,
   lirePlafondSuggestions,
+  personnesFermees,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

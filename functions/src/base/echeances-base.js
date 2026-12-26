@@ -128,6 +128,19 @@ export function creerGardeFournisseurs({ lireReglageModules, modulesReserves = r
   };
 }
 
+/** Le module dont les heures sortent (proposer le chantier d'un bon d'après « Pris par ») : son identifiant. */
+export const MODULE_HEURES = 'rentabilite';
+
+/** Pour les lectures de personnes des Achats : vrai si le module est éteint, ou réservé au titulaire et que ce compte ne l'est pas. Réglage illisible = lève (jamais « ouvert » à la place). */
+export function creerGardePersonnes({ lireReglageModules, modulesActifs = modulesActifsMaison, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul }) {
+  return async (qui) => {
+    const r = await lireReglageModules();
+    if (r?.etat === 'indisponible') throw new Error('modules_illisibles');
+    if (r?.etat !== 'present' || !modulesActifs(r.brut).includes(MODULE_HEURES)) return true;
+    return modulesReserves(r).includes(MODULE_HEURES) && !(await emailDans(comptesTitulaires, qui, 'normalisee'));
+  };
+}
+
 export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stockage, estCompteAutorise = async () => false, lireReglageModules = null,
   modulesActifs = modulesActifsMaison, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul, courrielBranche = async () => false, adresseBase = async () => null, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc });

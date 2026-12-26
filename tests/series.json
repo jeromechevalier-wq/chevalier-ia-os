@@ -295,6 +295,7 @@
     "tresorerie-reprise-programme.test.js",
     "excel-commun-isolement.test.js",
     "achats-affectation-porte.test.js",
+    "achats-personne-lue-porte.test.js",
     "achats-repartition-rangee.test.js",
     "achats-carnets-hausses.test.js",
     "crmsqlbase-service.test.js",
