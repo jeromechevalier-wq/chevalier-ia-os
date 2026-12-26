@@ -445,7 +445,7 @@ describe('E5-9 module et plateforme', () => {
     const code = readFileSync(new URL('../functions/src/mcp/outils/echeances.js', import.meta.url), 'utf8');
     assert.doesNotMatch(code, /from '[^']*base\//);
     assert.doesNotMatch(readFileSync(new URL('../functions/src/clients/gestionnaire.js', import.meta.url), 'utf8'), /echeances/i);
-    assert.match(readFileSync(new URL('../scripts/preparer-fonctions.js', import.meta.url), 'utf8'), /'echeances-regles\.js'\]/);
+    assert.match(readFileSync(new URL('../scripts/preparer-fonctions.js', import.meta.url), 'utf8'), /copyFileSync\(join\(destination, 'echeances-regles\.js'\), join\(destinationServeur, 'partage', 'echeances-regles\.js'\)\);/);
   });
 });
 

@@ -141,7 +141,7 @@ if (/^import /m.test(formatsPilotage)) throw new Error('js/modules/pilotage/form
 writeFileSync(join(destination, 'pilotage-formats.js'), formatsPilotage);
 console.log('functions/partage/pilotage-formats.js mis à jour (copie exacte de js/modules/pilotage/formats.js)');
 
-// Module Échéances (E5) : les vues et les filtres de l'écran, les mêmes pour les outils de l'assistant (fichier pur, sans import). Copié aussi vers la plateforme clients : mcp/ l'importe.
+// Échéances (E5) : les vues de l'écran, rejouées par l'assistant. Copie telle quelle, sans import.
 const echeancesRegles = readFileSync(join(racine, 'js', 'modules', 'echeances', 'vues-regles.js'), 'utf8');
 if (/^import /m.test(echeancesRegles)) throw new Error('js/modules/echeances/vues-regles.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
 writeFileSync(join(destination, 'echeances-regles.js'), echeancesRegles);
@@ -299,10 +299,12 @@ mkdirSync(join(destinationServeur, 'src', 'devis'), { recursive: true });
 for (const f of ['pdf-service.js', 'pdf-declencheur.js', 'chromium.js', 'stockage.js']) copyFileSync(join(racine, 'functions', 'src', 'devis', f), join(destinationServeur, 'src', 'devis', f));
 copyFileSync(join(racine, 'functions', 'src', 'version.js'), join(destinationServeur, 'src', 'version.js'));
 copyFileSync(join(racine, 'functions', 'package.json'), join(destinationServeur, 'package.json')); // version.js lit la version du serveur ici
-for (const f of ['logique.js', 'projets.js', 'recherche-texte.js', 'pieces-refusees.js', 'devis.js', 'devis-articles.js', 'devis-ouvrages.js', 'devis-familles.js', 'devis-brouillon.js', 'devis-editeur.js', 'devis-email.js', 'devis-document.js', 'devis-numeros.js', 'devis-vocabulaire.js', 'registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'fichiers-regles.js', 'rs-logique.js', 'rs-idees.js', 'rs-inspirations.js', 'rs-pistes.js', 'rdv.js', 'village-jeu-regles.js', 'connexion-moyens.js', 'version.json', 'propositions.js', 'echeances-regles.js']) {
+for (const f of ['logique.js', 'projets.js', 'recherche-texte.js', 'pieces-refusees.js', 'devis.js', 'devis-articles.js', 'devis-ouvrages.js', 'devis-familles.js', 'devis-brouillon.js', 'devis-editeur.js', 'devis-email.js', 'devis-document.js', 'devis-numeros.js', 'devis-vocabulaire.js', 'registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'fichiers-regles.js', 'rs-logique.js', 'rs-idees.js', 'rs-inspirations.js', 'rs-pistes.js', 'rdv.js', 'village-jeu-regles.js', 'connexion-moyens.js', 'version.json', 'propositions.js']) {
   mkdirSync(join(destinationServeur, 'partage'), { recursive: true });
   copyFileSync(join(destination, f), join(destinationServeur, 'partage', f));
 }
+// Importé par l'outil Échéances du serveur MCP (copié chez les clients, où il n'est pas proposé) : hors de la liste, dont l'ordre et les voisins sont verrouillés par des tests.
+copyFileSync(join(destination, 'echeances-regles.js'), join(destinationServeur, 'partage', 'echeances-regles.js'));
 // La porte des workflows n8n chez les clients (functions-plateforme/src/porte.js) : la même logique que chez Jérôme (clés, contrôles, actions), copiée telle quelle à côté du serveur.
 cpSync(join(destination, 'porte'), join(destinationServeur, 'partage', 'porte'), { recursive: true });
 console.log('functions-plateforme/serveur/partage/porte/ mis à jour (copie de functions/partage/porte/)');
