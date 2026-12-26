@@ -26,7 +26,7 @@ export function creerLecturesChantiersEtBons({ transaction, lecteur }) {
   function chiffres(x, statut) {
     const aBudget = x.budget_renseigne === true;
     return {
-      id: x.chantier_id, nom: x.chantier, client: x.client ?? null, statut: statut?.statut ?? x.statut, statutEnClair: statut?.statut_fr ?? x.statut_fr ?? null, archive: x.archive === true,
+      id: x.chantier_id, nomChantier: x.chantier, clientChantier: x.client ?? null, statut: statut?.statut ?? x.statut, statutEnClair: statut?.statut_fr ?? x.statut_fr ?? null, archive: x.archive === true,
       budgetHt: aBudget ? nombre(x.budget_ht) : null, compteHt: nombre(x.accepte_ht), enAttenteHt: nombre(x.en_attente_ht), resteHt: aBudget ? nombre(x.reste_ht) : null,
       partDuBudgetPct: aBudget ? nombre(x.pct_budget_consomme) : null, niveau: aBudget ? (motNiveau(x.niveau) || null) : 'Budget non renseigné',
     };
@@ -49,7 +49,7 @@ export function creerLecturesChantiersEtBons({ transaction, lecteur }) {
     const [d] = await lire('chantiers', { colonnes: COLONNES_CHANTIER, filtres: [['id', `eq.${id}`]], tri: ['id'] });
     const rendu = {
       chantier: {
-        ...resume, code: d?.code ?? null, adresse: d?.adresse ?? null,
+        ...resume, codeChantier: d?.code ?? null, adresseDuChantier: d?.adresse ?? null,
         dateDebut: d?.date_debut ?? null, dateFinPrevue: d?.date_fin_prevue ?? null, dateFinReelle: d?.date_fin_reelle ?? null,
       },
       resteSiAttenteCompteeHt: resteSiAccepte({ budget_renseigne: resume.budgetHt !== null, reste_ht: resume.resteHt, en_attente_ht: resume.enAttenteHt }),
