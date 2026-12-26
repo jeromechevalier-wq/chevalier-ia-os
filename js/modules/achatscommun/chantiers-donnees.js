@@ -23,8 +23,10 @@ export function avecStatutEnVigueur(chantiers, statuts) {
   if (!statuts?.size) return chantiers;
   return chantiers.map((c) => {
     const s = statuts.get(String(c.id));
-    if (!s?.statut) return c;
-    return { ...c, statut: s.statut, vient_de: s.vient_de ?? null, archive_la_bas: s.archive_la_bas === true };
+    if (!s) return c;
+    const n = s.nom_de_la_bas ? { ...c, nom_de_la_bas: true } : c; // 221 : le nom lu est déjà le leur, il ne se change pas ici
+    if (!s.statut) return n;
+    return { ...n, statut: s.statut, vient_de: s.vient_de ?? null, archive_la_bas: s.archive_la_bas === true };
   });
 }
 
@@ -50,6 +52,9 @@ export const VUE_STATUTS = 'v_chantiers_statut';
 export const COLONNES_STATUTS = ['chantier_id', 'statut', 'statut_fr', 'vient_de', 'archive_la_bas'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
+
+/** 221 : les chantiers dont le nom vient du logiciel de chantier. Base sans 221 : la vue manque, rien n'est grisé. */
+export const VUE_NOMS_RECUS = 'v_chantiers_nom_recu';
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonnees({ client, actions }) {
@@ -83,8 +88,23 @@ export function creerDonnees({ client, actions }) {
     return { lignes: r.lignes, tronque: r.tronque, message: r.message };
   }
 
+  /** 221 : marque les chantiers dont le nom vient de là-bas. Ne lève jamais : sans cette lecture, la base refuse toujours de changer leur nom, avec sa phrase. */
+  async function marquerNomsRecus(statuts) {
+    try {
+      const r = await valeur(client).lire(VUE_NOMS_RECUS, { colonnes: ['chantier_id'], tri: ['chantier_id'] });
+      for (const l of r.lignes) statuts.set(String(l.chantier_id), { ...statuts.get(String(l.chantier_id)), nom_de_la_bas: true });
+    } catch (e) {
+      if (!vueAbsenteDeLaBase(e)) console.warn('Noms venus du logiciel de chantier : non lus', e?.codeServeur ?? e?.code ?? e?.message);
+    }
+    return statuts;
+  }
+
   /** L6 : les statuts en vigueur (Map : identifiant -> ligne) ; vue absente : Map vide (notre statut, sans message). */
   async function chargerStatuts() {
+    return marquerNomsRecus(await lireStatuts());
+  }
+
+  async function lireStatuts() {
     try {
       const r = await valeur(client).lire(VUE_STATUTS, { colonnes: COLONNES_STATUTS, tri: ['chantier_id'] });
       return new Map(r.lignes.map((l) => [String(l.chantier_id), l]));

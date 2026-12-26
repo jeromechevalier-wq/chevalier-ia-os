@@ -18,7 +18,7 @@ import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDe
 import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
-import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, titreNosFactures, totalAchats, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
+import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, etatApresRetour, titreNosFactures, totalAchats, totalDepuisRetour, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
 const SOUS_TITRE_VOLET = 'Rentabilité · tous les montants sont hors taxes';
 
@@ -248,14 +248,18 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
       h('td', { dataset: { role: 'categorie' } }, f.categories || valeurManquante(BULLES.sansCategorie, 'Catégorie')),
       h('td', { class: 'montant', dataset: { role: 'montant' } }, f.montant || valeurManquante(BULLES.pasDisponible, 'Part sur ce chantier')),
       h('td', { class: 'montant', dataset: { role: 'total-facture' } }, f.total || valeurManquante(f.totalManque, 'Total de la facture')),
-      // Achats du logiciel de chantier : aucune de nos factures n'est « comptée », la colonne disparaît.
-      source ? null : h('td', { dataset: { role: 'remarque' } }, pastilleEtat(f.compte), f.compte ? null : [' ', iconeInfo(BULLES.neComptePas, TEXTES.aValider)]));
+      // Achats du logiciel de chantier : aucune de nos factures n'est « comptée », la colonne disparaît ; après un retour, chaque facture dit si elle compte.
+      source?.nos_factures_depuis ? h('td', { dataset: { role: 'remarque' } }, pastilleRetour(etatApresRetour(f.compte, f.dateRef, source.nos_factures_depuis)))
+        : source ? null : h('td', { dataset: { role: 'remarque' } }, pastilleEtat(f.compte), f.compte ? null : [' ', iconeInfo(BULLES.neComptePas, TEXTES.aValider)]));
   }
+
+  const PASTILLES_RETOUR = { compte: ['compte', 'var(--succes)'], avant: ['avantRetour', 'var(--gris)'], a_valider: ['aValider', 'var(--accent)'] };
+  const pastilleRetour = (etat) => h('span', { class: 'pastille-statut', style: { '--couleur': PASTILLES_RETOUR[etat][1] }, dataset: { role: 'etat-facture', etat } }, TEXTES[PASTILLES_RETOUR[etat][0]]);
 
   function tableauFactures(lignes) {
     // Un « total qui compte » seulement quand ce sont nos factures qui comptent (ni achats reçus, ni source non lue).
-    const total = source === null ? totalQuiCompte(chiffres) : null;
-    const colonnes = [{ titre: 'Date' }, { titre: 'Fournisseur' }, { titre: 'Catégorie' }, { titre: 'Part sur ce chantier', montant: true }, { titre: 'Total de la facture', montant: true }, ...(source ? [] : [{ titre: '' }])];
+    const total = source === null ? totalQuiCompte(chiffres) : source?.nos_factures_depuis ? totalDepuisRetour(source) : null;
+    const colonnes = [{ titre: 'Date' }, { titre: 'Fournisseur' }, { titre: 'Catégorie' }, { titre: 'Part sur ce chantier', montant: true }, { titre: 'Total de la facture', montant: true }, ...(source && !source.nos_factures_depuis ? [] : [{ titre: '' }])];
     return [source === false ? h('p', { class: 'rentabilite-gris', role: 'status', dataset: { role: 'source-inconnue' } }, TEXTES.sourceInconnue) : null,
       tableau('factures', colonnes,
       lignesFactures(lignes, { sansTotal: factures.sansTotal }).map(rangeeFacture), TEXTES.aucuneFacture,
@@ -279,7 +283,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
       tableau('achats-tiers', [{ titre: 'Validé le' }, { titre: 'Catégorie' }, { titre: 'Désignation' }, { titre: 'Quantité', montant: true }, { titre: 'Prix unitaire', montant: true }, { titre: 'Total', montant: true }],
         lignesAchats(lignes).map(rangeeAchat), TEXTES.aucunAchat,
         lignes.length ? h('tr', { dataset: { role: 'total-achats' } }, h('td', { colSpan: 5 }, total.libelle), h('td', { class: 'montant' }, total.montant === null ? valeurManquante(BULLES.pasDisponible, 'Total') : euros(total.montant))) : null),
-      lignes.length ? h('p', { class: 'rentabilite-gris' }, TEXTES.ordreAchats) : null];
+      lignes.length ? h('p', { class: 'rentabilite-gris' }, source.nos_factures_depuis ? TEXTES.achatsFiges : TEXTES.ordreAchats) : null];
   }
 
   const tableauVendu = (lignes) => tableau('historique', [{ titre: 'Depuis le' }, { titre: 'Montant', montant: true }, { titre: 'Origine' }],

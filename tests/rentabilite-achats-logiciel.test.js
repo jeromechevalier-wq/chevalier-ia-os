@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { APPELS, creerConnecteurCle } from '../functions/src/base/connecteurs/chantier-cle.js';
 import { ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
-import { cartes, lignesAchats, titreNosFactures, totalAchats } from '../js/modules/rentabilite/fiche-logique.js';
+import { cartes, etatApresRetour, lignesAchats, titreNosFactures, totalAchats, totalDepuisRetour } from '../js/modules/rentabilite/fiche-logique.js';
 import { creerDonnees } from '../js/modules/rentabilite/donnees.js';
 import { fausseBase, fauxLogiciel, chantierTiers, achatTiers, service, ECRAN } from './_faux-tiers.js';
 
@@ -145,7 +145,9 @@ describe('AL-5 retour en autonome', () => {
     const carte = cartes({ chiffres: { mode: 'autonome', achats_ht: 670, nb_factures_comptees: 1 }, vendu: null, factures: [], achats: source }).find((k) => k.id === 'achats');
     assert.match(carte.detail, /2 achats du logiciel de chantier · 1 facture/);
     assert.equal(totalAchats({ achats_ht: 670 }, source).montant, 550);
-    assert.equal(titreNosFactures(source), 'Nos factures (comptées dans la marge à partir du 26/12/2026)');
+    assert.equal(titreNosFactures(source), 'Nos factures (celles datées du 26/12 ou après comptent dans la marge)');
+    assert.deepEqual([['2026-12-25', true], ['2026-12-26', true], ['2026-12-27', false]].map(([d, c]) => etatApresRetour(c, d, source.nos_factures_depuis)), ['avant', 'compte', 'a_valider']);
+    assert.deepEqual(totalDepuisRetour(source), { libelle: 'Total qui compte · 1 facture', montant: 120 });
     assert.equal(titreNosFactures({}), 'Nos factures (non comptées dans la marge)');
   });
 });

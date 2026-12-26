@@ -11,6 +11,7 @@ import { champClientFige } from './chantier-client.js';
 import { PHRASE_CODE_CHANTIER, LIBELLE_CODE_CREATION } from './cles-metier.js';
 import { lireMontant, montantPourChamp, PHRASE_RELIE_VENDU, PHRASE_MODE_ILLISIBLE, PHRASE_MONTANT_INVALIDE } from './vendu-chantier.js';
 import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, libelleStatutChantier, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
+import { BULLE_NOM_LOGICIEL } from './chantier-entete.js';
 
 /**
  * Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi.
@@ -56,6 +57,7 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
   const venduInvalide = () => Boolean(vendu) && !venduFige && montantSaisi() === null;
   // Le statut d'un chantier relié vient du logiciel de chantier : il se montre, il ne se change pas ici.
   const statutDeLaBas = !creation && chantier.vient_de === 'logiciel';
+  const nomDeLaBas = !creation && chantier.nom_de_la_bas === true; // 221 : le nom aussi
 
   // A42 : le client est un champ qui propose les clients déjà écrits sur les autres chantiers (dès 3 lettres) ; un nouveau nom se tape librement.
   const champClient = () => {
@@ -106,7 +108,8 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
 
   const formulaire = h('form', { class: 'formulaire-chantier', dataset: { role: 'formulaire-chantier' }, onsubmit: (e) => { e.preventDefault(); bouton?.click(); } },
     creation || sansChiffres ? null : blocChiffres({ chiffres, disponible: chiffresDisponibles }), // `sansChiffres` : avec les onglets, les chiffres sont sur la fiche du chantier (dessin D1 du 05/12/2026)
-    champ('nom', 'Nom du chantier', {}, true),
+    champ('nom', 'Nom du chantier', nomDeLaBas ? { disabled: true, class: 'champ champ-fige' } : {}, true),
+    nomDeLaBas ? h('span', { class: 'aide', dataset: { role: 'aide-nom' } }, BULLE_NOM_LOGICIEL) : null,
     h('div', { class: 'groupe-deux' },
       champCode,
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Statut'), statut,

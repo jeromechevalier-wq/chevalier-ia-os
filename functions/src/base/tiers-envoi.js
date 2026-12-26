@@ -4,7 +4,7 @@
 // qu'une transaction est ouverte ; aucun renvoi automatique ; la base (migration 209) fait foi.
 import { createHash } from 'node:crypto';
 import { creerAccesBase, UTILISATEUR_ROBOT_TIERS } from './porte-base.js';
-import { ErreurPorte } from './porte-requetes.js';
+import { ErreurPorte, relationChantiers } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { creerNettoyeur, jourDeParis } from './tiers-outils.js';
 
@@ -34,8 +34,8 @@ const SQL_ENVOIS = `select ${COLONNES_ENVOI} from public.v_envois_tiers order by
 const SQL_A_VERIFIER = `select ${COLONNES_ENVOI} from public.v_envois_tiers where etat = 'a_verifier' order by lot_ordre desc, ordre`;
 const SQL_DU_LOT = `select ${COLONNES_ENVOI} from public.v_envois_tiers where lot_id = $1 order by ordre`;
 const SQL_ENVOI = `select ${COLONNES_ENVOI} from public.v_envois_tiers where envoi_id = $1`;
-const SQL_PARTS = `select p.envoi_id, p.cle, p.ligne_id, p.cible_id, p.cible_ref, coalesce(c.nom, 'Stock') as cible_nom, c.code as cible_code, p.categorie, p.designation, p.quantite, p.montant_ht
-  from public.envois_tiers_parts p left join public.chantiers c on c.id = p.cible_id where p.envoi_id = any ($1::uuid[]) order by p.envoi_id, p.rang`;
+const sqlParts = (chantiers) => `select p.envoi_id, p.cle, p.ligne_id, p.cible_id, p.cible_ref, coalesce(c.nom, 'Stock') as cible_nom, c.code as cible_code, p.categorie, p.designation, p.quantite, p.montant_ht
+  from public.envois_tiers_parts p left join ${chantiers} c on c.id = p.cible_id where p.envoi_id = any ($1::uuid[]) order by p.envoi_id, p.rang`;
 const SQL_NUMEROS = 'select connecteur, fournisseur_id, numero_envoye from public.v_envois_tiers where etat not in (\'refuse\', \'non_parti\', \'remplace\')';
 const SQL_NOMS = 'select distinct on (fournisseur_id) fournisseur_id, fournisseur_nom from public.envois_tiers where connecteur = $1 order by fournisseur_id, ordre';
 const SQL_VERROU = 'select public.envois_verrouiller()';
@@ -50,6 +50,8 @@ const CODES_PAS_INSTALLE = new Set(['42P01', '42883', '42704', '3F000']);
 const demande = () => new ErreurPorte(400, 'demande_invalide', 'Demande invalide.');
 const nombre = (v) => (v === null || v === undefined ? null : Number(v));
 const lignesDe = async (cx, sql, valeurs) => (await cx.interroger(sql, valeurs)).rows;
+/** Les parts d'envois, avec le nom en vigueur de leur chantier (221). `valeurs` : [les identifiants]. */
+const partsDe = async (cx, valeurs) => lignesDe(cx, sqlParts(await relationChantiers(cx)), valeurs);
 
 /** Texte canonique (clés triées) : la même chose pour le récapitulatif et pour le clic. */
 const canonique = (v) => (Array.isArray(v) ? `[${v.map(canonique).join(',')}]`
@@ -118,7 +120,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       if (!UUID.test(String(d.remplace))) throw demande();
       const [ancien] = await lignesDe(cx, SQL_ENVOI, [d.remplace]);
       if (!ancien) throw new ErreurPorte(409, 'reessai_refuse', 'Cet envoi ne peut pas être réessayé.');
-      const parts = await lignesDe(cx, SQL_PARTS, [[d.remplace]]);
+      const parts = await partsDe(cx, [[d.remplace]]);
       for (const p of parts) noms.set(p.cible_id, p);
       envois = [{ objet_id: ancien.objet_id, numero_origine: ancien.numero_origine, numero_envoye: ancien.numero_envoye, fournisseur_id: ancien.fournisseur_id, fournisseur_nom: ancien.fournisseur_nom,
         date_objet: ancien.date_objet, remplace_id: ancien.envoi_id, parts: parts.map(versPart) }];
@@ -216,7 +218,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       if (p.empreinte !== d.empreinte || (d.mots !== undefined && d.mots !== p.mots)) throw new ErreurPorte(409, 'contenu_change', MESSAGE_CONTENU_CHANGE);
       const id = (await cx.interroger(SQL_LOT, [connecteur.code, p.empreinte, p.mots, JSON.stringify(p.envois), qui])).rows[0].id;
       const crees = await lignesDe(cx, SQL_DU_LOT, [id]);
-      const sesParts = await lignesDe(cx, SQL_PARTS, [crees.map((e) => e.envoi_id)]);
+      const sesParts = await partsDe(cx, [crees.map((e) => e.envoi_id)]);
       return { lot: id, envois: crees, mots: p.mots, parts: sesParts };
     });
     // 2. L'envoi des données, l'une après l'autre. Au-delà du budget, plus aucune écriture : ce qui n'est pas parti le dit.
@@ -260,7 +262,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
 
   async function envoisAvecParts(cx, choisir, sql = SQL_ENVOIS, valeurs = []) {
     const envois = choisir(await lignesDe(cx, sql, valeurs));
-    const parts = envois.length ? await lignesDe(cx, SQL_PARTS, [envois.map((e) => e.envoi_id)]) : [];
+    const parts = envois.length ? await partsDe(cx, [envois.map((e) => e.envoi_id)]) : [];
     return envois.map((e) => versEnvoi(e, parts));
   }
 
@@ -320,7 +322,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       if (!UUID.test(String(d.envoi_id))) throw demande();
       const [e] = await ecran(true, (cx) => lignesDe(cx, SQL_ENVOI, [d.envoi_id]));
       if (!e || e.etat !== 'a_verifier') throw new ErreurPorte(409, 'envoi_etat', 'Cet envoi n’est pas à vérifier.');
-      const parts = await ecran(true, (cx) => lignesDe(cx, SQL_PARTS, [[e.envoi_id]]));
+      const parts = await ecran(true, (cx) => partsDe(cx, [[e.envoi_id]]));
       await relireUn(config, e, parts, qui);
       return ecran(true, async (cx) => ({ envoi: versEnvoi((await lignesDe(cx, SQL_ENVOI, [e.envoi_id]))[0]) }));
     }

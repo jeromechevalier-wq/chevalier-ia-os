@@ -25,10 +25,10 @@ const PARTS = [
 ];
 const suivi = (p) => ({ facture_id: p.facture_id, numero: p.numero, fournisseur_affiche: p.fournisseur_affiche, statut: p.compte ? 'acceptee' : 'a_valider', montant_ht: p.montant_ht, montant_facture_ht: p.montant_facture_ht, date_facture: p.date_facture, date_ref: p.date_ref, mois: `${p.date_ref.slice(0, 7)}-01` });
 
-async function ouvrir(page, { modules = LES_DEUX, route = 'achatschantiers/liste', theme = 'clair', mode = 'autonome', statuts = [], parts = PARTS, sansVueParts = false, sansFonctionParts = false, chantiers = [CHANTIER], vueStatut = null, ...faux } = {}) {
+async function ouvrir(page, { modules = LES_DEUX, route = 'achatschantiers/liste', theme = 'clair', mode = 'autonome', statuts = [], parts = PARTS, sansVueParts = false, sansFonctionParts = false, chantiers = [CHANTIER], vueStatut = null, nomsRecus = null, ...faux } = {}) {
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
   await poserFauxRentabilite(page, { mode, factures: parts, vendus: [venduLe(1, 12500)], ...faux });
-  await page.addInitScript(({ chantiers: liste, chiffres, parts: p, vues, statuts: st, sansVueParts: sv, sansFonctionParts: sf, vueStatut: vs }) => {
+  await page.addInitScript(({ chantiers: liste, chiffres, parts: p, vues, statuts: st, sansVueParts: sv, sansFonctionParts: sf, vueStatut: vs, nomsRecus: nr }) => {
     const avant = window.__accesBase.fetchImpl;
     window.__chantiers = structuredClone(liste);
     window.__favoris = [];
@@ -68,10 +68,11 @@ async function ouvrir(page, { modules = LES_DEUX, route = 'achatschantiers/liste
       if (u.pathname === '/rest/v1/v_td_factures_chantiers') { noter(); return sv ? absent() : rep(vues); }
       if (u.pathname === '/rest/v1/v_td_factures') { noter(); return rep(vues.map(({ montant_facture_ht, ...l }) => l)); }
       if (u.pathname === '/rest/v1/v_chantiers_statut') { noter(); return vs ? rep({ code: vs.code, message: 'Pas disponible.' }, vs.statut) : rep(st); }
+      if (u.pathname === '/rest/v1/v_chantiers_nom_recu') { noter(); return nr ? rep(nr) : absent(); }
       if (u.pathname === '/rest/v1/rpc/rentabilite_parts_chantier') { noter(); return sf ? rep({ code: 'fonction_inconnue', message: 'Fonction inconnue.' }, 404) : rep(p); }
       return avant(url, init);
     };
-  }, { chantiers, chiffres: CHIFFRES, parts, vues: parts.map(suivi), statuts, sansVueParts, sansFonctionParts, vueStatut });
+  }, { chantiers, chiffres: CHIFFRES, parts, vues: parts.map(suivi), statuts, sansVueParts, sansFonctionParts, vueStatut, nomsRecus });
   await connecter(page, JEROME, { route, attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
@@ -187,6 +188,24 @@ test('MU10 B-S3 B-H2 relié : « + Chantier » caché sur les deux vues, la phra
   await page.evaluate(() => { location.hash = '#/rentabilite/liste'; });
   await expect(visible(page, '[data-role="chantiers-relie"]')).toBeVisible();
   await expect(visible(page, '[data-action="nouveau-chantier"]')).toHaveCount(0);
+});
+
+test('221-12 nom venu du logiciel de chantier : stylo et case grisés avec la phrase', async ({ page }) => {
+  await ouvrir(page, { mode: 'relie', nomsRecus: [{ chantier_id: ID }] });
+  await ouvrirChantier(page);
+  const grise = visible(page, '[data-role="crayon-grise"][data-champ="nom"]').first();
+  await expect(grise).toBeVisible();
+  await expect(styloNom(page)).toHaveCount(0);
+  await grise.click();
+  await expect(page.getByText('Le nom vient du logiciel de chantier : il se change là-bas.').first()).toBeVisible();
+  await capturer(page, '221-fiche-nom-grise');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
+  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(page.locator('[data-champ="nom"]')).toBeDisabled();
+  await expect(r(page, 'aide-nom')).toBeVisible();
+  await capturer(page, '221-fenetre-nom-grise');
 });
 
 test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {

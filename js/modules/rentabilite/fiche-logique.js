@@ -45,7 +45,10 @@ export const TEXTES = Object.freeze({
   ordreAchats: 'Le plus récemment validé en premier. Ces achats se changent dans le logiciel de chantier.',
   achatsIncomplets: 'Liste incomplète. ',
   nosFactures: 'Nos factures (non comptées dans la marge)',
-  nosFacturesDepuis: 'Nos factures (comptées dans la marge à partir du ',
+  nosFacturesDepuis: (jour) => `Nos factures (celles datées du ${jour} ou après comptent dans la marge)`,
+  achatsFiges: 'Le plus récemment validé en premier. Ces achats sont figés.',
+  compte: 'Compte',
+  avantRetour: 'Avant le retour',
   listeAchatsGardes: 'Les achats déjà reçus du logiciel de chantier restent comptés ; nos factures comptent à partir du ',
   sourceInconnue: 'La source des achats n\'a pas pu être lue : aucun total n\'est donné ici.',
   listeAchatsTiers: 'Les achats des chantiers reliés viennent du logiciel de chantier : nos factures n\'y sont pas comptées.',
@@ -169,7 +172,7 @@ export function lignesFactures(factures, { sansTotal = false } = {}) {
       const total = sansTotal ? null : nombre(f.montant_facture_ht);
       return {
         id: String(f.facture_id), date: date ? dateFr(date) : '', fournisseur: texte(f.fournisseur_affiche), numero: texte(f.numero), categories: motsCategories(f.categories),
-        montant: montant === null ? '' : euros(montant), total: total === null ? '' : euros(total), totalManque: total === null ? (sansTotal ? BULLES.totalIndisponible : BULLES.totalNonLu) : null, compte: f.compte === true,
+        montant: montant === null ? '' : euros(montant), total: total === null ? '' : euros(total), totalManque: total === null ? (sansTotal ? BULLES.totalIndisponible : BULLES.totalNonLu) : null, compte: f.compte === true, dateRef: texte(f.date_ref),
       };
     });
 }
@@ -190,7 +193,13 @@ export const lignesAchats = (achats) => achats.map((a) => {
 export const totalAchats = (chiffres, achats) => ({ libelle: `Total · ${nbAchats(nombre(achats.nb_achats) ?? 0)}`, montant: nombre(achats.achats_ht ?? chiffres.achats_ht) });
 
 /** Le titre de nos factures quand les achats du logiciel existent : « non comptées », ou « comptées à partir du » jour du retour en autonome. */
-export const titreNosFactures = (achats) => (achats?.nos_factures_depuis ? `${TEXTES.nosFacturesDepuis}${dateFr(String(achats.nos_factures_depuis).slice(0, 10))})` : TEXTES.nosFactures);
+export const titreNosFactures = (achats) => (achats?.nos_factures_depuis ? TEXTES.nosFacturesDepuis(dateFr(String(achats.nos_factures_depuis).slice(0, 10)).slice(0, 5)) : TEXTES.nosFactures);
+
+/** Après un retour en autonome, ce que vaut chacune de nos factures (`depuis` = le jour du retour ; la date est celle que la base compare, `date_ref`). */
+export const etatApresRetour = (compte, dateRef, depuis) => (!compte ? 'a_valider' : String(dateRef).slice(0, 10) >= String(depuis).slice(0, 10) ? 'compte' : 'avant');
+
+/** Son bas de tableau : la part de nos factures, rendue par la base. */
+export const totalDepuisRetour = (achats) => ({ libelle: `Total qui compte · ${nbFactures(nombre(achats.nos_factures_nb) ?? 0)}`, montant: nombre(achats.nos_factures_ht) });
 
 export const lignesHistorique = (lignes) => lignes.map((l) => ({ ordre: String(l.ordre), date: dateFr(l.depuis_le), montant: euros(nombre(l.montant_ht) ?? 0), origine: MOTS_ORIGINE[l.origine] ?? '', enCours: l.en_cours === true }));
 

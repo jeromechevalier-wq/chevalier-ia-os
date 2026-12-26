@@ -469,6 +469,7 @@ create or replace function pg_temp.droits_208() returns text language sql as $$
      where p.pronamespace = 'public'::regnamespace and p.proname in ('poser_taux_personne', 'enregistrer_heures_semaine') and has_function_privilege(r.r, p.oid, 'execute')) s
 $$;
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 select count(*) as nt from public.ouvriers_taux \gset
@@ -481,25 +482,30 @@ select pg_temp.egal((select d from avant208),
   'porte:enregistrer_heures_semaine porte:heures_saisies:INSERT porte:heures_saisies:SELECT porte:ouvriers_taux:INSERT porte:ouvriers_taux:SELECT porte:poser_taux_personne porte:v_heures_saisies:SELECT porte:v_heures_saisies_personnes:SELECT porte:v_ouvriers:SELECT',
   'L2-A16 : les droits exacts');
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_208() = (select s from avant208), true, 'L2-A19 : 208 deux fois : même base');
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_208() = (select s from avant208), true, 'L2-A19 : 187, 207, 208 : même base');
 \ir ../scripts/208-revenir.sql
 \ir ../scripts/208-revenir.sql
 select pg_temp.egal(pg_temp.droits_208(), '', 'L2-A16 : après 208-revenir : porte non plus n''a rien');
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_208() = (select s from avant208), true, 'L2-A19 : 208-revenir puis 208 : même base');
 \ir ../scripts/207-revenir.sql
 select pg_temp.egal(to_regclass('public.v_heures_saisies') is null and pg_temp.droits_208() = '', true, 'L2-A19 : 207-revenir joue 208-revenir');
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.schema_208() = (select s from avant208), true, 'L2-A19 : 207-revenir puis 207 puis 208 : même base');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 select pg_temp.egal(pg_temp.droits_208(), (select d from avant208), 'L2-A16 : après un rejeu de 007, 187, 207, 208');
 select pg_temp.egal((select count(*)::int from pg_trigger g where g.tgname = 'zz_socle_journal' and g.tgrelid in ('public.ouvriers_taux'::regclass, 'public.heures_saisies'::regclass)), 0, 'L2-A21 : après les rejeux : pas de journal');
 set role porte;
@@ -521,4 +527,5 @@ reset role;
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
 \ir ../migrations/208_heures_saisies.sql
+\ir ../migrations/221_nom_chantier_logiciel.sql
 \echo 208 : L2-A1 à L2-A22 : vert

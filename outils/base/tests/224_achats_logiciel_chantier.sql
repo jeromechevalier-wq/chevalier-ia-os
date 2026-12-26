@@ -122,6 +122,14 @@ begin
   perform pg_temp.egal(pg_temp.renta(), '150.00|1|-', 'B2 délié en mode relié : notre facture, pas de vendu');
   perform public.relier_chantier_tiers('c1', pg_temp.id('UN')::text, 'alice@exemple.test');
 end $$;
+-- Un achat daté du JOUR DU RETOUR : compté tant que relié, plus après (le jour du retour est autonome, comme pour les heures).
+do $$
+begin
+  perform pg_temp.egal(pg_temp.copie(pg_temp.l(pg_temp.a('jr', 111, 'Matériaux', pg_temp.auj())), pg_temp.auj(), pg_temp.auj()), '1/1/0', 'achat du jour reçu');
+  set role porte; perform pg_temp.devant('espace-224', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.renta(), '661.00|0|339.00', 'relié : l''achat du jour compte');
+  reset role;
+end $$;
 -- Le geste « autonome » dans SA transaction, comme à l'écran : le moment du retour est l'heure du début de la transaction, les copies d'avant doivent la précéder.
 do $$
 begin
