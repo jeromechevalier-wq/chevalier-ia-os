@@ -13,7 +13,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { analyserRequete, sqlLecture, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { VOIES_ASSISTANT } from './achats-base.js';
-import { sansPoints, formesDeSaisie } from '../../partage/recherche-texte.js'; // la même règle des sigles que toutes les recherches de l'appli
+import { sansPoints, formesDeSaisie, correspondSaisie, exact } from '../../partage/recherche-texte.js'; // la même règle des sigles que toutes les recherches de l'appli
 
 export const ACTION_RECHERCHE = 'rechercher_achats';
 export const TYPES_RECHERCHE = Object.freeze(['fournisseurs', 'factures', 'chantiers', 'articles']);
@@ -64,6 +64,10 @@ export function rang(saisie, { propres = [], numeros = [], autour = [] }) {
 const trier = (trouves, departage) => trouves.sort((a, b) => a.rang - b.rang || departage(a.valeur, b.valeur));
 const parLibelle = (a, b) => String(a.nom).localeCompare(String(b.nom), 'fr') || String(a.id).localeCompare(String(b.id));
 const texte = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+/** Parmi les factures trouvées : celles dont le NUMÉRO correspond à la saisie, et, s'il est donné, le fournisseur (« /assistant »). */
+export const facturesDuNumero = (factures, numero, fournisseur = null) => factures.filter((f) => f.numero && correspondSaisie(numero, [exact(f.numero)], { colle: 'tout' })
+  && (!fournisseur || [f.fournisseur, f.fournisseurCourt].some((n) => n && correspondSaisie(fournisseur, [n], { colle: 'tout' }))));
 
 // ————— Lectures —————
 
@@ -164,7 +168,7 @@ const CHERCHEURS = Object.freeze({
 // ————— Le service —————
 
 /** Dépendances : les mêmes que le service des Achats (base/achats-base.js). `executer(appelant, demande)` : appelant = { voie, email }, demande = { action, saisie, tout? }. */
-export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {}, transactionLecture = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const memoire = new Map(); // espace → Map(table → { lecture, expire })
 
@@ -228,7 +232,9 @@ export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion
       if (LECTURES_RECHERCHE.every((t) => gardees.has(t))) {
         rendu = await chercherTout(async (table) => gardees.get(table), null); // aucune connexion prise
       } else {
-        rendu = await acces.dansTransaction(config, { voie, utilisateur: qui }, true, (cx, cat) => {
+        // « /assistant » : sa transaction « lecture seule » à la place de celle d'ici.
+        const transaction = transactionLecture ? (fn) => transactionLecture(qui, ACTION_RECHERCHE, fn) : (fn) => acces.dansTransaction(config, { voie, utilisateur: qui }, true, fn);
+        rendu = await transaction((cx, cat) => {
           const lireBase = lecteur(cx, cat);
           return chercherTout(async (table, options) => {
             if (gardees.has(table)) return gardees.get(table);

@@ -162,7 +162,7 @@ describe('S1 et chemins : « /mcp » inchangé, tout autre chemin fermé', () =>
     for (const chemin of ['/assistant', '/assistant/', '/assistant?x=1']) {
       const r = await brut(m, chemin, { bearer: jeton });
       assert.equal(r.statut, 200, chemin);
-      assert.deepEqual(JSON.parse(r.texte).result.tools.map((t) => t.name), ['qui_suis_je'], chemin);
+      assert.deepEqual(JSON.parse(r.texte).result.tools.map((t) => t.name), ACTIONS.map((a) => a.nom), chemin);
       assert.equal((await brut(m, chemin, { bearer: FIXE })).statut, 401, chemin);
     }
     for (const chemin of ['/assistant//', '/Assistant', '/assistant/x', '/assistant%2F', '/%61ssistant', '//assistant', '/mcp/assistant', '/assistant/../mcp', '/autre', '/MCP']) {
@@ -311,7 +311,7 @@ describe('S2, S4, S5, S7, S10, S11 : ce que « /assistant » sert', () => {
     assert.deepEqual(Object.keys(vu).sort(), ['acteur', 'args', 'baseLien', 'email', 'espace', 'lire', 'maintenant', 'modules', 'voie']);
     assert.equal(vu.voie, 'assistant_claude');
     assert.ok(Object.isFrozen(vu));
-    assert.deepEqual(Object.keys(vu.lire), ['periodeComparaison']);
+    assert.deepEqual(Object.keys(vu.lire), ['periodeComparaison', 'chercher', 'factures', 'facture', 'affectation', 'supprimes', 'hausses', 'surcoutFournisseurs', 'coutHausses', 'negociations', 'contacts', 'articles']);
     m.fermer();
   });
   test('S5 nom de l’espace : borné, filtré, repli sur le projet, jamais dans les instructions', async () => {
@@ -420,8 +420,8 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     assert.ok(pg.sql.includes('begin read only'));
     assert.ok(!pg.sql.includes('begin'));
     assert.ok(pg.sql.some((s) => s === 'set local role porte'));
-    assert.deepEqual([...LECTURES_ASSISTANT_V2], ['v_reglages_achats']);
-    assert.ok(LECTURES_ASSISTANT_V2.every((v) => LECTURES_ASSISTANT.includes(v)), 'PR 1 : aucune vue nouvelle pour l’assistant');
+    assert.equal(new Set(LECTURES_ASSISTANT_V2).size, 54); // la liste exacte est dans mcp-assistant-achats.test.js
+    assert.ok(LECTURES_ASSISTANT_V2.every((v) => LECTURES_ASSISTANT.includes(v)), 'PR 1 et PR 2 : aucune vue nouvelle pour l’assistant');
   });
   test('compte non autorisé : refus avant d’ouvrir la base', async () => {
     const pg = fauxPg();
@@ -433,8 +433,11 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     const permis = {
       'porte.js': ['zod', '@modelcontextprotocol/sdk/server/mcp.js', '@modelcontextprotocol/sdk/server/streamableHttp.js', '../../securite/jetons.js', '../../securite/journaux.js', '../../securite/limites.js', '../../oauth/magasin.js', '../../version.js', '../voie-assistant.js', './actions.js', './erreurs.js', './espace.js', './instructions.js', './reponses.js'],
       'adresses.js': ['./oauth/config.js', './securite/journaux.js'],
-      'actions.js': ['./qui-suis-je.js'], 'qui-suis-je.js': ['./erreurs.js'],
-      'assistant-lecture.js': ['./porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js'],
+      'actions.js': ['./qui-suis-je.js', './factures.js', './prix.js', './articles.js', './chercher.js'], 'qui-suis-je.js': ['./erreurs.js'],
+      'factures.js': ['zod', './erreurs.js', './periodes.js', './noms.js', './qui-suis-je.js'], 'prix.js': ['zod', './erreurs.js', './noms.js'],
+      'articles.js': ['zod', './noms.js'], 'chercher.js': ['zod', './noms.js'], 'noms.js': ['./erreurs.js'], 'periodes.js': ['./erreurs.js'],
+      // PR 2 : les fonctions de lecture des Achats et la recherche, réutilisées sur la transaction « lecture seule » de ce service (creerLecturesAchats ne rend que des lectures).
+      'assistant-lecture.js': ['./assistant-achats.js', './recherche-achats.js', './porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js'],
       'assistant-branchement.js': ['./mcp/assistant/porte.js', './mcp/assistant/qui-suis-je.js', './mcp/outils-maison.js', '../partage/maison-modules.js', './oauth/routeur.js', './oauth/magasin.js', './oauth/config.js', './coeur/config.js', './securite/maison.js', './securite/reglages-maison.js'],
     };
     for (const f of fichiers) {
@@ -448,7 +451,8 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     assert.equal([...lecture.matchAll(/dansTransaction\(/g)].length, 1);
     assert.match(lecture, /dansTransaction\(config, \{ voie: 'assistant', utilisateur: e \}, true, /);
     assert.match(lecture, /import \{ creerAccesBase, ConfigurationAbsente \} from '\.\/porte-base\.js';/);
-    assert.match(lecture, /import \{ analyserRequete, sqlLecture, LIMITE_MAX \} from '\.\/porte-requetes\.js';/);
+    assert.match(lecture, /import \{ analyserRequete, sqlLecture, LIMITE_MAX, ErreurPorte \} from '\.\/porte-requetes\.js';/);
+    assert.match(lecture, /import \{ creerLecturesAchats, ErreurAchats \} from '\.\/assistant-achats\.js';/);
   });
 });
 
