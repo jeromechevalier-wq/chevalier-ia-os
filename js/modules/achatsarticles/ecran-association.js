@@ -208,6 +208,8 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // A45 : pourquoi « Enregistrer » est grisé quand il n'y a rien à écrire, dit SOUS le bouton (pied de la fenêtre, sur toute la largeur).
   const blocRien = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'assoc-rien' }, style: { flexBasis: '100%', margin: '0', textAlign: 'right' } }, TEXTE_RIEN_A_ENREGISTRER);
   const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (bloque() === true) return; if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
+  // Les phrases du surcoût citent le bouton par son vrai nom : « Enregistrer » (fenêtre) ou « Enregistrer le rapprochement » (sous-onglet).
+  const avecNomDuBouton = (texte) => texte.replace('après « Enregistrer »', `après « ${libelleEnregistrer} »`);
   const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => enregistrer() }, libelleEnregistrer);
 
   const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
@@ -461,7 +463,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
       l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
       l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Surcoût sur un an')
-        : contenuEnTrop(rangee, { lecture: nonLu ? BULLES_CHIFFRES.nonLu : surcoutEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : BULLES_TABLEAU.surcoutNonLu, manque: rangee.enTrop.g1 ? (rangee.prix === null ? TEXTE_EN_TROP_SANS_ACHAT : TEXTE_EN_TROP_APRES_ENREGISTRER) : (comparaison ? BULLES_TABLEAU.surcout : BULLE_ECART_MANQUE) }));
+        : contenuEnTrop(rangee, { lecture: nonLu ? BULLES_CHIFFRES.nonLu : surcoutEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : BULLES_TABLEAU.surcoutNonLu, manque: rangee.enTrop.g1 ? (rangee.prix === null ? TEXTE_EN_TROP_SANS_ACHAT : avecNomDuBouton(TEXTE_EN_TROP_APRES_ENREGISTRER)) : (comparaison ? BULLES_TABLEAU.surcout : BULLE_ECART_MANQUE) }));
       // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
       if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
       l.blocCoef.hidden = fait;
@@ -506,7 +508,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     const lectureEnEchec = manqueGroupe?.code === 'G4' && cartesBase === null && surcoutEnEchec;
     texteSurcout.dataset.lecture = lectureEnEchec ? 'echec' : '';
     if (manqueGroupe) texteSurcout.replaceChildren(LIBELLE_SURCOUT_GROUPE, valeurManquante(lectureEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : phraseBulle(manqueGroupe.court), 'Surcoût sur un an'));
-    else texteSurcout.textContent = c.surcout?.texte ?? '';
+    else texteSurcout.textContent = avecNomDuBouton(c.surcout?.texte ?? '');
     actualiserBoite(c);
     // C9 (point 3) : la phrase de « Enregistrer » (lettres des cartes) ; cachée pendant l'envoi, et pendant la confirmation d'une SORTIE (l'encadré dit déjà tout, A45) ;
     // gardée pendant une confirmation sans sortie (coefficient corrigé, ajout à un groupe validé), où l'encadré ne parle pas des suggestions validées.

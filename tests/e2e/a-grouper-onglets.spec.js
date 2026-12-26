@@ -190,6 +190,10 @@ test('C3 « Annuler » ferme l’onglet sans rien écrire et sans refuser la sug
   await ouvrirSuggestion(page);
   await expect(page.locator(`${PAGE} [data-action="refuser-suggestion"]`)).toBeVisible(); // « Refuser » et « Annuler » sont deux boutons distincts
   await capture(page, 'C3-annuler-ordinateur');
+  // La ligne du surcoût et sa bulle citent le bouton par son vrai nom.
+  await expect(enregistrer(page)).toHaveText('Enregistrer le rapprochement');
+  await expect(page.locator(PAGE)).toContainText('se calculera après « Enregistrer le rapprochement »');
+  await expect(page.locator(`${PAGE} [data-role="info"][aria-label*="Se calculera après « Enregistrer le rapprochement »"]`).first()).toBeAttached();
   await annuler(page).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
   await attendreListe(page);
