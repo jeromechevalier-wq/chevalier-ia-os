@@ -2264,6 +2264,15 @@ test('DEP-7 21 fichiers : 20 gardés, une phrase dit combien n’ont pas été p
   await choisirFichiers(fenetre, beaucoupDePdf(21));
   await expect(lignesDepot(fenetre)).toHaveCount(20);
   await expect(fenetre.locator('[data-role="trop-de-fichiers"]')).toHaveText('20 fichiers au plus par envoi : 1 fichier n’a pas été pris.');
+  // en orange d'attention (variable du thème), pas en gris
+  const couleurs = await fenetre.locator('[data-role="trop-de-fichiers"]').evaluate((e) => {
+    const temoin = e.appendChild(document.createElement('span'));
+    temoin.style.color = 'var(--attention)';
+    const r = [getComputedStyle(e).color, getComputedStyle(temoin).color];
+    temoin.remove();
+    return r;
+  });
+  expect(couleurs[0]).toBe(couleurs[1]);
   await capturer(page, info, 'DEP-7-vingt');
 });
 
