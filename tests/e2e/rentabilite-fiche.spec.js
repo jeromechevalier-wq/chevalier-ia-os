@@ -293,3 +293,20 @@ test('RC2-E13 éteint : le titulaire, sans champ « modules », arrive sur l’a
   await expect(page).toHaveURL(/#\/crm\/accueil$/);
   await expect(page.locator('.page-rentabilite')).toHaveCount(0);
 });
+
+test('RR-H1 retour en autonome : les heures reçues et figées sont dites sur la carte et dans le tableau', async ({ page }) => {
+  await ouvrir(page, { chiffres: { heures: 4, main_oeuvre_ht: 140, marge_ht: 560, marge_pct: 56 }, tiers: { heures: [{ chantier_id: ID, heures: '4.00', main_oeuvre_ht: '140.00', heures_cout_zero: 0 }] } });
+  await expect(detail(page, 'main-oeuvre')).toHaveText('4 h · reçues du logiciel de chantier (figées)');
+  await expect(r(page, 'heures-avant-retour').locator('td')).toHaveText(['Heures reçues avant le retour', '4 h', '140,00 €']);
+  await expect(r(page, 'main-oeuvre-vide')).toHaveCount(0);
+  await capturer(page, 'heures-retour');
+});
+
+test('RR-H2 retour en autonome, avec aussi des heures saisies ici : « dont » sur la carte, et la ligne sous les personnes', async ({ page }) => {
+  await ouvrir(page, { chiffres: { heures: 10, main_oeuvre_ht: 350, marge_ht: 350, marge_pct: 35 }, tiers: { heures: [{ chantier_id: ID, heures: '4.00', main_oeuvre_ht: '140.00', heures_cout_zero: 0 }] },
+    heures: [{ chantier_id: ID, personne_id: '00000000-0000-4000-8000-000000000401', personne: 'Personne 1', jour: '2026-12-21', heures: 6, taux_ht: 35, cout_ht: 210, compte: true }] });
+  await expect(detail(page, 'main-oeuvre')).toHaveText('10 h, dont 4 h reçues du logiciel de chantier (figées)');
+  await expect(page.locator('[data-role="main-oeuvre"] tbody tr')).toHaveCount(2);
+  await expect(r(page, 'heures-avant-retour').locator('td')).toHaveText(['Heures reçues avant le retour', '4 h', '140,00 €']);
+  await capturer(page, 'heures-retour-melange');
+});

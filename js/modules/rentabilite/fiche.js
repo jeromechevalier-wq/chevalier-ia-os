@@ -18,7 +18,7 @@ import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDe
 import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
-import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, etatApresRetour, titreNosFactures, totalAchats, totalDepuisRetour, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
+import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesAchats, lignesFactures, lignesHistorique, etatApresRetour, heuresFigees, titreNosFactures, totalAchats, totalDepuisRetour, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
 const SOUS_TITRE_VOLET = 'Rentabilité · tous les montants sont hors taxes';
 
@@ -41,7 +41,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   const jours = new Map(); // personne dépliée -> { etat, lignes }
   let source = null; // la rangée des achats du logiciel de chantier (null = nos factures, false = pas lue)
   let achats = { etat: 'chargement', lignes: null };
-  let recues; // mode relié : la rangée des heures reçues (null = chantier non relié, undefined = pas lue)
+  let recues; // la rangée des heures reçues (null = chantier non relié, undefined = pas lue) ; en autonome : celles d'avant le retour
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
   const volet = Boolean(poste?.ouvrirOnglet) && lesDeuxMontes() && ongletsPossibles();
   // Volet d'onglet : le chantier (notre nom, le statut en vigueur, les favoris) pour l'en-tête commun ; undefined = pas lu (l'en-tête d'avant reste, sans geste).
@@ -120,8 +120,9 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
     if (chiffres) {
       try { source = (await donnees.lireSourcesAchats(id))[0] ?? null; } catch (e) { source = false; console.warn('Rentabilité : source des achats non lue', e?.code ?? e?.message); }
     }
-    if (chiffres?.mode === 'relie') {
-      try { recues = (await donnees.lireHeures(id))[0] ?? null; } catch (e) { console.warn('Rentabilité : heures reçues non lues', e?.code ?? e?.message); }
+    // Lue dans les deux modes : après un retour en autonome, les heures reçues restent. En autonome, une base sans ces heures ne dit rien.
+    if (chiffres) {
+      try { recues = (await donnees.lireHeures(id))[0] ?? null; } catch (e) { if (chiffres.mode === 'relie' || !vueAbsenteDeLaBase(e)) console.warn('Rentabilité : heures reçues non lues', e?.code ?? e?.message); }
       if (perimee()) return;
     }
     finir(chiffres ? 'ok' : 'introuvable');
@@ -206,8 +207,10 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
       c.archive === true ? h('span', { class: 'rentabilite-gris', dataset: { role: 'mention-archive' } }, TEXTES.archive) : null);
   }
 
+  const figees = () => heuresFigees({ chiffres, recues, personnes: personnes.etat === 'ok' ? personnes.lignes : null });
+
   const blocCartes = () => h('section', { class: 'rentabilite-cartes', 'aria-label': 'Chiffres du chantier', dataset: { role: 'cartes' } },
-    cartes({ chiffres, vendu, factures: factures.lignes, recues, achats: source, comptee: personnes.etat !== 'absent' }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
+    cartes({ chiffres, vendu, factures: factures.lignes, recues, achats: source, comptee: personnes.etat !== 'absent', figees: figees() }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
       h('div', { class: 'rentabilite-carte-tete' }, h('h2', { class: 'rentabilite-mot' }, k.mot),
         // Le stylo du « Vendu HT » (K15) : la même fenêtre et la même règle que le bouton « Modifier le vendu » du bas, qui reste.
         k.id === 'vendu' && venduModifiable() ? h('button', { occupe: false, type: 'button', class: 'bouton-icone rentabilite-stylo', 'aria-label': TEXTES.modifierVendu, title: TEXTES.modifierVendu, dataset: { action: 'stylo-vendu' }, onclick: modifierVendu }, icone('pencil', { taille: 14 })) : null),
@@ -332,6 +335,11 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
       return [rangee, ...b.lignes.map((x) => h('tr', { class: 'rentabilite-jour', dataset: { jour: String(x.jour).slice(0, 10) } },
         h('td', {}, dateFr(String(x.jour).slice(0, 10))), h('td', { class: 'montant' }, heures(nombre(x.heures) ?? 0)), h('td', { class: 'montant' }, euros(nombre(x.cout_ht) ?? 0))))];
     });
+    const avant = figees();
+    if (avant) {
+      rangees.push(h('tr', { dataset: { role: 'heures-avant-retour' } }, h('td', {}, TEXTES.avantLeRetour),
+        h('td', { class: 'montant' }, heures(avant.heures)), h('td', { class: 'montant' }, euros(avant.cout))));
+    }
     return [tableau('main-oeuvre', [{ titre: 'Personne' }, { titre: 'Heures', montant: true }, { titre: 'Coût', montant: true }], rangees, TEXTES.aucuneHeure),
       lignes.length ? h('p', { class: 'rentabilite-gris' }, TEXTES.clicPersonne) : null];
   }
