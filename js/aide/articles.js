@@ -107,6 +107,17 @@ export const ARTICLES = Object.freeze([
     lies: ['creer-un-chantier', 'bons-de-livraison'],
   },
   {
+    id: 'bon-pris-par', section: 'achats', module: 'achatsfactures', si: (modules) => modules.includes('rentabilite'), titre: 'Un bon « Pris par » : dire qui c’est',
+    intro: 'Quand un bon porte le nom d’une personne de l’équipe, le chantier est proposé d’après ses heures du jour. Rien n’est validé sans toi.',
+    parties: [{ titre: 'Dire qui c’est', etapes: [
+      ['Ouvre la facture, puis le rond **3 · Chantier**. Sous le bon, à **Qui est-ce ?**, valide la personne proposée avec la coche, ou choisis-en une autre. C’est retenu pour ce fournisseur.'],
+      ['Si elle avait des heures sur un seul chantier le jour du bon, ce chantier est proposé : valide-le avec la coche, ou choisis-en un autre.'],
+      ['Sur plusieurs chantiers ce jour-là, rien n’est choisi : ils sont en haut de la liste.'],
+      ['Erreur de personne : clique sur **ce n’est pas lui**. Le lien se retire aussi dans les **Réglages** des Achats.'],
+    ], savoir: 'Si aucun chantier n’est proposé, la raison est écrite en petit sous le bon.' }],
+    lies: ['mettre-sur-un-chantier'],
+  },
+  {
     id: 'creer-un-chantier', section: 'achats', module: 'achatschantiers', titre: 'Créer et archiver un chantier',
     intro: 'Un chantier rassemble les achats et les compare à son budget.',
     parties: [

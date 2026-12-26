@@ -63,6 +63,7 @@ export const listeOuverte = (element) => Boolean(ouverte && element?.contains(ou
 
 /** Une entrée de la liste (ou `{ separation: true }`). `signe` : un nœud devant le texte (l'étoile de chaque réglage), à la place du rond d'une entrée cochée. `choisir()` part après la fermeture de la liste. */
 function entree(e) {
+  if (e.titre) return h('p', { class: 'etape-menu-titre', dataset: e.role ? { role: e.role } : {} }, e.titre); // 220 : un titre de groupe, jamais choisissable
   if (e.separation) return h('hr', { class: 'etape-menu-separation', dataset: e.role ? { role: e.role } : {} });
   if (e.creer) return h('button', { type: 'button', class: 'etape-menu-entree etape-menu-creer', dataset: { role: e.role }, onclick: () => { fermerListe(); return e.choisir(); } }, `+ ${e.texte}`);
   return h('button', { type: 'button', role: 'option', class: `etape-menu-entree${e.ferme ? ' etape-menu-ferme' : ''}${e.signe ? ' etape-menu-avec-signe' : ''}`, disabled: Boolean(e.ferme), 'aria-disabled': e.ferme ? 'true' : null,
@@ -99,7 +100,7 @@ export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir
     const saisie = champ?.value ?? '';
     const lues = entrees(saisie).filter(Boolean);
     const choix = aChoisir && !saisie.trim() ? placerAChoisir(lues, aChoisir) : lues;
-    const trouve = choix.some((e) => !e.separation && !e.creer);
+    const trouve = choix.some((e) => !e.separation && !e.titre && !e.creer);
     const creer = choix.filter((e) => e.creer);
     liste.replaceChildren(...choix.filter((e) => !e.creer).map(entree), ...(!trouve && saisie.trim() && aucun ? [h('p', { class: 'aide etape-menu-vide' }, aucun)] : []), ...creer.map(entree));
   };

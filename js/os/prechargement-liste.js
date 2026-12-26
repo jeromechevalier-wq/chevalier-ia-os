@@ -356,6 +356,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/onglets-liens.js',
     'js/modules/achatsfactures/page-rapide.js',
     'js/modules/achatsfactures/pdf-lecteur.js',
+    'js/modules/achatsfactures/personnes-lues.js',
     'js/modules/achatsfactures/photos-factures.js',
     'js/modules/achatsfactures/points-acquittes.js',
     'js/modules/achatsfactures/recalcul-ouverture.js',
