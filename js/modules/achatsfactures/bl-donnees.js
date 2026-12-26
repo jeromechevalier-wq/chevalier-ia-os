@@ -84,7 +84,7 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
   }
   /** 225 : les habitudes des lignes de la facture, ou null (base sans 225, ou panne). Ne lève jamais : la liste « BL » marche sans elles. */
   async function lireHabitudes(filtres) {
-    try { return await lireTout(VUE_BL_HABITUDES, { colonnes: COLONNES_BL_HABITUDES, filtres, tri: ['ligne_id'] }); } catch (e) {
+    try { return await lireTout(VUE_BL_HABITUDES, { colonnes: COLONNES_BL_HABITUDES, filtres, tri: ['ligne_id'] }, clientPage); } catch (e) {
       if (!vueAbsente(e)) console.warn('Facture : « Pas de BL » habituels illisibles', e?.code ?? e?.message);
       return null;
     }
