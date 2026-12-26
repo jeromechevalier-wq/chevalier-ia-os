@@ -407,6 +407,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
+  'dire_personne_lue', 'personne_compter', 'personnes_lues_de_facture', 'personne_chantiers_du_jour', // 220 : les personnes des heures, jamais n8n (la base le refuse aussi)
   'regler_mode_choix_ia', 'poser_agence_facture_proposee', 'retenir_choix_ia', 'noter_verdict_choix', // 177 : la mémoire des propositions, gestes d'une personne ; fermées aussi à n8n par la base
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_retenir', 'carnet_noter_verdict', 'carnet_noter_facture', // 181 et 186 : les comptes, gestes d'une personne ou passe du serveur ; fermées aussi à n8n par la base
   'regler_mode_categorie', 'supprimer_lien_categorie', 'retenir_categorie_du_geste', 'carnet_categories_retenir', 'carnet_categories_noter', 'categories_de_facture', // 190 : la mémoire des catégories, gestes d'une personne ; fermées aussi à n8n par la base
@@ -452,6 +453,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
 export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
+  'v_personnes_lues_bons', 'v_personnes_lues_factures', 'v_personnes_heures', 'v_personnes_lues_retenues', // 220 : les personnes des heures : ni n8n, ni navigateur, ni assistant en direct
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n
   'v_chantiers_statut', // 210 : le statut en vigueur, jamais n8n
   'v_chantiers_fiche_client', // 213 : coordonnées du client et du contact, jamais n8n
