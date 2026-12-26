@@ -379,6 +379,7 @@ export const RPC_ASSISTANT = Object.freeze(['liste_unites',
 // A31 (024) : confirmer_iban_alerte (fonction SQL restée installée, plus appelée depuis le 12/12/2026) : jamais pour n8n.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
 export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delier_chantier_tiers', // 207 : des gestes d'une personne, à l'écran
+  'envois_creer_lot', 'envois_noter', 'envois_evenement', 'regler_date_envois', // 209 : idem
   'poser_socle', 'poser_reflet', 'confirmer_iban', 'revoquer_iban', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
   // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
@@ -454,6 +455,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_chantiers_statut', // 210 : le statut en vigueur, jamais n8n
   'v_chantiers_fiche_client', // 213 : coordonnées du client et du contact, jamais n8n
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
+  'v_envois_tiers', 'v_envois_a_envoyer', 'envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements', 'rentabilite_reglages', // 209 (L5) : jamais n8n
   'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies', // 208 : taux, heures et coûts, jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
   'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', 'v_liens_ia_facture', // 177, 178 : la mémoire des propositions, ses compteurs, ses verdicts et les liens d'une facture

@@ -58,6 +58,7 @@ import { creerServiceRefaireCadres } from './base/factures-reperes-refaire.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceTiers, ligneDeJournalTiers } from './base/tiers-copie.js';
+import { creerServiceEnvois } from './base/tiers-envoi.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
 import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } from './base/tresorerie-sauvegarde-nuit.js';
@@ -677,6 +678,15 @@ const serviceTiersPorte = creerServiceTiers({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
 });
+// Rentabilité (L5-A) : « Envoyer les achats » (actions `envois_`, écran seulement). Aucun connecteur d'envoi en production : le service répond « pas branché » à tout geste d'envoi.
+const serviceEnvoisPorte = creerServiceEnvois({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
+});
 // Échéances (E1-A, 25/12/2026) : les portes `echeances_*`, servies par le mécanisme des services d'écran (écran seulement par HTTP : ni n8n ni robot). Le service vérifie lui-même que le
 // module est allumé avant d'ouvrir la base. Les fichiers sont rangés dans `echeances/` par ce service seul. Réservé à la maison qui a la base et la migration 211 ; absent des autres plateformes.
 const serviceEcheancesPorte = creerServiceEcheances({
@@ -714,7 +724,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

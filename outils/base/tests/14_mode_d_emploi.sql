@@ -440,6 +440,25 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 209 : un envoi (données inventées), écrit avec la marque que posent ses fonctions ; l'écran et une personne le temps du bloc.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_lot uuid; v_e uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.envoi_fn', '1', true);
+  insert into public.envois_lots (connecteur, empreinte, mots, voie, qui) values ('essai', 'empreinte essai', 'Oui, envoyer cette ligne', 'clic', 'alice@exemple.test') returning id into v_lot;
+  insert into public.envois_tiers (lot_id, connecteur, objet_id, numero_origine, numero_envoye, rang_essai, fournisseur_id, fournisseur_nom, date_objet, contenu)
+    values (v_lot, 'essai', (select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'E-1', 'E-1', 1,
+            (select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'Fournisseur essai', date '2026-12-01', '{}') returning id into v_e;
+  insert into public.envois_tiers_parts (envoi_id, rang, cle, cible_id, cible_ref, categorie, designation, montant_ht)
+    values (v_e, 1, 'essai', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1), 'c1', 'materiaux', 'Article essai', 100);
+  insert into public.envois_evenements (envoi_id, type, qui) values (v_e, 'note', 'alice@exemple.test');
+  perform public.regler_date_envois(date '2026-12-01', 'alice@exemple.test');
+  perform set_config('app.envoi_fn', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 190 : un lien de la mémoire des catégories et ce qu'une personne en a fait (données inventées), avec la marque de la porte.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_l record; v_n uuid;

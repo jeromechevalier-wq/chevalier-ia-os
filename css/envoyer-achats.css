@@ -1,0 +1,50 @@
+/* « Envoyer les achats ». Seulement des variables de tokens.css (clair et sombre). Charte du 25/12 : jaune = bouton d'action, vert = bon, orange = attention, à faire, rouge = erreur, refus, manquant. */
+.envoi-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); }
+.envoi-titre h1 { margin: 0; }
+.envoi-zone { display: flex; flex-direction: column; gap: var(--esp-5); margin-top: var(--esp-5); }
+.envoi-zone p { margin: 0; }
+.envoi-depart, .envoi-barre-outils { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
+.envoi-recherche { flex: 1 1 280px; max-width: 420px; margin-right: auto; }
+.envoi-bloc, .envoi-chantier { border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.envoi-bloc { padding: var(--esp-5) var(--esp-6); }
+.envoi-bloc h2 { margin: 0; }
+.envoi-chantier-tete { display: flex; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); }
+.envoi-compte { margin-left: auto; }
+.envoi-tableau { width: 100%; }
+.envoi-chantier .envoi-tableau { table-layout: fixed; }
+.envoi-chantier .envoi-tableau th:nth-child(1) { width: 56px; }
+.envoi-chantier .envoi-tableau th:nth-child(3), .envoi-chantier .envoi-tableau th:nth-child(4) { width: 140px; }
+.envoi-chantier .envoi-tableau th:nth-child(5) { width: 250px; }
+.page-envoi input[type="checkbox"] { accent-color: var(--accent); }
+.envoi-tableau td, .envoi-tableau th { padding: var(--esp-3) var(--esp-5); border-bottom: 1px solid var(--bordure); text-align: left; vertical-align: top; }
+.envoi-tableau th { font: var(--poids-moyen) var(--fs-petit)/1.4 var(--police-texte); letter-spacing: .04em; text-transform: uppercase; color: var(--texte2); }
+.envoi-tableau .montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.envoi-rangee-facture td, .envoi-rangee-bon td { background: var(--panneau2); }
+.envoi-tableau td.envoi-retrait-2 { padding-left: var(--esp-7); }
+.envoi-tableau td.envoi-retrait-3 { padding-left: calc(var(--esp-7) * 2); }
+.envoi-bandeau { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--esp-4); padding: var(--esp-5) var(--esp-6); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau2); font-weight: var(--poids-moyen); }
+.envoi-avis { padding: var(--esp-4) var(--esp-5); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--texte); }
+.envoi-pastille { display: inline-block; margin-left: var(--esp-3); padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.envoi-attention { background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--attention); }
+.envoi-souci { background: color-mix(in srgb, var(--retard) 20%, transparent); color: var(--retard); }
+.envoi-ok { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
+.envoi-neutre { background: var(--survol); color: var(--texte); }
+.envoi-avis.envoi-refus { background: var(--retard-fond); color: var(--retard); }
+.envoi-erreur { color: var(--retard); }
+.envoi-raison-tete { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--esp-4); padding: var(--esp-3) 0; border-top: 1px solid var(--bordure); }
+.dialogue.dialogue-envoi { width: min(1040px, 94vw); max-width: 94vw; }
+.envoi-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--esp-4); }
+.envoi-tete h3 { margin: 0; }
+.envoi-etape { display: flex; gap: var(--esp-4); align-items: flex-start; }
+.envoi-etape > div { flex: 1; }
+.envoi-rond { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 999px; background: var(--survol); font-weight: var(--poids-moyen); }
+.envoi-etape[data-etat="souci"] .envoi-rond { background: var(--retard); color: var(--sur-retard); }
+.envoi-etape[data-etat="fait"] .envoi-rond { color: var(--succes); }
+.envoi-etape[data-etat="cours"] .envoi-rond { background: transparent; border: 2px dashed var(--bordure-champ); }
+/* Barre d'avancement dessinée ici : avec la barre du navigateur, un accent clair (jaune) rend le fond tout sombre. */
+.envoi-barre { display: block; width: 100%; height: var(--esp-4); margin-top: var(--esp-2); overflow: hidden; appearance: none; border: 0; border-radius: 999px; background: var(--barre-fond); }
+.envoi-barre::-webkit-progress-bar { background: var(--barre-fond); }
+.envoi-barre::-webkit-progress-value { background: var(--accent); }
+.envoi-barre::-moz-progress-bar { background: var(--accent); }
+.envoi-pied { display: flex; justify-content: flex-end; }
+.envoi-avis a { color: var(--texte); text-decoration: underline; }

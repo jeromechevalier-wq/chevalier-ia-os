@@ -42,3 +42,6 @@ export const chantierCorrespond = (saisie, { nom, code, client }) => correspondS
 
 /** Le filtre « Client » d'une liste de chantiers. */
 export const clientCorrespond = (saisie, client) => correspondSaisie(saisie, [client], { phrase: true });
+
+/** « Envoyer les achats » : la recherche sur une part (facture, fournisseur, chantier, désignation, bon), d’un seul tenant. */
+export const achatCorrespond = (saisie, p) => correspondSaisie(saisie, [{ exact: p.numero }, p.fournisseur_nom, p.cible_nom, { exact: p.cible_code }, p.designation, { exact: p.bon }], { phrase: true });

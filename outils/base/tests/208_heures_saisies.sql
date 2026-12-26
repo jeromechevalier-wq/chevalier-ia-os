@@ -7,6 +7,8 @@ reset role;
 \ir ../scripts/210-revenir.sql
 -- 212 (reçu gardé après un retour en autonome) a son propre test : ici on prouve la base de 208.
 \ir ../scripts/212-revenir.sql
+-- 209 (envois) perd des droits au rejeu de 187 et 207 (« rejouer 209 ») : même raison, on l'enlève d'abord ; 209 a son propre test de rejeu.
+\ir ../scripts/209-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
