@@ -409,6 +409,25 @@ export const REFUS_LIENS_BL = Object.freeze({
   fournisseur_invalide: [400, 'Ce nom de fournisseur n’est pas valide (160 caractères au plus).'],
   rien_a_remettre: [409, 'Le numéro de ce BL n’a pas été corrigé à la main : il n’y a rien à remettre.'],
 });
+/** 222 : le choix « BL » d'une ligne (un numéro, « Pas de BL », retour au numéro lu). Une phrase par code de la base. */
+export const MESSAGE_CHOIX_BL_PAS_INSTALLE = 'Le choix du bon de livraison par ligne n’est pas encore installé dans la base de cette maison.';
+export const REFUS_CHOIX_BL = Object.freeze({
+  voie_refusee: REFUS_LIENS_BL.voie_refusee,
+  personne_obligatoire: REFUS_LIENS_BL.personne_obligatoire,
+  bl_voie_refusee: REFUS_LIENS_BL.bl_voie_refusee,
+  facture_introuvable: REFUS_LIENS_BL.facture_introuvable,
+  facture_refusee: REFUS_LIENS_BL.facture_refusee,
+  facture_archivee: REFUS_LIENS_BL.facture_archivee,
+  facture_de_test: [409, 'C’est une facture de test : elle ne se rapproche pas.'],
+  choix_interdit: [400, MESSAGE_DEMANDE_INVALIDE],
+  endroit_inconnu: [409, 'Cette ligne n’existe plus : recharge la page.'],
+  bon_inconnu: REFUS_LIENS_BL.bon_inconnu,
+  bl_inconnu: [404, 'Ce numéro n’est ni sur la facture ni sur un bon de livraison reçu : recharge la page.'],
+  a_change: REFUS_LIENS_BL.a_change,
+  lien_a_defaire: [409, 'Défais d’abord le lien.'],
+});
+const REPERE_CHOIX_BL = 'select to_regprocedure(\'public.choisir_bl(uuid, text, uuid, text, text, bigint)\') is not null as ok';
+const COMMUN_CHOIX_BL = Object.freeze({ personne: true, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_CHOIX_BL_PAS_INSTALLE, repere: REPERE_CHOIX_BL });
 const REPERE_LIENS_BL = 'select to_regprocedure(\'public.valider_lien_bl(uuid, text, uuid, bigint, text, boolean)\') is not null as ok';
 const COMMUN_LIENS_BL = Object.freeze({ personne: true, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_LIENS_BL_PAS_INSTALLES, repere: REPERE_LIENS_BL });
 const CLES_PAIRE_BL = Object.freeze({ facture_id: 'uuid', bon_numero: 'court', bl_recu_id: 'uuid', ordre_vu: 'entier_positif?' });
@@ -967,6 +986,17 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ bl_recu_id: 'uuid', numero: 'court?', fournisseur: 'court?', ordre_vu: 'entier_positif?', remettre: 'booleen?' }),
     args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_numero: d.numero ?? null, p_fournisseur: d.fournisseur ?? null, p_ordre_vu: d.ordre_vu ?? null, p_remettre: d.remettre === true }),
   }),
+  // 222 : le choix « BL » d'une ligne (ou d'un bon entier). Une personne seulement (écran ou assistant), jamais n8n. La règle est dans la base ; réponse : resultat et ordre.
+  choisir_bl: Object.freeze({
+    ...COMMUN_CHOIX_BL, fonction: 'choisir_bl',
+    cles: Object.freeze({ facture_id: 'uuid', endroit: 'court', ligne_id: 'uuid?', choix: 'court', bon_numero: 'court?', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_endroit: d.endroit, p_ligne_id: d.ligne_id ?? null, p_choix: d.choix, p_bon_numero: d.bon_numero ?? null, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
+  choisir_bl_bon: Object.freeze({
+    ...COMMUN_CHOIX_BL, fonction: 'choisir_bl_bon',
+    cles: Object.freeze({ facture_id: 'uuid', bon_numero: 'court', choix: 'court', nouveau_numero: 'court?', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_bon_numero: d.bon_numero, p_choix: d.choix, p_nouveau_numero: d.nouveau_numero ?? null, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
   // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
@@ -1171,6 +1201,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
   'dire_personne_lue', 'personnes_lues_facture', 'personnes_lues_retenues', // 220
+  'choisir_bl', 'choisir_bl_bon', // 222
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
   'regler_mode_categorie', 'supprimer_lien_categorie', // 190
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
@@ -1415,6 +1446,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   reprendre_lien_bl: REFUS_LIENS_BL, // 157
   defaire_lien_bl: REFUS_LIENS_BL, // 157
   corriger_numero_bl: REFUS_LIENS_BL, // 157
+  choisir_bl: REFUS_CHOIX_BL, choisir_bl_bon: REFUS_CHOIX_BL, // 222
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),

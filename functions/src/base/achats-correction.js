@@ -75,7 +75,7 @@ export const MESSAGES_CORRECTION = Object.freeze({
   voie_refusee: [403, 'Une facture se corrige à l\'écran ou par l\'assistant d\'une personne.'],
   lignes_corrigees_a_la_main: [409, 'Les lignes de cette facture ont été corrigées à la main : elles ne se remplacent plus.'],
   // AF1 (migration 100) : des lignes affectées une par une, ou un bon qui a son propre chantier ou sa propre catégorie (D-AF-10), ne se remplacent plus.
-  lignes_affectees_a_la_main: [409, 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, ou son compte) : remets-le sur « Comme au-dessus » pour relire.'],
+  lignes_affectees_a_la_main: [409, 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » pour relire.'],
   correction_hors_porte: [409, 'Cette correction ne s\'écrit que par la fiche de la facture.'],
   ligne_sans_designation: [409, 'Une ligne de cette facture n\'a pas de nom : donne-lui une désignation, ou mets son montant et son prix à 0 pour la retirer.'],
 });
