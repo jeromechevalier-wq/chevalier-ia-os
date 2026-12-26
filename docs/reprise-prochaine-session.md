@@ -679,13 +679,13 @@ Accords écrits de Jérôme avant la nuit : fusionner seul les PR du village qui
 **État GitHub** : « Tests de nuit » verts sur `main` après les PR 751, 752, 753 et 756. Un passage a été lancé après la PR 760 : à relire.
 
 **Demandes de la soirée (Jérôme réveillé)** :
-- Audrey : un chef d'entreprise peut trouver le jeu enfantin. D'où les interrupteurs de la PR 760 : jeu éteint d'office chez les clients, allumé chez Jérôme. L'or se compte quand même, en silence.
+- Une cliente : un chef d'entreprise peut trouver le jeu enfantin. D'où les interrupteurs de la PR 760 : jeu éteint d'office chez les clients, allumé chez Jérôme. L'or se compte quand même, en silence.
 - Damier « 2 fois plus de cases » : choix 12 × 12 (PR 756). Sur ordinateur, les maisons sont environ 1/3 plus petites et les noms agrandis ; au téléphone, tout garde sa taille et le village glisse au doigt.
 
 **Mise en ligne** :
 - Chez Jérôme : automatique à chaque fusion (site et fonctions) ; règles du CRM publiées après chaque PR qui les changeait.
 - Maison Exemple : republié par sa session pendant la nuit. Après la PR 752, la fonction `villageOr` (nouvelle action `ramasser`) doit être republiée : la session Maison Exemple est prévenue.
-- **Plateforme clients (CRM d'Ingrid) : pas déployée** (c'est toi qui la lances). Tant qu'elle ne l'est pas, le village des clients n'a ni l'or, ni la boutique, ni la récolte.
+- **Plateforme clients (CRM du premier client) : pas déployée** (c'est toi qui la lances). Tant qu'elle ne l'est pas, le village des clients n'a ni l'or, ni la boutique, ni la récolte.
 
 **Décisions prises seul** :
 - Enclos : 5 pièces par jour, réserve de 20 au plus (la question n'a pas été posée la nuit).
@@ -694,7 +694,7 @@ Accords écrits de Jérôme avant la nuit : fusionner seul les PR du village qui
 - Au plus 50 petites maisons cachées par personne ; les petites maisons automatiques des projets suivent l'ordre des projets actifs ; une petite maison cachée dont le projet a disparu reste listée dans « Petites maisons cachées ».
 - Damier 12 × 12 : un portefeuille à 7 ou 8 parcelles est ramené à 6, sans remboursement (le terrain ne rétrécit pas) ; de 10 à 12 maisons, les places d'office vont jusqu'au bord.
 - Interrupteurs : réglage propre à chaque personne ; un compte en lecture seule peut régler les siens ; jeu éteint = les objets achetés restent en base et leurs cases restent prises (message si on y lâche une maison) ; changer un interrupteur recharge la page ; dernier réglage gardé sur l'appareil si la base répond lentement.
-- Plateforme `#/espace/<client>` (CRM d'Ingrid) : ni village, ni or, ni interrupteurs (ligne A13 de `.github/A-FAIRE.md`).
+- Plateforme `#/espace/<client>` (CRM du premier client) : ni village, ni or, ni interrupteurs (ligne A13 de `.github/A-FAIRE.md`).
 - Schéma de la Console générique : ni hébergeur, ni identifiant de projet, ni nom de client (le dépôt est public, garde-fou 5 de `docs/console.md`). « Maison client 1 » et « Appartement 1, 2, 3 » remplacent les vrais noms. Les maquettes d'origine avec les vrais noms sont gardées en privé sur ton Mac, hors du dépôt.
 
 **Ce qui reste à Jérôme** :

@@ -15,7 +15,7 @@
 
 | | OAuth (clic Google) | Jeton (mot de passe long) |
 |---|---|---|
-| **Plateforme clients** (Ingrid, etc.) | Oui : Claude aujourd'hui ; ChatGPT prévu | Non, jamais |
+| **Plateforme clients** (tous les clients) | Oui : Claude aujourd'hui ; ChatGPT prévu | Non, jamais |
 | **CRM de Jérôme** | Oui : Claude aujourd'hui ; ChatGPT prévu. Seulement les deux comptes Google de Jérôme | Oui : Claude Code et les programmes |
 
 Les deux serveurs sont séparés : le CRM est sur `https://chevalier-ia-os.web.app/mcp` (projet Firebase `chevalier-ia-os`), la plateforme clients sur `https://chevalier-ia-app.web.app/mcp/<client>` (projet `chevalier-ia-app`).

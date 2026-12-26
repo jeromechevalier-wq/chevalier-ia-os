@@ -7,7 +7,7 @@
 Les workflows n8n (collecte de la veille, résumés…) doivent **lire et écrire dans les données d'un module** (par exemple la veille), dans la base Firebase. Pour cela, ils passent par une **porte** : une petite fonction Firebase qui vérifie qui appelle, puis fait seulement les actions prévues.
 
 Une **clé** est ce que le workflow présente à la porte. Une clé par **propriétaire** :
-- un **client** (par exemple `audrey`) : la clé lui permet d'écrire dans **ses** données, et dans les modules qu'il a achetés ;
+- un **client** (par exemple `alma`) : la clé lui permet d'écrire dans **ses** données, et dans les modules qu'il a achetés ;
 - **toi** (propriétaire « interne ») : pour tes propres workflows (veille interne, produit, perso), dans ton CRM.
 
 La clé est **la même pour tous les modules d'un client** : quand on active un nouveau module, on ne change rien. On la règle une fois dans n8n.
@@ -29,8 +29,8 @@ La clé est **la même pour tous les modules d'un client** : quand on active un 
 
 `cle-n8n.<propriétaire>.<43 caractères aléatoires>`
 
-- `cle-n8n.audrey.Xr4k…` : une clé du client `audrey` ; `cle-n8n.interne.…` : une clé de tes workflows.
-- Le début (`cle-n8n.audrey.`) est une **étiquette** : elle te permet de reconnaître à quel client une clé appartient en ouvrant n8n, et aide les outils de détection de secrets. **Ce n'est pas elle qui ouvre la porte** : c'est la partie aléatoire. Écrire `cle-n8n.audrey.` devant n'importe quoi n'ouvre rien.
+- `cle-n8n.alma.Xr4k…` : une clé du client `alma` ; `cle-n8n.interne.…` : une clé de tes workflows.
+- Le début (`cle-n8n.alma.`) est une **étiquette** : elle te permet de reconnaître à quel client une clé appartient en ouvrant n8n, et aide les outils de détection de secrets. **Ce n'est pas elle qui ouvre la porte** : c'est la partie aléatoire. Écrire `cle-n8n.alma.` devant n'importe quoi n'ouvre rien.
 - Aucun espace dans la clé (un en-tête HTTP n'en accepte pas). Un point sépare le nom du client des caractères aléatoires : un identifiant de client ne contient jamais de point, donc il n'y a aucune ambiguïté.
 
 **Ce qui est enregistré dans la base** (table `plateforme_cles`, un document par clé) : **jamais la clé**, seulement son **empreinte** (SHA-256, 64 caractères) qui sert d'identifiant du document, le propriétaire, un **identifiant court** (les 8 premiers caractères de l'empreinte, pour s'y retrouver), la date de création, la date de **dernier usage** (à 5 minutes près), l'état (active ou révoquée) et la date de révocation. Si quelqu'un lisait toute la table, il ne pourrait pas reconstituer une clé.
@@ -50,7 +50,7 @@ Le paramètre `--projet` choisit la base : `crm` (ton CRM, base 1, propriétaire
 ### Voir les clés
 
 ```bash
-node scripts/cles.js lister --projet plateforme --proprietaire audrey
+node scripts/cles.js lister --projet plateforme --proprietaire alma
 node scripts/cles.js lister --projet crm
 ```
 
@@ -59,7 +59,7 @@ Chaque ligne : identifiant court, `active` ou `révoquée`, dernier usage, et **
 ### Créer une clé
 
 ```bash
-node scripts/cles.js creer --projet plateforme --proprietaire audrey --ecrire
+node scripts/cles.js creer --projet plateforme --proprietaire alma --ecrire
 ```
 
 - La valeur complète (`Bearer ` + la clé) est **copiée dans ton presse-papiers** et **n'est pas affichée** (pour qu'elle ne reste pas dans l'historique du Terminal). Colle-la tout de suite dans n8n (section suivante) : **elle ne s'affichera plus jamais**.
@@ -87,7 +87,7 @@ Cas : par précaution, tous les six mois, ou parce que tu ne retrouves plus la c
 ### Révoquer une clé
 
 ```bash
-node scripts/cles.js revoquer --projet plateforme --proprietaire audrey --cle ab12cd34 --ecrire
+node scripts/cles.js revoquer --projet plateforme --proprietaire alma --cle ab12cd34 --ecrire
 ```
 
 (`ab12cd34` = l'identifiant court donné par `lister`.) La révocation agit **tout de suite** : la clé est refusée dès l'appel suivant. La clé n'est pas supprimée : elle est marquée révoquée.

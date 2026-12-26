@@ -1,6 +1,6 @@
 # Ajouter un bouton qui lance un workflow (mode d'emploi)
 
-Écrit le 23/10/2026. **Rien de tout cela n'est codé pour le bouton général « sur une fiche »** (le cas réel de « Préparer l'e-mail » d'un devis, codé le 25/10/2026, est décrit à la fin de cette page) : c'est la marche à suivre le jour où un client (par exemple Ingrid) demande « un bouton Générer devis sur la fiche Affaire ». Le plan technique et les raisons sont dans `docs/actions-de-fiche.md` ; cette page dit **comment s'y prendre, dans l'ordre, et qui fait quoi**.
+Écrit le 23/10/2026. **Rien de tout cela n'est codé pour le bouton général « sur une fiche »** (le cas réel de « Préparer l'e-mail » d'un devis, codé le 25/10/2026, est décrit à la fin de cette page) : c'est la marche à suivre le jour où un client demande « un bouton Générer devis sur la fiche Affaire ». Le plan technique et les raisons sont dans `docs/actions-de-fiche.md` ; cette page dit **comment s'y prendre, dans l'ordre, et qui fait quoi**.
 
 ## Ce qu'il faut comprendre d'abord
 

@@ -36,7 +36,7 @@ Le préfixe `_` est réservé au système : `_JEROME_OS`, `_outils`, `_archives`
 
 **Quand une chose change de nature** (un projet client devient un produit) : le nom reflète ce qu'elle est **aujourd'hui**. On renomme **une seule fois**. Dans l'OS cela ne coûte rien, parce que le lien du dossier pointe par l'identifiant Drive et non par le nom.
 
-**Un client et un produit sont deux dossiers.** Exemple : le produit de suivi des élèves de yoga (`produit-suivi-eleves-yoga`) et la relation avec une cliente (`client-audrey-shanti-yoga`, créé le jour où il y a un devis ou une facture à ranger). Dans l'OS, le produit est un **projet sans affaire** ; la relation avec la cliente est une affaire ou un projet à part.
+**Un client et un produit sont deux dossiers.** Exemple : le produit de suivi des élèves de yoga (`produit-suivi-eleves-yoga`) et la relation avec une cliente (`client-alma-yoga`, créé le jour où il y a un devis ou une facture à ranger). Dans l'OS, le produit est un **projet sans affaire** ; la relation avec la cliente est une affaire ou un projet à part.
 
 ## 5. Ton dossier `Projets/` aujourd'hui (plan, rien n'est fait)
 
@@ -45,7 +45,7 @@ Le préfixe `_` est réservé au système : `_JEROME_OS`, `_outils`, `_archives`
 | `_JEROME_OS`, `_outils` | inchangés |
 | `chevalier-ia-os` | `interne-chevalier-ia-os` |
 | `chevalier-ia (constructor)` (kit de construction de la version 1, doublon du dépôt) | `_archives/interne-chevalier-ia-os-kit-v1`, après avoir regardé le contenu de `Claude outputs` |
-| `audrey-suivi-eleves` | `produit-suivi-eleves-yoga` (nom pris de l'adresse publique `app.chevalier-ia.fr/suivi-eleves-yoga/`, la seule qui ne changera pas) |
+| `alma-suivi-eleves` | `produit-suivi-eleves-yoga` (nom pris de l'adresse publique `app.chevalier-ia.fr/suivi-eleves-yoga/`, la seule qui ne changera pas) |
 | `eliot-devis-depannage` | `client-depannage-carrel-appli-devis` |
 | `plongee passion carry` | `client-plongee-passion-carry` |
 | `site-chevalier-ia` | inchangé, il respecte déjà la règle |
@@ -54,7 +54,7 @@ Le préfixe `_` est réservé au système : `_JEROME_OS`, `_outils`, `_archives`
 | `marketing - videos` | `interne-marketing-videos` |
 | `projet-recherche-locations-reunion` | `perso-locations-reunion` |
 | `pension alimentaire` | `perso-pension-alimentaire` |
-| `audrey-suivi-eleves.zip`, `chevalier-ia-os-v1.zip`, `site-chevalier-ia.zip` | `_archives/` |
+| `alma-suivi-eleves.zip`, `chevalier-ia-os-v1.zip`, `site-chevalier-ia.zip` | `_archives/` |
 
 Résultat visible dans le Finder : `_archives`, `_JEROME_OS`, `_outils`, puis les `client-`, `interne-`, `perso-`, `produit-` et `site-` regroupés par ordre alphabétique.
 
