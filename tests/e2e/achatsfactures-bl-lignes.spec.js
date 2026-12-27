@@ -1,7 +1,7 @@
 // Étape « 2 · Bons de livraison », la liste « BL » par ligne (rapprochement des BL, PR 2, 26/12/2026). Un test par critère du brief. Aucun réseau réel : le faux réseau de l'étape
 // « Chantiers », plus les vues et les portes des bons (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL2 donne un dossier.
 import { test, expect, ecrireDocument, connecter, attendreCalme, ouvrirSectionReglages } from './outils.js';
-import { FICHE, poserFauxReseau, ronds } from './_faux-affectation.js';
+import { FICHE, poserFauxReseau, ronds, factures } from './_faux-affectation.js';
 
 const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b2`;
 /** 8812 validé ; 8813, 8817 retrouvés ; 8824 pas reçu ; la ligne 13 n'a pas de bon. Sans facture : 8842 (même fournisseur), 9001 (fournisseur non lu), 9002 (autre fournisseur), un bon sans numéro. */
@@ -14,10 +14,10 @@ const jeu = () => ({
   retenus: null,
   auto: false, // 227
 });
-async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achatsfactures/examiner/${facture}`) {
+async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achatsfactures/examiner/${facture}`, options = undefined) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE);
-  await poserFauxReseau(page);
+  await poserFauxReseau(page, options);
   await page.addInitScript((bl) => {
     window.__bl = bl;
     const dessous = window.__accesBase.fetchImpl;
@@ -66,7 +66,8 @@ async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achat
       if (nom === 'v_bl_endroits') {
         if (bl.sansVue) return absente();
         if (eq(u, 'facture_id') === 'af3') return rep([{ facture_id: 'af3', rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: 100, bon_lu: null, choix: null, numero: null, origine: 'a_choisir', ordre_vu: null, fait: false }]);
-        return rep(endroits(eq(u, 'facture_id')));
+        // `ecart` : la rangée « Écart avec le total HT » (ce n'est pas une ligne du PDF).
+        return rep([...endroits(eq(u, 'facture_id')), ...(bl.ecart ? [{ facture_id: eq(u, 'facture_id'), rangee: 'reste', ligne_id: null, position: null, montant_ht: 12, bon_lu: null, choix: null, numero: null, origine: 'a_choisir', ordre_vu: null, fait: false }] : [])]);
       }
       if (nom === 'v_bl_habitudes_facture') {
         if (!bl.habitudes) return absente();
@@ -101,7 +102,13 @@ async function ouvrir(page, modifier = (x) => x, facture = 'af1', route = `achat
 }
 const rondBons = (page) => ronds(page).locator('[data-rond="bons"]');
 const bloc = (page) => page.locator('[data-bloc="etape-bons"]');
-const ligne = (page, n, f = 'af1') => bloc(page).locator(`tr[data-ligne="${f}-l${n}"]`);
+// 27/12/2026 (tableau unique) : la liste « BL » d'une ligne est SOUS la ligne du tableau « Les lignes » (la rangée de ses cases). Une ligne qui suit son bon ne la montre qu'au clic
+// sur la ligne (`montrer`) ou quand son bon est « Déplié ».
+const ligne = (page, n, f = 'af1') => bloc(page).locator(`tr[data-role="rang-etape"][data-bl-ligne="${f}-l${n}"]`);
+const ligneDuPdf = (page, n, f = 'af1') => bloc(page).locator(`tr[data-ligne][data-bl-ligne="${f}-l${n}"]`);
+const montrer = async (page, n, f = 'af1') => { await ligneDuPdf(page, n, f).locator('td').nth(1).click(); await expect(ligne(page, n, f).locator('[data-role="ligne-bl"]')).toBeVisible(); };
+const toutDeplier = async (page) => { const l = bloc(page).locator('tr[data-role="bon"] [data-action="detailler"][aria-expanded="false"]'); while (await l.count()) await l.first().click(); };
+const redessiner = async (page) => { await rondBons(page).click(); await rondBons(page).click(); await expect(bloc(page)).toBeVisible(); };
 const liste = (page) => page.locator('[data-role="menu-case"]');
 const entrees = (page) => liste(page).locator('.etape-menu-entree .etape-menu-libelle').allTextContents();
 const gestes = (page) => page.evaluate(() => window.__appels.filter((a) => /choisir_bl/.test(a.chemin)).map((a) => [a.chemin.split('/').pop(), a.corps]));
@@ -116,9 +123,16 @@ test('2.1 une liste « BL » par ligne ; « Aucun BL » en premier, les bons de 
   await ouvrir(page);
   await expect(rondBons(page)).toContainText('2 · Bons de livraison 23 %');
   await ouvrirEtape(page);
-  await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(13);
-  await expect(ligne(page, 4).locator('[data-role="etat-bl"]')).toHaveText('à valider');
+  // La ligne sans bon montre sa liste, et les lignes 8 et 9 aussi : la base les met sur le BL 8824 alors que le PDF les écrit sous « BL n° 8820 » (elles disent donc l'état de LEUR bon).
+  // Les autres suivent leur bon, qui dit l'état une fois ; « Déplier » montre la liste de chaque ligne.
+  expect(await bloc(page).locator('[data-role="ligne-bl"]').evaluateAll((l) => l.map((x) => x.dataset.ligne))).toEqual(['af1-l8', 'af1-l9', 'af1-l13']);
   await expect(ligne(page, 8).locator('[data-role="etat-bl"]')).toHaveText('pas reçu');
+  await expect(bloc(page).locator('tr[data-bon="8813"] [data-role="etat-bon"]')).toHaveText('à valider');
+  await expect(bloc(page).locator('tr[data-bon="8824"] [data-role="pas-recu"]')).toHaveText('pas reçu');
+  await toutDeplier(page);
+  await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(13);
+  await expect(bloc(page).locator('[data-role="etat-bl"]')).toHaveCount(2); // l'état du bon n'est pas répété sur ses lignes (seulement sur les lignes 8 et 9, écrites sous un autre bon)
+  await expect(ligne(page, 4).locator('[data-role="case-bl"]')).toContainText('BL 8813');
   await expect(ligne(page, 13).locator('[data-role="case-bl"]')).toContainText('À choisir');
   await photo(page, '1-lignes');
   await ligne(page, 13).locator('[data-role="case-bl"]').click();
@@ -143,28 +157,31 @@ test('2.2 « Aucun BL » change le rond sans recharger ; « Revenir » rend l’
   expect((await gestes(page)).map(([n, c]) => [n, c.endroit, c.ligne_id, c.choix, c.ordre_vu ?? null])).toEqual([['choisir_bl', 'ligne', 'af1-l13', 'pas_de_bl', null], ['choisir_bl', 'ligne', 'af1-l13', 'defaut', 21]]);
 });
 
-test('2.6 un BL choisi à la main sans bloc lu : montant et lignes de la vue, « Retrouvés, à valider », jamais « type inconnu »', async ({ page }) => {
+test('2.6 un BL choisi à la main sans bloc lu : montant et lignes de la vue, « à valider », jamais « type inconnu »', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
   await ligne(page, 13).locator('[data-role="case-bl"]').click();
   await liste(page).locator('[data-role="entree-bl"]', { hasText: '8842' }).click();
-  const bon = bloc(page).locator('[data-role="groupe-bl"][data-groupe="valider"] tr[data-bon="8842"]');
+  // Ce bon n'a pas de ligne de titre sur le PDF : il est dit sous le tableau, « Autres bons de cette facture », avec les mêmes boutons.
+  const bon = bloc(page).locator('[data-role="autres-bons"] [data-bl="bon"][data-groupe="valider"][data-bon="8842"]');
   await expect(bon).toContainText('BL 8842 · 100,00');
+  await expect(bon.locator('[data-action="valider-bl"]')).toBeVisible();
   await expect(bon).toContainText('1 ligne ·');
   await expect(bloc(page)).not.toContainText('la lecture de la facture ne le dit pas');
   await expect(ligne(page, 13).locator('[data-role="etat-bl"]')).toHaveText('à valider');
 });
 
-test('PR 2 « Aucun BL » sur un bon pas reçu : toutes ses lignes ; « BL n : Aucun BL · Défaire » au même endroit', async ({ page }) => {
+test('PR 2 « Aucun BL » sur un bon pas reçu : toutes ses lignes ; « Aucun BL · Défaire » sur la ligne du bon', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
   await bloc(page).locator('tr[data-bon="8824"] [data-action="pas-de-bl-bon"]').click();
-  const reste = bloc(page).locator('[data-role="bon-sans-bl"][data-bon="8824"]');
-  await expect(reste).toContainText('BL 8824 : Aucun BL');
+  const reste = bloc(page).locator('tr[data-bon="8824"] [data-role="bon-sans-bl"]');
+  await expect(reste.locator('[data-role="etat-bon"]')).toHaveText('Aucun BL');
+  expect(await bloc(page).locator('[data-role="ligne-bl"]').evaluateAll((l) => l.map((x) => x.dataset.ligne))).toEqual(['af1-l8', 'af1-l9', 'af1-l13']); // les lignes 10 à 12 suivent leur bon : leur liste ne s'ouvre pas toute seule
   await expect(rondBons(page)).toContainText('61 %');
   await photo(page, '4-bon-pas-de-bl');
   await reste.locator('[data-action="defaire-pas-de-bl"]').click();
-  await expect(bloc(page).locator('tr[data-bon="8824"]')).toBeVisible();
+  await expect(bloc(page).locator('tr[data-bon="8824"] [data-role="pas-recu"]')).toBeVisible();
   await expect(rondBons(page)).toContainText('23 %');
   expect((await gestes(page)).map(([n, c]) => [n, c.bon_numero, c.choix, c.ordre_vu ?? null])).toEqual([['choisir_bl_bon', '8824', 'pas_de_bl', null], ['choisir_bl_bon', '8824', 'defaut', 21]]);
 });
@@ -192,6 +209,7 @@ test('PR 2 « Reste » compte les lignes à choisir ; facture sans bon cité : l
 test('PR 2 cas d’erreur : un geste refusé dit la phrase de la base sous la ligne', async ({ page }) => {
   await ouvrir(page, (x) => ({ ...x, refus: 'Défais d’abord le lien.' }));
   await ouvrirEtape(page);
+  await montrer(page, 1);
   await ligne(page, 1).locator('[data-role="case-bl"]').click();
   await liste(page).locator('[data-role="entree-pas-de-bl"]').click();
   await expect(ligne(page, 1).locator('[data-role="erreur-bl"]')).toHaveText('Défais d’abord le lien.');
@@ -203,28 +221,33 @@ test('PR 2 cas vide : facture sans ligne lue : une seule rangée « Aucune ligne
   await expect(rondBons(page)).toContainText('0 %');
   await ouvrirEtape(page);
   await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(1);
-  await expect(bloc(page).locator('[data-role="ligne-bl"]')).toContainText('Aucune ligne lue');
-  await expect(bloc(page).locator('.tableau-bons')).toHaveCount(0);
+  await expect(bloc(page).locator('[data-role="hors-des-lignes"] [data-role="ligne-bl"]')).toContainText('Aucune ligne lue');
+  await expect(bloc(page).locator('[data-role="hors-des-lignes"] [data-role="case-bl"]')).toContainText('À choisir');
+  await expect(bloc(page).locator('[data-role="autres-bons"]')).toHaveCount(0);
   await photo(page, '6-sans-ligne');
 });
 
-test('2.4 compte lecteur : les valeurs sans liste ni bouton', async ({ page }) => {
+test('2.4 TU-27 compte lecteur : les valeurs sans liste ni bouton', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
   await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
-  await bloc(page).locator('[data-action="replier-valides"]').click();
+  await redessiner(page);
+  await toutDeplier(page);
+  await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(13);
   await expect(bloc(page).locator('[data-role="case-bl"]')).toHaveCount(0);
   await expect(bloc(page).locator('[data-action="pas-de-bl-bon"]')).toHaveCount(0);
   await expect(ligne(page, 1).locator('[data-role="bl-de-la-ligne"]')).toHaveText('BL 8812');
   await photo(page, '7-lecteur');
 });
 
-test('2.4 facture rejetée : « – ⓘ » au rond, l’étape se lit sans liste', async ({ page }) => {
+test('2.4 TU-27 facture rejetée : « – ⓘ » au rond, l’étape se lit sans liste ni bouton d’écriture', async ({ page }) => {
   await ouvrir(page, (x) => x, 'af4');
   await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
   await ouvrirEtape(page);
+  await toutDeplier(page);
   await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(13);
   await expect(bloc(page).locator('[data-role="case-bl"]')).toHaveCount(0);
+  expect(await bloc(page).locator('[data-action]').evaluateAll((l) => [...new Set(l.map((x) => x.dataset.action))].sort())).toEqual(['detailler']);
   await ligne(page, 13, 'af4').scrollIntoViewIfNeeded();
   await photo(page, '8-rejetee');
 });
@@ -256,11 +279,14 @@ test('2.7 au clavier : Entrée ouvre, flèches, Entrée choisit ; Échap et un c
   await expect(rondBons(page)).toContainText('30 %');
 });
 
-test('2.8 base sans la migration 222 : le compte de bons d’avant, aucune liste « BL »', async ({ page }) => {
+test('2.8 TU-26 base sans la migration 222 : le compte de bons d’avant, les boutons sur la ligne de chaque bon, aucune liste « BL »', async ({ page }) => {
   await ouvrir(page, (x) => ({ ...x, sansVue: true }));
   await expect(rondBons(page)).toContainText('2 · Bons de livraison 25 %');
   await ouvrirEtape(page);
-  await expect(bloc(page).locator('[data-role="lignes-bl"]')).toHaveCount(0);
+  await expect(bloc(page).locator('[data-role="ligne-bl"]')).toHaveCount(0);
+  await expect(bloc(page).locator('[data-action="detailler"]')).toHaveCount(0);
+  await expect(bloc(page).locator('tr[data-bon="8813"] .lignes-bon-droite [data-action="valider-bl"]')).toBeVisible();
+  await expect(bloc(page).locator('tr[data-bon="8824"] .lignes-bon-droite [data-action="chercher-bl"]')).toBeVisible();
   await expect(bloc(page).locator('[data-action="pas-de-bl-bon"]')).toHaveCount(0);
 });
 
@@ -338,6 +364,28 @@ test('227 un numéro tapé qui n’est pas proposé : « Utiliser BL … » le p
   await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toContainText('BL 77120');
 });
 
+// Relecture de la PR 1603 : « Utiliser BL … » n'apparaissait pas sur une facture sans habitude (toutes les lignes avec un numéro lu, fournisseur non reconnu, base sans la vue des habitudes).
+for (const [nom, habitudes, n] of [['aucune habitude pour cette facture', {}, 13], ['base sans la vue des habitudes', null, 13], ['une ligne qui a déjà son numéro lu', {}, 1]]) {
+  test(`227 TU-21 « Utiliser BL … » existe aussi sans habitude (${nom})`, async ({ page }) => {
+    await ouvrir(page, (x) => ({ ...x, habitudes, auto: true }));
+    await ouvrirEtape(page);
+    if (n !== 13) await montrer(page, n);
+    await ligne(page, n).locator('[data-role="case-bl"]').click();
+    await page.locator('[data-role="chercher-bl-ligne"]').fill('77120');
+    await expect(page.locator('[data-role="entree-bl-main"]')).toHaveText('Utiliser BL 77120');
+    await page.locator('[data-role="entree-bl-main"]').click();
+    await expect.poll(async () => (await gestes(page)).map(([g, c]) => [g, c.ligne_id, c.choix, c.bon_numero])).toEqual([['choisir_bl', `af1-l${n}`, 'bl', '77120']]);
+  });
+}
+test('227 base qui n’accepte pas un numéro tapé à la main : pas d’entrée « Utiliser BL … »', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await ligne(page, 13).locator('[data-role="case-bl"]').click();
+  await page.locator('[data-role="chercher-bl-ligne"]').fill('77120');
+  await expect(liste(page)).toContainText('Aucun BL ne correspond.');
+  await expect(page.locator('[data-role="entree-bl-main"]')).toHaveCount(0);
+});
+
 test('3.8 l’étoile de la ligne : son menu, « grise » enregistrée avec le réglage vu', async ({ page }) => {
   await ouvrir(page, (x) => sansNumero(x, { 12: { etat: 'propose', lien_id: LIEN, mode_ia: 'manuel' } }));
   await ouvrirEtape(page);
@@ -355,7 +403,8 @@ test('3.2 compte lecteur : aucune proposition ni étoile ; base sans 225 : la li
   await expect(bloc(page).locator('[data-role="etoile-lien"]')).toHaveCount(0);
   await expect(bloc(page).locator('[data-role="premiere-fois"]')).toHaveCount(0);
   await page.evaluate(async () => { window.__bl.habitudes = { 12: { etat: 'propose', lien_id: 'x', mode_ia: 'manuel' } }; (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
-  await bloc(page).locator('[data-action="replier-valides"]').click();
+  await redessiner(page);
+  await expect(ligne(page, 12).locator('[data-role="bl-de-la-ligne"]')).toBeVisible();
   await expect(bloc(page).locator('[data-role="case-bl"]')).toHaveCount(0);
   await expect(bloc(page).locator('[data-action="valider-propositions-bl"]')).toHaveCount(0);
 });
@@ -371,4 +420,119 @@ test('3.8 Réglages › Achats : les « Aucun BL » retenus, et « Supprimer »'
   await carte.locator('[data-action="supprimer-lien-pas-de-bl"]').first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await expect(carte.locator('[data-role="lien-pas-de-bl"]')).toHaveCount(1);
+});
+
+// ------------------------------------------------------------ Tableau unique (27/12/2026, spec « tableau unique », critères 16 à 24) : la facture a la même tête qu'aux autres étapes.
+const tableau = (page) => page.locator('[data-gabarit="lignes"] table.tableau-lignes');
+const tete = (page) => tableau(page).locator('thead th').allTextContents();
+const lignesDuPdf = (page) => tableau(page).locator('tbody tr[data-ligne]').evaluateAll((l) => l.map((tr) => [...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent.trim()).join(' | ')));
+const titresDeBons = (page) => tableau(page).locator('tr[data-role="bon"]').evaluateAll((l) => l.map((tr) => (tr.querySelector('[data-role="titre-bon"]') ?? tr).textContent.trim()));
+/** La facture « af1 » sans aucun bon imprimé (ou dont les lignes ont été corrigées depuis la lecture : le tableau n'a plus de titres de bons). */
+const sansTitres = () => ({ factures: factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, bons: [] } } : f)) });
+
+test('TU-16 étape « Bons de livraison » : mêmes colonnes, mêmes lignes, mêmes titres de bons qu’à l’étape « Contrôles »', async ({ page }) => {
+  await ouvrir(page);
+  await expect(page.locator('[data-bloc="lignes"]')).toBeVisible();
+  await expect(tableau(page).locator('tbody tr[data-ligne]')).toHaveCount(13);
+  const avant = { tete: await tete(page), lignes: await lignesDuPdf(page), titres: await titresDeBons(page) };
+  expect(avant.titres.length).toBeGreaterThan(3);
+  await ouvrirEtape(page);
+  await expect(bloc(page)).toHaveAttribute('data-gabarit', 'lignes');
+  expect({ tete: await tete(page), lignes: await lignesDuPdf(page), titres: await titresDeBons(page) }).toEqual(avant);
+  await toutDeplier(page);
+  expect({ tete: await tete(page), lignes: await lignesDuPdf(page), titres: await titresDeBons(page) }).toEqual(avant);
+  await expect(page.locator('table.tableau-lignes')).toHaveCount(1); // un seul tableau dans la fiche
+});
+
+test('TU-17 sur la ligne de chaque bon : son état et les boutons de son cas (pas reçu, retrouvé, validé)', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  const droite = (n) => bloc(page).locator(`tr[data-role="bon"][data-bon="${n}"] .lignes-bon-droite`);
+  const actions = (n) => droite(n).locator('[data-action]').evaluateAll((l) => l.map((x) => x.dataset.action));
+  await expect(droite('8824').locator('[data-role="pas-recu"]')).toHaveText('pas reçu');
+  expect(await actions('8824')).toEqual(['pas-de-bl-bon', 'chercher-bl']);
+  await expect(droite('8824')).toContainText('Aucun BL');
+  await expect(droite('8813').locator('[data-role="etat-bon"]')).toHaveText('à valider');
+  expect(await actions('8813')).toEqual(['voir-bl', 'valider-bl', 'refuser-bl']);
+  await expect(droite('8812').locator('[data-role="etat-bon"]')).toHaveText('validé');
+  expect(await actions('8812')).toEqual(['voir-bl', 'defaire-bl']);
+  await photo(page, 'tu-17-bons-sur-leur-ligne');
+});
+
+test('TU-18 chaque bon apparaît une fois, à sa place du PDF ; plus de titres de groupes', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  const bons = await bloc(page).locator('[data-bl="bon"]').evaluateAll((l) => l.map((x) => x.dataset.bon));
+  expect(bons).toEqual(['8812', '8813', '8817', '8824']);
+  expect(await bloc(page).locator('tr[data-role="bon"][data-bon]').evaluateAll((l) => l.map((x) => x.dataset.bon))).toEqual(['8812', '8813', '8817', '8820', '8824']); // l'ordre du PDF (8820 : aucun BL de ce numéro dans ce jeu)
+  await expect(bloc(page).locator('[data-role="groupe-bl"]')).toHaveCount(0);
+  for (const titre of ['À regarder (', 'Retrouvés, à valider', 'Pas encore reçus', 'Validés (']) await expect(bloc(page)).not.toContainText(titre);
+});
+
+test('TU-19 une ligne sans bon : sa liste « BL » est montrée sans clic ; « Aucun BL » fait un appel de `choisir_bl`', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await expect(ligne(page, 13).locator('[data-role="case-bl"]')).toBeVisible();
+  await ligne(page, 13).locator('[data-role="case-bl"]').click();
+  await liste(page).locator('[data-role="entree-pas-de-bl"]').click();
+  await expect(ligne(page, 13).locator('[data-role="case-bl"]')).toContainText('Aucun BL');
+  expect((await gestes(page)).map(([n, c]) => [n, c.endroit, c.ligne_id, c.choix])).toEqual([['choisir_bl', 'ligne', 'af1-l13', 'pas_de_bl']]);
+});
+
+test('TU-20 une ligne d’un bon : un clic montre sa liste (et pose le cadre), un second la cache ; un autre BL choisi reste montré', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await expect(ligne(page, 1)).toHaveCount(0);
+  await montrer(page, 1);
+  await expect(ligne(page, 1).locator('[data-role="case-bl"]')).toContainText('BL 8812');
+  await ligneDuPdf(page, 1).locator('td').nth(1).click();
+  await expect(ligne(page, 1)).toHaveCount(0);
+  await montrer(page, 1);
+  await ligne(page, 1).locator('[data-role="case-bl"]').click();
+  await liste(page).locator('[data-role="entree-bl"]', { hasText: '8813' }).click();
+  await expect(ligne(page, 1).locator('[data-role="case-bl"]')).toContainText('BL 8813');
+  expect((await gestes(page)).map(([n, c]) => [n, c.ligne_id, c.choix, c.bon_numero])).toEqual([['choisir_bl', 'af1-l1', 'bl', '8813']]);
+  // Son choix à elle, différent du bon écrit au-dessus : la liste reste montrée, même après un clic sur la ligne.
+  await ligneDuPdf(page, 1).locator('td').nth(1).click();
+  await expect(ligne(page, 1).locator('[data-role="case-bl"]')).toContainText('BL 8813');
+  await photo(page, 'tu-20-ligne-autre-bl');
+});
+
+test('TU-22 facture sans aucun bon : toutes les listes sont montrées ; « Valider les propositions (n) » est au-dessus du tableau', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, lus: {}, lies: {}, habitudes: { 12: { etat: 'propose', lien_id: LIEN, mode_ia: 'manuel' }, 13: { etat: 'propose', lien_id: LIEN, mode_ia: 'manuel' } } }), 'af1', 'achatsfactures/examiner/af1', sansTitres());
+  await ouvrirEtape(page);
+  await expect(tableau(page).locator('tr[data-role="bon"]')).toHaveCount(0);
+  await expect(bloc(page).locator('tr[data-role="rang-etape"] [data-role="case-bl"]')).toHaveCount(13);
+  const bouton = bloc(page).locator('[data-action="valider-propositions-bl"]');
+  await expect(bouton).toHaveText('✓ Valider les propositions (2)');
+  expect((await bouton.boundingBox()).y).toBeLessThan((await tableau(page).boundingBox()).y);
+  await photo(page, 'tu-22-sans-bon');
+});
+
+test('TU-23 le tableau n’a plus de titres de bons (lignes corrigées depuis la lecture) : les bons sont dans « Autres bons de cette facture », avec leurs boutons', async ({ page }) => {
+  await ouvrir(page, (x) => x, 'af1', 'achatsfactures/examiner/af1', sansTitres());
+  await ouvrirEtape(page);
+  const autres = bloc(page).locator('[data-role="autres-bons"]');
+  await expect(autres.locator('h3')).toHaveText('Autres bons de cette facture');
+  expect(await autres.locator('[data-bl="bon"]').evaluateAll((l) => l.map((x) => [x.dataset.bon, x.dataset.groupe]))).toEqual([['8813', 'regarder'], ['8817', 'regarder'], ['8824', 'attendus'], ['8812', 'valides']]); // sans bloc lu, la base ne sait pas si c'est une livraison ou un retour : à regarder (règle d'avant)
+  await expect(autres.locator('[data-bon="8813"] [data-action="valider-bl"]')).toBeVisible();
+  await expect(autres.locator('[data-bon="8824"] [data-action="chercher-bl"]')).toBeVisible();
+  await expect(autres.locator('[data-bon="8812"] [data-action="defaire-bl"]')).toBeVisible();
+  await expect(bloc(page).locator('tr[data-role="rang-etape"] [data-role="ligne-bl"]')).toHaveCount(13); // sans titre de bon au-dessus, chaque ligne montre sa liste
+  await autres.scrollIntoViewIfNeeded();
+  await photo(page, 'tu-23-autres-bons');
+});
+
+test('TU-24 « Écart avec le total HT » et « Aucune ligne lue » sont dans « Hors des lignes », avec leur liste', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, ecart: true }));
+  await ouvrirEtape(page);
+  const hors = bloc(page).locator('[data-role="hors-des-lignes"]');
+  await expect(hors.locator('h3')).toHaveText('Hors des lignes');
+  await expect(hors.locator('[data-role="ligne-bl"]')).toHaveCount(1);
+  await expect(hors.locator('[data-role="ligne-bl"]')).toContainText('Écart avec le total HT');
+  await hors.locator('[data-role="case-bl"]').click();
+  await liste(page).locator('[data-role="entree-pas-de-bl"]').click();
+  await expect.poll(async () => (await gestes(page)).map(([n, c]) => [n, c.endroit, c.choix])).toEqual([['choisir_bl', 'reste', 'pas_de_bl']]);
+  await hors.scrollIntoViewIfNeeded();
+  await photo(page, 'tu-24-hors-des-lignes');
 });

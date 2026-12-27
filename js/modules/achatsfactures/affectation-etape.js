@@ -886,7 +886,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * « Toute la facture » ; sur la ligne de chaque bon, ses cases à droite ; sous une ligne, ses cases quand elle diffère, qu'on l'a cliquée ou que son bon est déplié.
    */
   function extension(d) {
-    if (etapeOuverte === 'bons' && bons) { fermerMenu(); return { remplace: bons.bloc(d) }; }
+    if (etapeOuverte === 'bons' && bons) { fermerMenu(); return bons.extension(d); }
     if (etapeOuverte === 'comptes') { const b = blocageAffectation(d.f); return comptes.extension({ bloque: b ? MESSAGES_AFFECTATION[b] : null }); }
     fermerMenu(); // un menu resté ouvert appartient à l'ancien dessin
     const ext = { bloc: 'etape-chantiers', titre: MOTS_ETAPE.titre, classe: 'etape-chantiers', vide: MOTS_ETAPE.vide, avant: [], apres: [] };
@@ -1046,8 +1046,6 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     porteAction: () => etat === 'ok' || etat === 'chargement',
     /** Une étape de rangement est ouverte (et se lit) : elle ajoute ses cases au tableau « Les lignes » (`extension`) ; « Contrôles » n'y ajoute rien (A4). */
     ouverte: () => deRangement(ouverteMaintenant()) && (etat === 'ok' || etat === 'chargement'),
-    /** Provisoire : l'étape « Bons de livraison » dessine encore son propre bloc à la place du tableau (elle passe au gabarit dans la PR suivante). */
-    remplaceLesLignes: () => ouverteMaintenant() === 'bons' && (etat === 'ok' || etat === 'chargement') && Boolean(bons),
     /** A4 : le NOM de l'étape ouverte (null | 'controles' | 'bons' | 'chantiers' | 'comptes'). */
     etapeOuverte: () => ouverteMaintenant(),
     /** A4 : la carte « Nos contrôles » se montre seulement dans l'étape « Contrôles » ; sans barre (base sans la migration 100), elle reste toujours affichée (comme avant). */

@@ -84,8 +84,10 @@ async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 
 }
 const rondBons = (page) => ronds(page).locator('[data-rond="bons"]');
 const bloc = (page) => page.locator('[data-bloc="etape-bons"]');
-const groupe = (page, nom) => bloc(page).locator(`[data-role="groupe-bl"][data-groupe="${nom}"]`);
-const bon = (page, n) => bloc(page).locator(`tr[data-bon="${n}"]`);
+// 27/12/2026 (tableau unique) : plus de groupes de bons. Chaque bon est SA ligne « BL n° … » du tableau « Les lignes », à sa place du PDF, et dit son état (`data-groupe`).
+const groupe = (page, nom) => bloc(page).locator(`[data-bl="bon"][data-groupe="${nom}"]`);
+const bonDans = (page, nom, n) => bloc(page).locator(`[data-bl="bon"][data-groupe="${nom}"][data-bon="${n}"]`);
+const bon = (page, n) => bloc(page).locator(`[data-bl="bon"][data-bon="${n}"]`);
 const gestes = (page) => page.evaluate(() => window.__appels.filter((a) => /_bl$/.test(a.chemin)).map((a) => [a.chemin.split('/').pop(), a.corps.bon_numero ?? a.corps.numero]));
 async function ouvrirEtapeBons(page) { await rondBons(page).click(); await expect(bloc(page)).toBeVisible(); }
 async function photo(page, nom) {
@@ -94,24 +96,28 @@ async function photo(page, nom) {
   await page.screenshot({ path: `${process.env.CAPTURES_BL}/${nom}.png`, animations: 'disabled' });
 }
 
-test('BL-1 le bouton dit le pourcentage, « Reste » compte à part ; l’étape montre les groupes dans l’ordre, « Validés » repliés', async ({ page }) => {
+test('BL-1 le bouton dit le pourcentage, « Reste » compte à part ; l’étape montre les bons dans l’ordre du PDF, chacun avec son état', async ({ page }) => {
   await ouvrir(page);
   await expect(rondBons(page)).toContainText('2 · Bons de livraison 20 %');
   await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveText('Reste : 3 bons à valider ou à regarder · 1 pas reçu');
   await photo(page, '1-bouton');
   await ouvrirEtapeBons(page);
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
-  expect(await bloc(page).locator('[data-role="groupe-bl"]').evaluateAll((l) => l.map((x) => x.dataset.groupe))).toEqual(['regarder', 'valider', 'attendus', 'valides']);
-  await expect(bon(page, '8813')).toContainText('BL 8813 · 200,00');
-  await expect(bon(page, '8812')).toHaveCount(0);
+  await expect(bloc(page)).toHaveAttribute('data-gabarit', 'lignes');
+  expect(await bloc(page).locator('tr[data-bl="bon"]').evaluateAll((l) => l.map((x) => [x.dataset.bon, x.dataset.groupe]))).toEqual([['8812', 'valides'], ['8813', 'valider'], ['8817', 'valider'], ['8820', 'regarder'], ['8824', 'attendus']]);
+  await expect(bon(page, '8813').locator('[data-role="montant-bon"]')).toContainText('200,00');
+  await expect(bon(page, '8813').locator('[data-role="etat-bon"]')).toHaveText('à valider');
+  await expect(bon(page, '8812').locator('[data-role="etat-bon"]')).toHaveText('validé'); // un bon validé reste à sa place, sans rien à déplier
+  await expect(bon(page, '8820').locator('[data-role="etat-bon"]')).toHaveText('à regarder');
+  await expect(bon(page, '8824').locator('[data-role="pas-recu"]')).toHaveText('pas reçu');
   await photo(page, '2-etape');
-  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
-  await expect(bon(page, '8812')).toBeVisible();
 });
 
-test('BL-2 « Valider les 2 retrouvés » ne prend pas le bon à regarder ; « Annuler » défait les mêmes', async ({ page }) => {
+test('BL-2 TU-25 « Valider les 2 retrouvés » est au-dessus du tableau, une seule fois, et ne prend pas le bon à regarder ; « Annuler » défait les mêmes', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtapeBons(page);
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveCount(1);
+  expect((await bloc(page).locator('[data-action="valider-tous-bl"]').boundingBox()).y).toBeLessThan((await bloc(page).locator('table.tableau-lignes').boundingBox()).y);
   await bloc(page).locator('[data-action="valider-tous-bl"]').click();
   await expect(rondBons(page)).toContainText('60 %');
   expect(await gestes(page)).toEqual([['valider_lien_bl', '8813'], ['valider_lien_bl', '8817']]);
@@ -134,14 +140,13 @@ test('BL-4 valider, défaire, refuser, reprendre un bon', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtapeBons(page);
   await bon(page, '8813').locator('[data-action="refuser-bl"]').click();
-  await expect(groupe(page, 'attendus').locator('tr[data-bon="8813"]')).toContainText('Refusé : BL 8813');
+  await expect(bonDans(page, 'attendus', '8813')).toContainText('Refusé : BL 8813');
   await bon(page, '8813').locator('[data-action="reprendre-bl"]').click();
-  await expect(groupe(page, 'valider').locator('tr[data-bon="8813"]')).toBeVisible();
+  await expect(bonDans(page, 'valider', '8813')).toBeVisible();
   await bon(page, '8813').locator('[data-action="valider-bl"]').click();
   await expect(rondBons(page)).toContainText('40 %');
-  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
   await bon(page, '8813').locator('[data-action="defaire-bl"]').click();
-  await expect(groupe(page, 'valider').locator('tr[data-bon="8813"]')).toBeVisible();
+  await expect(bonDans(page, 'valider', '8813')).toBeVisible();
 });
 
 test('BL-5 « Voir le BL » remplace la facture ; le retour et le clic sur une rangée la ramènent ; une photo se télécharge', async ({ page }) => {
@@ -153,7 +158,7 @@ test('BL-5 « Voir le BL » remplace la facture ; le retour et le clic sur une r
   await expect(colonne.locator('[data-role="zone-pdf"]:visible canvas').first()).toBeVisible();
   await expect(colonne.locator('[data-role="zone-pdf"]:visible')).toHaveCount(1);
   await expect(bloc(page).locator('[data-role="lu-sur-le-bl"]')).toContainText('Fournisseur A');
-  await expect(groupe(page, 'valider')).toBeVisible();
+  await expect(groupe(page, 'valider')).toHaveCount(2);
   await photo(page, '4-voir-le-bl');
   await colonne.locator('[data-action="revoir-facture"]').click();
   await expect(colonne.locator('[data-role="colonne-bl"]')).toHaveCount(0);
@@ -161,7 +166,7 @@ test('BL-5 « Voir le BL » remplace la facture ; le retour et le clic sur une r
   await bon(page, '8817').locator('[data-action="voir-bl"]').click();
   await expect(colonne.locator('[data-etat="bl-pas-affichable"]')).toContainText('Ce fichier ne s’affiche pas ici.');
   await expect(colonne.locator('[data-action="telecharger-bl"]')).toBeVisible();
-  await bon(page, '8817').locator('b').first().click();
+  await bon(page, '8817').locator('[data-role="titre-bon"]').click();
   await expect(colonne.locator('[data-role="colonne-bl"]')).toHaveCount(0);
   await expect(bon(page, '8817')).toHaveClass(/repere-actif/);
   await bon(page, '8813').locator('[data-action="voir-bl"]').click();
@@ -201,13 +206,13 @@ test('BL-8 le numéro se corrige mais le lien est refusé : l’écran le dit et
   await bon(page, '8824').locator('[data-action="chercher-bl"]').click();
   await bon(page, '8824').locator('[data-action="cest-lui"]').click();
   await bon(page, '8824').locator('[data-action="corriger-et-lier"]').click();
-  await expect(groupe(page, 'regarder').locator('tr[data-bon="8824"] [data-role="erreur-bl"]')).toContainText('Le numéro du BL est corrigé, mais le lien n’est pas fait.');
+  await expect(bonDans(page, 'regarder', '8824').locator('[data-role="erreur-bl"]')).toContainText('Le numéro du BL est corrigé, mais le lien n’est pas fait.');
 });
 
 test('BL-12 un retour retrouvé est à regarder : le bouton de groupe ne le prend pas, « Valider » reste possible', async ({ page }) => {
   await ouvrir(page, (x) => x, { factures: factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, bons: f.extraction.bons.map((b) => (b.numero === '8813' ? { ...b, type: 'AV' } : b)) } } : f)) });
   await ouvrirEtapeBons(page);
-  await expect(groupe(page, 'regarder').locator('tr[data-bon="8813"]')).toContainText('Retour de marchandise : vérifie');
+  await expect(bonDans(page, 'regarder', '8813')).toContainText('Retour de marchandise : vérifie');
   await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveText('Valider le bon retrouvé');
   await photo(page, '7-retour');
   await bon(page, '8813').locator('[data-action="valider-bl"]').click();
@@ -253,7 +258,7 @@ const deuxFois = (page) => page.locator('[data-role="examiner"] li[data-controle
 test('BL2-1 « facturé deux fois ? » : orange dans les Contrôles ; sans explication, rien n’est écrit ; avec, le point est vert et le bon revient dans « Validés »', async ({ page }) => {
   await ouvrir(page, (x) => ({ ...x, alertes: ['8812'] }));
   await ouvrirEtapeBons(page);
-  await expect(groupe(page, 'regarder').locator('tr[data-bon="8812"] [data-role="a-expliquer"]')).toContainText('Contrôles');
+  await expect(bonDans(page, 'regarder', '8812').locator('[data-role="a-expliquer"]')).toContainText('Contrôles');
   await photo(page, 'L2-1-a-regarder');
   await ronds(page).locator('[data-rond="controles"]').click();
   await expect(deuxFois(page)).toHaveAttribute('data-etat', 'alerte');
@@ -272,8 +277,7 @@ test('BL2-1 « facturé deux fois ? » : orange dans les Contrôles ; sans expli
   expect(await page.evaluate(() => window.__points.map(([n, c]) => [n, c.controle, c.raison]))).toEqual([['acquitter_point_facture', 'bons_deja_factures', 'Livraison partagée, avoir reçu']]);
   await photo(page, 'L2-3-explique');
   await rondBons(page).click();
-  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
-  await expect(groupe(page, 'valides').locator('tr[data-bon="8812"]')).toBeVisible();
+  await expect(bonDans(page, 'valides', '8812')).toBeVisible();
 });
 
 test('BL2-2 le contrôle suit les gestes de l’étape : il apparaît quand le bon est validé, disparaît quand il est défait ; « Annuler » ferme le champ sans rien écrire', async ({ page }) => {
@@ -299,8 +303,8 @@ test('BL2-2 le contrôle suit les gestes de l’étape : il apparaît quand le b
 test('BL2-3 un scan « bon de retour » pour une livraison citée est à regarder ; le type lu se voit sur le BL ; un scan « livraison » reste dans la validation de groupe', async ({ page }) => {
   await ouvrir(page, (x) => ({ ...x, types: { 8813: 'retour', 8817: 'livraison', 8842: 'retour' } }));
   await ouvrirEtapeBons(page);
-  await expect(groupe(page, 'regarder').locator('tr[data-bon="8813"]')).toContainText('La facture cite une livraison, mais le scan est un bon de retour.');
-  await expect(groupe(page, 'valider').locator('tr[data-bon="8817"]')).toBeVisible();
+  await expect(bonDans(page, 'regarder', '8813')).toContainText('La facture cite une livraison, mais le scan est un bon de retour.');
+  await expect(bonDans(page, 'valider', '8817')).toBeVisible();
   await bon(page, '8813').locator('[data-action="voir-bl"]').click();
   await expect(bloc(page).locator('[data-role="lu-sur-le-bl"]')).toContainText('Bon de retour');
   await photo(page, 'L2-4-type-retour');
@@ -317,7 +321,6 @@ test('BL-T57a étape « Bons de livraison » : ce qui est écrit au stylo est mo
   await ouvrir(page, ecritures);
   await ouvrirEtapeBons(page);
   await expect(bon(page, '8813').locator('[data-role="ecrit-a-la-main"]')).toHaveText('Écrit à la main : « Chantier essai B »');
-  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
   await expect(bon(page, '8812').locator('[data-role="ecrit-a-la-main"]')).toHaveCount(3);
   await expect(bon(page, '8812')).toContainText('« Chantier essai C » · devant R-2');
   await photo(page, 't57-bons');
@@ -351,26 +354,22 @@ test('BL-T57b étape « Chantiers » : l’indice du BL lié sous le bon et sous
   await photo(page, 't57-chantiers-apres');
 });
 
-test('BL-15 un compte lecteur voit les quatre groupes et « Voir le BL », mais aucun bouton qui écrit', async ({ page }) => {
+test('BL-15 TU-27 un compte lecteur voit les bons dans leurs quatre états et « Voir le BL », mais aucun bouton qui écrit', async ({ page }) => {
   // 8813 retrouvé, 8820 fournisseur différent, 8824 pas reçu, 8812 validé ; 8817 refusé, pour que « Reprendre » existe aussi.
   await ouvrir(page, (x) => ({ ...x, gestes: { ...x.gestes, [`8817|${ID(3)}`]: { geste: 'refuse', ordre: 11 } } }));
   await ouvrirEtapeBons(page);
-  const replier = groupe(page, 'valides').locator('[data-action="replier-valides"]');
-  await replier.click();
   const ecritures = [['8813', 'valider-bl'], ['8813', 'refuser-bl'], ['8812', 'defaire-bl'], ['8817', 'reprendre-bl'], ['8820', 'forcer-bl'], ['8824', 'chercher-bl']];
   // Témoin : le même jeu, vu par un éditeur, montre chacun de ces boutons (sinon leur absence ne prouverait rien).
   for (const [n, action] of ecritures) await expect(bon(page, n).locator(`[data-action="${action}"]`)).toBeVisible();
   await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toBeVisible();
-  // Le compte devient lecteur (la coque le dit par `ctx.compte.role`) ; replier puis déplier « Validés » redessine l'étape.
+  // Le compte devient lecteur (la coque le dit par `ctx.compte.role`).
   await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
-  await replier.click();
-  await expect(bon(page, '8812')).toHaveCount(0);
-  await replier.click();
+  await rondBons(page).click(); await rondBons(page).click(); // l'étape fermée puis rouverte : elle est redessinée
   for (const n of ['8812', '8813', '8817', '8820', '8824']) await expect(bon(page, n)).toBeVisible();
   for (const [n, action] of ecritures) await expect(bon(page, n).locator(`[data-action="${action}"]`)).toHaveCount(0);
   await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveCount(0);
   // Il ne reste que lire : aucun autre bouton d'action dans l'étape.
-  expect(await bloc(page).locator('[data-action]').evaluateAll((l) => [...new Set(l.map((x) => x.dataset.action))].sort())).toEqual(['replier-valides', 'voir-bl']);
+  expect(await bloc(page).locator('[data-action]').evaluateAll((l) => [...new Set(l.map((x) => x.dataset.action))].sort())).toEqual(['voir-bl']);
   await bon(page, '8813').locator('[data-action="voir-bl"]').click();
   await expect(page.locator('[data-role="colonne-pdf"] [data-role="nom-du-bl"]')).toHaveText('BL 8813');
   expect(await gestes(page)).toEqual([]);

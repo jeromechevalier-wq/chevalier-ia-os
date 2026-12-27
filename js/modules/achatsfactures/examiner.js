@@ -754,10 +754,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    *   `bloc`, `titre` : le nom du bloc (`data-bloc`) et son titre ; `vide` : sa phrase quand aucune ligne n'est lue ; `avant`, `apres` : ce qui se lit au-dessus et au-dessous du tableau (`apres` peut être une fonction, appelée une fois le tableau dessiné) ;
    *   `bon(bon)` : la ligne « BL n° … » → { classe, dataset, titre (à côté du titre), gauche (sous le titre), droite (la case de l'étape), dessous, surClic() (avant le cadre du bon) } ou null ; `autres()` : pareil pour « Autres lignes » ;
    *   `ligne(l)` : une ligne → { classe, dataset, classeSous, datasetSous, sous (la case de la ligne, dans une rangée de plus sous elle ; vide : rien), surClic() (le clic sur la ligne : l'étape note, la fiche redessine) } ou null.
-   * Une étape n'ajoute jamais de colonne et ne recopie jamais ce tableau. `remplace` : une étape pas encore passée au gabarit rend son bloc entier (provisoire).
+   * Une étape n'ajoute jamais de colonne et ne recopie jamais ce tableau.
    */
   function blocLignes(ext = null) {
-    if (ext?.remplace) return ext.remplace;
     feuilleCommune(); // LF-a : la pilule « Article » est dans la feuille commune des Achats
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
@@ -1930,7 +1929,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les bandeaux du dessin en cours : { haut, sous } ; `sous` est posé par le tableau « Les lignes ». */
   let bandeauxPage = { haut: null, sous: new Map() };
   const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, fournisseurFacture: d.f.fiche_fournisseur?.id ?? '', statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix, erreurArticle: erreurPrixArticle,
-    lignesVisibles: etape.remplaceLesLignes() ? new Set() : new Set((d.toutesLignes ?? []).filter((l) => l.id).map((l) => String(l.id))),
+    lignesVisibles: new Set((d.toutesLignes ?? []).filter((l) => l.id).map((l) => String(l.id))),
     gestes: { aNegocier: (a) => { void mettreANegocier(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (b) => { void noterResultat(b); } } });
 
   // ------------------------------------------------------------ dessin de la page

@@ -536,28 +536,24 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .cases-rejetees .valeur-grisee { margin: 0; color: var(--texte2); }
 
 /* Étape « Bons de livraison » (23/12/2026) : bl-etape.js, et le scan du BL à la place de la facture (examiner.js, colonneDocument). */
-.tableau.tableau-bons { table-layout: fixed; width: 100%; }
-.tableau-bons td, .tableau-bons th { white-space: normal; text-align: start; }
-.tableau-bons .bl-groupe > th { padding: var(--esp-2) var(--esp-3); background: var(--panneau2); }
-.bl-groupe-regarder > th { color: var(--attention); }
-.bl-groupe-attendus > th { color: var(--retard); }
-.bl-groupe-valides > th { color: var(--succes); }
 .bl-rang { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2) var(--esp-4); }
 .bl-rang > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .bl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-inline-start: auto; }
 .bl-detail { display: block; }
-.bl-replier { display: inline-flex; align-items: center; gap: var(--esp-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .bl-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border: 1px solid currentColor; border-radius: 999px; font-size: var(--fs-menu); font-weight: var(--poids-normal); white-space: nowrap; }
 .bl-manque { color: var(--retard); }
 .bl-ok { color: var(--succes); }
 /* Rapprochement des BL, PR 2 : la liste « BL » de chaque ligne (dessin 4). */
-.tableau.tableau-bl { table-layout: fixed; width: 100%; }
-.tableau-bl td, .tableau-bl th { white-space: normal; text-align: start; overflow-wrap: anywhere; }
-.tableau.tableau-bl th { padding: var(--esp-2) var(--esp-3); }
-.tableau-bl .bl-case { width: 45%; }
-.tableau-bl td.bl-case { vertical-align: middle; }
-.tableau-bl .etape-case-zone { display: block; }
-.tableau-bl .etape-case { width: 100%; box-sizing: border-box; justify-content: space-between; }
+/* Tableau unique (27/12/2026) : l'étape « Bons de livraison » ajoute ses cases au tableau « Les lignes » (l'état et les boutons sur la ligne du bon, la liste « BL » sous une ligne). */
+.bl-ensemble { justify-content: flex-end; margin: 0 0 var(--esp-2); }
+.bl-montant-bon { font-weight: var(--poids-normal); color: var(--texte2); }
+.lignes-bon-droite .bl-actions { justify-content: flex-end; }
+.lignes-bon-gauche > .bl-avertissement, .lignes-bon-gauche > .bl-recherche { align-self: stretch; }
+.bl-ligne-mots > b { font-weight: var(--poids-moyen); }
+.bl-hors { margin-top: var(--esp-4); }
+.bl-hors > h3 { margin: 0 0 var(--esp-2); font-size: var(--fs-menu); color: var(--texte2); }
+.bl-hors > .etape-rangee { margin-top: var(--esp-2); }
+.bl-autre-bon { padding: var(--esp-2) 0; border-top: 1px solid var(--bordure); }
 .bl-etat-attention { color: var(--attention); }
 .bl-etat-retard { color: var(--retard); }
 .bl-bon.bl-vu { outline: 2px solid var(--attention); outline-offset: -2px; }
