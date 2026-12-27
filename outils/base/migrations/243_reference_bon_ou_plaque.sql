@@ -178,7 +178,7 @@ $$;
 -- ------------------------------------------------------------------ 5. Les droits (à CHAQUE passage)
 revoke all on public.achats_bons_cites from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 -- Lire : tout rôle qui arrive à reference_utile (directement, par une vue ou par une fonction). Écrire (ajout seul) : tout rôle qui insère un scan.
-grant select on public.achats_bons_cites to porte, robot_reflets, indicateurs, robot_lecture;
+grant select on public.achats_bons_cites to porte, robot_reflets, indicateurs;   -- robot_lecture n'appelle pas reference_utile : il ajoute seulement
 grant insert on public.achats_bons_cites to porte, robot_reflets, robot_lecture;
 revoke all on function public.noter_bons_cites(uuid, jsonb), public.factures_scans_bons_cites(), public.achats_bons_cites_fige()
   from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;

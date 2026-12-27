@@ -294,7 +294,10 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 191 : le PDF du « Oui, c'est la même facture » d'une saisie à la main qui compte : le reconnaître (lecture seule), poser ses lignes une seule fois (la fonction refuse toute autre voie).
       'scan_du_oui_a_lire(uuid)', 'saisie_main_poser_lignes(uuid,jsonb,text)',
       -- 194 : « le scan rattaché à une saisie » (par le Oui ou joint), à un seul endroit ; lecture seule, droits de l'appelant.
-      'scans_rattaches_aux_saisies()']) f) s
+      'scans_rattaches_aux_saisies()',
+      -- 243 : noter les numéros de bons d'une analyse (déclencheur de factures_scans, droits de l'appelant) et la comparaison de texte qu'il traverse.
+      'noter_bons_cites(uuid,jsonb)', 'normaliser_reference(text)']) f
+    union all select 'table:achats_bons_cites:INSERT') s   -- 243 : ajout seul, jamais de lecture
 $$;
 do $$
 declare v_en_trop text; v_manque text;
@@ -317,7 +320,7 @@ declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
   v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'comptes_factures', 'achats_bl_choix', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
                      'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_a_la_main', 'factures_meme_defaits' /* 198 : cinq colonnes */, 'factures_meme_confirmes' /* 191 : trois colonnes, vérifié plus bas */, 'achats_suppressions', 'v_achats_supprimes' /* 206 */, 'factures_pdf_joints' /* 194 : trois colonnes (droits listés un par un plus haut) */];  -- 140 : la marque « saisie à la main » (lecture seule)  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire', 'achats_bons_cites' /* 243 */];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin
