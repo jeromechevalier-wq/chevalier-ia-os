@@ -382,7 +382,7 @@ export function boutonAjouter({ donnees, surFait }) {
 export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', avecQui = null }) {
   const entree = sens === 'entree';
   const titre = entree ? T.titreEncaissement : T.titreDecaissement;
-  const f = { montant: null, echeance: '', confirmerDoublon: false };
+  const f = { montant: null, echeance: '', nomConfirme: null };   // nomConfirme : le nom pour lequel « Créer quand même » a été cliqué
   let majBouton = () => {};
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const donneesQui = avecQui ?? creerDonneesAvecQui();
@@ -399,13 +399,14 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', 
   let inconnu = false;   // la réponse d'un envoi s'est perdue : on ne sait pas si c'est enregistré
   async function executer() {
     const { choix: ch, creation } = caseQui.etat;
-    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, confirmerDoublon: f.confirmerDoublon }));
+    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, confirmerDoublon: creation?.nom.trim() === f.nomConfirme }));
   }
   // Un refus de nom déjà pris : la ligne « Une fiche porte déjà ce nom » avec ses deux boutons (rien n'est écrit) ; une réponse perdue : le tableau est relu et la fenêtre reste ouverte.
   const messageErreur = (e) => {
     const c = classerEchecAjout(e);
     if (c.sorte === 'doublon') {
-      caseQui.montrerDoublon({ ficheExistante: c.ficheExistante, creerQuandMeme: () => { f.confirmerDoublon = true; racine.closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click(); } });
+      const nomRefuse = caseQui.etat.creation?.nom.trim() ?? null;
+      caseQui.montrerDoublon({ ficheExistante: c.ficheExistante, creerQuandMeme: () => { f.nomConfirme = nomRefuse; racine.closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click(); } });
       return '';
     }
     if (c.sorte === 'inconnu') { inconnu = true; surFait?.(null); return TA.inconnuEnregistre; }
