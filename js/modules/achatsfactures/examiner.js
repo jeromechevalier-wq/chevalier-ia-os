@@ -336,7 +336,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     setTimeout(() => { bonsEnAttente = false; redessinerBons(); }, 400);
   }
   const etapeBons = creerEtapeBons({ donnees: () => creerDonneesBl({ client: clientBase(), clientPage: rapide.client(clientBase()), actions: actionsBase() }), redessiner: redessinerBons, lecture: () => compteLecteur(),
-    repere: () => repereEtape, voirBl: (bl) => montrerBl(bl), blVu: () => blVu,
+    voirBl: (bl) => montrerBl(bl), blVu: () => blVu,
     explique: () => Boolean(d && lePoint('bons_deja_factures')?.acquitte), apresGeste: () => relireBonsAilleurs() });
   const etape = creerEtapeChantiers({
     bons: etapeBons,
@@ -810,7 +810,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const avecCrayon = true;
     const nbColonnes = colonnes.length + (avecCrayon ? 1 : 0);
     const bons = bonsDe(lu, nbLues);
-    const titres = intertitres(bons, nbLues);
+    // Une ligne ajoutée à la main après le dernier bon n'est pas une ligne de ce bon : « Autres lignes » au-dessus d'elle aussi (le même titre à toutes les étapes).
+    const titres = intertitres(bons, (lignes ?? []).length);
     // PR 12c-2 : le titre d'un bon est cliquable (cadre du numéro de BL et de la ligne du chantier) quand les lignes enregistrées sont celles qui ont été lues ; « Autres lignes » ne l'est pas.
     const rangsBons = (position) => (titres.get(position) ?? []).map((t, j) => {
       const bon = bons.filter((b) => b.premiere_ligne === position)[j] ?? null;
@@ -823,7 +824,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         h('div', { class: 'lignes-bon-gauche' }, h('div', { class: 'lignes-bon-titre' }, h('span', { dataset: { role: 'titre-bon' } }, t), plus.titre ?? null), plus.gauche ?? null),
         plus.droite ? h('div', { class: 'lignes-bon-droite etape-cases' }, plus.droite) : null), plus.dessous ?? null] : t;
       return h('tr', { class: `${reperable ? `ligne-bon ligne-reperable${repereActif('bon', choix.ligneId) ? ' repere-actif' : ''}` : 'ligne-bon'}${plus?.classe ? ` ${plus.classe}` : ''}`, dataset: { role: 'bon', ...(bon ? {} : { groupe: 'autres' }), ...(reperable ? { bonLigneId: choix.ligneId } : {}), ...(plus?.dataset ?? {}) },
-        ...(reperable ? { 'aria-current': repereActif('bon', choix.ligneId) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, onclick: (e) => { if (!surCelluleCliquable(e) && !dansUneCaseDEtape(e)) { plus?.surClic?.(); voirRepere(choix); } }, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) plus?.surClic?.(); touchesRepere(e, choix); } } : {}) },
+        ...(reperable ? { 'aria-current': repereActif('bon', choix.ligneId) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, onclick: (e) => { if (!surCelluleCliquable(e) && !dansUneCaseDEtape(e)) { plus?.surClic?.(); voirRepere(choix); } }, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) plus?.surClic?.(); touchesRepere(e, choix); } }
+          // Un titre sans cadre à montrer (« Autres lignes », bon dont la ligne n'est pas retrouvée) : le geste de l'étape se fait quand même.
+          : plus?.surClic ? { onclick: (e) => { if (!surCelluleCliquable(e) && !dansUneCaseDEtape(e)) plus.surClic(); } } : {}) },
       h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, contenu));
     });
     const blNonReleve = !bons.length && lignes?.length && aDesBonsLisibles(d.f)

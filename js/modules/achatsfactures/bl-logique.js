@@ -11,8 +11,7 @@ const DOUTES = Object.freeze(['fournisseur_different', 'fournisseur_non_lu', 'bl
 export const GROUPES_BL = Object.freeze(['regarder', 'valider', 'attendus', 'valides']);
 
 export const MOTS_BL = Object.freeze({
-  titre: 'Bons de livraison',
-  groupes: Object.freeze({ regarder: 'À regarder', valider: 'Retrouvés, à valider', attendus: 'Pas encore reçus', valides: 'Validés' }),
+  titre: 'Les lignes · étape Bons de livraison',
   hors: 'Une facture rejetée, archivée ou de test ne se rapproche pas de ses bons de livraison.',
   chargement: 'Lecture des bons de livraison…',
   erreur: 'Les bons de livraison de cette facture n’ont pas pu être lus.',
@@ -42,7 +41,7 @@ export const MOTS_BL = Object.freeze({
   revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
   // Rapprochement des BL, PR 2 (26/12/2026) : la liste « BL » de chaque ligne.
   automatique: 'automatique',
-  colLigne: 'Ligne · Total HT', colBl: 'BL', caseNom: 'BL de la ligne', pasDeBl: 'Aucun BL', utiliser: 'Utiliser BL', aChoisir: 'À choisir', premiereFois: 'première fois', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
+  caseNom: 'BL de la ligne', pasDeBl: 'Aucun BL', utiliser: 'Utiliser BL', aChoisir: 'À choisir', premiereFois: 'première fois', chercherBl: 'Chercher un BL', aucunTrouve: 'Aucun BL ne correspond.',
   revenirLu: 'Revenir au numéro lu', enleverChoix: 'Enlever ce choix', recusChargement: 'Recherche des BL reçus sans facture…', recusErreur: 'Les BL reçus sans facture n’ont pas pu être lus.',
   aValider: 'à valider', aRegarder: 'à regarder', ecartTotal: 'Écart avec le total HT', aucuneLigne: 'Aucune ligne lue', sansPourcent: 'Aucun montant : le pourcentage ne peut pas être calculé.',
   montantLigneNonLu: 'Le montant de cette ligne n’a pas été lu.',

@@ -412,11 +412,14 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
           droite: premier ? droiteDuBon(d, x, groupe) : h('div', { class: 'bl-actions' }, etatDuBon(x, groupe)), surClic: montrer };
       }
       if (sansBl.includes(numero)) return { classe: 'etape-rang-bon bl-bon', dataset: { bl: 'bon', bon: numero, groupe: 'sans-bl' }, titre: deplier, gauche: premier ? [phraseErreur(`bon:${numero}`)].filter(Boolean) : null, droite: premier ? droiteSansBl(d, numero) : null, surClic: montrer };
-      return aDesLignes ? { classe: 'etape-rang-bon', dataset: { bon: numero }, titre: deplier, surClic: montrer } : null;
+      // Un BL est montré à la place de la facture : un clic sur n'importe quel titre du tableau ramène la facture.
+      return aDesLignes ? { classe: 'etape-rang-bon', dataset: { bon: numero }, titre: deplier, surClic: montrer } : vu ? { surClic: montrer } : null;
     };
+    ext.autres = () => (vu ? { surClic: () => { if (blVu()) voirBl(null); } } : null);
     ext.ligne = (l) => {
       const x = parLigne.get(l) ?? null;
-      if (!x) return null; // base sans la vue par ligne (222), ou ligne que la base ne rend pas : rien à choisir ici
+      // Base sans la vue par ligne (222), ou ligne que la base ne rend pas : rien à choisir ici ; un clic ramène quand même la facture quand un BL est montré à sa place.
+      if (!x) return vu ? { surClic: () => { if (blVu()) voirBl(null); } } : null;
       const titre = titreDe.get(l) ?? null;
       // La ligne suit le bon écrit au-dessus d'elle : même numéro, sans choix à elle ; ou le bon ENTIER est en « Aucun BL » (le bon le dit, avec « Défaire »).
       const sousSonBon = titre !== null && ((x.numero !== null && String(x.numero) === titre && !x.choix) || (x.choix === 'pas_de_bl' && !x.posee && String(x.bonLu) === titre && sansBl.includes(titre)));

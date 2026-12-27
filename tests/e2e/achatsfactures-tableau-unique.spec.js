@@ -3,7 +3,7 @@
 // existants passent, adaptés », ce sont les fichiers achatsfactures-etape-chantier, -affectation, -comptes, -categories-memoire, defilement-garde). L'étape « Bons de livraison » passe au gabarit dans
 // la PR suivante (critères 16 à 27). Aucun réseau réel (_faux-affectation.js), données inventées (dépôt public). Ordinateur seulement.
 import { test, expect, attendreCalme } from './outils.js';
-import { A, B, ouvrirFiche, ronds, etape, caseFacture, caseBon, quoiBon, ouvrirEtape, choisir, affectations, suitLeDessus, ligneDuPdf, casesDeLigne } from './_faux-affectation.js';
+import { A, B, ouvrirFiche, ronds, etape, caseFacture, caseBon, quoiBon, ouvrirEtape, choisir, affectations, suitLeDessus, ligneDuPdf, casesDeLigne, LIGNES, lignesDe, factures } from './_faux-affectation.js';
 import { COMPTES, MATIERES, PETIT, LOCATIONS } from './_faux-comptes.js';
 
 const DOSSIER = process.env.CAPTURES_TU; // captures seulement si un dossier est donné (jamais commitées)
@@ -257,4 +257,23 @@ test('TU-14 étape « Comptes », mêmes gestes qu’avant : un compte pour la f
   await expect(compteLigne(page, 9)).toHaveCount(0); // elle suit de nouveau : plus rien sous elle
   expect((await envoisComptes(page)).map((x) => [x.niveau, x.ligne_id, x.reponse, x.compte_id])).toEqual([
     ['ligne', 'af1-l9', 'compte', PETIT], ['ligne', 'af1-l8', 'compte', LOCATIONS], ['facture', null, 'compte', MATIERES], ['ligne', 'af1-l9', 'comme_au_dessus', null]]);
+});
+
+test('TU-28 une ligne ajoutée à la main après le dernier bon : le titre « Autres lignes » est au-dessus d’elle à « Contrôles » comme à « Chantier », avec « Déplier » à l’étape « Chantier »', async ({ page }) => {
+  // 12 lignes lues, toutes sous un bon ; la 13e est ajoutée à la main (elle n'est sur aucun bon).
+  const lignes = [...lignesDe('af1', 12), { ...lignesDe('af1', 13)[12], designation: 'Ligne ajoutée', ajoutee_a_la_main: true }];
+  const fs = factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, lignes_lues: Array(12).fill(100) } } : f));
+  await ouvrir(page, 'af1', { lignes: { ...LIGNES, af1: lignes }, factures: fs });
+  const controles = await tableau(page);
+  expect(controles.bons).toHaveLength(6);
+  expect(controles.bons.at(-1)).toBe('Autres lignes');
+  expect(controles.ordre.slice(-2)).toEqual(['bon', 'ligne 13']);
+  await ouvrirEtape(page);
+  expect(await tableau(page)).toEqual(controles);
+  const autres = etape(page).locator('tr.ligne-bon[data-groupe="autres"]');
+  await expect(autres.locator('[data-role="titre-bon"]')).toHaveText('Autres lignes');
+  await expect(autres.locator('[data-role="detailler"]')).toHaveText('Déplier ▾');
+  await autres.locator('[data-role="detailler"]').click();
+  await expect(casesDeLigne(page, 'af1-l13').locator('[data-role="case-ou"], [data-role="case-quoi"]')).toHaveCount(2);
+  await capturer(page, '9-autres-lignes-a-la-main');
 });

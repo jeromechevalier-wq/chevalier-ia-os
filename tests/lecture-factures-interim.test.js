@@ -332,7 +332,7 @@ describe('I11. Écran : le titre d\'un bloc', () => {
     const lire = (f) => readFileSync(new URL(`../js/modules/achatsfactures/${f}`, import.meta.url), 'utf8');
     assert.doesNotMatch(lire('affectation-etape.js'), /titreBon\(/);
     assert.match(lire('affectation-etape.js'), /function extension\(d\)/);
-    assert.match(lire('examiner.js'), /const titres = intertitres\(bons, nbLues\);/);
+    assert.match(lire('examiner.js'), /const titres = intertitres\(bons, \(lignes \?\? \[\]\)\.length\);/);
     assert.match(lire('examiner.js'), /blocLignes\(etape\.ouverte\(\) \? etape\.extension\(d\) : null\)/);
   });
   test('I11.3 la lecture n\'enregistre aucun chantier : seul le texte est dans l\'analyse', async () => {

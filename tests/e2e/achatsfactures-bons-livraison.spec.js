@@ -149,6 +149,31 @@ test('BL-4 valider, défaire, refuser, reprendre un bon', async ({ page }) => {
   await expect(bonDans(page, 'valider', '8813')).toBeVisible();
 });
 
+test('TU-29 le titre du bloc de l’étape se lit « Les lignes · étape Bons de livraison »', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  await expect(bloc(page).locator('h2')).toHaveText('Les lignes · étape Bons de livraison');
+  await expect(bloc(page)).toHaveAttribute('data-gabarit', 'lignes');
+});
+
+test('TU-30 un BL est à la place de la facture : un clic sur « Autres lignes » ou sur une ligne du tableau ramène la facture', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  const colonne = page.locator('[data-role="colonne-pdf"]');
+  const voir = async () => { await bon(page, '8813').locator('[data-action="voir-bl"]').click(); await expect(colonne.locator('[data-role="nom-du-bl"]')).toHaveText('BL 8813'); };
+  const revenue = async () => { await expect(colonne.locator('[data-role="colonne-bl"]')).toHaveCount(0); await expect(colonne.locator('[data-role="zone-pdf"]:visible canvas').first()).toBeVisible(); };
+  // Le titre « Autres lignes » : aucun cadre à montrer sur le PDF, la facture revient quand même.
+  await voir();
+  await bloc(page).locator('tr.ligne-bon[data-groupe="autres"] th').click({ position: { x: 20, y: 8 } });
+  await revenue();
+  // Une ligne sous un bon, puis la ligne hors des bons.
+  for (const n of ['4', '13']) {
+    await voir();
+    await bloc(page).locator(`tbody tr[data-ligne="${n}"] td[data-libelle="Réf."]`).click();
+    await revenue();
+  }
+});
+
 test('BL-5 « Voir le BL » remplace la facture ; le retour et le clic sur une rangée la ramènent ; une photo se télécharge', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtapeBons(page);
