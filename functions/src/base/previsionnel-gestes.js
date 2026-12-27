@@ -5,7 +5,7 @@
 // Données manquantes : jamais une ligne qui disparaît, toujours une case « sans valeur » avec son motif (texte des bulles de docs/ du module).
 import { createHash } from 'node:crypto';
 import { lireClasseur, ecrireMontants } from '../previsionnel/index.js';
-import { rapprocher, appliquerReponses, normaliser, repondre as repondreRapprochement } from '../previsionnel/rapprochement.js';
+import { rapprocher, appliquerReponses, normaliser, cleLigne, repondre as repondreRapprochement } from '../previsionnel/rapprochement.js';
 import { lireBalance, calculerMois, ranger, MOTIF_PRECEDENTE_ABSENTE } from '../previsionnel/balance.js';
 import { SQL } from './previsionnel-sql.js';
 import { creerContexteBalance, lireParLeCode, terminer, periodeDuPdf, MESSAGE_PDF_ILLISIBLE } from './previsionnel-balance-pdf.js';
@@ -204,6 +204,15 @@ export async function synchroniser(cx, env, annee, classeur, rap, connuBrut, bas
   for (const d of rap.disparus) {
     const b = lignesBase.get(d.id);
     if (b && b.etat !== 'partie') await appeler(cx, 'f_changer_etat_ligne', [d.id, 'partie']);
+  }
+  // Une ligne en attente de réponse garde son ancien rang : si ce rang est maintenant celui d'une AUTRE ligne, ses montants s'afficheraient (et s'écriraient) sous cet autre nom. Elle perd son rang (0) jusqu'à la réponse.
+  const placees = new Set([...rap.inchanges.map((x) => x.id), ...rap.disparus.map((d) => d.id)]);
+  const rangsPris = new Set([...rap.inchanges, ...rap.nouveaux].map((x) => x.ligne));
+  for (const b of base.lignes) {
+    if (b.etat !== 'active' || b.calculee || b.ordre === 0 || placees.has(b.id) || !cleRubriqueDe(b)) continue;
+    const f = parRangFichier.get(b.ordre);
+    const laSienne = f && !rangsPris.has(b.ordre) && (cleLigne('', f.libelle, compteDe(f.compte)) === cleLigne('', b.libelle, b.compte) || rap.douteux.some((x) => x.ligne === b.ordre && x.candidats.includes(b.id)));
+    if (!laSienne) await appeler(cx, 'f_ajouter_ligne', [annee, b.cle, cleRubriqueDe(b), b.libelle, b.compte, false, 0]);
   }
   // Les questions du rapprochement : posées une fois ; celles qui n'ont plus d'objet sont closes (jamais celles d'une autre année, que son dernier fichier pose toujours).
   const ouvertes = new Map(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('rapp:')).map((q) => [q.objet, q]));

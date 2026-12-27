@@ -28,6 +28,14 @@ function retoucher(octets, retouches) {
   return o;
 }
 /** Le fichier avec un texte partagé changé (renommer une rubrique). */
+/** Le fichier où les postes des rangs `a` et `b` ont échangé leur place (libellé, compte, montants), et où un libellé change de nom. */
+const permuter = (octets, a, b, de, vers) => retoucherXml(octets, (nom, texte) => {
+  if (nom === 'xl/sharedStrings.xml') return texte.replace(`<t>${de}</t>`, `<t>${vers}</t>`);
+  if (nom !== 'xl/worksheets/sheet1.xml') return undefined;
+  const cases = (r) => [...texte.matchAll(new RegExp(`<c r="([A-N])${r}"[^>]*?(?:/>|>[\\s\\S]*?</c>)`, 'g'))];
+  const deLaLigne = new Map([...cases(a).map((m) => [`${m[1]}${b}`, m[0].replace(`r="${m[1]}${a}"`, `r="${m[1]}${b}"`)]), ...cases(b).map((m) => [`${m[1]}${a}`, m[0].replace(`r="${m[1]}${b}"`, `r="${m[1]}${a}"`)])]);
+  return texte.replace(/<c r="([A-N]\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (x, ref) => deLaLigne.get(ref) ?? x);
+});
 const retoucher_xml = (octets, de, vers) => retoucherXml(octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace(`<t>${de}</t>`, `<t>${vers}</t>`) : undefined));
 /** Le même fichier pour une autre année (le titre « PRÉVISIONNEL 2026 » de la première ligne). */
 const fichier2027 = (annee = '2027', base = F.octets) => retoucherXml(base, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('PRÉVISIONNEL 2026', `PRÉVISIONNEL ${annee}`) : undefined));
@@ -811,6 +819,26 @@ export const scenarios = [
       assert.deepEqual((await mêmeLigne()).map((q) => q.id), [q26[0].id]);
       await ctx.appeler('previsionnel_repondre_question', { question_id: q26[0].id, reponse: 'oui' });
       assert.ok((await libelle(2026)).includes('Achat un'));
+    },
+  },
+  {
+    nom: '9.10 ligne en attente de réponse : son ancien rang occupé par une autre ligne, aucun montant ne passe de l\'une à l\'autre',
+    async essai(ctx) {
+      const [a, b] = F.repere.rubriques[1].lignes;
+      await ctx.deposer(F.octets);
+      const [attente, autre] = [await ligneId(ctx, a, 2), await ligneId(ctx, b, 2)];
+      // « Achat 1 » est renommé ET échange sa place avec « Achat 2 » : la question reste ouverte.
+      await ctx.deposer(permuter(F.octets, a, b, 'Achat 1', 'Achat un'), 'prevision-2026-bis.xlsx');
+      const etat = async () => ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 });
+      let e = await etat();
+      const rang = (l) => e.lignes.find((x) => x.ligne === l);
+      assert.deepEqual([rang(a).libelle, rang(a).ligne_id], ['Achat 2', autre], '« Achat 2 » garde son identité à sa nouvelle place');
+      assert.deepEqual([rang(b).libelle, rang(b).ligne_id], ['Achat un', null], 'la ligne en attente n\'emprunte pas celle d\'une autre');
+      const q = e.questions.filter((x) => x.type === 'meme-ligne');
+      assert.equal(q.length, 1);
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q[0].id, reponse: 'oui' });
+      e = await etat();
+      assert.deepEqual([rang(a).ligne_id, rang(b).ligne_id], [autre, attente], 'après la réponse, chacune à sa place');
     },
   },
 ];
