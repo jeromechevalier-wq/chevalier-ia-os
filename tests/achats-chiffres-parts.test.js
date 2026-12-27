@@ -86,7 +86,7 @@ describe('AF2.18 la porte', () => {
       'factures_agence_trouvee' /* 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture */,
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */ /* 157 (rapprochement des BL) */,
       'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
-      'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 (écriture à la main des BL) */,
+      'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 (écriture à la main des BL) */, 'achats_bl_saisies_main' /* 233 (bon saisi à la main) */,
       'v_achats_supprimes', 'achats_suppressions' /* 206 : la trace des suppressions */]);
     assert.ok(Object.isFrozen(LECTURES_INTERDITES_N8N));
   });

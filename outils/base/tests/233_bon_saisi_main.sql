@@ -77,6 +77,8 @@ begin
   perform pg_temp.egal((r -> 'avertissements')::text, '["doublon_probable"]', 'A6 : doublon averti');
   perform pg_temp.egal((select count(*)::int from public.v_bl_recus r2 where r2.bl_recu_id = pg_temp.id('m101b')), 1, 'A6 : enregistré quand même');
   perform pg_temp.egal(pg_temp.seul('m101b'), 'recu_sans_cite:doublon_de_scan', 'A6 : la vue le dit reçu deux fois');
+  -- Le doublon se supprime comme un autre bon. Il sort ainsi de la suite du test : saisi dans la même transaction que m101, il a la même heure de réception, et la vue prendrait l'un ou l'autre.
+  perform pg_temp.egal(public.supprimer_bl(pg_temp.id('m101b'), 'Doublon', 'alice@exemple.test') ->> 'resultat', 'supprime', 'A6 : le doublon se supprime');
   perform pg_temp.bl('b300', '300');
   perform pg_temp.egal((pg_temp.saisir('m300', 'FO1', '300') -> 'avertissements')::text, '["doublon_probable"]', 'A6 : doublon d''un bon scanné');
   perform pg_temp.egal((pg_temp.saisir('m300x', 'FO2', '300') -> 'avertissements')::text, '[]', 'A6 : autre fournisseur : pas un doublon');
@@ -121,8 +123,8 @@ begin
   perform pg_temp.egal((select count(*)::int from public.v_bl_recus where bl_recu_id = pg_temp.id('m101')), 0, 'A9 : hors des vues');
   perform pg_temp.egal((select count(*)::int from public.achats_bl_saisies_main where bl_recu_id = pg_temp.id('m101')), 1, 'A9 : rien n''est effacé');
   perform pg_temp.egal(public.remettre_bl(pg_temp.id('m101'), 'alice@exemple.test') ->> 'resultat', 'remis', 'A9 : remis');
-  -- Remis : le numéro est de nouveau proposé. Lui ou son doublon m101b : saisis dans la même transaction, ils ont la même heure de réception, la vue prend l'un des deux.
-  perform pg_temp.egal(left(pg_temp.bon('F1', '101'), 14), 'propose:-:m101', 'A9 : remis, de nouveau à valider');
+  -- Remis : de nouveau proposé (son doublon m101b est supprimé depuis A6 : lui seul porte ce numéro).
+  perform pg_temp.egal(pg_temp.bon('F1', '101'), 'propose:-:m101', 'A9 : remis, de nouveau à valider');
 end $$;
 
 -- A8 : les voies. n8n et le robot de lecture sont refusés ; sans personne aussi.
