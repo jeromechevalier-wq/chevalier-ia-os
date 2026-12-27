@@ -7,16 +7,7 @@ import * as D from './donnees.js';
 import * as R from './logique.js';
 import * as C from './carte-logique.js';
 import { COULEUR_PILIER, COULEUR_GRISE } from './commun.js';
-
-// Feuille de style de la carte, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-reseauxsociaux="reseauxsociaux-carte"]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/reseauxsociaux-carte.css', import.meta.url).href;
-  l.dataset.reseauxsociaux = 'reseauxsociaux-carte';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 /** Fabrique d'élément SVG : `svg('rect', { x: 1 }, enfant…)`. Les chaînes deviennent du texte. */
@@ -68,7 +59,7 @@ export function dessinerCarte(carte, { surPiste = () => {}, surBranche = () => {
  * (l'écran des sources ouvre alors la source et la piste dans la liste). Rend la promesse de la fenêtre (résolue à la fermeture).
  */
 export function ouvrirCarte({ source, pistes, surChoisir = () => {} }) {
-  ajouterFeuille();
+  chargerFeuille('reseauxsociaux-carte', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-carte' });
   const inversees = new Set(); // branches cliquées : elles prennent l'état contraire à celui de départ (repliées au-delà de 30 pistes)
   const cadre = h('div', { class: 'rs-carte-cadre', tabindex: '0', dataset: { role: 'cadre-carte' }, 'aria-label': `Carte de ${source.nom || 'la source'}` });
   const resume = h('p', { class: 'aide rs-carte-resume', 'aria-live': 'polite', dataset: { role: 'resume-carte' } });

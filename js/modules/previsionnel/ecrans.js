@@ -8,20 +8,14 @@ import { creerDonnees } from './donnees.js';
 import { reglagesExportPrevisionnel } from './export.js';
 import { ROUTE_TABLEAU } from './logique.js';
 import { ajouterFeuilleExcel } from '../../os/feuille-excel.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Feuilles de style ajoutées au premier affichage (index.html reste inchangé) : le cadre repliable du commun (`cadre-suspects`, css/achatsfournisseurs.css) et celle du module.
 // La feuille commune façon Excel (css/feuille-excel.css, PR C du 15/12/2026) est chargée AVANT : css/previsionnel.css garde ensuite l'aspect du tableau du Prévisionnel.
-export function ajouterFeuille() {
+export const ajouterFeuille = () => {
   ajouterFeuilleExcel();
-  if (document.querySelector('link[data-previsionnel]')) return;
-  for (const nom of ['achatsfournisseurs', 'achatsfactures', 'previsionnel']) {   // « achatsfactures » : les styles du lecteur de PDF (.pdf-*), partagés avec le Courrier
-    const l = document.createElement('link');
-    l.rel = 'stylesheet';
-    l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
-    l.dataset.previsionnel = nom;
-    document.head.append(l);
-  }
-}
+  for (const nom of ['achatsfournisseurs', 'achatsfactures', 'previsionnel']) chargerFeuille(nom, { repere: 'previsionnel', valeur: nom });   // « achatsfactures » : les styles du lecteur de PDF (.pdf-*), partagés avec le Courrier
+};
 
 let montee = null;
 
