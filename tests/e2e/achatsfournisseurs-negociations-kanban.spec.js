@@ -371,6 +371,7 @@ test('H1 : « Coût de la hausse récente » : le même montant sur la carte, da
   await fiche.locator('[data-onglet="en-cours"]').first().click();
   await expect(fiche.locator('[data-role="enjeu-article"][data-decision="d1"] strong')).toHaveText(/^≈ 100\s€$/);
   await fiche.locator('[data-action="contacter-groupe"]').click();
+  await page.locator('.nf-dialogue [data-role="repli-pour-toi"] > summary').click(); // 27/12/2026 : replié à l'ouverture
   await expect(page.locator('.nf-dialogue [data-role="pour-toi-avoir"]')).toBeVisible();
   await page.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });
 });
