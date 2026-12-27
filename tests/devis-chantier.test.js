@@ -88,6 +88,14 @@ describe('Chantier et émetteur du devis', () => {
     const un = (c, motif) => { const m = msgs(c); assert.equal(m.length, 1, JSON.stringify(m)); assert.match(m[0], motif); };
     un({ debutTravaux: '03/11/2026' }, /début des travaux est illisible/);
     un({ debutTravaux: '2026-02-30' }, /début des travaux est illisible/);
+    // Mois ou jour hors calendrier : le même refus clair, pas une panne (« Invalid time value »).
+    for (const j of ['2027-13-01', '2027-00-10', '2027-02-32', '2027-01-00']) un({ debutTravaux: j }, /début des travaux est illisible/);
+    un({ finChantierAu: '2027-13-01' }, /fin de chantier est illisible/);
+    // Aucun jour qui existe n'est refusé (années bissextiles comprises).
+    for (let t = Date.UTC(1999, 0, 1); t <= Date.UTC(2101, 11, 31); t += 86_400_000) {
+      const jour = new Date(t).toISOString().slice(0, 10);
+      assert.deepEqual(msgs({ debutTravaux: jour }), [], jour);
+    }
     un({ finChantierAu: 'bientôt' }, /fin de chantier est illisible/);
     un({ dureeEstimee: { valeur: 0, unite: 'jour' } }, /supérieur à zéro/);
     un({ dureeEstimee: { valeur: -2, unite: 'jour' } }, /supérieur à zéro/);

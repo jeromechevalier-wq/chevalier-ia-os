@@ -105,6 +105,11 @@ describe('Saisies impossibles à l’écran : refusées, rien d’écrit', () =>
     assert.deepEqual(s.vue(), avant);
     ok(await s.appeler('code', 'creer_activite', { affaireId: 'a1', date: '2028-02-29' }));
   });
+  test('3 bis. lire_audit : « depuis » un jour qui n’existe pas est refusé, pas reporté au mois suivant', async () => {
+    const s = await demarrer();
+    for (const depuis of ['2026-02-31', '2026-13-01', '2026-04-31T10:00', '2027-02-29']) refuse(await s.appeler('code', 'lire_audit', { depuis }), /illisible/);
+    for (const depuis of ['2028-02-29', '2026-12-31', '2026-02-28T23:30', '2026-03-01T00:00:00Z', '2026-03-01T00:00:00+01:00']) ok(await s.appeler('code', 'lire_audit', { depuis }));
+  });
   test('4. une heure qui n’existe pas (25:99)', async () => {
     const s = await demarrer();
     const id = await nouveauProjet(s);
