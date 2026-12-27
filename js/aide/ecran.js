@@ -36,7 +36,7 @@ function article(a, articles) {
   return [
     h('nav', { class: 'aide-chemin', 'aria-label': 'Chemin' }, h('a', { href: lien('aide') }, 'Aide'), ' › ', h('a', { href: lien(`aide/${section.id}`) }, section.titre)),
     h('h1', {}, a.titre),
-    h('p', { class: 'aide-intro' }, a.intro),
+    h('p', { class: 'aide-intro' }, riche(a.intro)),
     h('div', { class: 'aide-dans' }, h('p', {}, 'Dans cet article'),
       h('ul', {}, a.parties.map((p, i) => h('li', {}, h('button', { type: 'button', onclick: () => { titres[i].scrollIntoView({ block: 'start' }); titres[i].focus({ preventScroll: true }); } }, p.titre))))),
     ...a.parties.map((p, i) => h('section', { class: 'aide-partie' }, titres[i],
