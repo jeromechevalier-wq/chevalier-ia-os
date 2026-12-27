@@ -811,6 +811,15 @@ export function champIntelligent({
     actif = -1;
     entree.removeAttribute('aria-activedescendant');
   }
+  /** Des résultats arrivés après la frappe (réponse du serveur) : la liste OUVERTE se redessine et garde le choix fait aux flèches ; une liste fermée (Échap) le reste. */
+  function redessiner() {
+    if (liste.hidden) return;
+    const cle = (d) => (d?.pied ? 'pied' : d?.chemin ?? d?.libelle);
+    const avant = cle(donnees[actif]);
+    ouvrir();
+    const i = avant === undefined ? -1 : donnees.findIndex((d) => cle(d) === avant);
+    if (i >= 0) activer(i);
+  }
   async function choisir(k) {
     const d = donnees[k];
     if (!d) return;
@@ -892,6 +901,7 @@ export function champIntelligent({
   return {
     element: racine,
     entree,
+    redessiner,
     /** Choix courant : élément (ou liste si multiple), null si aucun. */
     choix: () => choix,
     texte: () => entree.value.trim(),
