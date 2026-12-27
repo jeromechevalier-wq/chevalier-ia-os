@@ -17,6 +17,7 @@
 //  - suggestions_ia_plafond_eur : nombre de 0,10 à 50, le plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js ; 2 € si absent ou hors bornes).
 //  - reperes_ia_plafond_eur  : nombre de 0,10 à 10 (au centime), le plafond d'argent PAR MOIS de l'IA des cadres jaunes pour l'espace (base/cadres-scans-reception.js ; depuis le début pour base/factures-reperes-lot.js ; 1 € si absent ou hors bornes).
 //                              Seul champ que le SERVEUR écrit dans cette fiche : par l'action `achats_reperes_lot_plafond`, titulaire seul, avec sa ligne de journal (C5a, 22/12/2026). Relu à neuf par ce service.
+//  - comptage_robot_compte  : adresse du compte de service (d'un projet Google au choix) du robot du rapport mensuel, seul accepté par la porte `comptageMensuel` (base/comptage-mensuel.js) ; absent ou mal formé = porte inerte.
 //  - lectures_ia_par_jour    : nombre entier, seulement pour changer la limite des factures lues par l'IA par jour (200, base/lecture-limite.js), par exemple le temps d'un gros import ; absent ou mal formé = 200.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -36,6 +37,7 @@ export class ReglagesMaisonIndisponibles extends Error {
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const PROJET = /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/;
+const COMPTE_SERVICE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/;
 
 /** Vérifie et normalise la fiche (e-mails en minuscules). Lève ReglagesMaisonIndisponibles si un champ a un type inattendu. */
 export function validerReglagesMaison(brut) {
@@ -75,6 +77,8 @@ export function validerReglagesMaison(brut) {
   // Mal formé : ignoré, jamais un refus d'accès. Les bornes sont recontrôlées là où la valeur sert (base/lecture-limite.js, non copié sur la plateforme).
   if (Number.isInteger(brut.lectures_ia_par_jour) && brut.lectures_ia_par_jour >= 0) sortie.lectures_ia_par_jour = brut.lectures_ia_par_jour;
   if (typeof brut.suggestions_ia_plafond_eur === 'number' && brut.suggestions_ia_plafond_eur >= 0.1 && brut.suggestions_ia_plafond_eur <= 50) sortie.suggestions_ia_plafond_eur = brut.suggestions_ia_plafond_eur;
+  // Mal formé : ignoré (la porte du rapport mensuel reste inerte), jamais un refus d'accès.
+  if (typeof brut.comptage_robot_compte === 'string' && COMPTE_SERVICE.test(brut.comptage_robot_compte.trim())) sortie.comptage_robot_compte = brut.comptage_robot_compte.trim();
   return Object.freeze(sortie);
 }
 

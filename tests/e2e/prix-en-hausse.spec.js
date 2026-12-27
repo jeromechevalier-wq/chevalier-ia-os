@@ -142,7 +142,7 @@ test('PH4 « À négocier » sur la fiche passe par decider_hausse ; puis le lie
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
   await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toHaveCount(0);
   await expect(zone.locator('[data-role="voir-negociation"]')).toHaveText('Voir la négociation →');
-  await expect(zone.locator('[data-role="voir-negociation"]')).toHaveAttribute('href', '#/achatsfournisseurs/liste/negociations');
+  await expect(zone.locator('[data-role="voir-negociation"]')).toHaveAttribute('href', /^#\/achatsfournisseurs\/liste\/negociations\/[^/]+\/en-cours$/);
   await expect(zone).not.toContainText('pas encore lue');
   await zone.scrollIntoViewIfNeeded();
   await capture(page, 'PH4-a-negocier-1280');

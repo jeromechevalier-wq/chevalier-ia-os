@@ -27,6 +27,7 @@ const PARTAGEES = [
 
 /** Seulement chez Jérôme : raison par ligne. « normal » = voulu ; « ÉCART » = à brancher chez les clients (voir docs/audit-ecarts-fonctions.md). */
 const RESERVEES_JEROME = {
+  comptageMensuel: 'ÉCART connu (rapport mensuel) : nombres d\'un mois lus dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   mcp: 'normal : le MCP de Jérôme ; chez les clients c\'est `mcpclients` (même code de functions/src/mcp, un lien par client)',
   automatisationsInterneHoraire: 'normal : copie horaire des workflows de Jérôme ; chez les clients c\'est `automatisationsCopieHoraire`',
   automatisationsAdmin: 'normal : écran Automatisations de Jérôme (tous les propriétaires) ; chez les clients c\'est `automatisationsRafraichir`',

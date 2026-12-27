@@ -1,20 +1,22 @@
 // La liste de choix unique (23/12/2026) : LE gabarit d'une case à choisir, le même partout. Décision du propriétaire : aucun écran ne refait la sienne ; la fiche facture est la première
 // branchée (« Agence », « Chantiers », « Catégories »). Une case nouvelle donne le nom de la case, sa liste et qui propose ; le gabarit fait le reste :
-//  - `etatDeChoix(…)` : l'état d'une case parmi quatre. « a_choisir » (rien n'est proposé), « propose » (✨ en pointillés, rien n'est enregistré), « valide » (bord gris fin, une personne),
-//    « auto » (✨, bord plein : l'IA l'a validée seule). Le choix enregistré passe toujours avant la proposition ; en « sans IA », la proposition n'est pas montrée ;
+//  - `etatDeChoix(…)` : l'état d'une case parmi quatre. « a_choisir » (rien n'est proposé), « propose » (en pointillés, rien n'est enregistré), « valide » (bord gris fin, une personne),
+//    « auto » (bord plein, fond gris : l'IA l'a validée seule). Le choix enregistré passe toujours avant la proposition ; en « sans IA », la proposition n'est pas montrée ;
 //  - `caseChoix(…)` : la case (un bouton) et, à côté d'une proposition, la coche verte ; `sousCase(…)` : le petit texte gris dessous (« à valider », « validée par toi »…) ;
 //    `etoile` donnée (./etoile-lien.js) : la rangée « case, coche, étoile » ; sans coche, la case s'allonge jusqu'à l'étoile (maquette validée le 23/12/2026) ;
 //  - `ouvrirListe(…)` : la liste ouverte sous la case, la recherche en haut (pas de loupe), une seule liste ouverte à la fois dans la page.
+// Couleur (27/12/2026) : le tour d'une case est orange seulement quand il y a à faire (à choisir ou proposé, et ce compte peut agir), de la même couleur que son étoile ; gris sinon.
 // L'étoile et les trois réglages (automatique, moi-même, sans IA) : ./etoile.js (`creerReglageIA`, variante `case` pour le titre d'une case). Aucun texte ici : ./textes.js ou l'écran.
 // Les classes `etape-case*` et `etape-menu*` gardent leur nom d'origine (étape « Chantiers », AF3b) ; leurs règles sont dans css/achatscommun.css.
 import { h, icone } from '../../os/ui.js';
 import { etiquetteEtat } from './etoile.js';
-import { ETOILE, TEXTES_LISTE, AUTEUR_AUTO } from './textes.js';
+import { TEXTES_LISTE, AUTEUR_AUTO } from './textes.js';
 import { parQui } from '../achatscommun/qui-quand.js';
 
 /** L'état d'une case → le style de la case (classe `etape-case-<style>`). */
 const STYLES = Object.freeze({ a_choisir: 'afaire', propose: 'proposee', valide: 'ici', auto: 'auto' });
-const NOTRE_ETOILE = Object.freeze(['propose', 'auto']);
+/** Les styles qui attendent un geste. */
+const A_FAIRE = Object.freeze(['afaire', 'proposee']);
 
 /**
  * L'état d'une case. `valeur` : le choix ENREGISTRÉ (null : aucun) ; `auteur` : qui l'a posé (l'adresse d'une personne, ou l'auteur du moteur) ; `proposition` : ce que l'IA propose
@@ -42,13 +44,14 @@ export const cocheValider = ({ valeur, desactive = false, enCours = false, oncli
  * Une case. `etat` (voir plus haut) ou `style` (« dessus » : reprise d'au-dessus, propre aux étapes) ; `texte` : la valeur (texte ou nœud) ; `role` et `cle` : ses repères (data-role, data-cle) ;
  * `surOuvrir(zone)` : ouvre la liste (`ouvrirListe`) ; `coche` : { valeur, onclick } sur une proposition que la personne peut valider. Rend la zone de la case (la liste s'y pose), ou la
  * zone et sa coche dans une rangée.
+ * `aFaire` : ce compte peut-il agir ici ? (par défaut : la case n'est pas désactivée). La couleur vient de là et de l'état.
  */
-export function caseChoix({ etat = null, style = STYLES[etat], texte, role, cle = null, roleTexte = null, desactive = false, enCours = false, nom = null, surOuvrir, coche = null, etoile = null }) {
+export function caseChoix({ etat = null, style = STYLES[etat], texte, role, cle = null, roleTexte = null, desactive = false, enCours = false, nom = null, surOuvrir, coche = null, etoile = null, aFaire = !desactive }) {
   const zone = h('span', { class: 'etape-case-zone' });
-  zone.append(h('button', { type: 'button', class: `etape-case etape-case-${style}${enCours ? ' en-cours' : ''}`, disabled: desactive, 'aria-haspopup': 'dialog',
+  zone.append(h('button', { type: 'button', class: `etape-case etape-case-${style}${enCours ? ' en-cours' : ''}${aFaire && (A_FAIRE.includes(style) || coche?.toujours) ? ' a-faire' : ''}`, disabled: desactive, 'aria-haspopup': 'dialog',
     dataset: { role, style, ...(cle === null ? {} : { cle }) }, onclick: () => (listeOuverte(zone) ? fermerListe() : surOuvrir(zone)) },
   [style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, nom ? h('span', { class: 'sr-only' }, `${nom} : `) : null,
-    h('span', { class: 'etape-case-texte', dataset: roleTexte ? { role: roleTexte } : {} }, NOTRE_ETOILE.includes(etat) ? [`${ETOILE} `, texte] : texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]));
+    h('span', { class: 'etape-case-texte', dataset: roleTexte ? { role: roleTexte } : {} }, texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]));
   const laCoche = coche && (etat === 'propose' || coche.toujours) ? cocheValider({ desactive, valeur: coche.valeur, enCours: coche.enCours, onclick: coche.onclick }) : null;
   if (etoile && typeof texte === 'string') zone.querySelector('.etape-case-texte')?.setAttribute('title', texte); // un nom trop long se lit au survol
   if (etoile) return h('span', { class: 'case-ia' }, zone, laCoche, etoile);

@@ -1,20 +1,17 @@
 // Moteur de règles « étoile IA » (A10, 22/12/2026) : TOUS les textes d'écran du composant partagé de l'étoile (js/modules/regles/etoile.js), de la ligne de réglage de l'étape
 // « Chantiers » et de l'encart « Réglages de l'IA » de la fiche d'un fournisseur. Un seul endroit, verrouillé par tests/regles-ia-textes.test.js (aucun prénom, aucun mot de
 // MOTS_INTERDITS). Décisions : specs/regles/ (13/12 et 15/12/2026, dessins 03, 05, 07, 08, 09) et la variante B du 22/12/2026 (un seul bouton « Valider » par étape).
-// L'étoile dit la même chose partout (décision du 22/12/2026, 2 h 05) : pas d'étoile = rempli à la main ; étoile en pointillés = suggérée (je valide moi-même) ;
-// étoile pleine = automatique ; étoile grise = sans IA. LOGIQUE PURE : aucun import, aucun réseau.
-
-/** Le caractère de l'étoile : LE MÊME que la pastille « ✨ N suggestions » de l'écran Articles et que la proposition AF5a de l'étape Chantiers. */
-export const ETOILE = '✨';
+// L'étoile dit la même chose partout (27/12/2026, remplace les aspects du 22/12) : pas d'étoile = rempli à la main ; étoile en contour = je valide moi-même ;
+// étoile pleine = automatique ; signe interdit (cercle barré) = sans IA. La couleur ne dit qu'une chose : il y a quelque chose à faire. LOGIQUE PURE : aucun import, aucun réseau.
 
 /**
  * Les trois réglages (modes de la porte `regles_regler`), dans l'ordre du cadre (dessin 03 corrigé) : le libellé du choix, la phrase d'explication dessous (`explication`, sans le point
  * final : « (aujourd'hui : « … ») » peut s'y ajouter), le libellé de l'encart de la fiche fournisseur (`long`, dessin 09) et le mot court de la ligne de l'étape (`court`, variante B).
  */
 export const MODES_ETOILE = Object.freeze([
-  Object.freeze({ mode: 'auto', libelle: 'Valider automatiquement ce que l’IA propose', explication: 'L’IA remplit et valide seule', long: 'Valider automatiquement', court: 'validation automatique', aspect: 'pleine' }),
-  Object.freeze({ mode: 'manuel', libelle: 'Valider moi-même ce que l’IA propose', explication: 'L’IA remplit, tu valides à chaque fois', long: 'Valider moi-même', court: 'je valide moi-même', aspect: 'pointilles' }),
-  Object.freeze({ mode: 'sans_ia', libelle: 'Ne pas utiliser l’IA', explication: null, long: 'Ne pas utiliser l’IA', court: 'sans IA', aspect: 'grise' }),
+  Object.freeze({ mode: 'auto', libelle: 'Remplissage et validation automatiques', explication: 'Tu n’as rien à faire', long: 'Remplissage et validation automatiques', court: 'remplissage et validation automatiques', aspect: 'pleine' }),
+  Object.freeze({ mode: 'manuel', libelle: 'Remplissage automatique', explication: 'À toi de valider', long: 'Remplissage automatique', court: 'remplissage automatique', aspect: 'contour' }),
+  Object.freeze({ mode: 'sans_ia', libelle: 'Pas de remplissage', explication: 'À toi de choisir', long: 'Pas de remplissage', court: 'pas de remplissage', aspect: 'interdit' }),
 ]);
 export const MODE_PAR_DEFAUT = 'manuel';
 /** Le mode décrit (le défaut pour une valeur inconnue : « je valide moi-même », comme la porte). */
@@ -35,11 +32,10 @@ export const TEXTES_ETOILE = Object.freeze({
   titre: (fournisseur, nomCase) => `Réglage ${de(fournisseur)} pour : ${nomCase}`,
   /** Au-dessus des trois choix (dessin 03 corrigé). */
   pourProchaines: (fournisseur) => `Pour les prochaines factures ${de(fournisseur)} :`,
-  /** Sous chaque choix : l'explication, l'exemple du jour pour les deux premiers (« aujourd'hui : « … » ») ; « sans IA » : « Tu saisis <la case> toi-même. ». */
-  explication: (mode, { exemple = null, caseArticle = 'le chantier' } = {}) => {
+  /** Sous chaque choix : l'explication, l'exemple du jour pour les deux premiers (« aujourd'hui : « … » ») ; « pas de remplissage » : jamais d'exemple. */
+  explication: (mode, { exemple = null } = {}) => {
     const m = modeDecrit(mode);
-    if (!m.explication) return `Tu saisis ${caseArticle} toi-même.`;
-    return exemple ? `${m.explication} (aujourd’hui : « ${exemple} »).` : `${m.explication}.`;
+    return exemple && m.mode !== 'sans_ia' ? `${m.explication} (aujourd’hui : « ${exemple} »).` : `${m.explication}.`;
   },
   /** Après « ✓ Réglage enregistré. » : ce qui se passera aux prochaines factures (dessin 03 corrigé). */
   suiteEnregistre: (mode, fournisseur, caseArticle = 'le chantier') => ({
@@ -110,11 +106,11 @@ export const TEXTES_LISTE = Object.freeze({
 export const TEXTES_LIEN_IA = Object.freeze({
   menuTitre: 'Pour ce texte lu, l’IA…',
   choix: Object.freeze({
-    auto: 'La prochaine fois, la case est remplie et validée sans toi.',
-    manuel: 'L’IA remplit, tu valides avec la coche.',
-    sans_ia: 'La case reste vide, tu choisis toi-même.',
+    auto: 'Tu n’as rien à faire.',
+    manuel: 'À toi de valider.',
+    sans_ia: 'À toi de choisir.',
   }),
-  attente: Object.freeze({ auto: 'Ton prochain choix sera retenu en automatique.', sans_ia: 'Ton prochain choix sera retenu, sans IA pour ce texte.' }),
+  attente: Object.freeze({ auto: 'Ton prochain choix sera retenu en automatique.', sans_ia: 'Ton prochain choix sera retenu, sans remplissage pour ce texte.' }),
   question: (texte) => `Toujours automatiquement pour « ${texte} » ?`,
   oui: 'Oui',
   non: 'Non',
@@ -133,7 +129,7 @@ export const TEXTES_LIEN_IA = Object.freeze({
 export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
   menuTitre: 'Pour ce fournisseur, le compte de la facture…',
   question: (_texte, suite) => `Validé ${suite} fois de suite pour ce fournisseur. Toujours automatiquement ?`,
-  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour ce fournisseur.' }),
+  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans remplissage pour ce fournisseur.' }),
   nonRetenable: 'Le compte de la facture ne peut pas encore être retenu pour ce fournisseur.',
   autreNom: () => 'Un autre compte est déjà retenu pour ce fournisseur : ton choix vaut pour cette facture seulement.',
   aria: (texte, mode) => `${texte}, pour ce fournisseur. Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
@@ -147,12 +143,28 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
   menuTitre: 'Pour cet article, la catégorie…',
   choix: Object.freeze({ ...TEXTES_LIEN_IA.choix, auto: 'Sera rempli sans clic quand l’automatique des catégories sera installé.' }),
   question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
-  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour cet article.' }),
+  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans remplissage pour cet article.' }),
   nonRetenable: 'Rien ne peut être retenu pour cette ligne : le fournisseur n’est pas encore reconnu, la ligne n’a ni code ni désignation, ou elle va sur « Aucun chantier ».',
   autreNom: () => 'Une autre catégorie est déjà retenue pour cet article : ton choix vaut pour cette facture seulement.',
   aria: (texte, mode) => `Catégorie de « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
 export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CATEGORIE_ARTICLE, choix: TEXTES_LIEN_IA.choix });
+
+/**
+ * Le lien « cet article → Aucun BL » (26/12/2026, migration 225). Sur une base sans la pose sans clic (227), « Valider automatiquement » se range seulement, la phrase le dit.
+ * Avec 227, les phrases communes (MOTS_LIEN_PAS_DE_BL_AUTO).
+ */
+export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
+  menuTitre: 'Pour cet article, « Aucun BL »…',
+  pasEncore: 'Automatique pas encore actif : tu valides encore toi-même.',
+  choix: Object.freeze({ auto: 'Sera rempli sans clic quand l’automatique des bons sera installé.', manuel: 'L’IA propose, tu valides avec la coche.', sans_ia: 'Rien n’est proposé, tu choisis toi-même.' }),
+  question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
+  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour cet article.' }),
+  nonRetenable: 'Rien ne peut être retenu pour cette ligne : le fournisseur n’est pas encore reconnu, ou la ligne n’a ni code ni désignation.',
+  autreNom: () => 'Un autre choix est déjà retenu pour cet article : le tien vaut pour cette facture seulement.',
+  aria: (texte, mode) => `« Aucun BL » pour « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
+});
+export const MOTS_LIEN_PAS_DE_BL_AUTO = Object.freeze({ ...MOTS_LIEN_PAS_DE_BL, choix: TEXTES_LIEN_IA.choix });
 
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({

@@ -12,7 +12,7 @@ import { champRecherche, phraseListe } from '../crm/barre-liste.js';
 import { MOTS_EFFACER, construirePhrase, flecheTri } from './vues-communes.js';
 import { ONGLETS_NEGOCIATION, TEXTES_ONGLETS, ongletValide, ongletEtJaune, phraseCompteur, dansChoix, correspond, trierLignes, basculerTri } from './negociation-onglets.js';
 import { ouvrirVolet, retenirFocus } from './negociation-volet.js';
-import { evidenceDemandee } from './negociation-evidence.js';
+import { evidenceDemandee, prendreContacter } from './negociation-evidence.js';
 import { adresseNegociationsFournisseur } from './onglet-fournisseur-liens.js';
 import { adresseArticleSeul } from './onglet-article-liens.js';
 import { NEGOCIATION_TERMINEE } from './negociations.js';
@@ -897,6 +897,10 @@ export function creerCorpsSimple(ctx) {
       if (cible) { ui.recherche = ''; ui.choix = 'tout'; montrerOnglet(cible); }
     }
     const onglet = ui.onglet ?? ui.defaut;
+    // Parcours « hausse → message » (27/12/2026) : on arrive d'une négociation qu'on vient d'ouvrir : « Contacter » s'ouvre, son article seul coché. Pas encore lue dans « En cours » : pas de fenêtre.
+    const aContacter = prendreContacter(fournisseurId);
+    const cible = aContacter ? enCours.find((x) => String(x.id) === aContacter) : null;
+    if (cible) queueMicrotask(() => { if (vivant()) ouvrirContacter([cible.id]); });
     const aRelancer = etats.filter((e) => e.contacte === true && e.aRelancer === true).length;
     const enjeuTexte = (t) => (t.enjeu.texte === null ? null : `${t.enjeu.texte}${TEXTES_ECRAN.parAn}`);
     const infos = {

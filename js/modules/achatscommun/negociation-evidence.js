@@ -27,6 +27,20 @@ export function appliquerEvidence(racine, maintenant = Date.now()) {
 /** Oublie la demande (la fiche demandée n'a pas pu s'ouvrir). */
 export const oublierEvidence = () => { decision = null; };
 
+// Parcours « hausse → message » (27/12/2026) : après « Ouvrir la négociation » (liste « Prix en hausse », fiche d'un article), l'écran du fournisseur ouvre sa fenêtre « Contacter », cet article seul coché.
+let contacter = null; // { fournisseur, decision, avant }
+/** Demande la fenêtre « Contacter » à la prochaine arrivée sur l'écran de ce fournisseur. Gardée en mémoire seulement : recharger la page l'oublie. */
+export function demanderContacter(fournisseurId, decisionId, maintenant = Date.now()) {
+  contacter = fournisseurId && decisionId ? { fournisseur: String(fournisseurId), decision: String(decisionId), avant: maintenant + DELAI_EVIDENCE_MS } : null;
+}
+/** La décision à contacter chez ce fournisseur (null : aucune, ou trop vieille). La demande ne sert qu'UNE fois. */
+export function prendreContacter(fournisseurId, maintenant = Date.now()) {
+  if (!contacter || contacter.fournisseur !== String(fournisseurId)) return null;
+  const { decision, avant } = contacter;
+  contacter = null;
+  return maintenant <= avant ? decision : null;
+}
+
 /** Pose l'avis que la liste des négociations montrera à sa prochaine ouverture (une seule fois). */
 export const poserAvisListe = (texte) => { avis = texte || null; };
 export function prendreAvisListe() { const t = avis; avis = null; return t; }

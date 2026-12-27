@@ -53,7 +53,6 @@ export const TEXTES_LIENS = Object.freeze({
   fermes: Object.freeze({ chantier: '(fermé)', agence: '(plus active)' }),
   contredite: 'Contredit au moins 3 fois : un autre choix a été fait',
   reglage: (texte) => `Quand « ${texte} » est lu :`,
-  sansIa: 'Rien n’est proposé pour ce texte, tu choisis toi-même.',
   confirmation: 'Ce choix ne sera plus proposé pour ce texte. Les factures déjà rangées ne changent pas. Il pourra être retenu de nouveau au prochain choix.',
   titreConfirmation: 'Supprimer cette ligne ?',
 });
@@ -155,7 +154,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
           h('div', { class: 'reglage-ia-option-ligne' },
             h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, disabled: m.mode === 'auto' && n.case_code === 'personne', onchange: () => { choix = m.mode; } }),
             h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide' }, TEXTES_ETOILE.choixActuel)] : null)),
-          h('small', { class: 'aide reglage-ia-explication' }, m.mode === 'auto' ? (n.case_code === 'personne' ? TEXTES_LIENS.pasDAuto : TEXTES_LIEN_IA.choix.auto) : m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
+          h('small', { class: 'aide reglage-ia-explication' }, m.mode === 'auto' ? (n.case_code === 'personne' ? TEXTES_LIENS.pasDAuto : TEXTES_LIEN_IA.choix.auto) : `${m.explication}.`));
       })), bouton, message);
   }
 

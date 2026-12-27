@@ -91,9 +91,11 @@ export const ARTICLES = Object.freeze([
       { titre: 'Ranger un bon reçu', si: avecCourrier, etapes: [['Dans **Courrier**, clique sur la pièce. Avec **Corriger**, choisis **BL**, puis clique sur **Valider**.', 'courrier-bl']] },
       { titre: 'Un bon par ligne', etapes: [
         ['Ouvre la facture, puis le rond **2 · Bons de livraison**. Quand la case **BL** est là sur chaque ligne, elle montre le numéro lu sur la facture, ou **À choisir**.'],
-        ['Ouvre la case : choisis un bon, ou **Pas de BL** (port, location…). Un bon choisi reste à valider plus bas.'],
-        ['Un bon qui n’arrivera jamais : quand la case **BL** est là, clique sur **Pas de BL** dans **Pas encore reçus**. **Défaire** reste au même endroit.'],
-      ], savoir: 'Quand la case **BL** est là, le pourcentage du rond est la part du montant HT des lignes qui ont un bon validé ou **Pas de BL**.' },
+        ['Ouvre la case : choisis un bon, ou **Aucun BL** (port, location…). Un bon choisi reste à valider plus bas. Numéro absent de la liste : tape-le, puis **Utiliser BL** et le numéro.'],
+        ['Sur une ligne sans numéro de bon, ton choix **Aucun BL** se retient pour ce fournisseur et cet article : à la facture suivante il est proposé en pointillés, à valider avec la coche ou **Valider les propositions**.'],
+        ['Après trois validations de suite, l’appli demande **Toujours automatiquement ?** Avec **Oui**, les factures arrivées ensuite reçoivent **Aucun BL** toutes seules (marqué **automatique**). Tu peux l’enlever dans la liste : il n’est pas reposé sur cette facture. Si les bons de la facture sont mal lus (aucun sur une ligne), il est seulement proposé.'],
+        ['Un bon qui n’arrivera jamais : quand la case **BL** est là, clique sur **Aucun BL** dans **Pas encore reçus**. **Défaire** reste au même endroit.'],
+      ], savoir: 'Quand la case **BL** est là, le pourcentage du rond est la part du montant HT des lignes qui ont un bon validé ou **Aucun BL**.' },
       { titre: 'Valider sur la facture', etapes: [
         ['Ouvre la facture, puis le rond **2 · Bons de livraison**. **Voir le BL** montre le bon à la place de la facture.', 'bl-etape'],
         ['Clique sur **Valider** (ou **Refuser**). Les bons qui manquent sont dans **Pas encore reçus**.', 'bl-valide'],
