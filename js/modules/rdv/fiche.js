@@ -46,6 +46,8 @@ async function saisirReponse(rdv, participant) {
       avantFermeture: async () => {
         const choisis = cases.map((c) => c.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.value));
         if (!choisis.length && !aucun.querySelector('input').checked) { erreur.textContent = 'Coche au moins un créneau, ou « Aucun créneau ne convient ».'; return false; }
+        // Les cases portent les dates d'ouverture de la fenêtre : si elles ont changé (nouvelle série ailleurs), on n'écrit rien et on le dit.
+        if (String(D.rendezVous(rdv.id)?.creneaux) !== String(rdv.creneaux)) { toast('Le créneau a changé, choisis à nouveau.', { type: 'erreur' }); return true; }
         try { await D.saisirReponseParticipant(participant.id, choisis); toast('Réponse enregistrée'); return true; } catch (e) { console.warn(e); erreur.textContent = D.messageErreur(e, 'Enregistrement impossible, réessaie.'); return false; }
       },
     }],
