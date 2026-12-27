@@ -71,8 +71,10 @@ export function rendreAValider(conteneur) {
     const proposes = p.champsProposes || [];
     return h('div', { class: 'prop-correction' }, proposes.map((c) => {
       const nom = String(c.nom ?? '');
-      const champ = h('input', {
-        type: 'text', class: 'champ', maxlength: String(500), value: e.valeurs[nom] ?? String(c.valeur ?? ''), 'aria-label': `Valeur de « ${nom} »`, dataset: { champ: nom },
+      // Une valeur sur plusieurs lignes se corrige dans une zone de texte : un champ d'une ligne effacerait ses retours à la ligne.
+      const plusieursLignes = /[\r\n]/.test(String(c.valeur ?? ''));
+      const champ = h(plusieursLignes ? 'textarea' : 'input', {
+        type: plusieursLignes ? null : 'text', class: 'champ', maxlength: String(500), value: e.valeurs[nom] ?? String(c.valeur ?? ''), 'aria-label': `Valeur de « ${nom} »`, dataset: { champ: nom },
         oninput: (ev) => { e.valeurs[nom] = ev.target.value; },
       });
       return h('label', { class: 'prop-correction-ligne' }, h('span', { class: 'etiquette' }, nom), champ);
