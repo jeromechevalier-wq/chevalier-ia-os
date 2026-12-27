@@ -151,16 +151,92 @@ function lancer(s) {
   }));
 }
 
-/** Les tests Playwright passés seulement après reprise (« flaky »), lus dans le résumé du rapport « list » : « N flaky » puis une ligne en retrait par test. */
-function testsRepris(texte) {
-  const repris = [];
+const sansCouleurs = (texte) => texte.replace(/\x1b\[[0-9;]*m/g, '');
+
+/** Les titres d'une rubrique du résumé Playwright (rapport « list ») : « N flaky » (ou failed…) puis une ligne en retrait par test. */
+function rubriquePlaywright(texte, mot) {
+  const titre = new RegExp(`^ {2}\\d+ ${mot}$`);
+  const liste = [];
   let dans = false;
-  for (const ligne of texte.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
-    if (/^ {2}\d+ flaky$/.test(ligne)) dans = true;
-    else if (dans && ligne.startsWith('    ')) repris.push(ligne.trim().replace(/[ ─]+$/, ''));
+  for (const ligne of sansCouleurs(texte).split('\n')) {
+    if (titre.test(ligne)) dans = true;
+    else if (dans && ligne.startsWith('    ')) liste.push(ligne.trim().replace(/[ ─]+$/, ''));
     else dans = false;
   }
-  return repris;
+  return liste;
+}
+
+/** Les tests Playwright passés seulement après reprise (« flaky »). */
+const testsRepris = (texte) => rubriquePlaywright(texte, 'flaky');
+
+/** « /chemin/tests/x.test.js:12:3 » → « x.test.js:12:3 ». */
+const lieuCourt = (lieu) => lieu.replace(/^(file:\/\/)?.*\/tests\//, '');
+
+/** Tests rouges d'une sortie « node --test » au format TAP (défaut de Node 22 hors terminal, donc sur GitHub) : le chemin complet des tests, sans répéter leurs familles. */
+function rougesTap(lignes) {
+  const noms = []; // noms des familles ouvertes, rangés par retrait
+  const rouges = [];
+  let finBloc = null; // dans le détail YAML d'un résultat : on n'y cherche pas de « not ok » (messages d'erreur)
+  for (const ligne of lignes) {
+    if (finBloc !== null) {
+      if (ligne === finBloc) finBloc = null;
+      else {
+        const lieu = /^\s*location: '(.*)'$/.exec(ligne)?.[1];
+        const dernier = rouges.at(-1);
+        if (lieu && dernier?.attendLieu) dernier.lieu = lieuCourt(lieu);
+      }
+      continue;
+    }
+    const bloc = /^(\s*)---$/.exec(ligne);
+    if (bloc) { finBloc = `${bloc[1]}...`; continue; }
+    const m = /^(\s*)(# Subtest:|not ok \d+ -|ok \d+ -) (.*)$/.exec(ligne);
+    if (!m) continue;
+    const [, retrait, genre, brut] = m;
+    const niveau = retrait.length / 4;
+    for (const r of rouges) r.attendLieu = false;
+    if (genre === '# Subtest:') { noms.length = niveau; noms[niveau] = brut.replace(/\\([\\#])/g, '$1'); continue; }
+    if (!genre.startsWith('not ok') || / # (TODO|SKIP)\b/.test(brut)) continue;
+    const chemin = [...noms.slice(0, niveau), brut.replace(/\\([\\#])/g, '$1')];
+    const nom = chemin.join(' › ');
+    // Une famille est « not ok » après ses enfants : on garde seulement les enfants, déjà nommés.
+    if (!rouges.some((r) => r.nom.startsWith(`${nom} › `))) rouges.push({ nom, attendLieu: true });
+  }
+  return rouges.map((r) => (r.lieu ? `${r.nom} (${r.lieu})` : r.nom));
+}
+
+/** Tests rouges d'une sortie au format « spec » (défaut de Node 24, sur le Mac) : la rubrique « ✖ failing tests: » de la fin. */
+function rougesSpec(lignes) {
+  const rouges = [];
+  let dans = false;
+  let lieu = null;
+  for (const ligne of lignes) {
+    if (ligne === '✖ failing tests:') { dans = true; continue; }
+    if (!dans) continue;
+    if (ligne.startsWith('test at ')) lieu = lieuCourt(ligne.slice(8));
+    else if (lieu && ligne.startsWith('✖ ')) {
+      rouges.push(`${ligne.slice(2).replace(/ \([\d.]+ms\)( # .*)?$/, '')} (${lieu})`);
+      lieu = null;
+    }
+  }
+  return rouges;
+}
+
+/** Pour chaque étape ratée d'une série : le nom de ses tests rouges ; à défaut (plantage, fichier illisible…), ses dernières lignes. Lecture seule de la sortie : ne décide ni du vert ni du rouge. */
+function bilanEchecs(resultat) {
+  const blocs = [];
+  let debut = 0;
+  const lignes = sansCouleurs(resultat.texte).split(/\r?\n/);
+  lignes.forEach((ligne, i) => {
+    const fin = /^@@ETAPE (\S+) \d+ s code=(\d+)/.exec(ligne);
+    if (!fin) return;
+    const sortie = lignes.slice(debut, i);
+    debut = i + 1;
+    if (fin[2] === '0') return;
+    let rouges = [...rougesTap(sortie), ...rougesSpec(sortie), ...['failed', 'interrupted'].flatMap((mot) => rubriquePlaywright(sortie.join('\n'), mot))];
+    if (!rouges.length) rouges = ['aucun nom de test trouvé ; dernières lignes de l\'étape :', ...sortie.filter((l) => l.trim()).slice(-30).map((l) => `  ${l}`)];
+    blocs.push(`  ${resultat.nom} › ${fin[1]} :\n${rouges.map((r) => `    ${r}`).join('\n')}`);
+  });
+  return blocs;
 }
 
 async function principal() {
@@ -209,6 +285,9 @@ async function principal() {
   // La sortie d'une série verte n'est pas affichée : sans cette liste, les tests passés au 2e essai seraient invisibles.
   const repris = resultats.flatMap((r) => testsRepris(r.texte));
   if (repris.length) console.log(`\n⚠ Passés seulement après reprise (« flaky ») : ${repris.length}\n${repris.map((t) => `  ${t}`).join('\n')}`);
+  // En dernier : les 400 lignes ci-dessus ne montrent que la fin de la série, pas forcément l'étape ratée.
+  const bilan = echecs.flatMap(bilanEchecs);
+  if (bilan.length) console.log(`\n✖ Tests en échec, étape par étape :\n${bilan.join('\n')}`);
   console.log(`\n${echecs.length ? '✖ ÉCHEC' : '✔ Tout est vert'} : ${duree(Date.now() - debut)} au total.`);
   process.exit(echecs.length ? 1 : 0);
 }

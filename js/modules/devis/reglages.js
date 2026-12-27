@@ -13,6 +13,8 @@ import { COULEUR_DEVIS_DEFAUT } from './document.js';
 
 const ERREUR_ECRITURE = 'Enregistrement impossible : réessaie dans un instant, ou demande à un éditeur de l’espace.';
 
+const ERREUR_LECTURE = 'Les réglages enregistrés ne peuvent pas être lus pour le moment : recharge la page.';
+
 /** Le brouillon part des réglages enregistrés ; les nombres restent du texte tant qu'on tape. */
 const brouillonDe = (r) => ({
   nomBordereau: r.nomBordereau, modeMarge: r.modeMarge, marge: String(r.marge).replace('.', ','), margeDevis: String(r.margeDevis).replace('.', ','), regimeTva: r.regimeTva, tauxProposes: [...r.tauxProposes],
@@ -256,8 +258,17 @@ export function reglages(page) {
   ajouterGardeSortie(() => sec.isConnected && modifie(), { message: 'Les réglages des devis ne sont pas enregistrés.' });
   rendre();
 
+  // Tant que les réglages enregistrés n'ont pas été lus, la section ne se laisse pas toucher (même apparence) : le brouillon part de vide.
+  function attendreLecture() {
+    sec.inert = !D.etat.reglagesLus;
+    if (D.etat.reglagesPrets && !D.etat.reglagesLus) erreurGenerale.textContent = ERREUR_LECTURE;
+    else if (erreurGenerale.textContent === ERREUR_LECTURE) erreurGenerale.textContent = '';
+  }
+  attendreLecture();
+
   // Un brouillon en cours n'est jamais écrasé par un changement venu d'ailleurs.
   function rafraichir() {
+    attendreLecture();
     if (modifie() || sec.contains(document.activeElement)) return;
     brouillon = brouillonDe(D.etat.reglages);
     reference = JSON.stringify(brouillon);

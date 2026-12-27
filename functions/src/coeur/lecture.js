@@ -282,7 +282,10 @@ export async function lireAudit(donnees, { acteur, docId, operationId, depuis, i
   if (operationId) lignes = lignes.filter((l) => l.operationId === operationId);
   if (depuis) {
     // Un jour seul (AAAA-MM-JJ) veut dire « depuis minuit, heure de Paris » (versDate le lirait comme midi).
-    const seuil = L.versDate(/^\d{4}-\d{2}-\d{2}$/.test(depuis) ? `${depuis}T00:00` : depuis);
+    // Le jour écrit doit exister : le 31 février serait lu comme le 3 mars, et des lignes manqueraient sans rien dire.
+    const jour = /^\d{4}-\d{2}-\d{2}/.exec(depuis)?.[0];
+    const existe = !jour || new Date(Date.parse(`${jour}T00:00:00Z`) || 0).toISOString().startsWith(jour);
+    const seuil = existe ? L.versDate(/^\d{4}-\d{2}-\d{2}$/.test(depuis) ? `${depuis}T00:00` : depuis) : null;
     if (!seuil) throw new Error('Date « depuis » illisible (attendu : AAAA-MM-JJ ou date ISO)');
     lignes = lignes.filter((l) => (L.versDate(l.date)?.getTime() ?? 0) >= seuil.getTime());
   }

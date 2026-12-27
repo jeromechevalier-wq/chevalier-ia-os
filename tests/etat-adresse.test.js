@@ -193,3 +193,12 @@ describe('AM3 · périmètre', () => {
     assert.match(t, /### L'état d'une liste vit dans l'adresse \(18\/12\/2026, AM3\)/);
   });
 });
+
+describe('lien direct mal encodé', () => {
+  test('un « % » seul ou une adresse coupée ne lève pas d’erreur : la route est lue telle quelle (l’appli démarre)', () => {
+    definirPrefixe('');
+    assert.equal(routeDepuisHash('#/recherche/resultats/50%'), 'recherche/resultats/50%');
+    assert.equal(routeDepuisHash('#/crm/fiche/abc%C3'), 'crm/fiche/abc%C3');
+    assert.equal(routeDepuisHash('#/espace/acme/crm/liste%', 'espace/acme'), 'crm/liste%');
+  });
+});

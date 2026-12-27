@@ -23,6 +23,8 @@ import { declarerSourceExport } from '../../os/sources-export.js';
 
 export const etat = {
   articles: [], familles: F.famillesDe(null), reglages: A.reglagesDevis(null), pret: false, reglagesPrets: false, erreurLecture: false,
+  // `reglagesPrets` dit « on arrête d'attendre » (même après une lecture refusée) ; ces deux-là disent « on sait ce qui est enregistré » : sans eux, rien ne s'écrit.
+  reglagesLus: false, famillesLues: false,
   messageLecture: '', // message précis d'une lecture du catalogue en panne (mode base seulement) ; vide = l'avis de 0.1
   devis: [], devisPrets: false, erreurLectureDevis: false,
   vocabulaire: [], vocabulairePret: false, erreurLectureVocabulaire: false,
@@ -192,15 +194,20 @@ function demarrerCatalogueFirestore() {
   }));
   ecouterUsages();
   // Familles d'articles : document `devis_parametres/familles` (absent = les sept familles par défaut). Une lecture refusée garde la liste affichée.
-  desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), F.ID_DOCUMENT_FAMILLES), (snap) => {
+  desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), F.ID_DOCUMENT_FAMILLES), { includeMetadataChanges: true }, (snap) => {
+    const nouvelleLecture = !etat.famillesLues && estLu(snap);
+    if (nouvelleLecture) etat.famillesLues = true;
     const brut = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
     const sig = JSON.stringify(brut);
-    if (sig === signatureFamilles) return;
+    if (sig === signatureFamilles && !nouvelleLecture) return;
     signatureFamilles = sig;
     etat.familles = F.famillesDe(brut);
     notifier();
   }, (e) => { console.warn('devis_parametres/familles indisponible', e.code); }));
 }
+
+/** Un document « absent » venu du seul cache (connexion coupée) n'est pas une lecture : on ne sait pas encore ce qui est enregistré. */
+const estLu = (snap) => snap.exists() || !snap.metadata?.fromCache;
 
 /** Devis, mots appris et réglages : toujours dans Firestore (première tranche d'A50). */
 function demarrerDevisEtReglages() {
@@ -221,10 +228,12 @@ function demarrerDevisEtReglages() {
     notifier();
   }));
   ecouterVocabulaire();
-  desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), A.ID_REGLAGES), (snap) => {
+  desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), A.ID_REGLAGES), { includeMetadataChanges: true }, (snap) => {
+    const nouvelleLecture = !etat.reglagesLus && estLu(snap);
+    if (nouvelleLecture) etat.reglagesLus = true;
     const brut = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
     const sig = JSON.stringify(brut);
-    const inchange = etat.reglagesPrets && sig === signatureReglages;
+    const inchange = etat.reglagesPrets && sig === signatureReglages && !nouvelleLecture;
     etat.reglages = A.reglagesDevis(brut);
     signatureReglages = sig;
     etat.reglagesPrets = true;
@@ -265,6 +274,8 @@ export function arreter() {
   etat.reglages = A.reglagesDevis(null);
   etat.pret = false;
   etat.reglagesPrets = false;
+  etat.reglagesLus = false;
+  etat.famillesLues = false;
   etat.erreurLecture = false;
   etat.messageLecture = '';
   etat.devis = [];
@@ -356,6 +367,7 @@ export async function noterMot(id, note) {
 
 // ---------------------------------------------------------------- familles (liste complète réécrite à chaque changement, sans journal : comme les réglages)
 async function ecrireFamilles(plan) {
+  if (!etat.famillesLues) return { erreur: 'Les familles ne sont pas encore chargées : réessaie dans un instant. Rien n’a été changé.', famille: null }; // sinon celles de départ remplaceraient les tiennes
   if (plan.erreur) return { erreur: plan.erreur, famille: null };
   await setDoc(doc(db, chemin(A.COLLECTION_PARAMETRES), F.ID_DOCUMENT_FAMILLES), { liste: plan.familles });
   etat.familles = plan.familles; // l'écran voit tout de suite le changement (l'écouteur confirme ensuite)
@@ -372,6 +384,7 @@ export const lireToutPourExport = ({ avertissements } = {}) => CRM.collectionsPa
 
 /** Enregistre les réglages du module (document complet). `saisie` : les champs saisis ; renvoie `{ erreurs, reglages }`. */
 export async function enregistrerReglages(saisie) {
+  if (!etat.reglagesLus) throw new Error('Réglages des devis pas encore lus : rien n’est écrit'); // le document est réécrit en entier : jamais à partir des valeurs par défaut
   const r = A.validerReglagesDevis(saisie, { actuels: etat.reglages });
   if (Object.keys(r.erreurs).length) return { erreurs: r.erreurs, reglages: null };
   await setDoc(doc(db, chemin(A.COLLECTION_PARAMETRES), A.ID_REGLAGES), r.reglages);
