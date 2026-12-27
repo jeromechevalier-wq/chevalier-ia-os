@@ -6,8 +6,7 @@ import { ETATS_NEGOCIATION, etatDepuisNegociation, LIBELLES_FILTRE_ETAT, TEXTES_
 import { enDiscussion, numeroFacture, noteSuiviVisible, prixReferenceActuel } from './a-negocier.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul } from './calcul-surcout.js';
-import { parQui } from './qui-quand.js';
-import { dateFr } from './dates.js';
+import { parQui, jourParis } from './qui-quand.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
 export const jourSeul = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
@@ -101,7 +100,7 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const date = (v) => (v ? formater(v, 'date') : '');
   // Un horodatage de la base est en temps universel : le fichier donne le jour de Paris (23 h 30 UTC le 2 est déjà le 3). Une valeur qui n'est pas une date reste vide.
-  const jourDeParis = (v) => (jourSeul(v) ? dateFr(v) : '');
+  const jourDeParis = (v) => (jourSeul(v) ? date(jourParis(v)) : '');
   const personne = (v) => (v ? parQui(v, '').replace(/^par /, '') : '');
   const remarque = (l) => [enJeuDe(l, false).raison && enJeuDe(l, false).nombre === null ? `Dernier prix : ${enJeuDe(l, false).raison}` : '', enJeuDe(l, true).raison && enJeuDe(l, true).nombre === null ? `Prix moyen : ${enJeuDe(l, true).raison}` : '',
     l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : prixReferenceActuel(l).montant === null ? (l.etat_discussion === 'terminee' ? 'Prix de référence : remplacée par une décision plus récente' : 'Prix de référence : pas encore de prix de référence (aucun prix accepté ni convenu)') : ''].filter(Boolean).join(' ; ');
