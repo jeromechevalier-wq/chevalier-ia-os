@@ -254,7 +254,49 @@ export function rendreReglagesCrm(page, ctx = {}) {
     sProjets.hidden = !avecProjets || !D.etat.config.options.boutonsDepot;
     config.rafraichir();
     etatGoogle.textContent = googleDisponible() ? 'Google Drive est branché.' : 'Google Drive n’est pas encore branché : l’identifiant client Google manque (guide pas à pas : docs/google-drive.md). Les boutons Google restent cachés sur les fiches.';
-    if (page.contains(document.activeElement) && document.activeElement.matches('.liste-reglages input')) return;
+    redessinerEnGardantLaCase(dessinerListes);
+    if (document.activeElement !== champTaille) { champTaille.value = String(valeurTaille()).replace('.', ','); majAideTaille(); }
+    if (document.activeElement !== debut) debut.value = D.etat.reglages.debutActivite || '';
+    if (document.activeElement !== dateContacts) dateContacts.value = dateContactsEnregistree();
+    infoExport.textContent = D.etat.reglages.dernierExport ? `Dernier export : ${L.formatDateHeure(D.etat.reglages.dernierExport)}` : 'Aucun export pour le moment.';
+  }
+
+  // Les listes se redessinent à chaque retour de la base : la case qui a le curseur le garde, avec ce qu'on est en train d'y taper.
+  // (Les sections sont déplacées dans la page des Réglages par la coque : `page` ne les contient plus.)
+  let enDessin = false;
+  const listes = [listeSousDossiers, listeOffres, listeSecteurs, listeSources, listeEtiquettes];
+  // Retirer du document une case en cours de frappe déclenche « change » : il écrirait la liste d’avant par-dessus la nouvelle. La frappe est reposée ensuite.
+  for (const l of listes) l.addEventListener('change', (e) => { if (enDessin) e.stopPropagation(); }, true);
+  function redessinerEnGardantLaCase(dessiner) {
+    const actif = document.activeElement;
+    const liste = listes.find((l) => l.contains(actif) && actif.matches('input'));
+    const cases = () => [...liste.querySelectorAll('input')];
+    const rang = liste ? cases().indexOf(actif) : -1;
+    const tape = liste && actif.value !== actif.dataset.rendu ? actif.value : null;
+    const selection = liste ? [actif.selectionStart, actif.selectionEnd] : null;
+    enDessin = true;
+    dessiner();
+    for (const l of listes) for (const c of l.querySelectorAll('input')) c.dataset.rendu = c.value;
+    enDessin = false;
+    if (!liste) return;
+    const meme = cases().find((c) => c.type === actif.type && c.getAttribute('aria-label') === actif.getAttribute('aria-label'));
+    const enPlace = cases()[rang]; // ligne renommée (son libellé change) : la même place, si rien n’y est en attente
+    const cible = meme ?? (tape === null || enPlace?.value === tape ? enPlace : null); // ligne disparue avec une frappe en cours : on ne la reporte pas sur une autre
+    if (!cible) return;
+    cible.focus({ preventScroll: true });
+    if (tape !== null && cible.value !== tape) reposer(cible, tape);
+    if (selection[0] !== null) cible.setSelectionRange(...selection);
+  }
+
+  /** Une valeur reposée par le code ne déclenche pas « change » en quittant la case : on le déclenche nous-mêmes. */
+  function reposer(champ, valeur) {
+    champ.value = valeur;
+    let signale = false;
+    champ.addEventListener('change', () => { signale = true; });
+    champ.addEventListener('blur', () => { if (!signale && !enDessin && champ.value !== champ.dataset.rendu) champ.dispatchEvent(new Event('change')); }, { once: true });
+  }
+
+  function dessinerListes() {
     remplir(listeSousDossiers, ...(D.etat.reglages.sousDossiersDrive || []).map((nom, i, liste) => ligneSousDossier(nom, i, liste)));
     if (!(D.etat.reglages.sousDossiersDrive || []).length) listeSousDossiers.append(h('p', { class: 'vide-discret' }, 'Aucun sous-dossier : seul le dossier du projet est créé.'));
     remplir(listeOffres, ...D.etat.offres.map((o, i, l) => ligneOffre(o, i, l)));
@@ -264,10 +306,6 @@ export function rendreReglagesCrm(page, ctx = {}) {
     const mesFiltres = D.etat.filtres.filter((f) => F.estAMoi(f, D.compteCourant()?.email)); // un filtre est à la personne seule (29/11/2026) ; un ancien filtre sans propriétaire reste visible
     remplir(listeFiltres, ...mesFiltres.map(ligneFiltre));
     if (!mesFiltres.length) listeFiltres.append(h('p', { class: 'vide-discret' }, 'Aucun filtre enregistré.'));
-    if (document.activeElement !== champTaille) { champTaille.value = String(valeurTaille()).replace('.', ','); majAideTaille(); }
-    if (document.activeElement !== debut) debut.value = D.etat.reglages.debutActivite || '';
-    if (document.activeElement !== dateContacts) dateContacts.value = dateContactsEnregistree();
-    infoExport.textContent = D.etat.reglages.dernierExport ? `Dernier export : ${L.formatDateHeure(D.etat.reglages.dernierExport)}` : 'Aucun export pour le moment.';
   }
   rafraichir();
   const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir)];
