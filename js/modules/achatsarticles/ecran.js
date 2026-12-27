@@ -25,6 +25,7 @@ import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, MOTS_POIDS, TEXTE_POIDS_CLASSES, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
+import { REQUETE_STANDARD } from './adresse-schema.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
@@ -302,7 +303,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
   let departPose = false;
   /** AM3d : la requête du départ « Poids € » tel qu'il a été posé (gardée avec l'onglet) : tant que l'état est celui-là, l'adresse reste nue (le départ du logiciel n'est jamais écrit dans l'adresse). */
-  let requeteDepart = gardeDepart?.requeteDepart ?? null;
+  // Une adresse qui dit la liste standard en toutes lettres (REQUETE_STANDARD) la garde : redevenue nue, le rechargement reposerait le départ « Poids € ».
+  let requeteDepart = gardeDepart?.requeteDepart ?? (dansAdresse && requeteDeEtat(lueAdresse.criteres, lueAdresse.tri) === '' ? REQUETE_STANDARD : null);
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
   // Garde l'état de la liste dans son onglet (recherche, filtres, tri, défilement) ; la vue d'un seul article ou l'ouverture d'un groupe (adresses de passage) n'écrasent jamais l'état de la liste.
@@ -324,7 +326,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const s = segments();
     if (s.length !== 2 || s[0] !== 'achatsarticles' || s[1] !== 'liste') return; // jamais d'écriture par-dessus une autre page
     const r = requeteDeEtat(criteres, tri);
-    remplacerAdresse(ROUTE_LISTE, { requete: r === requeteDepart ? '' : r });
+    // Départ « Poids € » posé puis retour à la liste standard : ce choix s'écrit, sinon le rechargement reposerait le départ.
+    remplacerAdresse(ROUTE_LISTE, { requete: r === requeteDepart ? '' : r || (requeteDepart === null ? '' : REQUETE_STANDARD) });
   }
   function synchroniserAdresse() {
     if (adr.frappe) { adr.frappe = false; if (adr.minuterie !== null) clearTimeout(adr.minuterie); adr.minuterie = setTimeout(ecrireAdresse, 400); } else ecrireAdresse();
