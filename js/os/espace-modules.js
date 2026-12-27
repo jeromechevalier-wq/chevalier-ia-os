@@ -28,10 +28,11 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/c
  * Monte les modules actifs d'un client. Renvoie une fonction `fermer()` (déconnexion ou changement de compte).
  * `actifs` doit venir de modulesActifsDuClient() : au moins un module, dépendances respectées.
  */
-export async function ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe = null, fiche = null, surDeconnexion }) {
+export async function ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe = null, fiche = null, surDeconnexion, depassee = () => false }) {
   repere('connexion'); // compte connu et réglages de l'espace lus : les modules se montent
   const modules = MODULES_CLIENT.filter((m) => actifs.includes(m.id)); // ordre de démarrage du registre (affaires avant projets)
   const apis = await monterModules(modules); // tous en même temps, Map dans l'ordre du registre ; un échec jette EchecMontage (js/os/espace.js affiche « Réessayer ») : rien n'est démarré
+  if (depassee()) return () => {}; // déconnexion ou autre compte pendant le chargement : la page affichée reste (comme js/main.js)
   const base = cheminBaseClient(client);
   // Portail devis seul (js/os/portail.js) : #/espace/<client>/portail-devis. Mêmes modules montés et démarrés, mais menu, « + » et recherche réduits.
   const entree = cleEntreeDe(routeDepuisHash(location.hash));
