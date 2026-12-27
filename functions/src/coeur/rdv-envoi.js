@@ -81,7 +81,13 @@ export async function envoyerPropositions({ donnees, ctx, espace, sortie, rendez
 /** Ce participant a-t-il répondu STOP ? Repère de sa fiche OU numéro dans la liste `rdv_parametres/desinscrits` (même contrôle pour la création d'un SMS à la main et pour le renvoi). */
 const estBloque = (p, liste) => p.desinscrit === true || (Array.isArray(liste?.numeros) && liste.numeros.includes(p.telephone));
 
-/** Crée un SMS à la main (pluie ou annulation) pour chaque participant : { ok, nombre, nombreBloques, declenche, caracteres, segments }. `nombre` ne compte pas les désinscrits (STOP), comptés à part dans `nombreBloques`. */
+const ESSAIS_RESERVATION = 3;
+
+/**
+ * Crée un SMS à la main (pluie ou annulation) pour chaque participant : { ok, nombre, nombreBloques, declenche, caracteres, segments }. `nombre` ne compte pas les désinscrits (STOP), comptés à part dans `nombreBloques`.
+ * Deux appels au même instant ne créent qu'une série : les SMS ne sont écrits que si le rendez-vous n'a pas changé depuis sa lecture (`attendus`), et la même écriture le change (`smsManuelLe.<type>`).
+ * Le perdant relit tout : il trouve les SMS du gagnant et est refusé par l'anti-doublon. Si le rendez-vous a changé pour une autre raison (réponse reçue, autre type de SMS), la demande aboutit à la relecture.
+ */
 export async function envoyerSms({ donnees, ctx, espace, sortie, rendezVousId, type, texte }) {
   if (!TYPES_SMS_MANUEL.includes(type)) throw new ErreurRdvEnvoi('invalid-argument', 'Type de SMS inconnu.');
   if (typeof texte !== 'string' || !texte.trim() || texte.length > 1000) throw new ErreurRdvEnvoi('invalid-argument', 'Écris le texte du SMS (1 000 caractères au plus).');
@@ -91,6 +97,22 @@ export async function envoyerSms({ donnees, ctx, espace, sortie, rendezVousId, t
   const sms = R.preparerSms(R.avecMentionStop(texte, reglages ?? {}));
   if (sms.encodage !== 'gsm7') throw new ErreurRdvEnvoi('invalid-argument', 'Ce texte contient un caractère spécial qui ne peut pas être envoyé tel quel : retire-le.');
   if (sms.segments > SEGMENTS_MAX_MANUEL) throw new ErreurRdvEnvoi('invalid-argument', `Ce SMS est trop long (${SEGMENTS_MAX_MANUEL} SMS au plus).`);
+  let reserve;
+  for (let essai = 1; !reserve; essai += 1) {
+    try {
+      reserve = await reserverSmsManuel({ donnees, ctx, rendezVousId, type, sms });
+    } catch (e) {
+      if (e?.name !== 'ErreurConflit') throw e;
+      if (essai >= ESSAIS_RESERVATION) throw new ErreurRdvEnvoi('failed-precondition', 'Le rendez-vous vient de changer : réessaie.');
+    }
+  }
+  const { nombre, nombreBloques } = reserve;
+  // Tous bloqués : rien à faire partir (le rendez-vous annulé est quand même annulé et archivé ci-dessus).
+  return { ok: true, nombre, nombreBloques, declenche: nombre > 0 ? await declencher(sortie, espace, rendezVousId) : false, caracteres: sms.caracteres, segments: sms.segments };
+}
+
+/** Un essai de `envoyerSms` : lit, contrôle, puis écrit les SMS et la réservation en un seul lot. Lève ErreurConflit (rien d'écrit) si le rendez-vous a changé entre-temps. */
+async function reserverSmsManuel({ donnees, ctx, rendezVousId, type, sms }) {
   const { rdv, participants } = await lireRendezVous(donnees, rendezVousId);
   if (rdv.archive && !rdv.annule) throw new ErreurRdvEnvoi('failed-precondition', 'Ce rendez-vous est archivé.');
   if (!participants.length) throw new ErreurRdvEnvoi('failed-precondition', 'Ce rendez-vous n’a aucun participant.');
@@ -110,10 +132,10 @@ export async function envoyerSms({ donnees, ctx, espace, sortie, rendezVousId, t
   }));
   const nombreBloques = participants.filter((p) => estBloque(p, desinscrits)).length;
   const nombre = participants.length - nombreBloques;
-  if (type === 'annulation') ecritures.push({ type: 'update', collection: T.rdv, id: rendezVousId, donnees: { annule: true, archive: true } });
-  await donnees.appliquer(ecritures);
-  // Tous bloqués : rien à faire partir (le rendez-vous annulé est quand même annulé et archivé ci-dessus).
-  return { ok: true, nombre, nombreBloques, declenche: nombre > 0 ? await declencher(sortie, espace, rendezVousId) : false, caracteres: sms.caracteres, segments: sms.segments };
+  const patch = { smsManuelLe: { ...rdv.smsManuelLe, [type]: ctx.maintenant }, ...(type === 'annulation' ? { annule: true, archive: true } : {}) };
+  ecritures.push({ type: 'update', collection: T.rdv, id: rendezVousId, donnees: patch });
+  await donnees.appliquer(ecritures, { attendus: [{ collection: T.rdv, id: rendezVousId, avant: rdv }] });
+  return { nombre, nombreBloques };
 }
 
 const DOUBLE_CLIC_MS = 120_000;

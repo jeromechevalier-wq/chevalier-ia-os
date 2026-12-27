@@ -195,3 +195,22 @@ test('A2 thème clair', async ({ page }) => {
   await capturer(page, '8-theme-clair');
   await expect(enregistrer(page)).toBeEnabled();
 });
+
+test('A6 un chantier tapé mais pas choisi dans la liste : rien n’est enregistré sans lui ; choisi ou effacé, on enregistre', async ({ page }) => {
+  await nouveauBon(page);
+  await remplir(page);
+  await expect(enregistrer(page)).toBeEnabled();
+  await page.locator('#case-chantier').fill('Villa');
+  await page.locator('#case-numero').click();
+  await expect(enregistrer(page)).toBeDisabled();
+  await page.locator('#case-chantier').fill('');
+  await expect(enregistrer(page)).toBeEnabled();
+  await page.locator('#case-chantier').fill('zzz introuvable');
+  await expect(enregistrer(page)).toBeDisabled();
+  await fenetre(page).locator('[data-bloc="chantier"] .champ-intelligent input').fill('');
+  await choisir(page, 'chantier', /./);
+  await expect(enregistrer(page)).toBeEnabled();
+  await enregistrer(page).click();
+  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+  expect((await appels(page))[0].chantier_id).toBeTruthy();
+});

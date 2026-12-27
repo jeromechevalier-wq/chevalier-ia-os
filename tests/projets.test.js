@@ -1281,3 +1281,12 @@ describe('B35 Écran « Paiements » (16/12/2026) : échéance, retard, étapes 
     assert.equal(P.planNoterFactureEnvoyee(p, 'f1', {}, c).ecritures.length > 0, true);
   });
 });
+
+test('dates qui n’existent pas (30 février, 31 avril) : refusées partout dans les projets', () => {
+  for (const jour of ['2026-02-30', '2026-04-31', '2027-02-29']) {
+    assert.ok(P.validerProjet({ titre: 'x', dateDebut: jour }).dateDebut, jour);
+    assert.ok(P.validerFacture({ montant: 100, datePaiement: jour }).datePaiement, jour);
+    assert.ok(P.validerTache({ titre: 'x', date: jour }).date, jour);
+  }
+  assert.deepEqual(P.validerProjet({ titre: 'x', dateDebut: '2028-02-29', dateFin: '2028-03-31' }), {});
+});
