@@ -2,7 +2,7 @@
 // fournisseur commune (achatscommun/fiche-fournisseur.js) s'en serve aussi depuis l'écran Fournisseurs.
 // Règle commune : une fenêtre qui écrit reste OUVERTE si le serveur refuse (le message du serveur est dit dans la fenêtre, la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi.
 // Aucune écriture n'est faite ici : la fenêtre reçoit une fonction `executer` fournie par la page (qui passe par la couche des actions métier).
-import { h, dialogue } from '../../os/ui.js';
+import { h, dialogue } from './ui.js';
 
 export const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
 const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
