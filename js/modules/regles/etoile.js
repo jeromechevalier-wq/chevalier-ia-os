@@ -1,6 +1,7 @@
-// Moteur de règles « étoile IA » (A10, 22/12/2026) : LE composant partagé de l'étoile ✨, réutilisable par toutes les règles de métier (décision du 22/12/2026, 2 h 25 :
+// Moteur de règles « étoile IA » (A10, 22/12/2026) : LE composant partagé de l'étoile, réutilisable par toutes les règles de métier (décision du 22/12/2026, 2 h 25 :
 // « Toute règle […] qui devient automatique doit reprendre cette étoile, pas en inventer une autre »). Aucun mot de métier ici : tous les textes viennent de ./textes.js.
-//  - `etoileIA(mode, …)` : l'étoile seule, trois aspects portés par la FORME (pleine = automatique, pointillés = je valide moi-même, grise = sans IA), jamais par la couleur seule ;
+//  - `etoileIA(mode, …)` : le signe seul, trois FORMES (étoile pleine = automatique, étoile en contour = je valide moi-même, cercle barré = sans IA). La couleur (27/12/2026) ne dit QU'UNE chose :
+//    `aFaire` = il y a quelque chose à faire ici (orange) ; sinon gris. L'écran le dit au composant ; dans une case, ./liste-choix.js et ./etoile-lien.js le font pour lui ;
 //  - `etiquetteEtat(…)` : l'état d'une case en petit gris sous la case (« à valider », « validée automatiquement », « validée par … ») ;
 //  - `creerReglageIA(…)` : la ligne « Réglage de <fournisseur> pour : <case> · <réglage> » (variante `ligne`, en tête d'une étape) ou l'encart « Réglages de l'IA » d'une fiche
 //    (variante `encart`, dessin 09), avec le cadre de réglage (dessin 03 corrigé) et la fiabilité (dessin 05). Le contrôleur garde SON élément : l'écran qui le montre peut se
@@ -8,28 +9,30 @@
 //    Variante `case` (liste de choix unique, 23/12/2026) : le titre d'une case (« Agence »), l'étoile et le réglage en petit gris ; le cadre s'ouvre dessous. La case elle-même : ./liste-choix.js.
 // Le mode AUTOMATIQUE est entier ici (choix, étoile pleine, état « validée automatiquement ») ; il reste grisé tant que `AUTO_DISPONIBLE` est faux : le moteur qui valide seul (serveur) n'est
 // pas encore codé, et un choix actif qui ne fait rien n'est jamais proposé. Le jour venu, ce seul mot l'ouvre pour toutes les cases.
-// Lecture seule (dessin 08) : étoile + cadenas 🔒, rien ne se change. Réglages absents (base sans la table, Supabase) : étoile en pointillés + 🔒 et la phrase du dessin 08.
+// Lecture seule (dessin 08) : étoile + cadenas 🔒, rien ne se change. Réglages absents (base sans la table, Supabase) : étoile en contour + 🔒 et la phrase du dessin 08.
 // Les droits sont tenus par la porte (`regles_regler`) : ici, l'écran ne fait que montrer ou cacher.
-import { h, valeurManquante, iconeInfo } from '../../os/ui.js';
+import { h, icone, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
-import { ETOILE, MODES_ETOILE, TEXTES_ETOILE, ETIQUETTES_ETAT, NOMS_CASES, NOMS_CASES_ARTICLE, modeDecrit } from './textes.js';
+import { MODES_ETOILE, TEXTES_ETOILE, ETIQUETTES_ETAT, NOMS_CASES, NOMS_CASES_ARTICLE, modeDecrit } from './textes.js';
 
 /** Le moteur sait-il valider seul ? Pas encore : le choix « automatique » est montré grisé, avec sa raison. */
 export const AUTO_DISPONIBLE = false;
 
-/** L'aspect (classe CSS) d'un mode : pleine, pointilles ou grise. */
+/** L'aspect (classe CSS) d'un mode : pleine, contour ou interdit. */
 export const aspectDe = (mode) => modeDecrit(mode).aspect;
 
 /**
- * L'étoile. `onclick` donné : un bouton (taille des petits boutons du module) ; sinon un simple signe. `mode` inconnu : pointillés (le défaut de la porte).
+ * L'étoile. `onclick` donné : un bouton (taille des petits boutons du module) ; sinon un simple signe. `mode` inconnu : contour (le défaut de la porte).
+ * `aFaire` : une proposition attend, ou la question « Toujours automatiquement ? » est posée ; sans lui, le signe est gris.
  * @param {string} mode auto | manuel | sans_ia
  */
-export function etoileIA(mode, { onclick = null, label = null, ouvert = false, desactive = false } = {}) {
+export function etoileIA(mode, { onclick = null, label = null, ouvert = false, desactive = false, aFaire = false } = {}) {
   const aspect = aspectDe(mode);
-  const classe = `etoile-ia etoile-ia-${aspect}`;
-  if (!onclick) return h('span', { class: classe, role: 'img', 'aria-label': label ?? TEXTES_ETOILE.aria(mode), dataset: { role: 'etoile-ia', aspect } }, ETOILE);
+  const classe = `etoile-ia etoile-ia-${aspect}${aFaire ? ' a-faire' : ''}`;
+  const signe = icone(aspect === 'interdit' ? 'ban' : 'star', { taille: 20 });
+  if (!onclick) return h('span', { class: classe, role: 'img', 'aria-label': label ?? TEXTES_ETOILE.aria(mode), dataset: { role: 'etoile-ia', aspect } }, signe);
   return h('button', { type: 'button', class: `${classe} etoile-ia-bouton`, 'aria-label': label ?? TEXTES_ETOILE.ariaModifier(mode), 'aria-expanded': String(ouvert), 'aria-haspopup': 'dialog',
-    disabled: desactive, dataset: { role: 'etoile-ia', aspect, action: 'regler-ia' }, onclick }, ETOILE);
+    disabled: desactive, dataset: { role: 'etoile-ia', aspect, action: 'regler-ia' }, onclick }, signe);
 }
 
 /**
@@ -80,6 +83,7 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
   let exemple = null;
   let resume = null;
   let complement = null; // variante « case » : ce qui suit le nom de la case (l'étiquette « obligatoire »)
+  let aFaire = false; // l'écran a une proposition à faire valider dans cette case
   const nomCase = NOMS_CASES[caseCode] ?? caseCode;
   const caseArticle = NOMS_CASES_ARTICLE[caseCode] ?? nomCase;
 
@@ -154,7 +158,7 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
             onchange: () => cocher(m.mode) }),
           h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, actuel ? [' ', h('small', { class: 'aide', dataset: { role: 'choix-actuel' } }, TEXTES_ETOILE.choixActuel)] : null),
           autoGrise ? iconeInfo(TEXTES_ETOILE.autoPasEncore, m.libelle) : null),
-        h('small', { class: 'aide reglage-ia-explication', dataset: { role: 'explication-choix' } }, TEXTES_ETOILE.explication(m.mode, { exemple, caseArticle })));
+        h('small', { class: 'aide reglage-ia-explication', dataset: { role: 'explication-choix' } }, TEXTES_ETOILE.explication(m.mode, { exemple })));
     }));
   }
 
@@ -179,11 +183,11 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
     if (reglage.etat === 'non_installe') return [h('span', { class: 'aide', dataset: { role: 'reglages-absents' } }, TEXTES_ETOILE.nonInstalle)];
     return [valeurManquante(reglage.etat === 'sans_fournisseur' ? TEXTES_ETOILE.fournisseurInconnu : TEXTES_ETOILE.illisible, nomCase)];
   }
-  /** L'étoile (et le cadenas) : à droite de la ligne (variante B page 4, dessin 08). */
+  /** L'étoile (et le cadenas) : à droite de la ligne (variante B page 4, dessin 08). Orange seulement si l'écran dit qu'il y a à faire. */
   function etoileEtCadenas() {
     if (reglage.etat === 'ok') {
       // Lecture seule (dessin 08) : l'étoile ouvre quand même le cadre, pour VOIR le réglage et la fiabilité (choix grisés, sans « Enregistrer ») ; le cadenas dit pourquoi.
-      return [etoileIA(modeCourant(), { onclick: () => { void ouvrirCadre(); }, ouvert }), lectureSeule() ? [' ', bulleCadenas(TEXTES_ETOILE.lectureSeule, nomCase, 'reglage-ia')] : null];
+      return [etoileIA(modeCourant(), { onclick: () => { void ouvrirCadre(); }, ouvert, aFaire: aFaire && modeCourant() !== 'sans_ia' }), lectureSeule() ? [' ', bulleCadenas(TEXTES_ETOILE.lectureSeule, nomCase, 'reglage-ia')] : null];
     }
     if (reglage.etat === 'non_installe') return [etoileIA('manuel'), ' ', bulleCadenas(TEXTES_ETOILE.nonInstalle, nomCase, 'reglage-ia-absent')];
     return reglage.etat === 'chargement' ? null : [etoileIA('manuel')];
@@ -236,6 +240,8 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
     exemple(texte) { exemple = texte ? String(texte) : null; },
     /** La ligne de résumé sous la ligne de réglage (« 6 bons · 3 propositions ») ; null : rien. */
     resume(texte) { resume = texte ? String(texte) : null; },
+    /** Y a-t-il quelque chose à faire valider dans cette case ? (la couleur de l'étoile). */
+    aFaire(oui) { const v = Boolean(oui); if (v !== aFaire) { aFaire = v; dessiner(); } },
     /** Variante `case` : un nœud après le nom de la case ; null : rien. */
     complement(noeud) { complement = noeud ?? null; },
     mode: () => (reglage.etat === 'ok' ? reglage.mode : null),

@@ -79,8 +79,8 @@ test('EL-E2 plus de réglage par fournisseur sur la fiche : ni ligne en tête de
   await ouvrirEtape(page);
   await expect(page.locator('[data-role="reglage-ia"], .reglage-ia-ligne, .reglage-ia-case-titre')).toHaveCount(0);
   await expect(etape(page).locator('[data-role="meme-endroit"]')).toHaveText('Chantier et catégorie au même endroit · 5 bons');
-  await expect(caseBon(page, '8812')).toContainText('✨');
-  await expect(laCase(page)).toContainText('✨');
+  await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
+  await expect(laCase(page)).toHaveAttribute('data-style', 'proposee');
   await expect(zone(page).locator('[data-role="texte-lu"]')).toContainText('lu : « 04100 Valmoran »');
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/regles_')).length)).toBe(0);
 });
@@ -96,7 +96,7 @@ test('EL-E10 validées sans clic : bord plein, « validée automatiquement », �
     await expect(etoile(ou)).toHaveAttribute('data-aspect', 'pleine');
     await expect(ou.locator('[data-action="valider-case"]')).toHaveCount(0);
   }
-  await expect(caseBon(page, '8812')).toContainText('✨');
+  await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'auto');
   await expect(etape(page).locator('[data-role="question-auto"]')).toHaveCount(0);
   await capturer(page, 'EL-E10-chantiers', etape(page));
   await capturer(page, 'EL-E10-agence', zone(page));
@@ -116,18 +116,25 @@ test('EL-E3 le menu : trois choix et leur phrase ; un choix s’enregistre pour 
   await etoile(rang(page, '8812')).click();
   await expect(menu(page)).toContainText('Pour ce texte lu, l’IA…');
   await expect(menu(page).locator('[data-role="choix-etoile"]')).toHaveCount(3);
-  await expect(menu(page).locator('[data-role="choix-etoile"] .etape-menu-libelle')).toHaveText([/Valider automatiquement/, /Valider moi-même/, /Ne pas utiliser l’IA/]);
-  await expect(menu(page).locator('[data-mode="auto"]')).toContainText('La prochaine fois, la case est remplie et validée sans toi.');
+  await expect(menu(page).locator('[data-role="choix-etoile"] .etape-menu-libelle')).toHaveText(['Remplissage et validation automatiques', 'Remplissage automatique', 'Pas de remplissage']);
+  await expect(menu(page).locator('[data-mode="auto"]')).toContainText('Tu n’as rien à faire.');
   await expect(menu(page).locator('[data-mode="manuel"]')).toHaveAttribute('aria-selected', 'true');
-  await capturer(page, 'EL-E3-menu', rang(page, '8812'));
+  await expect(menu(page).locator('[data-mode="manuel"]')).toContainText('À toi de valider.');
+  await expect(menu(page).locator('[data-mode="sans_ia"]')).toContainText('À toi de choisir.');
+  // Dans le menu, rien à faire : les trois signes sont gris, même sur une case à faire.
+  const gris = await variable(page, '--texte2');
+  for (const mode of ['auto', 'manuel', 'sans_ia']) expect(await couleur(menu(page).locator(`[data-mode="${mode}"] [data-role="etoile-ia"]`))).toBe(gris);
+  // Les noms tiennent sur une ligne dans le menu.
+  expect(await menu(page).locator('.etape-menu-libelle b').evaluateAll((l) => l.map((e) => e.getClientRects().length))).toEqual([1, 1, 1]);
+  await capturer(page, 'EL-E3-menu', menu(page));
   await menu(page).locator('[data-mode="sans_ia"]').click();
-  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'grise');
-  await expect(etoile(rang(page, '8813'))).toHaveAttribute('data-aspect', 'grise');
+  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'interdit');
+  await expect(etoile(rang(page, '8813'))).toHaveAttribute('data-aspect', 'interdit');
   await expect(caseBon(page, '8812')).toHaveText(/À choisir/);
   expect(await reglages(page)).toEqual([{ id: 'lien-arthur', mode: 'sans_ia', mode_vu: 'manuel' }]);
   await regler(page, rang(page, '8812'), 'auto');
   await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pleine');
-  await expect(caseBon(page, '8812')).toContainText('✨');
+  await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
   await expect(rang(page, '8812').locator('[data-action="valider-case"]')).toBeVisible(); // la facture déjà là reste à valider : « la prochaine fois »
   expect(await affectations(page)).toEqual([]);
 });
@@ -163,7 +170,7 @@ test('EL-E5 après 3 validations de suite : la question, une seule fois ; « Non
   await capturer(page, 'EL-E5-question', rang(page, '8812'));
   await etape(page).locator('[data-action="auto-non"]').click();
   await expect(etape(page).locator('[data-role="question-auto"]')).toHaveCount(0);
-  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'contour');
   expect(await reglages(page)).toEqual([{ id: 'lien-arthur', mode: 'manuel', mode_vu: 'manuel' }]);
 });
 test('EL-E5b « Oui » (case « Agence »)', async ({ page }) => {
@@ -178,7 +185,7 @@ test('EL-E6 rien de lu : étoile grise, sans menu, et la phrase ; « Dépôt » 
   await ouvrir(page, { liensIa: liens({}, null) });
   await ouvrirEtape(page);
   for (const r of [rang(page, '8824'), zone(page)]) {
-    await expect(etoile(r)).toHaveAttribute('data-aspect', 'grise');
+    await expect(etoile(r)).toHaveAttribute('data-aspect', 'interdit');
     await expect(r.locator('[data-role="etoile-lien"] button')).toHaveCount(0);
     await expect(r.locator('[data-role="rien-de-lu"]')).toHaveText('rien de lu sur la facture');
   }
@@ -192,7 +199,7 @@ test('EL-E7 un refus de la base est dit sous la case, l’étoile ne change pas'
   await page.evaluate(() => { window.__faux.refusEtoile = { code: 'a_change', message: 'Ce réglage vient de changer : recharge la page.' }; });
   await regler(page, rang(page, '8812'), 'auto');
   await expect(rang(page, '8812').locator('[data-role="erreur-etoile"]')).toContainText('vient de changer');
-  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'contour');
 });
 
 test('EL-E8 base sans 178 : l’écran d’avant (réglage par fournisseur), sans étoile sur les cases', async ({ page }) => {
@@ -210,6 +217,65 @@ test('EL-E9 un compte qui n’est pas le titulaire règle l’étoile et répond
   await etape(page).locator('[data-action="auto-oui"]').click();
   await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pleine');
   await regler(page, rang(page, '8812'), 'manuel');
-  await expect(etoile(rang(page, '8813'))).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(rang(page, '8813'))).toHaveAttribute('data-aspect', 'contour');
   expect((await reglages(page)).map((r) => [r.id, r.mode])).toEqual([['lien-arthur', 'auto'], ['lien-arthur', 'manuel']]);
+});
+
+// 27/12/2026 (décision du propriétaire) : la forme dit le réglage, la couleur dit seulement « il y a quelque chose à faire ».
+const couleur = (l, quoi = 'color') => l.evaluate((e, q) => getComputedStyle(e)[q], quoi);
+const variable = (page, nom) => page.evaluate((n) => { const e = document.createElement('span'); e.style.color = `var(${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, nom);
+/** Le signe et le tour de la case d'un endroit ont la MÊME couleur : celle de `nom`. */
+async function memeCouleur(page, ou, laQuelle, nom) {
+  const attendue = await variable(page, nom);
+  await expect.poll(() => couleur(etoile(ou))).toBe(attendue);
+  await expect.poll(() => couleur(laQuelle, 'borderTopColor')).toBe(attendue);
+}
+
+test('ET-C1 couleur, proposition pas validée : le signe et le tour de la case sont orange ; validée : les deux sont gris', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await memeCouleur(page, zone(page), laCase(page), '--attention');
+  await memeCouleur(page, rang(page, '8812'), caseBon(page, '8812'), '--attention');
+  await capturer(page, 'ET-C1-a-faire', etape(page));
+  await zone(page).locator('[data-action="valider-case"]').click();
+  await expect(laCase(page)).toHaveAttribute('data-style', 'ici');
+  await expect.poll(() => couleur(etoile(zone(page)))).toBe(await variable(page, '--texte2'));
+  await expect.poll(() => couleur(laCase(page), 'borderTopColor')).toBe(await variable(page, '--bordure-forte'));
+  await capturer(page, 'ET-C1-validee', zone(page));
+});
+
+test('ET-C2 couleur, rempli seul : étoile pleine grise et tour gris ; « sans IA » : cercle barré gris', async ({ page }) => {
+  const AUTO = 'robot:regles';
+  await ouvrir(page, { factures: factures().map((f) => ({ ...f, fournisseur_siren: SIREN, ...(f.id === 'af1' ? { etablissement_id: 'ag1' } : {}) })), agencesPosees: { af1: AUTO },
+    liensIa: liens({ mode_ia: 'auto' }, { lien_id: 'lien-ag', choix_id: 'ag1', mode_ia: 'auto' }) });
+  await expect(etoile(zone(page))).toHaveAttribute('data-aspect', 'pleine');
+  await expect.poll(() => couleur(etoile(zone(page)))).toBe(await variable(page, '--texte2'));
+  await expect.poll(() => couleur(laCase(page), 'borderTopColor')).toBe(await variable(page, '--bordure-forte'));
+  await ouvrirEtape(page);
+  await regler(page, rang(page, '8812'), 'sans_ia');
+  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'interdit');
+  await expect.poll(() => couleur(etoile(rang(page, '8812')))).toBe(await variable(page, '--texte2'));
+  await capturer(page, 'ET-C2-seul-et-sans-ia', etape(page));
+});
+
+test('ET-C3 couleur, la question « Toujours … ? Oui · Non » : orange même sur une case validée ; répondue : grise', async ({ page }) => {
+  await ouvrir(page, { liensIa: liens({}, { lien_id: 'lien-ag', choix_id: 'ag1', mode_ia: 'manuel', validations_de_suite: 3 }),
+    factures: factures().map((f) => ({ ...f, fournisseur_siren: SIREN, ...(f.id === 'af1' ? { etablissement_id: 'ag1' } : {}) })), agencesPosees: { af1: CHARLES.email } });
+  await expect(laCase(page)).toHaveAttribute('data-style', 'ici');
+  await expect(zone(page).locator('[data-role="question-auto"]')).toBeVisible();
+  await memeCouleur(page, zone(page), laCase(page), '--attention');
+  await capturer(page, 'ET-C3-question', zone(page));
+  await zone(page).locator('[data-action="auto-non"]').click();
+  await expect(zone(page).locator('[data-role="question-auto"]')).toHaveCount(0);
+  await expect.poll(() => couleur(etoile(zone(page)))).toBe(await variable(page, '--texte2'));
+  await expect.poll(() => couleur(laCase(page), 'borderTopColor')).toBe(await variable(page, '--bordure-forte'));
+});
+
+test('ET-F1 forme : trois signes différents dans le menu (étoile pleine, étoile en contour, cercle barré), sans emoji', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await etoile(rang(page, '8812')).click();
+  const signes = await menu(page).locator('[data-role="etoile-ia"]').evaluateAll((l) => l.map((e) => [e.dataset.aspect, getComputedStyle(e.querySelector('svg')).fill !== 'none', e.textContent.trim()]));
+  expect(signes).toEqual([['pleine', true, ''], ['contour', false, ''], ['interdit', false, '']]);
+  await capturer(page, 'ET-F1-trois-signes', rang(page, '8812'));
 });

@@ -40,7 +40,7 @@ const MORTIER = 'Sac de mortier 25 kg';
 
 test('MC-E1 l’habitude de l’article sous un bon d’une autre catégorie : suggérée toute seule, en pointillés, avec sa phrase ; rien n’est enregistré', async ({ page }) => {
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')] });
-  await expect(quoiLigne(page, 1)).toHaveText(/✨ Matériaux/);
+  await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
   await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'proposee');
   await expect(rangLigne(page, 1)).toContainText('à valider');
   await expect(habitude(page, 1)).toHaveText('D’habitude : Matériaux. Sans clic, la ligne reste en Fournitures.');
@@ -93,13 +93,13 @@ test('MC-E4 choisir la catégorie du bon, ou « Comme le bon » : rien d’écri
 test('MC-E5 un bon dont toutes les lignes ont la même habitude : UNE suggestion, sur le bon, comptée une fois ; des habitudes différentes : chaque ligne la sienne', async ({ page }) => {
   const m = { categorie: 'materiaux' };
   await ouvrir(page, { liens: { [MORTIER]: { ...m }, 'Treillis soudé': { ...m }, 'Parpaing 20': { ...m }, 'Isolant 100 mm': { ...m }, 'Bande adhésive': { categorie: 'fournitures' } } });
-  await expect(quoiBon(page, '8812')).toHaveText(/✨ Matériaux/);
+  await expect(quoiBon(page, '8812')).toHaveText(/Matériaux/);
   await expect(rangBon(page, '8812').locator('[data-role="rangee-quoi"]')).toContainText('à valider');
   for (const n of [1, 2, 3]) await expect(quoiLigne(page, n)).toHaveCount(0);
   await expect(quoiBon(page, '8813')).toHaveText(/À choisir/);
-  await expect(quoiLigne(page, 4)).toHaveText(/✨ Matériaux/);
+  await expect(quoiLigne(page, 4)).toHaveText(/Matériaux/);
   await expect(habitude(page, 4)).toHaveText('D’habitude : Matériaux. Sans clic, la ligne reste à choisir.');
-  await expect(quoiLigne(page, 5)).toHaveText(/✨ Fournitures/);
+  await expect(quoiLigne(page, 5)).toHaveText(/Fournitures/);
   await expect(valider(page)).toHaveText('✓ Valider les propositions (3)');
   await capturer(page, '7-suggestion-sur-un-bon', rangBon(page, '8812'));
   await coche(rangBon(page, '8812')).click();
@@ -114,7 +114,7 @@ test('MC-E6 pas de chantier : la case est grisée, sans suggestion ; le chantier
   await expect(etape(page).locator('[data-style="proposee"]')).toHaveCount(0);
   await expect(valider(page)).toHaveCount(0);
   await choisir(page, caseBon(page, '8812'), 'chantier A');
-  await expect(quoiLigne(page, 1)).toHaveText(/✨ Matériaux/);
+  await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
 });
 
 test('MC-E7 l’étoile grise : plus de suggestion pour cet article, la ligne suit son bon ; un choix ne change pas le lien', async ({ page }) => {
@@ -207,7 +207,7 @@ test('MC-E11b facture rejetée : la suggestion se lit, sans coche, sans menu ni 
   const rejetee = [{ ...CHANTIER(), facture_id: 'af4' }, { ...quoi('bon', '8812', 'fournitures'), facture_id: 'af4' }];
   await ouvrir(page, { id: 'af4', liens: { [MORTIER]: { categorie: 'materiaux', suite: 3 } }, endroits: rejetee, factures: factures() });
   const rang = etape(page).locator('tr[data-etape-cle="ligne:af4-l1"]');
-  await expect(rang.locator('[data-role="case-quoi"]')).toHaveText(/✨ Matériaux/);
+  await expect(rang.locator('[data-role="case-quoi"]')).toHaveText(/Matériaux/);
   await expect(rang.locator('[data-role="case-quoi"]')).toBeDisabled();
   await expect(etape(page).locator('.coche-valider, button.etoile-ia-bouton, [data-role="question-auto"]')).toHaveCount(0);
   await expect(valider(page)).toHaveCount(0);
@@ -243,7 +243,7 @@ test('MC-E12c l’étape était en panne à l’ouverture ; la fiche se relit sa
   await page.locator('[data-bloc="champs"] [data-champ="agence"] [data-action="valider-case"]').click();
   await expect(ronds(page).locator('[data-etat="affectation-illisible"]')).toHaveCount(0);
   await ouvrirEtape(page);
-  await expect(quoiLigne(page, 1)).toHaveText(/✨ Matériaux/);
+  await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
 });
 
 test('MC-E13 une erreur de clic sur un bon, corrigée au même endroit : l’habitude qui vient de naître suit la correction', async ({ page }) => {
@@ -258,9 +258,9 @@ test('MC-E13 une erreur de clic sur un bon, corrigée au même endroit : l’hab
 // ------------------------------------------------------------ 197 : l'automatique des catégories
 const ROBOT = { cree_par: 'robot:regles' };
 
-test('CA-E1 un bon posé par le robot : ✨, bord plein, « validée automatiquement »', async ({ page }) => {
+test('CA-E1 un bon posé par le robot : bord plein gris, « validée automatiquement »', async ({ page }) => {
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux', mode_ia: 'auto' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'materiaux', ROBOT)], categories: { automatique: true } });
-  await expect(quoiBon(page, '8812')).toHaveText(/✨ Matériaux/);
+  await expect(quoiBon(page, '8812')).toHaveText(/Matériaux/);
   await expect(quoiBon(page, '8812')).toHaveAttribute('data-style', 'auto');
   await expect(rangBon(page, '8812')).toContainText('validée automatiquement');
   await expect(coche(rangBon(page, '8812'))).toHaveCount(0);
@@ -269,7 +269,7 @@ test('CA-E1 un bon posé par le robot : ✨, bord plein, « validée automatique
 
 test('CA-E2 une ligne posée par le robot sous un bon d’une autre catégorie : sa case se montre seule et compte comme différente', async ({ page }) => {
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux', mode_ia: 'auto' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures'), quoi('ligne', 'af1-l1', 'materiaux', ROBOT)], categories: { automatique: true } });
-  await expect(quoiLigne(page, 1)).toHaveText(/✨ Matériaux/);
+  await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
   await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'auto');
   await expect(rangLigne(page, 1).locator('[data-role="categorie-propre"]')).toContainText('validée automatiquement');
   await expect(rangBon(page, '8812').locator('[data-role="lignes-differentes"]')).toContainText('1 ligne différente');
@@ -278,7 +278,7 @@ test('CA-E2 une ligne posée par le robot sous un bon d’une autre catégorie :
   await capturer(page, '5-ligne-posee-par-le-robot', rangBon(page, '8812'));
 });
 
-for (const [titre, automatique, phrase] of [['avec', true, 'La prochaine fois, la case est remplie et validée sans toi.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
+for (const [titre, automatique, phrase] of [['avec', true, 'Tu n’as rien à faire.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
   test(`CA-E3 le menu de l’étoile sur une base ${titre} l’automatique`, async ({ page }) => {
     await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')], categories: { automatique } });
     await rangLigne(page, 1).locator('[data-role="etoile-ia"]').last().click();
