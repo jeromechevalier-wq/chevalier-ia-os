@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { nomSuspect, classerColonne, sansSecrets, collectionEcartee, champEcarte } from '../functions/src/sauvegarde-client/secrets.js';
 import { fabriquerSauvegarde, moisDeParis } from '../functions/src/sauvegarde-client/fabriquer.js';
-import { lireBase } from '../functions/src/sauvegarde-client/base.js';
+import { lireBase, SQL_FACTURES, SQL_PDF_DES_FACTURES } from '../functions/src/sauvegarde-client/base.js';
 import { lireZip } from '../functions/src/excel-commun/zip-classeur.js';
 
 test('C1-1 un nom qui ressemble à un jeton, une clé, un secret ou un mot de passe est écarté s’il n’est pas classé', () => {
@@ -124,4 +124,10 @@ test('C1-8 la base est lue en lecture seule, rôle et espace posés ; une panne 
   await assert.rejects(fabriquerSauvegarde({ interroger: enPanne.interroger, espace: 'espace-a', firestore, stockage, ecrire: async (c) => ecrits.push(c) }), /panne/);
   assert.deepEqual(ecrits, []);
   assert.equal(enPanne.requetes.at(-1)[0], 'rollback');
+});
+
+test('C1-10 les requêtes écrites à la main sont celles que la base d’essai joue avec le rôle de sauvegarde (241)', () => {
+  const plat = (t) => t.replace(/\s+/g, ' ').trim();
+  const essai = plat(readFileSync(new URL('../outils/base/tests/241_sauvegarde_factures.sql', import.meta.url), 'utf8'));
+  for (const sql of [SQL_FACTURES, SQL_PDF_DES_FACTURES]) assert.ok(essai.includes(plat(sql)), 'recopier la requête de base.js dans le test 241');
 });
