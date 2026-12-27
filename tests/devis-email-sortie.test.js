@@ -106,7 +106,7 @@ describe('S2 la sortie : ce qu’elle accepte et ce qu’elle envoie', () => {
   });
   test('S2 les noms de secrets : sans suffixe chez Jérôme, « _<client> » chez un client ; un nom de client douteux ne mène à aucun secret', async () => {
     assert.equal(N.nomDuSecret(N.SECRET_URL, 'interne'), 'N8N_DEVIS_EMAIL_URL');
-    assert.equal(N.nomDuSecret(N.SECRET_URL, 'audrey'), 'N8N_DEVIS_EMAIL_URL_audrey');
+    assert.equal(N.nomDuSecret(N.SECRET_URL, 'alma'), 'N8N_DEVIS_EMAIL_URL_alma');
     for (const mauvais of ['', 'A', '../x', 'a/b', 'a b', 'x'.repeat(41), undefined]) assert.throws(() => N.nomDuSecret(N.SECRET_URL, mauvais), (e) => e.genre === 'non_branche');
     const { s, lectures } = sortie({});
     assert.equal(await s.branche('../x').catch(() => false), false);

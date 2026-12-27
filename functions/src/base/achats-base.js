@@ -33,7 +33,7 @@
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge). Absent chez les clients (pas de Cloud SQL), comme basePorte.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
 import { HAUSSES_LOT_MAX } from '../coeur/hausses-lot.js';
-import { MESSAGE_CHANTIER_NOM_RELIE, ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCONNUE, MESSAGE_CHANTIER_MODE_RELIE } from './porte-requetes.js';
+import { MESSAGE_CHANTIER_INFOS_RELIE, MESSAGE_CHANTIER_NOM_RELIE, ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCONNUE, MESSAGE_CHANTIER_MODE_RELIE } from './porte-requetes.js';
 /** C2 : la phrase d'une unité hors liste (écrite dans porte-requetes.js, la même sur la voie /rpc). */
 export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -1466,6 +1466,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE],
     chantier_statut_relie: [409, MESSAGE_CHANTIER_STATUT_RELIE], // 210
     chantier_nom_relie: [409, MESSAGE_CHANTIER_NOM_RELIE], // 221
+    chantier_infos_relie: [409, MESSAGE_CHANTIER_INFOS_RELIE], // 223
     // 213 : la fiche du client.
     chantier_client_relie: [409, 'Le nom du client vient de sa fiche : change la fiche du client.'],
     chantier_client_deux_fiches: [400, 'Le client est une seule fiche : une organisation ou une personne.'],

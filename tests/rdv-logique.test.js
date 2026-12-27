@@ -1536,13 +1536,13 @@ describe('D2 STOP : traces « bloque » et phrases', () => {
 
 describe('S1 SMS prévus (fiche) : ce qui n’est pas encore parti, et pourquoi', () => {
   const rdv = { id: 'r1', client: 'M. Durand', adresse: '12 rue des Lilas\nLyon', creneaux: [parisEnISO(2026, 11, 17, 23, 45)], tour: 1, envoiDemandeLe: parisEnISO(2026, 11, 15, 23, 30), etat: 'en_attente' };
-  const parts = [{ id: 'p1', nom: 'Jerome', telephone: '+33600000001' }, { id: 'p2', nom: 'Audrey', telephone: '+33600000002' }];
+  const parts = [{ id: 'p1', nom: 'Jerome', telephone: '+33600000001' }, { id: 'p2', nom: 'Alma', telephone: '+33600000002' }];
   const base = { rdv, participants: parts, parametres: {}, messages: [], desinscrits: [] };
   test('S1-1 en pleine nuit : les SMS sont listés et la phrase dit « demain matin à 8h00 »', () => {
     const r = L.smsPrevus({ ...base, maintenant: parisEnISO(2026, 11, 15, 23, 35) });
     assert.equal(r.horsPlage, true);
     assert.equal(r.demain, true);
-    assert.deepEqual(r.groupes.map((g) => [g.typeMessage, g.noms]), [['confiance', ['Jerome', 'Audrey']], ['creneaux', ['Jerome', 'Audrey']]]);
+    assert.deepEqual(r.groupes.map((g) => [g.typeMessage, g.noms]), [['confiance', ['Jerome', 'Alma']], ['creneaux', ['Jerome', 'Alma']]]);
     assert.deepEqual(L.phrasesSmsPrevus(r), ['Il est en dehors de la plage d’envoi (8h00 à 20h30) : ces SMS partiront demain matin à 8h00.']);
   });
   test('S1-2 dans la plage d’envoi : ils partent dans les minutes qui viennent', () => {

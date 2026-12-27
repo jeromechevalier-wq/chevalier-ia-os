@@ -84,8 +84,8 @@ describe('K. Nom de la clé de la porte : « <propriétaire> - porte - clé n8n 
     assert.equal(i.signalements[0].raison, 'signes-differents');
   });
   test('K6 la clé d\'un AUTRE client au nouveau format : refusé (pas de fuite entre clients), et chez Jérôme aussi', () => {
-    const ctx = { connus: new Set(['audrey', 'dupont']), actifs: new Set(['audrey', 'dupont']) };
-    const r = E.classer([wf('1', 'client-audrey-x', ['client-audrey'], [nouveau('dupont')])], ctx);
+    const ctx = { connus: new Set(['alma', 'dupont']), actifs: new Set(['alma', 'dupont']) };
+    const r = E.classer([wf('1', 'client-alma-x', ['client-alma'], [nouveau('dupont')])], ctx);
     assert.equal(r.parClient.size, 0);
     assert.equal(r.signalements[0].raison, 'signes-differents');
     assert.equal(E.classerInterne([wf('2', 'interne-x', ['interne'], [nouveau('dupont')])]).retenus.length, 0);
@@ -105,10 +105,10 @@ describe('K. Nom de la clé de la porte : « <propriétaire> - porte - clé n8n 
     assert.equal(E.proprietaireDeLaCle(E.nomCleDe('mon-client')), 'monclient');
   });
   test('K10 les formes collées ou mal espacées du nouveau nom ne sont JAMAIS ignorées en silence : refus avec message', () => {
-    const ctx = { connus: new Set(['audrey']), actifs: new Set(['audrey']) };
+    const ctx = { connus: new Set(['alma']), actifs: new Set(['alma']) };
     for (const nom of ['client-dupont-porte-clé n8n', 'client-dupont - porte -clé n8n', 'client-dupont - porte-clé-n8n']) {
       assert.equal(E.proprietaireDeLaCle(nom), E.CLE_ILLISIBLE, nom);
-      const r = E.classer([wf('1', 'client-audrey-x', ['client-audrey'], [nom])], ctx);
+      const r = E.classer([wf('1', 'client-alma-x', ['client-alma'], [nom])], ctx);
       assert.equal(r.parClient.size, 0, nom);
       assert.equal(r.signalements[0].raison, 'signes-differents', nom);
     }
@@ -120,10 +120,10 @@ describe('K. Nom de la clé de la porte : « <propriétaire> - porte - clé n8n 
     }
   });
   test('K12 clé illisible : sans étiquette, rien n\'est copié ni signalé à tort ; avec la bonne clé en plus, le workflow d\'un client est refusé', () => {
-    const ctx = { connus: new Set(['audrey']), actifs: new Set(['audrey']) };
+    const ctx = { connus: new Set(['alma']), actifs: new Set(['alma']) };
     const sans = E.classer([wf('1', 'x', [], ['client-a - porte - clé n8n - b'])], ctx);
     assert.deepEqual(sans, { parClient: new Map(), signalements: [] });
-    const deux = E.classer([wf('2', 'client-audrey-x', ['client-audrey'], [nouveau('audrey'), 'client-a - porte - clé n8n - b'])], ctx);
+    const deux = E.classer([wf('2', 'client-alma-x', ['client-alma'], [nouveau('alma'), 'client-a - porte - clé n8n - b'])], ctx);
     assert.equal(deux.parClient.size, 0);
     assert.equal(deux.signalements[0].raison, 'signes-differents');
   });
@@ -143,7 +143,7 @@ describe('K. Nom de la clé de la porte : « <propriétaire> - porte - clé n8n 
 });
 
 describe('R. Reconnaissance du propriétaire : trois signes', () => {
-  const connus = new Set(['audrey', 'cabinet-martin']);
+  const connus = new Set(['alma', 'cabinet-martin']);
   test('R1 le nom du credential est reconnu malgré la casse, les accents, les espaces et les tirets', () => {
     for (const nom of ['Clé n8n - interne', 'cle n8n - Interne', 'CLÉ N8N – INTERNE', 'Clé n8n-interne', 'Clé  n8n : interne', 'Clé n8n - Interne ']) assert.equal(E.proprietaireDeLaCle(nom), 'interne', nom);
     assert.equal(E.proprietaireDeLaCle('Clé n8n - Cabinet Martin'), 'cabinetmartin');
@@ -172,9 +172,9 @@ describe('R. Reconnaissance du propriétaire : trois signes', () => {
   });
   test('R4 un signe désigne quelqu\'un d\'autre : refusé et signalé', () => {
     const cas = [
-      wf('a', 'interne-x', ['interne', 'client-audrey'], [CLE_INTERNE]),
-      wf('b', 'audrey-x', ['interne'], [CLE_INTERNE]),
-      wf('c', 'interne-x', ['interne'], [CLE_INTERNE, 'Clé n8n - Audrey']),
+      wf('a', 'interne-x', ['interne', 'client-alma'], [CLE_INTERNE]),
+      wf('b', 'alma-x', ['interne'], [CLE_INTERNE]),
+      wf('c', 'interne-x', ['interne'], [CLE_INTERNE, 'Clé n8n - Alma']),
     ];
     for (const w of cas) {
       const r = E.classerInterne([w], { connus });
@@ -182,37 +182,37 @@ describe('R. Reconnaissance du propriétaire : trois signes', () => {
       assert.equal(r.signalements[0]?.raison, 'signes-differents', w.id);
     }
   });
-  test('R5 le dossier d\'une cliente (étiquette, nom et clé d\'Audrey) n\'est JAMAIS copié chez Jérôme et ne le dérange pas', () => {
-    const w = wf('x', 'client-audrey-rapport-mensuel', ['client-audrey'], ['Clé n8n - Audrey']);
+  test('R5 le dossier d\'une cliente (étiquette, nom et clé d\'Alma) n\'est JAMAIS copié chez Jérôme et ne le dérange pas', () => {
+    const w = wf('x', 'client-alma-rapport-mensuel', ['client-alma'], ['Clé n8n - Alma']);
     const r = E.classerInterne([w], { connus });
     assert.deepEqual(r, { retenus: [], signalements: [] });
-    const c = E.classer([w], { connus, actifs: new Set(['audrey']) });
-    assert.deepEqual(c.parClient.get('audrey').map((x) => x.id), ['x']);
+    const c = E.classer([w], { connus, actifs: new Set(['alma']) });
+    assert.deepEqual(c.parClient.get('alma').map((x) => x.id), ['x']);
   });
   test('R6 client : étiquette ET nom « client-<id>-… » exigés ; un nom ou une clé d\'un autre est refusé', () => {
-    const ctx = { connus, actifs: new Set(['audrey', 'cabinet-martin']) };
-    for (const nom of ['Lire une fiche', 'PROD - Audrey suivi', 'audrey-lire']) { // nom libre ou à l'ancienne : plus accepté
-      const r = E.classer([wf('1', nom, ['client-audrey'])], ctx);
+    const ctx = { connus, actifs: new Set(['alma', 'cabinet-martin']) };
+    for (const nom of ['Lire une fiche', 'PROD - Alma suivi', 'alma-lire']) { // nom libre ou à l'ancienne : plus accepté
+      const r = E.classer([wf('1', nom, ['client-alma'])], ctx);
       assert.equal(r.parClient.size, 0, nom);
       assert.equal(r.signalements[0].raison, 'nom-different', nom);
-      assert.match(r.signalements[0].message, /client-audrey-/);
+      assert.match(r.signalements[0].message, /client-alma-/);
     }
     assert.equal(E.classer([wf('3', 'client-cabinet-martin-x', ['client-cabinet-martin'], ['Clé n8n - Cabinet Martin'])], ctx).parClient.get('cabinet-martin').length, 1);
-    assert.equal(E.classer([wf('8', 'client-audrey-lire', ['client-audrey'])], ctx).parClient.get('audrey').length, 1);
-    assert.equal(E.classer([wf('9', 'client-boris-lire', ['client-audrey'])], { connus: new Set(['audrey', 'boris']), actifs: new Set(['audrey', 'boris']) }).signalements[0].raison, 'signes-differents');
-    for (const w of [wf('4', 'interne-x', ['client-audrey']), wf('5', 'client-audrey-x', ['client-audrey'], [CLE_INTERNE]), wf('6', 'client-audrey-x', ['client-audrey', 'interne']), wf('7', 'client-audrey-x', ['client-audrey'], ['Clé n8n - Zoé'])]) {
+    assert.equal(E.classer([wf('8', 'client-alma-lire', ['client-alma'])], ctx).parClient.get('alma').length, 1);
+    assert.equal(E.classer([wf('9', 'client-boris-lire', ['client-alma'])], { connus: new Set(['alma', 'boris']), actifs: new Set(['alma', 'boris']) }).signalements[0].raison, 'signes-differents');
+    for (const w of [wf('4', 'interne-x', ['client-alma']), wf('5', 'client-alma-x', ['client-alma'], [CLE_INTERNE]), wf('6', 'client-alma-x', ['client-alma', 'interne']), wf('7', 'client-alma-x', ['client-alma'], ['Clé n8n - Zoé'])]) {
       const r = E.classer([w], ctx);
       assert.equal(r.parClient.size, 0, w.id);
       assert.equal(r.signalements[0].raison, 'signes-differents', w.id);
     }
   });
   test('R7 un nom ou une clé de client SANS étiquette : pas copié, signalé « étiquette manquante »', () => {
-    const ctx = { connus, actifs: new Set(['audrey']) };
-    for (const w of [wf('1', 'audrey-x', []), wf('2', 'x', [], ['Clé n8n - Audrey'])]) {
+    const ctx = { connus, actifs: new Set(['alma']) };
+    for (const w of [wf('1', 'alma-x', []), wf('2', 'x', [], ['Clé n8n - Alma'])]) {
       const r = E.classer([w], ctx);
       assert.equal(r.parClient.size, 0);
       assert.equal(r.signalements[0].raison, 'etiquette-manquante', w.id);
-      assert.match(r.signalements[0].message, /client-audrey/);
+      assert.match(r.signalements[0].message, /client-alma/);
     }
     // et un workflow sans aucun signe reste silencieux
     assert.deepEqual(E.classer([wf('3', 'Brouillon', [])], ctx).signalements, []);
@@ -229,7 +229,7 @@ describe('I. Copie de tes workflows vers Chevalier IA OS', () => {
       wf('wfV1', 'interne-veille-collecte', ['interne', 'veille'], [CLE_INTERNE]),
       wf('wfV2', 'interne-veille-resume', ['interne'], ['Clé n8n - Interne']),
       wf('wfBad', 'interne-sans-etiquette', [], [CLE_INTERNE]), // étiquette oubliée
-      wf('wfAud', 'client-audrey-rapport', ['client-audrey'], ['Clé n8n - Audrey']), // dossier Audrey
+      wf('wfAud', 'client-alma-rapport', ['client-alma'], ['Clé n8n - Alma']), // dossier Alma
       wf('wfLibre', 'Brouillon perso', ['perso']),
     ];
     faux.etat.executions = [
@@ -239,7 +239,7 @@ describe('I. Copie de tes workflows vers Chevalier IA OS', () => {
       { id: '13', workflowId: 'wfAud', status: 'success', startedAt: il_y_a(30 * MIN), stoppedAt: il_y_a(30 * MIN - 800) },
       { id: '14', workflowId: 'wfLibre', status: 'success', startedAt: il_y_a(30 * MIN), stoppedAt: il_y_a(30 * MIN - 800) },
     ];
-    await dbApp.doc('clients/audrey').set({ modules: { automatisations: true } });
+    await dbApp.doc('clients/alma').set({ modules: { automatisations: true } });
   });
 
   test('I1 seuls les workflows aux trois signes sont copiés, À LA RACINE de ta base ; rien sous clients/', async () => {
@@ -254,7 +254,7 @@ describe('I. Copie de tes workflows vers Chevalier IA OS', () => {
     assert.deepEqual(await liste(dbApp, 'executions'), []);
     assert.deepEqual(await liste(dbApp, 'workflows'), []); // ni dans l'autre base
   });
-  test('I2 le workflow mal étiqueté et celui sans étiquette de propriétaire sont SIGNALÉS (À vérifier) avec la raison ; celui d\'Audrey ne l\'est pas', async () => {
+  test('I2 le workflow mal étiqueté et celui sans étiquette de propriétaire sont SIGNALÉS (À vérifier) avec la raison ; celui d\'Alma ne l\'est pas', async () => {
     await copieInterne({ db: dbOs, dbPlateforme: dbApp, n8n: n8n(), maintenant: T0 });
     const items = (await lire(dbOs, 'plateforme_journal/signalements')).items;
     assert.deepEqual(items.map((i) => i.workflowId), ['wfBad', 'wfLibre']);
@@ -293,11 +293,11 @@ describe('I. Copie de tes workflows vers Chevalier IA OS', () => {
     assert.equal(r.resultat, 'mis-a-jour');
     assert.equal((await liste(dbOs, 'executions')).length, 2);
   });
-  test('I7 la copie des CLIENTS ne change pas : Audrey reçoit son workflow ; les signes d\'un autre client le font refuser', async () => {
-    faux.etat.workflows.push(wf('wfMix', 'interne-intrus', ['client-audrey'], [CLE_INTERNE]));
+  test('I7 la copie des CLIENTS ne change pas : Alma reçoit son workflow ; les signes d\'un autre client le font refuser', async () => {
+    faux.etat.workflows.push(wf('wfMix', 'interne-intrus', ['client-alma'], [CLE_INTERNE]));
     faux.etat.executions.push({ id: '16', workflowId: 'wfMix', status: 'success', startedAt: il_y_a(MIN), stoppedAt: il_y_a(MIN - 500) });
     await copieHoraire({ db: dbApp, n8n: n8n(), maintenant: T0 });
-    assert.deepEqual((await liste(dbApp, 'clients/audrey/executions')).map((e) => e.id), ['13']);
+    assert.deepEqual((await liste(dbApp, 'clients/alma/executions')).map((e) => e.id), ['13']);
     const items = (await lire(dbApp, 'plateforme_journal/signalements')).items;
     assert.ok(items.some((i) => i.workflowId === 'wfMix' && i.raison === 'signes-differents'));
     assert.deepEqual(await liste(dbApp, 'executions'), []); // jamais à la racine de la base des clients
@@ -308,16 +308,16 @@ describe('A. Vue administrateur : accès réservé, lecture seule', () => {
   beforeEach(async () => {
     await vider('demo-chevalier-ia-os'); await vider('demo-chevalier-ia-app');
     faux.vider();
-    for (const [c, nom] of [['audrey', 'Audrey Conseil'], ['boris', 'Boris SARL']]) {
+    for (const [c, nom] of [['alma', 'Alma Conseil'], ['boris', 'Boris SARL']]) {
       await dbApp.doc(`clients/${c}`).set({ modules: { automatisations: true } });
       await dbApp.doc(`marques/${c}`).set({ nom });
       await dbApp.doc(`clients/${c}/workflows/wf-${c}`).set({ workflowId: `wf-${c}`, nom: `Flux ${c}`, active: true, stepsPlan: [] });
-      await dbApp.doc(`clients/${c}/sync/state`).set({ n8nOk: c === 'audrey', lastSyncedAt: new Date(T0), lastSuccessAt: new Date(T0), curseurs: { x: '1' } });
+      await dbApp.doc(`clients/${c}/sync/state`).set({ n8nOk: c === 'alma', lastSyncedAt: new Date(T0), lastSuccessAt: new Date(T0), curseurs: { x: '1' } });
     }
     await dbApp.doc('clients/dora').set({ modules: { affaires: true } }); // sans le module : n'apparaît pas
-    await dbApp.doc('clients/audrey/executions/1').set({ executionId: '1', workflowId: 'wf-audrey', workflowLabel: 'Flux audrey', status: 'error', stale: false, startedAt: new Date(T0 - 5 * MIN), stoppedAt: new Date(T0 - 5 * MIN + 900), durationMs: 900, errorMessage: 'Boom', failedStep: 'Étape 3', runGroupId: null, lastSyncedAt: new Date(T0) });
+    await dbApp.doc('clients/alma/executions/1').set({ executionId: '1', workflowId: 'wf-alma', workflowLabel: 'Flux alma', status: 'error', stale: false, startedAt: new Date(T0 - 5 * MIN), stoppedAt: new Date(T0 - 5 * MIN + 900), durationMs: 900, errorMessage: 'Boom', failedStep: 'Étape 3', runGroupId: null, lastSyncedAt: new Date(T0) });
     await dbApp.doc('clients/boris/executions/2').set({ executionId: '2', workflowId: 'wf-boris', workflowLabel: 'Flux boris', status: 'success', stale: false, startedAt: new Date(T0 - 2 * MIN), stoppedAt: new Date(T0 - 2 * MIN + 500), durationMs: 500, lastSyncedAt: new Date(T0) });
-    await dbApp.doc('plateforme_journal/signalements').set({ lastRunAt: new Date(T0), items: [{ workflowId: 'wfA', nom: 'Audrey sans étiquette', raison: 'etiquette-manquante', etiquettes: [], message: 'Il manque l’étiquette.' }, { workflowId: 'wfD', nom: 'Doublon', raison: 'signes-differents', etiquettes: [], message: 'App.' }] });
+    await dbApp.doc('plateforme_journal/signalements').set({ lastRunAt: new Date(T0), items: [{ workflowId: 'wfA', nom: 'Alma sans étiquette', raison: 'etiquette-manquante', etiquettes: [], message: 'Il manque l’étiquette.' }, { workflowId: 'wfD', nom: 'Doublon', raison: 'signes-differents', etiquettes: [], message: 'App.' }] });
     await dbOs.doc('plateforme_journal/signalements').set({ lastRunAt: new Date(T0), items: [{ workflowId: 'wfD', nom: 'Doublon', raison: 'signe-manquant', etiquettes: [], message: 'OS.' }] });
   });
   const appel = (auth, donnees) => administrateur({ db: dbOs, dbPlateforme: dbApp, n8n, auth, donnees, maintenant: T0 });
@@ -338,7 +338,7 @@ describe('A. Vue administrateur : accès réservé, lecture seule', () => {
     for (const auth of [
       { uid: 'u', token: { email: 'jerome.chevalier@gmail.com', email_verified: false } },
       { uid: 'u', token: { email: 'jeromebot.chevalierbot@gmail.com', email_verified: true } },
-      { uid: 'u', token: { email: 'audrey@exemple.test', email_verified: true } },
+      { uid: 'u', token: { email: 'alma@exemple.test', email_verified: true } },
     ]) {
       const e = await refus(appel(auth, { action: 'lire' }));
       assert.equal(e.code, 'permission-denied');
@@ -349,24 +349,24 @@ describe('A. Vue administrateur : accès réservé, lecture seule', () => {
   });
   test('A3 « lire » : les propriétaires, les workflows, les exécutions des clients et les « À vérifier » des deux bases (sans doublon)', async () => {
     const r = await appel(JEROME, { action: 'lire' });
-    assert.deepEqual(r.proprietaires.map((p) => [p.id, p.nom, p.workflows]).sort(), [['audrey', 'Audrey Conseil', 1], ['boris', 'Boris SARL', 1]]);
+    assert.deepEqual(r.proprietaires.map((p) => [p.id, p.nom, p.workflows]).sort(), [['alma', 'Alma Conseil', 1], ['boris', 'Boris SARL', 1]]);
     assert.equal(r.proprietaires.find((p) => p.id === 'boris').synchro.n8nOk, false);
-    assert.deepEqual(r.executions.map((e) => [e.id, e.proprietaire]), [['2', 'boris'], ['1', 'audrey']]);
+    assert.deepEqual(r.executions.map((e) => [e.id, e.proprietaire]), [['2', 'boris'], ['1', 'alma']]);
     assert.equal(r.executions[1].errorMessage, 'Boom');
     assert.equal(r.executions[1].startedAt, T0 - 5 * MIN);
-    assert.deepEqual(r.workflows.map((w) => w.id).sort(), ['wf-audrey', 'wf-boris']);
+    assert.deepEqual(r.workflows.map((w) => w.id).sort(), ['wf-alma', 'wf-boris']);
     assert.deepEqual(r.aVerifier.map((i) => [i.workflowId, i.source]).sort(), [['wfA', 'app'], ['wfD', 'os']]);
     assert.equal(r.lecturePossible, true);
     assert.ok(!JSON.stringify(r).includes('curseurs'), 'rien de technique ne sort');
   });
   test('A4 le filtre par propriétaire ne renvoie que ses données ; la liste des propriétaires reste complète', async () => {
-    const r = await appel(JEROME, { action: 'lire', proprietaire: 'audrey' });
+    const r = await appel(JEROME, { action: 'lire', proprietaire: 'alma' });
     assert.deepEqual(r.executions.map((e) => e.id), ['1']);
-    assert.deepEqual(r.workflows.map((w) => w.id), ['wf-audrey']);
+    assert.deepEqual(r.workflows.map((w) => w.id), ['wf-alma']);
     assert.equal(r.proprietaires.length, 2);
   });
   test('A5 LECTURE SEULE : la base de Chevalier IA APP est strictement identique avant et après (lire)', async () => {
-    const photo = async () => JSON.stringify(await Promise.all(['clients/audrey/executions', 'clients/audrey/workflows', 'clients/audrey/sync', 'clients/boris/executions', 'clients/boris/sync', 'marques', 'clients'].map((c) => liste(dbApp, c))).then((x) => [x, null]));
+    const photo = async () => JSON.stringify(await Promise.all(['clients/alma/executions', 'clients/alma/workflows', 'clients/alma/sync', 'clients/boris/executions', 'clients/boris/sync', 'marques', 'clients'].map((c) => liste(dbApp, c))).then((x) => [x, null]));
     const avant = await photo();
     await appel(JEROME, { action: 'lire' });
     await appel(JEROME, { action: 'lire', proprietaire: 'boris' });
@@ -384,7 +384,7 @@ describe('A. Vue administrateur : accès réservé, lecture seule', () => {
   test('A7 « rafraichir » recopie tes workflows maintenant (administrateur seulement)', async () => {
     faux.etat.workflows = [wf('wfV1', 'interne-veille', ['interne'], [CLE_INTERNE])];
     faux.etat.executions = [{ id: '10', workflowId: 'wfV1', status: 'success', startedAt: il_y_a(5 * MIN), stoppedAt: il_y_a(5 * MIN - 500) }];
-    await refus(appel({ uid: 'u', token: { email: 'audrey@exemple.test', email_verified: true } }, { action: 'rafraichir' }));
+    await refus(appel({ uid: 'u', token: { email: 'alma@exemple.test', email_verified: true } }, { action: 'rafraichir' }));
     assert.equal(faux.etat.requetes.length, 0, 'un refus n\'appelle pas n8n');
     const r = await appel(JEROME, { action: 'rafraichir' });
     assert.equal(r.resultat, 'mis-a-jour');
@@ -420,21 +420,21 @@ describe('N. Explications précises, identifiant du credential, catégories', ()
     assert.match(s.lignes[1].texte, /veille-x/);
   });
   test('N4 client sans le module : catégorie « sans-module » (workflow en règle, rien à corriger) ; client inconnu : « non-reconnu »', () => {
-    const ctx = { connus: new Set(['audrey']), actifs: new Set() };
-    const a = E.classer([wfc('1', 'client-audrey-rapport', ['client-audrey'], [], [])], ctx).signalements[0];
+    const ctx = { connus: new Set(['alma']), actifs: new Set() };
+    const a = E.classer([wfc('1', 'client-alma-rapport', ['client-alma'], [], [])], ctx).signalements[0];
     assert.equal(a.categorie, 'sans-module');
-    assert.equal(a.proprietaire, 'audrey');
+    assert.equal(a.proprietaire, 'alma');
     assert.equal(a.lignes.at(-1).signe, 'Module');
     assert.equal(a.lignes.at(-1).ok, false);
     assert.equal(E.classer([wfc('2', 'client-zoe-rapport', ['client-zoe'], [], [])], ctx).signalements[0].categorie, 'non-reconnu');
   });
   test('N5 la copie interne écrit TOUT : tes non reconnus (nom réel, lignes) ET les clients sans module, séparés par catégorie ; les anciens signalements sans nom ne sont pas affichés', async () => {
     await vider('demo-chevalier-ia-os'); await vider('demo-chevalier-ia-app');
-    await dbApp.doc('clients/audrey').set({ modules: { affaires: true } }); // existe, SANS le module
+    await dbApp.doc('clients/alma').set({ modules: { affaires: true } }); // existe, SANS le module
     faux.etat.workflows = [
       wfc('wfV1', 'interne-veille-collecte', ['interne'], ['Clé n8n - Jérôme'], [ID]),
       wfc('wfMal', 'interne-sans-etiquette', [], ['Clé n8n - interne'], ['x']),
-      wfc('wfAud', 'client-audrey-rapport', ['client-audrey'], ['Clé n8n - Audrey'], ['y']),
+      wfc('wfAud', 'client-alma-rapport', ['client-alma'], ['Clé n8n - Alma'], ['y']),
     ];
     faux.etat.executions = [];
     await dbApp.doc('plateforme_journal/signalements').set({ items: [{ workflowId: 'vieux', raison: 'sans-module', etiquettes: ['client-x'] }] }); // ancien format, sans nom
@@ -449,7 +449,7 @@ describe('N. Explications précises, identifiant du credential, catégories', ()
   });
   test('N6 si les clients ne sont pas lisibles, leurs workflows ne sont PAS jugés (pas de faux « client inconnu »)', async () => {
     await vider('demo-chevalier-ia-os');
-    faux.etat.workflows = [wfc('wfAud', 'Audrey - Rapport', ['client-audrey'], [], [])];
+    faux.etat.workflows = [wfc('wfAud', 'Alma - Rapport', ['client-alma'], [], [])];
     const casse = { collection: () => ({ listDocuments: async () => { throw new Error('refus'); } }) };
     await copieInterne({ db: dbOs, dbPlateforme: casse, n8n: n8n(), maintenant: T0 });
     assert.deepEqual((await lire(dbOs, 'plateforme_journal/signalements')).items, []);

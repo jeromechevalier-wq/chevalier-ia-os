@@ -90,6 +90,16 @@ describe('Le CRM garde exactement sa configuration', () => {
   });
 });
 
+describe('Les dossiers cachés (.git, .claude) ne sont jamais publiés', () => {
+  test('les trois configurations Hosting ignorent les fichiers cachés ET le contenu des dossiers cachés', () => {
+    for (const f of ['firebase.json', 'firebase.plateforme.json', 'firebase.serveur-test.json']) {
+      const ignores = json(f).hosting.ignore;
+      assert.ok(ignores.includes('**/.*'), f);
+      assert.ok(ignores.includes('**/.*/**'), f);
+    }
+  });
+});
+
 describe('La plateforme prend sa propre configuration', () => {
   test('le fichier de configuration du projet contient les six valeurs de chevalier-ia-app', () => {
     const { firebaseConfig, comptesAutorises } = lireConfigProjet('plateforme');

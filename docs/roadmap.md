@@ -109,7 +109,7 @@ Une fiche créée par l'assistant sans `proprietaire` reçoit l'e-mail de la per
 
 **Idées mises en pause (décision de Jérôme, 19/10/2026)** : choix automatique des ports de test et « guichet » (une seule suite d'écran à la fois). Les sessions ne lancent plus que de petits tests en développement et les gros tests tournent sur GitHub ; à reconsidérer seulement si les collisions reviennent (signes dans la fiche « Sessions en parallèle et tests » du second cerveau).
 
-**Reste à faire** : audit complet « ce qui diffère entre mon espace et un espace client » (section Membres, Objectifs du mois, options par défaut) ; second passage du look compact (valeurs en dur hors barème) ; aide client publique ; audit de sécurité Fable avant le vendredi 23/10/2026 07h00 ; chantier ChatGPT sur le MCP de Jérôme ; e-mail à Ingrid : fait le 21/10/2026 par un appel téléphonique, Ingrid utilise désormais le CRM.
+**Reste à faire** : audit complet « ce qui diffère entre mon espace et un espace client » (section Membres, Objectifs du mois, options par défaut) ; second passage du look compact (valeurs en dur hors barème) ; aide client publique ; audit de sécurité Fable avant le vendredi 23/10/2026 07h00 ; chantier ChatGPT sur le MCP de Jérôme ; e-mail au premier client : fait le 21/10/2026 par un appel téléphonique, ce client utilise désormais le CRM.
 
 ## Vocabulaire et registre du menu (18/10/2026, PR 127, version 2.12.0)
 
@@ -129,7 +129,7 @@ Une fiche créée par l'assistant sans `proprietaire` reçoit l'e-mail de la per
 
 ## Options par défaut des nouveaux espaces (18/10/2026, PR 122, version 2.11.x)
 
-Un nouvel espace démarre avec « Créer un dossier dans Google Drive » et « Célébrations » **allumés** (extraction de valeur éteinte) ; le dossier Drive parent se choisit sous la case, dans Réglages > Options du CRM. Un booléen déjà enregistré garde la priorité (Ingrid : `boutonsDepot=false` reste). **Vigilance avant de déployer la plateforme** : `initialiserParametres` écrit les champs absents avec la nouvelle valeur (true) au prochain chargement ; vérifier dans Firestore (`clients/<client>/crm_parametres/reglages`) que les espaces existants ont bien `celebrations` et `boutonsDepot` écrits (sinon ils passent à allumé). Détail : `google-drive.md`.
+Un nouvel espace démarre avec « Créer un dossier dans Google Drive » et « Célébrations » **allumés** (extraction de valeur éteinte) ; le dossier Drive parent se choisit sous la case, dans Réglages > Options du CRM. Un booléen déjà enregistré garde la priorité (premier client : `boutonsDepot=false` reste). **Vigilance avant de déployer la plateforme** : `initialiserParametres` écrit les champs absents avec la nouvelle valeur (true) au prochain chargement ; vérifier dans Firestore (`clients/<client>/crm_parametres/reglages`) que les espaces existants ont bien `celebrations` et `boutonsDepot` écrits (sinon ils passent à allumé). Détail : `google-drive.md`.
 
 ## Mon espace modifiable (17/10/2026, version 2.10.0)
 

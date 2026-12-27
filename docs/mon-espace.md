@@ -59,7 +59,7 @@ Les règles Firestore et Storage **ne changent pas** : un navigateur ne peut tou
 - Choisis **fonctions**. Attention : ce choix publie **toutes** les fonctions de la plateforme, y compris celles des automatisations, qui exigent la clé n8n (`N8N_API_KEY` dans Secret Manager, voir `automatisations-n8n.md`). Si elle n'est pas en place, le déploiement s'arrête avant d'avoir publié quoi que ce soit.
 - Puis choisis **hosting** (le site avec les nouveaux écrans). **Les règles ne changent pas** : inutile de choisir « regles ».
 
-**4. Essayer** (avec Ingrid, ou avec un compte de test éditeur)
+**4. Essayer** (avec le client, ou avec un compte de test éditeur)
 1. Ouvre `https://chevalier-ia-app.web.app/#/espace/<espace>` et connecte-toi avec le compte Google éditeur.
 2. **Réglages > Mon espace** : change le nom, choisis un logo, enregistre. Le menu et l'onglet changent tout de suite.
 3. Recharge la page : le nom et le logo sont toujours là. Ouvre l'espace sur un autre appareil : il les a aussi (après rechargement).

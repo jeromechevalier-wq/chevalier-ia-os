@@ -52,11 +52,11 @@ La copie garde les dernières données, note « n8n injoignable » dans `sync/st
 
 ## 2. Rattacher un workflow à un client : l'ÉTIQUETTE
 
-Dans n8n, sur le workflow : **ajouter l'étiquette `client-<identifiant du client>`**, par exemple `client-audrey` pour le client dont l'identifiant est `audrey`. C'est tout. Il n'y a pas de commande « ajouter-workflow ».
+Dans n8n, sur le workflow : **ajouter l'étiquette `client-<identifiant du client>`**, par exemple `client-alma` pour le client dont l'identifiant est `alma`. C'est tout. Il n'y a pas de commande « ajouter-workflow ».
 
 | Situation | Ce qui se passe |
 |---|---|
-| Une étiquette `client-audrey`, client connu **avec** le module automatisations | le workflow est copié chez `audrey` |
+| Une étiquette `client-alma`, client connu **avec** le module automatisations | le workflow est copié chez `alma` |
 | **Aucune** étiquette de client | **jamais copié** (cas normal des workflows de Jérôme) |
 | Étiquette d'un client **inconnu** | ignoré et **signalé** (raison `client-inconnu`) |
 | Étiquette d'un client **sans** le module | ignoré et signalé (`sans-module`) |
@@ -64,7 +64,7 @@ Dans n8n, sur le workflow : **ajouter l'étiquette `client-<identifiant du clien
 | Étiquette mal écrite (`client-`, `client-A B`) | ignoré et signalé (`etiquette-invalide`) |
 | On **change** l'étiquette d'un workflow | les anciennes exécutions **restent chez l'ancien client** ; les nouvelles vont chez le nouveau |
 
-Les signalements sont écrits dans le document `plateforme_journal/signalements` (lisible par toi seul dans la console, jamais par un client, car il nomme les étiquettes de plusieurs clients) et dans les journaux Cloud. Les majuscules sont acceptées (`Client-Audrey` = `client-audrey`).
+Les signalements sont écrits dans le document `plateforme_journal/signalements` (lisible par toi seul dans la console, jamais par un client, car il nomme les étiquettes de plusieurs clients) et dans les journaux Cloud. Les majuscules sont acceptées (`Client-Alma` = `client-alma`).
 
 Les **dossiers et projets** de n8n ne servent pas (ta formule n8n n'a pas de projets ; les dossiers ne sont pas visibles par l'API).
 
@@ -79,13 +79,13 @@ n8n limite le nom d'une étiquette à **24 caractères** (vérifié dans le code
 Avec l'outil du chantier 13 (voir `docs/nouveau-client.md`) :
 
 ```bash
-node scripts/nouveau-client.js activer-module audrey automatisations          # simulation
-node scripts/nouveau-client.js activer-module audrey automatisations --ecrire # pour de vrai
+node scripts/nouveau-client.js activer-module alma automatisations          # simulation
+node scripts/nouveau-client.js activer-module alma automatisations --ecrire # pour de vrai
 ```
 
 ou, à la création : `--modules affaires,projets,automatisations`. Le module n'a pas de dépendance.
 
-**Ancien nom** : l'outil accepte encore `journal` (`activer-module audrey journal` active `automatisations`). Une fiche client écrite avant le renommage (`modules: { journal: true }`) est comprise telle quelle par l'application et par les fonctions : **rien à migrer à la main**. Si les deux clés sont présentes, la nouvelle (`automatisations`, vraie ou fausse) l'emporte. La prochaine fois que tu passes par l'outil pour ce client, il écrit `automatisations` ; la vieille clé `journal` reste dans la fiche sans gêner (tu peux la supprimer dans la console Firestore quand tu veux).
+**Ancien nom** : l'outil accepte encore `journal` (`activer-module alma journal` active `automatisations`). Une fiche client écrite avant le renommage (`modules: { journal: true }`) est comprise telle quelle par l'application et par les fonctions : **rien à migrer à la main**. Si les deux clés sont présentes, la nouvelle (`automatisations`, vraie ou fausse) l'emporte. La prochaine fois que tu passes par l'outil pour ce client, il écrit `automatisations` ; la vieille clé `journal` reste dans la fiche sans gêner (tu peux la supprimer dans la console Firestore quand tu veux).
 
 Ton propre OS (le CRM de Jérôme) n'a pas de fiche `modules` : il montre le module Automatisations en permanence (partie 10).
 
@@ -207,17 +207,17 @@ Le code qui lit n8n, reconnaît le propriétaire et copie vers Firestore est **l
 
 | Propriétaire | Où la copie est écrite | Quelle fonction |
 |---|---|---|
-| un client (`audrey`) | `clients/audrey/…` dans **Chevalier IA APP** (projet `chevalier-ia-app`) | `automatisationsCopieHoraire` (inchangée) |
+| un client (`alma`) | `clients/alma/…` dans **Chevalier IA APP** (projet `chevalier-ia-app`) | `automatisationsCopieHoraire` (inchangée) |
 | toi (`interne`) | à la **racine** de **Chevalier IA OS** (`workflows`, `executions`, `sync`, projet `chevalier-ia-os`) | `automatisationsInterneHoraire` (nouvelle, toutes les heures) |
 
 Avec tout l'historique, comme pour les clients (pas de lecture à la volée). Le choix « où lire » est fait par source : un autre serveur n8n pourra s'ajouter plus tard en ajoutant une source, sans toucher à l'écran (non codé).
 
 ### Comment un workflow est reconnu : trois signes qui doivent concorder
-| Signe | Pour toi (`interne`) | Pour un client (`audrey`) |
+| Signe | Pour toi (`interne`) | Pour un client (`alma`) |
 |---|---|---|
-| **(a) Étiquette n8n** | `interne` | `client-audrey` (comme avant) |
-| **(b) Nom du workflow** | commence par `interne-` (exigé) | commence par `client-<identifiant>-` (**exigé depuis le 18/10/2026**, convention de la porte) ; un nom libre, « PROD - … » ou `audrey-…` est signalé « nom-different » et le workflow n'est pas copié |
-| **(c) Clé de la porte** : le credential que les nœuds utilisent | `interne - porte - clé n8n (SENSIBLE)` (exigé) | `client-audrey - porte - clé n8n (SENSIBLE)` ; **pas exigé** (compatibilité), mais s'il y en a un il doit être le bon |
+| **(a) Étiquette n8n** | `interne` | `client-alma` (comme avant) |
+| **(b) Nom du workflow** | commence par `interne-` (exigé) | commence par `client-<identifiant>-` (**exigé depuis le 18/10/2026**, convention de la porte) ; un nom libre, « PROD - … » ou `alma-…` est signalé « nom-different » et le workflow n'est pas copié |
+| **(c) Clé de la porte** : le credential que les nœuds utilisent | `interne - porte - clé n8n (SENSIBLE)` (exigé) | `client-alma - porte - clé n8n (SENSIBLE)` ; **pas exigé** (compatibilité), mais s'il y en a un il doit être le bon |
 
 Le nom du credential est comparé **sans tenir compte** des majuscules, des accents ni du type de tiret ; pour l'**ancien** nom, aussi des espaces : « Clé n8n - interne », « CLE N8N – Interne » et « cle n8n-interne » sont le même. Pour le **nouveau** nom, les espaces autour des tirets comptent (` - `) : `client-x - porte -clé n8n` ou `client-x-porte-clé n8n` ne se lisent pas, et le workflow est refusé avec un message (jamais ignoré en silence). `client-interne - porte - clé n8n` est lui aussi refusé : « interne » est réservé. Seuls les **noms** des credentials sont lus dans n8n (jamais leur contenu).
 
@@ -226,8 +226,8 @@ Le nom du credential est comparé **sans tenir compte** des majuscules, des acce
 Ce qui se passe :
 - **Les trois concordent** → copié chez le bon propriétaire.
 - **Aucun signe** → ignoré sans bruit (cas normal d'un brouillon).
-- **Un signe manque ou en désigne un autre** (ex. nom `interne-…` sans l'étiquette `interne`, ou étiquette `client-audrey` avec la clé `interne`) → **jamais copié**, et rangé dans **« À vérifier »** avec la raison en français simple (« Il manque : l'étiquette « interne » »). Pour un client, une étiquette de client sans module ou inconnu, ou deux étiquettes, restent signalés comme avant.
-- Le dossier n8n **« Audrey »** : ses workflows portent `client-audrey` / « Clé n8n - Audrey », donc **jamais** copiés chez toi. S'il leur manque l'étiquette, ils sont signalés « étiquette manquante » (pour Audrey, pas pour toi).
+- **Un signe manque ou en désigne un autre** (ex. nom `interne-…` sans l'étiquette `interne`, ou étiquette `client-alma` avec la clé `interne`) → **jamais copié**, et rangé dans **« À vérifier »** avec la raison en français simple (« Il manque : l'étiquette « interne » »). Pour un client, une étiquette de client sans module ou inconnu, ou deux étiquettes, restent signalés comme avant.
+- Le dossier n8n d'un client (« Alma ») : ses workflows portent `client-alma` / « Clé n8n - Alma », donc **jamais** copiés chez toi. S'il leur manque l'étiquette, ils sont signalés « étiquette manquante » (pour Alma, pas pour toi).
 
 **⚠ À vérifier avec toi :** le nom exact du credential `interne` dans ton n8n n'est pas confirmé (« Clé n8n - interne » est le nom prévu par `porte-cles.md`). Si le tien s'appelle autrement (« Clé n8n - Jérôme » par exemple), renomme-le dans n8n (*Credentials*), ou dis-le-moi et on adapte la règle. Tant que ça ne concorde pas, tes workflows apparaissent dans « À vérifier » avec cette raison : c'est le bon test.
 
@@ -279,7 +279,7 @@ Le Terminal te demande la valeur : colle la clé (champ caché, rien ne s'affich
 
 **4. Lui donner la LECTURE SEULE des clients** : <https://console.cloud.google.com/iam-admin/iam?project=chevalier-ia-app> > *Accorder l'accès* > même adresse > rôle **Lecteur Cloud Datastore** (*Cloud Datastore Viewer*) **et rien d'autre**. C'est ce qui garantit que Chevalier IA OS ne peut jamais écrire chez les clients.
 
-**5. n8n** (<https://n8n.chevalier-ia.fr>) : sur chacun de tes workflows de veille : étiquette `interne` ; nom commençant par `interne-` ; les nœuds qui appellent la porte utilisent le credential **« Clé n8n - interne »** (*Credentials* : vérifie son nom exact, partie 10). Ne touche pas au dossier « Audrey ».
+**5. n8n** (<https://n8n.chevalier-ia.fr>) : sur chacun de tes workflows de veille : étiquette `interne` ; nom commençant par `interne-` ; les nœuds qui appellent la porte utilisent le credential **« Clé n8n - interne »** (*Credentials* : vérifie son nom exact, partie 10). Ne touche pas au dossier « Alma ».
 
 **6. Dis-moi « active les automatisations »** : je passe l'interrupteur à `true` dans une PR ; je la fusionne seulement si les tests sont verts, et la fusion déploie les deux fonctions. Ensuite ouvre Chevalier IA OS > Automatisations : tes workflows apparaissent après la première copie (clique **Rafraîchir**), ceux qui ne concordent pas sont dans **À vérifier**.
 

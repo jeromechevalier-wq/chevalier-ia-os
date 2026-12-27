@@ -9,7 +9,7 @@ import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { abonner, lireEtat } from './tiers.js';
 import { compterARelier, phraseARelier, TEXTES_TIERS } from './tiers-logique.js';
-import { ID_SECTION, TEXTES_MODE as T, blocsMode, boutonDuMode, messageApresChangement } from './reglages-logique.js';
+import { ID_SECTION, TEXTES_MODE as T, blocsMode, boutonDuMode, messageApresChangement, phraseDepuisLe } from './reglages-logique.js';
 
 /** Le jour d'aujourd'hui à Paris, « AAAA-MM-JJ ». */
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -22,6 +22,7 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
   let vivant = true;
   let numeroLecture = 0;
   let mode = null;
+  let depuisLeMode = null; // 223 : montrée, jamais saisie ici
   let connexion = null; // l'état de la connexion (tiers.js)
   let possible = false; // le mode relié est ouvert : clé posée et connexion déjà réussie
 
@@ -48,7 +49,9 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
   function dessiner() {
     const administrateur = estCompteTitulaire(compte?.email);
     const bouton = boutonDuMode({ mode, administrateur, possible, lecteur: lecture || compte?.role === 'lecteur' });
+    const depuis = phraseDepuisLe(mode, depuisLeMode);
     remplir(corps, blocsMode(mode, { possible }).map(bloc),
+      depuis ? h('p', { dataset: { role: 'mode-depuis' } }, depuis) : null,
       mode === 'relie' && connexion?.cle !== true ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'relie-sans-connexion' } }, T.relieSansConnexion) : null,
       h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, bouton.phrase),
       // occupe: false : le bouton ouvre une fenêtre et attend la personne (c'est la fenêtre qui travaille)
@@ -74,8 +77,9 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
       etatPlein('erreur', T.erreur, true);
       return null;
     }
-    const lue = await lireConnexion();
+    const [lue, depuisLu] = await Promise.all([lireConnexion(), donnees.lireDepuisLe()]);
     if (perimee()) return null;
+    depuisLeMode = depuisLu;
     ({ etat: connexion, prouvee: possible } = lue);
     dessiner();
     surMode(mode); // la carte des taux n'existe qu'en mode autonome
