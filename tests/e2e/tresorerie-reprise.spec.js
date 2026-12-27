@@ -220,3 +220,23 @@ test('T-PR10.E12 un titulaire qui n\'est pas dans la liste des personnes de la b
   await expect(section.locator('[data-role="reprise-reservee"]')).toHaveCount(0);
   await expect(section.locator('[data-action="reprise-choisir"]')).toBeVisible();
 }, ATTENDUES);
+
+test('reprise : pendant la vérification, on ne peut ni changer de fichier ni relancer (le fichier vérifié est celui qui part)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let acces;   // posé par le faux réseau : la vérification ne répond qu'au signal du test
+    Object.defineProperty(window, '__accesBase', { configurable: true, get: () => acces, set: (v) => {
+      const porte = v.fetchImpl;
+      acces = { ...v, fetchImpl: async (url, init) => { if (String(url).endsWith('/tresorerie_reprise_apercu')) await new Promise((suite) => { window.__suite = suite; }); return porte(url, init); } };
+    } });
+  });
+  const section = await ouvrirSection(page);
+  await section.locator('[data-role="reprise-fichier"]').setInputFiles(FICHIER);
+  await section.locator('[data-action="reprise-verifier"]').click();
+  await expect.poll(() => page.evaluate(() => typeof window.__suite)).toBe('function');
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeDisabled();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeDisabled();
+  await page.evaluate(() => window.__suite());
+  await page.locator('.dialogue').getByRole('button', { name: 'Fermer' }).last().click();
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeEnabled();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeEnabled();
+});
