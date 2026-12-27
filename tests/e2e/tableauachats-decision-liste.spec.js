@@ -143,6 +143,20 @@ test('H2-19 et H2-28 deux articles à décider sur une ligne : la pastille, les 
   await expect(liste(page).locator('[data-action="decider-hausse-ligne"]')).toHaveCount(0);
 });
 
+test('LECT-1 fiche d’un article : un compte lecteur voit l’état de la hausse, aucun bouton « À négocier » ni « Accepter la hausse du prix »', async ({ page }) => {
+  await demarrer(page);
+  await ligne(page).locator('td').nth(1).click();
+  const zone = page.locator('[data-role="onglet-article"] [data-role="decision-prix"] section[data-article="art-rond"]');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(2);
+  await page.evaluate(async () => {
+    (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' });
+    for (const z of document.querySelectorAll('[data-role="hausse"]')) z._redessiner();
+  });
+  await expect(zone).toBeVisible(); // le fournisseur et ses liens restent
+  await expect(zone.locator('[data-action="decider-hausse"], [data-action="hausse-changer"]')).toHaveCount(0);
+  await capturer(page, 'LECT-1-fiche-lecteur');
+});
+
 test('H2-25 « Ne pas négocier » : un appel « acceptee », la case passe à « Hausse acceptée », le chiffre du menu est recompté, on reste sur la liste', async ({ page }) => {
   await demarrer(page);
   await attendreBoutons(page);
