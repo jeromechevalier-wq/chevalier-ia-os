@@ -1127,6 +1127,14 @@ const avecAgence = (id = 'af5', agence = 'ag1') => factures().map((f) => (f.id =
 const boutonControles = (page) => ronds(page).locator('[data-rond="controles"]');
 const carteControles = (page) => page.locator('[data-bloc="controles"]');
 const caseAgence = (page) => page.locator('[data-bloc="champs"] [data-champ="agence"]');
+/**
+ * Les hauteurs de « Nos contrôles » et de « La facture », lues ENSEMBLE, au même instant. Le panneau de la fiche se redessine d'un bloc quand une lecture arrive après coup : une carte
+ * trouvée puis remplacée avant sa mesure rend `boundingBox()` nul (deux mesures l'une après l'autre échouaient au hasard). Attend que les deux cartes soient là et affichées.
+ */
+const hauteursCartes = async (page) => (await page.waitForFunction(() => {
+  const [carte, facture] = ['controles', 'champs'].map((b) => document.querySelector(`[data-bloc="${b}"]`)?.getBoundingClientRect());
+  return carte?.height && facture?.height ? { carte: carte.y, facture: facture.y } : null;
+})).jsonValue();
 
 test('FS-1 la barre : « 1 · Contrôles » devant, puis « 2 · Bons de livraison », « 3 · Chantier »', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
@@ -1196,9 +1204,8 @@ test('FS-2b base sans l’étape (vues absentes) : pas de barre, la carte « Nos
   await ouvrirFiche(page, 'af1', { vuesAbsentes: true });
   await expect(ronds(page)).toHaveCount(0);
   await expect(carteControles(page)).toBeVisible();
-  const yCarte = (await carteControles(page).boundingBox()).y;
-  const yFacture = (await page.locator('[data-bloc="champs"]').boundingBox()).y;
-  expect(yCarte).toBeGreaterThan(yFacture);
+  const y = await hauteursCartes(page);
+  expect(y.carte).toBeGreaterThan(y.facture);
 });
 
 // Relecture Fable (PR 1340) : même avec un point à vérifier, sans barre rien ne s'ouvre d'office : UNE seule carte, à sa place d'avant.
@@ -1208,7 +1215,8 @@ test('FS-2b avec un point à vérifier, base sans l’étape : rien ne s’ouvre
   await expect(carteControles(page).locator('li.controle[data-controle="totaux"]')).toHaveAttribute('data-etat', /anomalie|alerte/);
   await expect(ronds(page)).toHaveCount(0);
   await expect(carteControles(page)).toHaveCount(1);
-  expect((await carteControles(page).boundingBox()).y).toBeGreaterThan((await page.locator('[data-bloc="champs"]').boundingBox()).y);
+  const y = await hauteursCartes(page);
+  expect(y.carte).toBeGreaterThan(y.facture);
 });
 
 test('FS-4 FS-7 FS-10 facture qui compte : ni étiquette d’état dans le titre, ni carte « Décision », ni « Rouvrir la facture », ni cadre « Chantier » ; « Rejetée » reste', async ({ page }) => {

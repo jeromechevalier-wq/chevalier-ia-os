@@ -13,6 +13,7 @@ import { surChangementPastilles } from './pastilles-externes.js';
 import { barreFiltres } from './filtres.js';
 import { enteteListe, basculeVues, groupeChoixEtTri } from './barre-liste.js';
 import { dialogueActivite } from './activites.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 // État conservé pendant la session.
 let criteres = L.criteresComplets('affaires', {});
@@ -36,7 +37,8 @@ export async function ouvrirPerdue(a) {
     boutons: [{ libelle: 'Annuler', valeur: false }, {
       libelle: 'Marquer comme perdue', valeur: true, style: 'principal',
       avantFermeture: async () => {
-        const res = await D.marquerAffairePerdue(a.id, { raison: raison.value, detail: detail.value });
+        let res;
+        try { res = await D.marquerAffairePerdue(a.id, { raison: raison.value, detail: detail.value }); } catch (e) { console.warn(e); erreur.textContent = 'Enregistrement impossible, réessaie.'; return false; }
         if (res.erreurs?.raison) { erreur.textContent = res.erreurs.raison; raison.classList.add('invalide'); return false; }
         return true;
       },
@@ -51,10 +53,13 @@ export async function ouvrirPerdue(a) {
  *  - étape « vente gagnée » : feu d'artifice (si les célébrations sont allumées) ;
  *  - action suggérée par l'étape (réglage, aucune par défaut) : fenêtre où l'on accepte ou refuse, jamais créée toute seule.
  */
-export async function changerEtapeAvecBoites(a, etape) {
+export async function changerEtapeAvecBoites(affaire, etape) {
+  // L'affaire d'aujourd'hui : la fiche n'est pas refaite tant que la liste « Étape » a le focus, son objet peut dater d'un choix plus tôt.
+  const a = D.affaire(affaire.id) || affaire;
   const rouvre = a.statut === 'perdue';
   if (a.etape === etape && !rouvre) return;
-  const r = await D.changerEtapeAffaire(a.id, etape);
+  let r;
+  try { r = await D.changerEtapeAffaire(a.id, etape); } catch (e) { console.warn(e); toast('Changement impossible', { type: 'erreur' }); return; }
   if (r.erreurs && Object.keys(r.erreurs).length) { toast('Changement impossible', { type: 'erreur' }); return; }
   if (L.estEtapeGagnee(etape, D.etat.config) && a.etape !== etape) celebrerGagne(messageBravo(), a.titre);
   if (r.suggestion) {
@@ -62,18 +67,23 @@ export async function changerEtapeAvecBoites(a, etape) {
   }
 }
 
+// La base peut refuser (droits, règles) : on le dit, au lieu de ne rien faire.
+const refus = (message) => (e) => { console.warn(e); toast(message, { type: 'erreur' }); };
+export const rouvrirAffaire = (a) => D.rouvrir(a.id).catch(refus('Changement impossible'));
+export const basculerArchiveAffaire = (a) => D.archiverAffaire(a.id, !a.archive).catch(refus('Modification impossible'));
+
 /** Entrées du menu "Déplacer vers…" d'une affaire. */
 export function entreesDeplacement(a) {
   const entrees = L.etapesActives(D.etat.config).map((e) => ({ libelle: `Déplacer vers : ${e.libelle}`, icone: 'arrow-right-left', desactive: a.etape === e.id && L.estVivante(a), action: () => changerEtapeAvecBoites(a, e.id) }));
   entrees.push({ libelle: 'Perdue…', icone: 'x', action: () => ouvrirPerdue(a) });
-  if (a.statut === 'perdue') entrees.push({ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => D.rouvrir(a.id) });
+  if (a.statut === 'perdue') entrees.push({ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) });
   return entrees;
 }
 
 export function menuAffaire(a) {
   return [
     { libelle: 'Ouvrir la fiche', icone: 'briefcase', action: () => naviguer(`crm/affaires/${a.id}`) },
-    ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => D.rouvrir(a.id) }] : []),
+    ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) }] : []),
     ...entreesArchiveSuppression(a),
   ];
 }
@@ -82,7 +92,7 @@ export function menuAffaire(a) {
 export function entreesArchiveSuppression(a) {
   return [
     entreeMarquerTest(a, (patch) => D.majAffaire(a.id, patch)),
-    { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => D.archiverAffaire(a.id, !a.archive) },
+    { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveAffaire(a) },
     { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionAffaire(a) },
   ];
 }
@@ -98,7 +108,7 @@ export async function demanderSuppressionAffaire(a) {
     }],
   });
   if (!r) return false;
-  await D.supprimerAffaire(a.id);
+  try { await D.supprimerAffaire(a.id); } catch (e) { console.warn(e); toast('Suppression impossible', { type: 'erreur' }); return false; }
   toast('Affaire supprimée');
   if (location.hash.includes(a.id)) naviguer('crm/affaires');
   return true;
@@ -109,7 +119,7 @@ export async function demanderSuppressionAffaire(a) {
 export async function ouvrirCreationAffaire({ personneId = null, organisationId = null } = {}) {
   const personneInitiale = personneId ? D.personne(personneId) : null;
   const orgInitiale = organisationId || personneInitiale?.organisationId || null;
-  const titreDefaut = () => L.titreParDefaut({ organisation: D.organisation(orga.choix()?.id || orgInitiale), personne: D.personne(pers.choix()?.id || personneId) });
+  const titreDefaut = () => L.titreParDefaut({ organisation: D.organisation(orga.choix()?.id), personne: D.personne(pers.choix()?.id) }); // ce qui est à l'écran : une croix retire vraiment
   let titreModifie = false;
   const champTitre = h('input', { class: 'champ', type: 'text', id: 'creation-affaire-titre', autocomplete: 'off', 'aria-label': 'Titre', placeholder: 'Titre', autofocus: true,
     oninput: () => { titreModifie = true; } });
@@ -277,7 +287,7 @@ export function rendreAffaires(conteneur) {
   function rendre() {
     remplir(zoneBascule, bascule());
     choixTri.maj(T.optionsMenu('affaires', tri.critere), tri.critere, tri.sens);
-    if (!D.estPret()) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (vue === 'kanban') rendreKanban();
     else rendreListe(vue === 'archives');
   }

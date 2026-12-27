@@ -217,6 +217,8 @@ html body .examiner-bloc table.tableau-lignes tr.rang-bandeau-prix > td { paddin
 .saisie-grille { align-items: start; }
 .saisie-grille > [data-bloc='agence'] { grid-column: 1; }
 .saisie-grille > [data-bloc='ttc'] { grid-column: 1; }
+/* 233 : le bon de livraison (même fenêtre) : la date commence sa rangée, sous l'agence. */
+.saisie-grille[data-piece='bon'] > [data-bloc='date'] { grid-column: 1; }
 .saisie-grille > [hidden] { display: none; }
 .saisie-facultatif { color: var(--texte2); font-weight: var(--poids-normal); }
 .saisie-alerte { margin: 0; color: var(--attention); font-size: var(--fs-petit); }
@@ -613,3 +615,15 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .liste-supprimes li { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); padding-block: var(--esp-3); border-block-end: 1px solid var(--bordure); }
 .liste-supprimes small { display: block; }
 .bl-lu > button { margin-block-start: var(--esp-3); }
+
+/* Écran « Bons de livraison » (235) : la liste. Couleur seulement s'il y a à faire (« à valider », orange) ; « pas encore arrivée » en gris. */
+.page-bons .bons-pas-arrivee { color: var(--texte2); }
+.page-bons .bons-plus { color: var(--texte2); }
+.page-bons .bons-suite { margin: var(--esp-4) 0 0; text-align: center; }
+/* Les titres des colonnes : la même écriture que ceux de la liste des factures (`.tri` de crm.css), sans le clic de tri (le tri est dans « Trier par »). */
+.tableau-bons th { padding: var(--esp-4) var(--esp-5); font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
+.tableau-bons th.montant, .tableau-bons td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tableau-bons tr.ligne-liste:not(.ligne-ouvrable) { cursor: default; }
+.tableau-bons tr.ligne-liste:not(.ligne-ouvrable):hover { background: transparent; }
+.tableau-bons tr.ligne-ouvrable { cursor: pointer; }
+.tableau-bons tr.ligne-ouvrable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

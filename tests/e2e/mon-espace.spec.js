@@ -613,7 +613,11 @@ test('M21 téléphone (375 px) : tous les champs et boutons sont utilisables san
   const accept = await page.locator('[data-role="fichier-logo"]').getAttribute('accept');
   expect(accept).toBe('image/png,image/jpeg,image/webp');
   expect(await page.locator('[data-role="fichier-logo"]').getAttribute('capture'), 'pas de « capture » : la photothèque, pas seulement l\'appareil photo').toBeNull();
-  const [selecteur] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Choisir un logo' }).click()]);
+  const choix = page.waitForEvent('filechooser');
+  // waitForEvent demande au navigateur d'intercepter la fenêtre de fichiers sans attendre sa réponse : sur une machine chargée, le clic peut arriver avant. Cet aller-retour l'attend.
+  await page.evaluate(() => 0);
+  await page.getByRole('button', { name: 'Choisir un logo' }).click();
+  const selecteur = await choix;
   expect(selecteur.isMultiple()).toBe(false);
   await capturer(page, 'M21');
   await ouvrir(page, 'reglages/membres');
@@ -639,3 +643,47 @@ test('M22 un espace sans logo, sans image ni texte d\'accueil : « Pas de logo �
   await capturer(page, 'M22');
 });
 
+
+// ---------------------------------------------------------------- ce qui est saisi pendant qu'un envoi est en cours n'est pas perdu
+
+test('saisie pendant l’envoi : le nom retapé et l’adresse du membre suivant restent dans leur champ', async ({ page }) => {
+  await ouvrir(page);
+  await imageEnAttenteDeVue(page);
+  await champ(page, 'nom').fill('Atelier Ines');
+  await page.evaluate(() => {
+    document.querySelector('[data-role="mon-espace"] [data-action="enregistrer"]').click();
+    document.querySelector('[data-champ="nom"]').value = 'Atelier Ines et Cie';
+  });
+  await expect(page.locator('[data-role="message-enregistrement"]')).toHaveText('Enregistré');
+  await expect(champ(page, 'nom')).toHaveValue('Atelier Ines et Cie');
+  expect((await marque()).nom).toBe('Atelier Ines');
+
+  await ouvrir(page, 'reglages/membres');
+  await champ(page, 'adresse-membre').fill('premier@exemple.test');
+  await page.evaluate(() => {
+    document.querySelector('[data-action="ajouter-membre"]').click();
+    document.querySelector('[data-champ="adresse-membre"]').value = 'second@exemple.test';
+  });
+  await expect(page.locator('[data-membre="premier@exemple.test"]')).toBeVisible();
+  await expect(page.locator('[data-action="ajouter-membre"]')).toBeEnabled();
+  await expect(champ(page, 'adresse-membre')).toHaveValue('second@exemple.test');
+});
+
+test('saisie pendant l’envoi : un logo choisi pendant l’enregistrement reste en attente, il n’est pas jeté', async ({ page }) => {
+  let laisserPartir;
+  const attente = new Promise((r) => { laisserPartir = r; });
+  await page.route('**/espaceReglages', async (route) => {
+    if (route.request().method() !== 'OPTIONS') await attente;
+    await route.fallback();
+  });
+  await ouvrir(page);
+  await imageEnAttenteDeVue(page);
+  await champ(page, 'nom').fill('Atelier Ines');
+  await page.locator('[data-role="mon-espace"] [data-action="enregistrer"]').click();
+  await expect(page.locator('[data-role="message-enregistrement"]')).toHaveText('Enregistrement…');
+  await choisir(page, 'fichier-logo', fichier('logo.png', 'image/png', await fabriquerImage(page, { type: 'png', largeur: 120, hauteur: 60, couleur: '#336699' })));
+  await expect(page.locator('[data-role="logo-apercu"]')).toBeVisible();
+  laisserPartir();
+  await expect(page.locator('[data-role="message-enregistrement"]')).toHaveText('Enregistré');
+  await expect(page.locator('[data-role="logo-apercu"]')).toBeVisible();
+});

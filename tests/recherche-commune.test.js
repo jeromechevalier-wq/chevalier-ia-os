@@ -43,6 +43,8 @@ import { filtrerRendezVous } from '../js/modules/rdv/logique.js';
 import { ligneCorrespond } from '../js/modules/tresorerie/logique.js';
 import { filtrerSocietes, filtrerRepetitions } from '../js/modules/tresorerie/logique-societes.js';
 import { filtreTexte, NOMS_MAX } from '../functions/src/base/filtre-texte.js';
+import { filtrer as filtrerTemoin } from '../js/modules/temoin/logique.js';
+import { filtrer as filtrerBons, rangee as rangeeBon } from '../js/modules/achatsfactures/bons-logique.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -145,6 +147,10 @@ const LISTES = [
   ['Trésorerie', (n, s) => ligneCorrespond({ nom: n }, s)],
   ['Trésorerie, sociétés', (n, s) => filtrerSocietes([{ nom: n }], { texte: s }).length === 1],
   ['Trésorerie, dépenses qui reviennent', (n, s) => filtrerRepetitions([{ societe_nom: n, arretee: false }], { texte: s }).length === 1],
+  ['Bons de livraison', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { recherche: s }).length === 1],
+  ['Bons de livraison, filtre Fournisseur', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { fournisseur: s }).length === 1],
+  ['Bons de livraison, filtre Chantier', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', chantier: n })], { chantier: s }).length === 1],
+  ['Fiches témoin', (n, s) => filtrerTemoin([{ nom: n, jour: '2026-12-27', montant: 100, etat: 'a_faire' }], undefined, s).length === 1],
 ];
 
 describe('RC2 chaque liste, dans les deux sens', () => {
@@ -257,6 +263,8 @@ const CHAMPS = {
   'js/modules/achatscommun/nouveau-chantier.js': 'Clients proposés',
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
   'js/modules/achatsfactures/bl-etape.js': 'BL d’une ligne',
+  'js/modules/achatsfactures/bl-habitudes-reglages.js': '= correspondSaisie',
+  'js/modules/achatsfactures/bons-liste.js': 'Bons de livraison',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
   'js/modules/achatsfactures/comptes-reglages.js': '= correspondSaisie',
@@ -314,6 +322,7 @@ const CHAMPS = {
   'js/os/liste-a-cases.js': '=correspondSaisie dans le fichier',
   'js/os/shell.js': '=la barre du haut (PR 1371)',
   'js/os/ui.js': '=le composant, sans comparaison',
+  'js/modules/temoin/ecran-liste.js': 'Fiches témoin',
 };
 
 describe('RC4 le verrou', () => {

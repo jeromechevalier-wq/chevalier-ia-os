@@ -67,6 +67,9 @@ export function creerFauxN8n() {
     if (adresse.pathname === '/api/v1/executions') {
       let liste = etat.executions;
       if (p.get('workflowId')) liste = liste.filter((e) => e.workflowId === p.get('workflowId'));
+      // Comme le vrai n8n : la liste ne contient JAMAIS les exécutions « en cours », sauf si on les demande par leur état (status=running).
+      const etatDemande = p.get('status');
+      liste = liste.filter((e) => (etatDemande ? e.status === etatDemande : e.status !== 'running'));
       liste = [...liste].sort((a, b) => Number(b.id) - Number(a.id)); // la plus récente d'abord, comme n8n
       return repondre(200, page(liste, p.get('includeData') === 'true' ? executionDetail : executionResume));
     }

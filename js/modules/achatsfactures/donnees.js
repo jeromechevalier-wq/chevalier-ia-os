@@ -17,6 +17,8 @@ import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
+/** 235 : la fonction de la base qui rend toute la liste « Bons de livraison » en un appel (écrite ici : ce fichier est chargé au démarrage, bons-logique.js seulement avec son écran). */
+export const FONCTION_BONS = 'bl_liste';
 
 // PERF1 · P5 : les tables et colonnes lues par la page d'une facture vivent dans logique.js (lu aussi par le serveur) ; réexportées ici telles quelles.
 export { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS };
@@ -111,6 +113,15 @@ export const sonderSaisieQuiCompte = (client) => client.appeler('facture_meme_a_
 export function creerDonnees({ client, actions }) {
   /** Saisie à la main sans PDF : la porte unique `saisir_facture_main`. */
   const saisirFactureMain = (corps) => valeur(actions).appelerActionMetier('saisir_facture_main', corps);
+  /** 233 : un bon de livraison saisi à la main (porte `saisir_bon_main`) ; « Annuler » juste après = le supprimer, avec sa trace (206). */
+  const saisirBonMain = (corps) => valeur(actions).appelerActionMetier('saisir_bon_main', corps);
+  const annulerBonMain = (id) => valeur(actions).appelerActionMetier('supprimer_bl', { bl_recu_id: id, raison: 'Saisie annulée' });
+  /** 235 : toute la liste « Bons de livraison » en UN appel (fonction bl_liste : jamais la vue page par page, elle referait tout le rapprochement à chaque page). Rend les rangées de la base. */
+  async function lireBons() {
+    const r = await valeur(client).appeler(FONCTION_BONS);
+    if (!Array.isArray(r)) throw new Error('Réponse inattendue : les bons de livraison ne sont pas une liste.');
+    return r;
+  }
   /**
    * Toutes les factures, avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
    * Renvoie { liste, complete, analysesLues, message, fichesLues, agences }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
@@ -276,7 +287,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { saisirFactureMain, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
+  return { saisirFactureMain, saisirBonMain, annulerBonMain, lireBons, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait

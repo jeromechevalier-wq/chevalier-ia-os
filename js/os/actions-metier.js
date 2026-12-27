@@ -115,6 +115,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
   valider_lien_bl: 'valider_lien_bl', refuser_lien_bl: 'refuser_lien_bl', reprendre_lien_bl: 'reprendre_lien_bl', defaire_lien_bl: 'defaire_lien_bl', corriger_numero_bl: 'corriger_numero_bl',
   // 222 : le choix « BL » d'une ligne ou d'un bon entier (porte seulement ; l'écran arrive avec sa PR).
+  // 225 : la mémoire de « Aucun BL » (l'étoile d'un article, « Supprimer » dans les Réglages).
+  regler_mode_pas_de_bl: 'regler_mode_pas_de_bl', supprimer_lien_pas_de_bl: 'supprimer_lien_pas_de_bl',
   choisir_bl: 'choisir_bl', choisir_bl_bon: 'choisir_bl_bon',
   // 145 (« plus de validation », éteint) : choisir l'agence d'une facture (elle compte si ses contrôles sont passés) et l'essai chiffré (porte seulement, voir
   // ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore à l'écran : la fiche arrive avec la PR « Fiche, liste et Historique sans validation »).
@@ -135,6 +137,7 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   poser_taux_personne: 'poser_taux_personne', enregistrer_heures_semaine: 'enregistrer_heures_semaine',
   // 121 et 189 : la facture saisie à la main sans PDF (« Je la saisis à la main » ; porte seulement).
   saisir_facture_main: 'saisir_facture_main',
+  saisir_bon_main: 'saisir_bon_main', // 233 : un bon de livraison saisi à la main (porte seulement)
   // 220 : « Qui est-ce ? » (la personne écrite sur un bon). Les deux lectures passent par `lirePersonnesLues` (ci-dessous).
   dire_personne_lue: 'dire_personne_lue',
 });
@@ -155,9 +158,10 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
   'choisir_bl', 'choisir_bl_bon',
+  'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl', // 225
   'changer_vendu_chantier', 'regler_mode_rentabilite',
   'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart',
-  'poser_taux_personne', 'enregistrer_heures_semaine', 'saisir_facture_main', 'dire_personne_lue']);
+  'poser_taux_personne', 'enregistrer_heures_semaine', 'saisir_facture_main', 'saisir_bon_main', 'dire_personne_lue']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

@@ -6,8 +6,11 @@ import { creerDonnees } from './donnees.js';
 import { ajouterFeuille } from './feuille.js';
 import { TEXTES_REPRISE as T, messageReprise, reserveeAuTitulaire, lireFichierReprise, phrasesApercu, detailsApercu, apercuValide, reprisesValides, phraseTapee, libelleReprise, OCTETS_FICHIER_MAX } from './logique-reprise.js';
 
-/** La fenêtre de confirmation : la phrase du serveur, un champ, un bouton grisé tant que la phrase n'est pas recopiée. Rend la phrase tapée, ou null. */
-async function confirmerParPhrase({ titre, aide, details = [], phrase, libellePhrase, libelleBouton, champRaison = false, classeBouton = 'principal' }) {
+/**
+ * La fenêtre de confirmation : la phrase du serveur, un champ, un bouton grisé tant que la phrase n'est pas recopiée. Rend la phrase tapée, ou null.
+ * `envoyer(saisie)` (facultatif) : fait avant la fermeture ; refusé, la phrase du refus est dite dans la fenêtre, qui garde ce qui est tapé.
+ */
+async function confirmerParPhrase({ titre, aide, details = [], phrase, libellePhrase, libelleBouton, champRaison = false, classeBouton = 'principal', envoyer = null }) {
   const champ = h('input', { type: 'text', class: 'champ', autocomplete: 'off', spellcheck: 'false', dataset: { role: 'reprise-phrase' }, 'aria-label': libellePhrase });
   const raison = champRaison ? h('input', { type: 'text', class: 'champ', maxlength: '500', autocomplete: 'off', dataset: { role: 'reprise-raison' }, 'aria-label': T.raison }) : null;
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'reprise-erreur' } });
@@ -16,12 +19,19 @@ async function confirmerParPhrase({ titre, aide, details = [], phrase, libellePh
     ...(raison ? [h('label', {}, T.raison, raison)] : []),
     h('p', {}, libellePhrase), h('p', { class: 'tresorerie-reprise-phrase', dataset: { role: 'reprise-phrase-attendue' } }, h('strong', {}, phrase)), champ, erreur);
   let bouton = null;
-  const maj = () => { if (bouton) bouton.disabled = !phraseTapee(champ.value, phrase) || (raison !== null && raison.value.trim() === ''); };
+  let enCours = false;
+  const maj = () => { if (bouton) bouton.disabled = enCours || !phraseTapee(champ.value, phrase) || (raison !== null && raison.value.trim() === ''); };
+  const saisies = () => ({ saisie: champ.value, raison: raison?.value ?? '' });
+  const tenter = async () => {
+    if (enCours) return false;
+    enCours = true; erreur.hidden = true; maj();
+    try { await envoyer(saisies()); return true; } catch (e) { erreur.textContent = messageReprise(e); erreur.hidden = false; return false; } finally { enCours = false; maj(); }
+  };
   champ.addEventListener('input', maj);
   raison?.addEventListener('input', maj);
-  const r = await dialogue({ titre, classe: 'dialogue-formulaire dialogue-tresorerie', contenu,
+  const r = await dialogue({ titre, classe: 'dialogue-formulaire dialogue-tresorerie', contenu, peutFermer: () => !enCours,
     auMontage: ({ boutons }) => { bouton = boutons.at(-1); maj(); },
-    boutons: [{ libelle: T.fermer, valeur: null }, { libelle: libelleBouton, valeur: () => ({ saisie: champ.value, raison: raison?.value ?? '' }), style: classeBouton, desactive: true }] });
+    boutons: [{ libelle: T.fermer, valeur: null }, { libelle: libelleBouton, valeur: saisies, style: classeBouton, desactive: true, avantFermeture: envoyer && tenter }] });
   return r;
 }
 
@@ -44,6 +54,7 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
   fichier.addEventListener('change', async () => {
     dire(null); lot = null; bouton.disabled = true;
     const f = fichier.files?.[0];
+    fichier.value = '';   // le champ ne retient rien : rechoisir le même fichier, corrigé, le relit
     if (!f) { etat.textContent = T.aucunFichier; return; }
     if (f.size > OCTETS_FICHIER_MAX) { etat.textContent = T.aucunFichier; dire(T.fichierTropGros); return; }
     const lu = lireFichierReprise(await lireTexte(f));
@@ -57,7 +68,8 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
     dire(null);
     if (!lot) return;
     let rep;
-    try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; }
+    choisir.disabled = true; bouton.disabled = true;   // le fichier vérifié est celui qui partira ; pas de seconde vérification par-dessus
+    try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; } finally { choisir.disabled = false; bouton.disabled = false; }
     const phrases = apercuValide(rep) ? phrasesApercu(rep) : null;
     if (!phrases) { dire(T.fichierIllisible); return; }
     const r = await confirmerParPhrase({ titre: T.titreApercu, aide: [T.rienEcrit, ...phrases].join(' '), details: detailsApercu(rep), phrase: rep.phrase_confirmation, libellePhrase: T.phrase, libelleBouton: T.reprendre });
@@ -69,11 +81,12 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
   }
 
   async function annuler(r) {
-    const rep = await confirmerParPhrase({ titre: T.titreAnnulation, aide: T.aideAnnulation, phrase: r.phrase_annulation, libellePhrase: T.phraseAnnulation, libelleBouton: T.annuler, champRaison: true, classeBouton: 'danger' });
-    if (!rep) return;
-    try { await donnees.annulerReprise(r.lot, rep.raison.trim(), rep.saisie); } catch (e) { dire(messageReprise(e)); return; }
-    toast(T.annulee, { type: 'succes' });
-    await charger();
+    await confirmerParPhrase({ titre: T.titreAnnulation, aide: T.aideAnnulation, phrase: r.phrase_annulation, libellePhrase: T.phraseAnnulation, libelleBouton: T.annuler, champRaison: true, classeBouton: 'danger',
+      envoyer: async ({ saisie, raison }) => {
+        await donnees.annulerReprise(r.lot, raison.trim(), saisie);
+        toast(T.annulee, { type: 'succes' });
+        charger();
+      } });
   }
 
   async function charger() {

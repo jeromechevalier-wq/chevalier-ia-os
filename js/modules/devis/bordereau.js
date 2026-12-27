@@ -17,6 +17,7 @@ import { devisOuvert } from './memoire.js';
 import { cheminFamille, familleEffective, typeDeFamille, idsAvecSousFamilles, optionsFamillesArbre, famillesPourFiltre, familleParDefaut } from './familles.js';
 import { menuUnite } from './menu-unite.js';
 import { menuTaux } from './menu-taux.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const ERREUR_ECRITURE = 'Enregistrement impossible : ton compte n’a peut-être que le droit de lire cet espace, ou la connexion est coupée. Réessaie dans un instant, ou demande à un éditeur de l’espace.';
 const ERREUR_LECTURE = 'La liste n’a pas pu être mise à jour. La dernière version reste affichée : vérifie ta connexion puis recharge la page.';
@@ -387,6 +388,7 @@ export async function ouvrirCreationArticle() {
     titre: 'Ajouter un article',
     classe: 'dialogue-formulaire',
     contenu: corps,
+    peutFermer: () => !enCours, // « Entrée » enregistre sans passer par le bouton
     boutons: [
       { libelle: 'Annuler', valeur: false },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },
@@ -462,7 +464,7 @@ export function rendreBordereau(conteneur) {
     const actifs = D.etat.articles.filter((a) => a.actif !== false).length;
     if (desactivesSeulement) remplir(compteur, `${lignes.length} ${lignes.length > 1 ? 'articles désactivés' : 'article désactivé'}`);
     else remplir(compteur, `${actifs} ${actifs > 1 ? 'articles actifs' : 'article actif'}`, lignes.length !== actifs ? ` · ${lignes.length} affiché${lignes.length > 1 ? 's' : ''}` : '');
-    if (!D.estPret()) { remplir(zoneTableau, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zoneTableau, chargement({ forme: 'page' })); return; }
     if (!lignes.length) {
       const vraimentVide = !D.etat.articles.length;
       remplir(zoneTableau, etatVide(

@@ -2,6 +2,7 @@
 // Le chiffre affiché est TOUJOURS celui que rend le serveur (`taux_reussite_pct`, `niveau`, `compteurs`, statuts) : ce fichier ne recalcule rien, il met en forme.
 // Couleur jamais seule : chaque repère a un MOT et un SYMBOLE (✓ bon, ● à surveiller, ▲ trop bas). Aucun prénom, aucun nom de fournisseur écrit ici.
 // Vérifié par tests/lecture-ia-logique.test.js.
+import { dateFr as dateFrCommune } from './formats-communs.js';
 
 /** Les repères de réussite (même mots que la légende et que l'assistant) : `classe` sert seulement à la couleur. */
 export const NIVEAUX = Object.freeze({
@@ -103,7 +104,7 @@ export function lireJourSaisi(t) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : undefined;
 }
 /** « AAAA-MM-JJ » → « jj/mm/aaaa » (pour pré-remplir). */
-export const jourSaisi = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+export const jourSaisi = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? dateFrCommune(iso) : '');
 
 /** Le décalage de Paris (minutes) à un instant : même méthode que le serveur (ecarts-lecture-taux.js), heure d'été comprise. */
 function decalageParis(ms) {

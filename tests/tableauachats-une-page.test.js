@@ -308,3 +308,24 @@ test('11 l’ancien tableau de bord est supprimé : `tableau` ouvre la page, plu
   assert.match(lire('js/modules/achatsarticles/fiche-article.js'), /lien\('tableauachats\/prix-en-hausse\/tous'\), dataset: \{ action: 'voir-prix-hausses' \}/);
   assert.match(ecrans, /segs\[1\] === FILTRE_HAUSSES \|\| \(segs\[1\] === SEGMENT_PRIX && segs\.length === 2\)/);
 });
+
+test('budgets : l’arrondi ne franchit ni les 90 % ni les 100 % (sinon la page contredit la fiche du chantier)', () => {
+  const ch = (id, budget, accepte) => ({ chantier_id: id, chantier: id, statut: 'en_cours', archive: false, budget_ht: budget, budget_renseigne: true, accepte_ht: accepte, en_attente_ht: 0 });
+  const b = L.calculerBudgets([ch('a', 1000, 895), ch('b', 1000, 996), ch('c', 1000.1, 900.09), ch('d', 1000, 1000), ch('e', 1000, 894)]);
+  const pct = Object.fromEntries(b.lignes.map((l) => [l.id, l.pct]));
+  assert.deepEqual(pct, { a: 89, b: 99, c: 90, d: 100, e: 89 });
+  assert.equal(b.nbPlus90, 3); // b, c, d : 89,5 % n'est pas « 90 % ou plus »
+});
+
+test('factures rangées : 29 sur 50 font 58 %, pas 57 % (calcul à virgule)', () => {
+  const factures = Array.from({ length: 50 }, () => f('2026-11-01', 100));
+  const avancement = factures.map((x, i) => ({ facture_id: x.facture_id, chantiers_reste: i < 29 ? 0 : 1, chantiers_montants: 1, chantiers_total_ht: 100, chantiers_fait_ht: i < 29 ? 100 : 0 }));
+  assert.equal(L.calculerRangement(factures, '2026-11-01', { avancement }).chantier.pct, 58);
+});
+
+test('arrondi des demis : variation et part en attente comptées juste', () => {
+  assert.equal(L.variationPct(29, 40), -27); // −27,5 % : −27 (le demi vers le haut), jamais −28
+  assert.equal(L.variationPct(0.29, 0.4), -27);
+  const b = L.calculerBudgets([{ chantier_id: 'c1', chantier: 'Chantier', statut: 'en_cours', archive: false, budget_ht: 40, budget_renseigne: true, accepte_ht: 0, en_attente_ht: 23 }]);
+  assert.equal(b.lignes[0].pctAttente, 58); // 57,5 %
+});

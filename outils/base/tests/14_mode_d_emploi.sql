@@ -340,6 +340,13 @@ do $$ begin
     values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
   perform set_config('app.contacts_fournisseur_porte', '', true);
 end $$;
+-- 234 : l'agence d'un contact (contacts_fournisseur.etablissement_id) est au mode d'emploi, « non modifiable » en direct comme les autres champs d'un contact
+-- (l'essai plus bas vérifie le vrai verrou).
+do $$ begin
+  if not exists (select 1 from pg_temp.mode_champs() m where m.objet = 'contacts_fournisseur' and m.champ = 'etablissement_id' and m.modifiable = 'non' and m.archive_le is null) then
+    raise exception '234 : contacts_fournisseur.etablissement_id manque au mode d''emploi (ou n''y est pas « non »)';
+  end if;
+end $$;
 -- 121 : la marque « saisie à la main » et un refus de rapprochement (données inventées), écrits sous le rôle de la porte avec la marque que posent les fonctions de la saisie ;
 -- sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
 do $$
@@ -483,6 +490,12 @@ begin
     values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai', 'materiaux') returning id into v_n;
   insert into public.carnet_categories_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
   perform set_config('app.categories_porte', '', true);
+  -- 225 : un lien de la mémoire de « Aucun BL » et son verdict (données inventées), avec la marque de la porte.
+  perform set_config('app.pas_de_bl_porte', 'geste', true);
+  insert into public.carnet_pas_de_bl (fournisseur_id, cle, code, designation)
+    values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai') returning id into v_n;
+  insert into public.carnet_pas_de_bl_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
+  perform set_config('app.pas_de_bl_porte', '', true);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
@@ -530,6 +543,13 @@ begin
     select b.id, 'remettre', 'Essai du mode d''emploi' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
   perform set_config('app.par_ou', '', true);
   perform set_config('app.suppression_par_fonction', '', true);
+end $$;
+-- 233 : un bon de livraison saisi à la main (donnée inventée), écrit PAR SA FONCTION (le bon, sa lecture « saisie » et la ligne de la saisie).
+do $$
+begin
+  perform set_config('app.par_ou', 'ecran', true);   -- une personne, par l'écran
+  perform public.saisir_bon_main((select f.id from public.fournisseurs f order by f.id limit 1), 'BL-ESSAI-233', current_date);
+  perform set_config('app.par_ou', '', true);
 end $$;
 -- 211 : une ligne dans chacune des onze tables des Échéances (données inventées), écrites PAR LES FONCTIONS du module ; la dernière (l'envoi) par la voie de la routine.
 do $$
@@ -763,6 +783,21 @@ begin
     'nb_anomalies', 0, 'nb_a_verifier', 0, 'version_regle', 1, 'pastille', jsonb_build_object('niveau', 'ok', 'rouge', false, 'texte', 'Contrôles automatiques : tout va bien'))), 'remplissage');
   perform public.factures_controles_noter_empreinte(repeat('a', 64), 1);
 end $$;
+-- 231 : les e-mails envoyés depuis l'appli (courriels_envois, courriels_envois_issues) : une réservation et son issue, PAR LES FONCTIONS (seule façon d'y écrire),
+-- rôle porte, voie « écran », une personne ; puis la personne d'avant. Données inventées.
+select current_user as role_231 \gset
+set role porte;
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  v_e := (public.courriel_reserver(gen_random_uuid(), 'essai', '{"essai": "mode-emploi"}', array['bureau@exemple.fr'], null, null, 0, 0, null) ->> 'envoi_id')::uuid;
+  perform public.courriel_noter_issue(v_e, 'parti');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+set role :"role_231";
 
 do $$
 declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := ''; v_decidee text := (select facture_id from ids_a)::text;

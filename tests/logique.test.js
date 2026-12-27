@@ -604,6 +604,7 @@ describe('B11 Objectifs', () => {
   });
   test('B11 progression et objectifs franchis', () => {
     assert.equal(L.progression(5, 10), 50);
+    assert.equal(L.progression(23, 40), 58); // 57,5 % : l'arrondi se fait sur le vrai nombre, pas sur 57,499999…
     assert.equal(L.progression(12, 10), 120);
     const o = [{ id: 'a', cible: 10 }, { id: 'b', cible: 10 }];
     assert.deepEqual(L.objectifsFranchis({ a: 9, b: 12 }, { a: 10, b: 13 }, o).map((x) => x.id), ['a']);

@@ -2,10 +2,21 @@
 // (Excel français : « ; », UTF-8 avec BOM, virgule décimale). Les montants repassent en euros ici, au bord seulement. Aucun libellé écrit en dur sur le classeur : tout vient des données.
 import { construireCsv } from '../achatscommun/csv.js';
 import { creerZip } from '../../os/zip.js';
+import { dateServeur } from './logique.js';
 
 const euros = (c) => (Number.isInteger(c) ? c / 100 : null);
 const t_ = (n) => (n === null || n === undefined ? '' : String(n));   // un entier qui n'est pas un montant (année, mois, compte) s'écrit tel quel : jamais « 2026,00 »
-const dateHeure = (iso) => (iso ? String(iso).trim().replace('T', ' ').replace(/(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)?$/, '') : '');
+// La base écrit ses horodatages en temps universel (« 2026-12-12 10:11:12.123456+00 ») : le fichier donne l'heure de Paris, en « AAAA-MM-JJ HH:MM:SS ». Sans fuseau écrit, le texte reste tel quel.
+const HEURE_PARIS = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+function dateHeure(iso) {
+  if (!iso) return '';
+  const texte = String(iso).trim().replace('T', ' ');
+  if (/\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d(:?\d\d)?)$/.test(texte)) {
+    const d = dateServeur(texte);
+    if (!Number.isNaN(d.getTime())) return HEURE_PARIS.format(d);
+  }
+  return texte.replace(/(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)?$/, '');
+}
 const GENRES = Object.freeze({ saisie: 'saisie à la main', correction: 'correction à la main', retour_valeur_lue: 'valeur lue remise', fichier_client: 'changement dans le fichier du client', retour_ancien: 'ancien chiffre remis', doublon_tranche: 'doublon tranché' });
 const ORIGINES = Object.freeze({ document: 'document', main: 'à la main', fichier_client: 'fichier du client', vide: 'vide' });
 const REPONSES = Object.freeze({ c_est_bon: 'C’est bon', revenir: 'Revenir à l’ancien' });
@@ -42,15 +53,19 @@ export const exportVide = (t, fichier) => !fichier && !(t?.cases?.length || t?.c
 /** « UEsDB… » (base64) → octets. */
 export const octetsDeBase64 = (contenu) => Uint8Array.from(atob(contenu), (c) => c.charCodeAt(0));
 
-/** Fabrique le zip : { nom, octets } ou null s'il n'y a rien à exporter. `donnees` se remplace dans les tests. */
+/** Dit quand le classeur n'a pas pu être lu (panne, pas « aucun fichier ») : le zip est alors incomplet. */
+export const MESSAGE_SANS_EXCEL = 'Sauvegarde téléchargée sans le fichier Excel : il n’a pas pu être lu. Réessaie.';
+
+/** Fabrique le zip : { nom, octets, message? } ou null s'il n'y a rien à exporter. `donnees` se remplace dans les tests. */
 export async function fabriquerExport({ donnees, jour }) {
   const t = await donnees.exporter();
   let f = null;
-  try { f = await donnees.telecharger(); } catch { f = null; }   // le fichier Excel manque ou ne se lit pas : le zip part quand même, avec les CSV seuls
+  let echec = null;
+  try { f = await donnees.telecharger(); } catch (e) { echec = e; }   // le fichier Excel ne se lit pas : le zip part quand même, avec les CSV seuls, et le dit
   const fichier = f?.contenu ? f : null;
-  if (exportVide(t, fichier)) return null;
+  if (exportVide(t, fichier)) { if (echec) throw echec; return null; }
   const fichiers = fichiersCsvExport(t);
   if (fichier) fichiers.push({ nom: String(fichier.nom || 'previsionnel.xlsx').replace(/[\\/]/g, '_'), contenu: octetsDeBase64(fichier.contenu) });
-  return { nom: nomZipExport(jour), octets: creerZip(fichiers) };
+  return { nom: nomZipExport(jour), octets: creerZip(fichiers), ...(echec ? { message: MESSAGE_SANS_EXCEL } : {}) };
 }
 

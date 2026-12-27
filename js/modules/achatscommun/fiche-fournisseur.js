@@ -54,6 +54,7 @@ export const titreFiche = (nom, sous, marque) => h('div', { class: 'af-fiche-nom
 export const BULLES_FICHE_FOURNISSEUR = Object.freeze({
   siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
   agences: 'Aucune agence enregistrée pour ce fournisseur.',
+  siret: 'Aucun SIRET enregistré pour cette agence.',
   codePostalNonLu: 'Pas disponible pour l’instant : le code postal n’a pas pu être lu.',
   agencesNonLues: 'Pas disponible pour l’instant : les agences n’ont pas pu être lues.',
   sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
@@ -87,7 +88,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const plusieurs = agencesDuFournisseur.length > 1;
     const modeEmploi = lireModeEmploi();
     return lignesSelonModeEmploi(modeEmploi, 'etablissements_fournisseur', agencesDuFournisseur.map((a) => ({
-      cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—',
+      cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siret, // sans SIRET : « – ⓘ », jamais un tiret seul
       libelle: 'SIRET', libelleSuite: plusieurs ? ([a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'Agence') : null, // le nom de l'agence en petit texte sous « SIRET » (colonne de 96 px)
     })));
   }
@@ -459,7 +460,12 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       if (r.resultat?.codePostalNonEnregistre) toast('Agence ajoutée, mais son code postal n’a pas été enregistré. Ouvre son crayon pour le remettre.', { type: 'erreur' });
       else toast(nouvelle ? 'Agence ajoutée' : 'Agence enregistrée', { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
-      if (vivant()) { dessiner(); surEcriture(); }
+      if (!vivant()) return;
+      // La fiche est redessinée à neuf : un champ resté en saisie (stylo) garde le texte tapé.
+      const saisie = ficheMontree?.saisieEnCours();
+      dessiner();
+      ficheMontree?.reprendreSaisie(saisie);
+      surEcriture();
     } finally { fenetreAgenceOuverte = false; }
   }
   const libelleAgenceCourt = (a) => [a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'sans nom';

@@ -16,6 +16,7 @@ import { nomsDe, entreesMenuDevis, creerDevisSansAffaire } from './actions-devis
 import { indicateurPdf } from './pdf-indicateur.js';
 import { pastilleStatutDevis } from './pastille-statut.js';
 import { devisATraiter } from './relances.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 export const ERREUR_LECTURE = 'La liste des devis n’a pas pu être mise à jour. La dernière version reste affichée : vérifie ta connexion puis recharge la page.';
 
@@ -141,7 +142,7 @@ export function rendreListeDevis(conteneur) {
     remplir(pied);
     aTraiter = new Map();
     boutonATraiter.hidden = true;
-    if (!D.estPretDevis()) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); remplir(compteur, ''); return; }
+    if (!D.estPretDevis()) { remplir(zone, chargement({ forme: 'page' })); remplir(compteur, ''); return; }
     const maintenant = Date.now();
     const aujourdhui = CRM.ctx().aujourdhui;
     const { du, au } = Li.bornesDePeriode(periode, aujourdhui);

@@ -47,7 +47,7 @@ describe('BL par ligne', () => {
     { noms: ['Fournisseur A'], sirens: ['100000009'] });
     assert.deepEqual([c.facture, c.meme.map((x) => x.numero), c.nonLu.map((x) => x.numero)], [['1', '2'], ['10', '11'], ['12']]);
   });
-  test('bon entier « Pas de BL » : ses lignes, l’ordre vu, et « Défaire » tant que le bon n’est plus dans les groupes', () => {
+  test('bon entier « Aucun BL » : ses lignes, l’ordre vu, et « Défaire » tant que le bon n’est plus dans les groupes', () => {
     const e = [E(1, null, { bon_lu: '7', choix: 'pas_de_bl', ordre_vu: 4 }), E(2, null, { bon_lu: '7', choix: 'pas_de_bl', ordre_vu: 9 }), E(3, '8')];
     assert.deepEqual(lignesDuBonEntier(e, '7'), { nb: 2, ordre: 9 });
     assert.deepEqual(bonsSansBl(e, [R('8', 'propose')]), ['7']);

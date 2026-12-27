@@ -1,25 +1,17 @@
 // Boîte à outils, partie pure (js/os/formats-communs.js, 27/12/2026). C1.1 : aucun import, aucun accès à la page. C1.2 : chaque fonction rend la même chose
-// que son MODÈLE d'origine, lu dans le code du module (jamais recopié ici) : mêmes entrées données aux deux, mêmes sorties (cas vide, cas faux, cas juste).
+// que son MODÈLE d'origine : mêmes entrées données aux deux, mêmes sorties (cas vide, cas faux, cas juste). Le modèle est lu dans le code du module tant qu'il y est ;
+// ceux de Visites, passé sur la brique (PR 1B), sont figés dans tests/modeles-figes-boite-a-outils.js.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as Formats from '../js/os/formats-communs.js';
-import { dateFr as dateFrModele } from '../js/modules/visites/logique.js';
+import { dateFr as dateFrModele, messageRefus as messageRefusModele, UUID as UUID_MODELE } from './modeles-figes-boite-a-outils.js';
 import { euros as eurosModele } from '../js/modules/achatsfactures/logique.js';
 
 const lire = (chemin) => readFileSync(fileURLToPath(new URL(`../${chemin}`, import.meta.url)), 'utf8');
 const sansCommentaires = (code) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
-/** Un morceau du code d'un module, pris par une expression régulière : le test échoue s'il a bougé (le modèle doit rester lisible). */
-function extraire(chemin, motif) {
-  const trouve = motif.exec(lire(chemin));
-  assert.ok(trouve, `${chemin} : modèle introuvable (${motif}). Le modèle a changé : relis la brique et ce test.`);
-  return trouve[1];
-}
-// Les deux modèles qui vivent dans des fichiers d'écran (impossibles à importer sans navigateur) : leur texte est lu puis évalué tel quel.
-const messageRefusModele = new Function(`return ${extraire('js/modules/visites/donnees.js', /^export const messageRefus = (.+);$/m)};`)();
-const UUID_MODELE = new Function(`return ${extraire('js/modules/visites/ecrans.js', /^const UUID = (\/.+\/i);$/m)};`)();
 
 describe('C1.1 formats-communs.js est un fichier pur', () => {
   const source = lire('js/os/formats-communs.js');

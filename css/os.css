@@ -1403,6 +1403,17 @@ body.page-espace { background: #241b2e; color: #fff; }
 .bloc-repliable-resume[hidden] { display: none; }
 .bloc-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
 .bloc-repliable-corps[hidden] { display: none; }
+/* Réglages > Mon espace : le bloc « Boîte d'envoi des e-mails » (27/12/2026). Vert = branchée (bon), orange = pas encore branchée ou e-mail d'essai pas parti (attention, à faire). */
+[data-role="boite-envoi-zone"] { display: contents; }
+.boite-envoi { margin-block-start: 0; }
+.boite-envoi[data-etat="branchee"] .bloc-repliable-resume, .boite-envoi-etat[data-etat="branchee"] { color: var(--succes); }
+.boite-envoi-etat { margin: 0; font-weight: var(--poids-moyen); }
+.boite-envoi-attention { margin: 0; color: var(--attention); }
+.boite-envoi-attention[hidden] { display: none; }
+.boite-envoi .aide { margin: 0; }
+.boite-envoi-champs { display: flex; flex-direction: column; gap: var(--esp-6); max-inline-size: 460px; }
+.boite-envoi-champ[hidden] { display: none; }
+.boite-envoi-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
 /* Une bulle ouverte (ⓘ du titre) flotte au-dessus de la suite, dans la largeur du cadre. */
 .bloc-repliable .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; max-block-size: 70vh; overflow: auto; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 

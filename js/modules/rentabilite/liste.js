@@ -7,6 +7,7 @@ import { naviguer } from '../../os/router.js';
 import { groupeContient } from '../../os/filtres-colonnes.js';
 import { listeACases } from '../../os/liste-a-cases.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { chargement } from '../../os/outils-ecran.js';
 import { enteteListe, barreListe, boutonFiltres, selecteurTri } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
@@ -236,7 +237,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     boutonExport.disabled = affiches.length === 0;
     boutonExport.title = affiches.length === 0 ? TEXTES_LISTE.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
 
-    if (etat === 'chargement') { remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTES_LISTE.chargement))); return; }
+    if (etat === 'chargement') { remplir(zone, chargement({ texte: etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTES_LISTE.chargement })); return; }
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }

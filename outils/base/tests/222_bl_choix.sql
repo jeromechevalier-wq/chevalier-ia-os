@@ -48,7 +48,7 @@ begin
   v_avant := pg_temp.lignes('A') || pg_temp.somme('A') || pg_temp.bons_de('A');
   r := pg_temp.choisir('A', 1, 'pas_de_bl');
   perform pg_temp.egal(r ->> 'resultat', 'ecrit', '1.2 : écrit');
-  perform pg_temp.egal(pg_temp.lignes('A'), '1=-:pas_de_bl:fait | 2=102:lu:non', '1.2 : « Pas de BL » = ligne faite');
+  perform pg_temp.egal(pg_temp.lignes('A'), '1=-:pas_de_bl:fait | 2=102:lu:non', '1.2 : « Aucun BL » = ligne faite');
   perform pg_temp.egal(pg_temp.somme('A'), '2/1/100.00/50.00', '1.2 : « fait HT » monte du montant de la ligne');
   v_n := pg_temp.n222();
   -- 1.6 : double clic (même demande, ordre d'avant) : rien de plus ; ordre périmé : refus, rien d'écrit.
@@ -61,7 +61,8 @@ begin
   perform pg_temp.doit_echouer(format('select public.choisir_bl(%L, ''ligne'', null, ''pas_de_bl'', null, null)', pg_temp.id('A')), 'choix_interdit');
   perform pg_temp.doit_echouer(format('select public.choisir_bl(%L, ''ligne'', %L, ''bl'', null, null)', pg_temp.id('A'), pg_temp.ligne('A', 1)), 'choix_interdit');
   perform pg_temp.doit_echouer(format('select public.choisir_bl(%L, ''reste'', null, ''pas_de_bl'', null, null)', pg_temp.id('A')), 'endroit_inconnu');
-  perform pg_temp.doit_echouer(format('select public.choisir_bl(%L, ''ligne'', %L, ''bl'', ''999999'', %s)', pg_temp.id('A'), pg_temp.ligne('A', 1), pg_temp.vu222('A', 1)), 'bl_inconnu');
+  -- 227 (installée dans la base de test) : un numéro inconnu mais bien formé se saisit à la main ; seule une forme fausse est refusée.
+  perform pg_temp.doit_echouer(format('select public.choisir_bl(%L, ''ligne'', %L, ''bl'', ''abc'', %s)', pg_temp.id('A'), pg_temp.ligne('A', 1), pg_temp.vu222('A', 1)), 'bl_numero_invalide');
   perform pg_temp.doit_echouer(format('insert into public.achats_bl_choix (facture_id, endroit, ligne_id, choix) values (%L, ''ligne'', %L, ''defaut'')', pg_temp.id('A'), pg_temp.ligne('A', 1)), 'bl_voie_refusee');
   perform pg_temp.choisir('A', 1, 'defaut');
   perform pg_temp.egal(pg_temp.lignes('A') || pg_temp.somme('A') || pg_temp.bons_de('A'), v_avant, '1.2 : « revenir » rend l''état d''avant');
@@ -132,8 +133,8 @@ do $$ begin
   perform pg_temp.fa('E', pg_temp.bons('401', '402'));
   perform pg_temp.choisir('E', 1, 'pas_de_bl');
   perform pg_temp.choisir('E', 2, 'pas_de_bl');
-  perform pg_temp.egal(pg_temp.compte('E'), '0/0/0/-/tous_sans_bl/0', '1.11 : tous « Pas de BL »');
-  perform pg_temp.egal((select raison_texte from public.v_bl_facture where facture_id = pg_temp.id('E')), 'Tous les bons de cette facture sont « Pas de BL ».', '1.11 : la phrase');
+  perform pg_temp.egal(pg_temp.compte('E'), '0/0/0/-/tous_sans_bl/0', '1.11 : tous « Aucun BL »');
+  perform pg_temp.egal((select raison_texte from public.v_bl_facture where facture_id = pg_temp.id('E')), 'Tous les bons de cette facture sont « Aucun BL ».', '1.11 : la phrase');
   perform pg_temp.egal(pg_temp.compte('B'), '0/0/0/-/aucun_bl_cite/0', '1.11 : les autres raisons gardées');
 end $$;
 
@@ -164,9 +165,9 @@ do $$ begin
   perform pg_temp.egal(pg_temp.somme('NEG'), '3/3/100.00/-', '1.5 : ligne négative et reste');
   perform pg_temp.egal(pg_temp.somme('VIDE'), '1/1/80.00/-', '1.5 : facture sans ligne');
   perform public.choisir_bl(pg_temp.id('VIDE'), 'toute_la_facture', null, 'pas_de_bl', null, null);
-  perform pg_temp.egal(pg_temp.somme('VIDE'), '1/0/80.00/80.00', '1.5 : « Pas de BL » sur la facture sans ligne');
+  perform pg_temp.egal(pg_temp.somme('VIDE'), '1/0/80.00/80.00', '1.5 : « Aucun BL » sur la facture sans ligne');
   perform public.choisir_bl(pg_temp.id('NEG'), 'reste', null, 'pas_de_bl', null, null);
-  perform pg_temp.egal(pg_temp.somme('NEG'), '3/2/100.00/-10.00', '1.5 : « Pas de BL » sur le reste');
+  perform pg_temp.egal(pg_temp.somme('NEG'), '3/2/100.00/-10.00', '1.5 : « Aucun BL » sur le reste');
 end $$;
 
 -- ------------------------------------------------------------------ Facture rejetée, archivée, de test : lecture seule
@@ -357,11 +358,17 @@ create or replace function pg_temp.photo222() returns text language sql as $$
     union all select c.relname || pg_get_viewdef(c.oid) || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace
        and c.relname in ('v_bons_facture', 'v_bl_facture', 'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement')
     union all select pg_get_triggerdef(g.oid) from pg_trigger g where g.tgname = 'achats_bl_choix_relecture_garde') y $$;
+\ir ../scripts/235-revenir.sql   -- 235 lit le rapprochement : son retour arrière se joue avant
+\ir ../scripts/227-revenir.sql   -- la photo est celle de 222 seule (227, installée dans la base de test, redéfinit la vue des comptes)
+\ir ../migrations/230_vues_plus_rapides.sql  -- 230 reste en place sur la photo : chaque rejeu de 222 la rejoue ensuite
 create temp table photo_222 as select pg_temp.photo222() as avant, (select count(*) from public.achats_bl_choix) as n;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
 \ir ../migrations/222_bl_choix_par_ligne.sql
+\ir ../migrations/230_vues_plus_rapides.sql  -- 230 réécrit v_bl_facture : un rejeu va jusqu'à la dernière migration
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : rejouée deux fois, aucune différence'); end $$;
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
 \ir ../scripts/222-revenir.sql
 \ir ../scripts/222-revenir.sql
 select pg_temp.devant('espace-a');   -- les lignes se comptent dans le même contexte qu'avant (sécurité par ligne, « comme Cloud SQL »)
@@ -374,12 +381,14 @@ do $$ begin
 end $$;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
+\ir ../migrations/230_vues_plus_rapides.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : réinstallée'); end $$;
 
 -- 179 puis 181 rejouées avec 222 installée, puis 222 : tout revient.
 \ir ../migrations/179_bons_deja_factures.sql
 \ir ../migrations/181_comptes_achats.sql
 \ir ../migrations/222_bl_choix_par_ligne.sql
+\ir ../migrations/230_vues_plus_rapides.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : 179 et 181 rejouées puis 222, photo identique'); end $$;
 
 -- Un retour arrière plus ancien joué SEUL est refusé tant que 222 est là (sinon la protection « bl » partirait sans le dire).

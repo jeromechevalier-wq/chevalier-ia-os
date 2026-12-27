@@ -192,7 +192,7 @@ begin
   perform pg_temp.doit_echouer(format('insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, recu_le) values (%L, %L, %L, %L, %L, %L, now())',
     'courriel:courrier', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/' || v_c || '/' || v_p), 'MESSAGE:achats_bl_recus_source_un');
   perform pg_temp.doit_echouer(format('insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, recu_le) values (%L, %L, %L, %L, %L, %L, now())',
-    'depot', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/x'), 'MESSAGE:achats_bl_recus_source_nom_check');
+    'depot', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/x'), 'MESSAGE:achats_bl_recus_origine_forme');   -- 233 : le contrôle de table dit les deux formes permises
   perform pg_temp.doit_echouer(format('insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, recu_le) values (%L, %L, %L, %L, %L, %L, now())',
     'courriel:courrier', v_c || '/' || current_setting('t.p3'), 'courrier', v_c, current_setting('t.p3'), 'ailleurs/x'), 'MESSAGE:achats_bl_recus_fichier_path_check');
   perform pg_temp.doit_echouer(format('insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, recu_le) values (%L, %L, %L, %L, %L, %L, now())',

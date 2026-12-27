@@ -14,6 +14,7 @@ import * as D from './donnees.js';
 import * as R from './logique.js';
 import * as RL from './relations-logique.js';
 import { ongletsReseauxSociaux, chargement } from './commun.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 const VUES = [['kanban', 'Kanban', 'square-kanban'], ['liste', 'Liste', 'list']];
 const GRIS = 'var(--bordure-forte)';
@@ -34,14 +35,7 @@ const vueMemorisee = () => {
 };
 
 // Feuille de style de l'écran, ajoutée au premier affichage (la feuille commune du module est posée par index.js).
-function ajouterFeuille(nom) {
-  if (document.querySelector(`link[data-reseauxsociaux="${nom}"]`)) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
-  l.dataset.reseauxsociaux = nom;
-  document.head.append(l);
-}
+const chargerFeuilleRs = (nom) => chargerFeuille(nom, { repere: 'reseauxsociaux', valeur: nom });
 
 const nomOrganisation = (p) => CRM.organisation(p.organisationId)?.nom || '';
 /** La fiche d'une personne n'est servie que si le module Affaires est actif : sans lui le nom reste du texte (même règle que l'écran Aujourd'hui). */
@@ -169,7 +163,7 @@ function bandeauCategories() {
 }
 
 export function rendreRelations(conteneur) {
-  ajouterFeuille('reseauxsociaux-relations');
+  chargerFeuilleRs('reseauxsociaux-relations');
   vue = vue ?? vueMemorisee();
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zone = h('div', { class: 'zone-relations' });

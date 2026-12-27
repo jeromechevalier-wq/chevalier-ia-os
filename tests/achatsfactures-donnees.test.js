@@ -325,6 +325,7 @@ function tablesPlan() {
     v_agences_lues_factures: [{ facture_id: 'fa', texte_lu: '04100 Valmoran', agence_proposee_id: 'e1', raison: null }], // 177
     v_bl_facture: [{ facture_id: 'fa', cites: 1, recus: 0 }], v_bl_rapprochement: [{ facture_id: 'fa', sens: 'cite_sans_recu', bon_numero: '8812' }, { facture_id: 'fa', sens: 'lie', bon_numero: '1001', bl_recu_id: 'bl1' }], // 157
     v_bl_endroits: [{ facture_id: 'fa', rangee: 'ligne', ligne_id: 'l1', position: 1, montant_ht: 100, numero: '8812' }, { facture_id: 'fb', rangee: 'toute_la_facture' }, { facture_id: 'fc', rangee: 'toute_la_facture' }], // 222
+    v_bl_habitudes_facture: [{ facture_id: 'fa', ligne_id: 'l1', etat: 'premiere_fois' }], // 225
     v_bl_types: [{ bl_recu_id: 'bl1', type_bon: 'livraison' }], // 179
     v_bl_ecritures_main: [{ bl_recu_id: 'bl1', rang: 1, texte: 'Chantier essai' }], // 180
     v_chantiers_lus_factures: [{ facture_id: 'fa', chantier_lu: 'chantier A', chantier_propose_id: 'c1', source: 'nom', raison: null }], // 166

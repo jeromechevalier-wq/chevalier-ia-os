@@ -89,6 +89,7 @@ function fausseBase({ installe = true, articles = articlesDe(6), passe = null, l
         return { rows: [] };
       }
       if (sql.startsWith('insert into public.couts_ia')) { e.couts.push({ v, role }); return { rows: [] }; }
+      if (sql.startsWith('select count(*)::int as n from public.suggestions_ia_lots')) return { rows: [{ n: e.lots.filter((l) => v[0].includes(l.id) && l.etat === 'fait').length }] };
       throw new Error(`requête inattendue : ${sql}`);
     },
     liberer() {},
@@ -360,6 +361,44 @@ describe('S13 les pannes de l\'IA', () => {
     const r2 = await q.s.executer(ECRAN, demande('lancer'));
     assert.equal(r2.ok, true);
     assert.ok(q.evenements.some((e) => e.code === 'cout_non_note'));
+  });
+  test('S13 la base coupe APRÈS la validation de la vague : la reprise ne réécrit rien (compteurs, lot et réponse restent justes)', async () => {
+    const base = fausseBase();
+    const brut = base.ouvrir;
+    let coupures = 1;
+    base.ouvrir = async () => {
+      const cx = await brut();
+      let vagueEcrite = false;
+      return { ...cx, async interroger(sql, v) {
+        if (sql.startsWith('update public.suggestions_ia_passes set groupes = groupes + $2')) vagueEcrite = true;
+        const r = await cx.interroger(sql, v);
+        if (sql === 'commit' && vagueEcrite && coupures-- > 0) throw new ErreurConnexionBase('coupée');   // validée, mais la réponse se perd
+        return r;
+      }, liberer() {} };
+    };
+    const p = service({ base });
+    const r = await p.s.executer(ECRAN, demande('lancer'));
+    assert.ok(coupures <= 0, 'la coupure a bien eu lieu');
+    assert.equal(base.e.groupes.length, 1, 'le groupe n\'est pas envoyé une seconde fois');
+    assert.equal(base.e.passe.ecartes, 0, 'rien n\'est compté « écarté » à la place');
+    assert.equal(base.e.lots[0].nb_groupes, 1);
+    assert.equal(r.vague.groupes, 1);
+    assert.equal(r.vague.articles_proposes, 2);
+  });
+  test('S13 la base coupe AVANT la validation : la reprise écrit bien la vague', async () => {
+    const base = fausseBase();
+    const brut = base.ouvrir;
+    let coupures = 1;
+    base.ouvrir = async () => {
+      const cx = await brut();
+      return { ...cx, async interroger(sql, v) {
+        if (sql.startsWith('update public.suggestions_ia_passes set groupes = groupes + $2') && coupures-- > 0) throw new ErreurConnexionBase('coupée');
+        return cx.interroger(sql, v);
+      }, liberer() {} };
+    };
+    const p = service({ base });
+    const r = await p.s.executer(ECRAN, demande('lancer'));
+    assert.equal(r.vague.groupes, 1);
   });
 });
 
