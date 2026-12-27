@@ -94,7 +94,7 @@ function titreModifiable(t, surFin) {
 /** Clic sur la date d'une tâche : la fenêtre « Changer la date » des activités (date, heure, raccourcis), avec en plus « Sans date ». */
 const dateTache = (t) => dialogueDecalage(t, { enregistrerPatch: (patch) => D.majTache(t.id, patch), sansDate: true });
 
-export function sectionTaches(projet) {
+export function sectionTaches(projet, brouillon = {}) {
   const aujourdhui = D.ctx().aujourdhui;
 
   function ligne(t, g, i) {
@@ -139,18 +139,33 @@ export function sectionTaches(projet) {
     titre.value = '';
     majBouton();
     date.champ.value = '';
+    brouillon.livrable = null;
     titre.classList.remove('invalide');
     titre.focus();
     const ok = await ou(() => D.creerTache(projet.id, saisie), 'Livrable non ajouté : vérifie ta connexion, puis réessaie');
-    if (!ok && !titre.value) { titre.value = saisie.titre; date.champ.value = saisie.date; majBouton(); }
+    if (!ok) brouillon.rendreLivrable(saisie); // dans la fiche affichée maintenant : elle a pu être refaite pendant l'écriture
   }
   // Comme la zone d'activité de l'affaire : une seule ligne tant qu'on n'y a pas mis le focus ; phase, dates rapides, date et bouton apparaissent au clic.
   const zoneAjout = h('div', { class: 'ajout-tache replie', 'data-saisie': '' }, titre, phase, date.element, bouton);
   zoneAjout.addEventListener('focusin', () => zoneAjout.classList.remove('replie'));
   titre.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); ajouter(); }
-    else if (e.key === 'Escape' && !titre.value) { date.champ.value = ''; phase.value = projet.phase; titre.classList.remove('invalide'); zoneAjout.classList.add('replie'); titre.blur(); }
+    else if (e.key === 'Escape' && !titre.value) { date.champ.value = ''; phase.value = projet.phase; brouillon.livrable = null; titre.classList.remove('invalide'); zoneAjout.classList.add('replie'); titre.blur(); }
   });
+
+  /** Remet une saisie dans le formulaire (sans écraser un titre déjà retapé). La phase n'est gardée que si elle a été choisie. */
+  const poser = (s) => {
+    if (!s || titre.value) return;
+    titre.value = s.titre;
+    date.champ.value = s.date;
+    if (s.phase && s.phase !== projet.phase) phase.value = s.phase;
+    majBouton();
+    if (s.titre || s.date) zoneAjout.classList.remove('replie');
+  };
+  const noter = () => { brouillon.livrable = { titre: titre.value, date: date.valeur(), phase: phase.value === projet.phase ? null : phase.value }; };
+  [titre, phase, date.champ].forEach((c) => ['input', 'change'].forEach((t) => c.addEventListener(t, noter)));
+  poser(brouillon.livrable);
+  brouillon.rendreLivrable = (s) => { poser(s); noter(); };
 
   // La liste se redessine seule (sans toucher au formulaire) : on peut taper la tâche suivante pendant que la précédente apparaît.
   const zoneGroupes = h('div', { class: 'pile zone-groupes-taches' });

@@ -73,7 +73,8 @@ async function sortirDuBlocage(p, plan, relancer) {
 
 /** Terminer, rouvrir : la règle est dans logique.js, ici seulement le message. `options.impaye` : { raison } pour clôturer malgré des factures à payer. */
 export async function terminerProjet(p, options = {}) {
-  const plan = await D.terminer(p.id, options);
+  let plan;
+  try { plan = await D.terminer(p.id, options); } catch (e) { console.warn(e); toast('Changement impossible', { type: 'erreur' }); return undefined; }
   if (plan.erreurs?.factures) return sortirDuBlocage(p, plan, (q) => terminerProjet(q));
   if (Object.keys(plan.erreurs || {}).length) { toast(Object.values(plan.erreurs)[0], { type: 'erreur' }); return undefined; }
   const impaye = options.impaye ? ' avec impayé' : '';
