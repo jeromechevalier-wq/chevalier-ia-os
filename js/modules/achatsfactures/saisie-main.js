@@ -10,7 +10,7 @@ import { chargerFavoris, estFavori } from '../achatscommun/favoris-partages.js';
 import { filtrerOptions, optionsChantiers, chantierAcceptable, decouperSurligne } from './agences.js';
 import { TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, VUE_A_RECLAMER } from './logique.js';
 import { TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, sonderSaisieQuiCompte } from './donnees.js';
-import { PHRASES_SERVEUR, PHRASE_HT_CHANTIER, agencesDuFournisseur, corpsSaisie, examinerSaisie, montantAffiche, nomAgence } from './saisie-main-logique.js';
+import { PHRASES_SERVEUR, PHRASE_CALCULE, PHRASE_HT_CHANTIER, agencesDuFournisseur, corpsSaisie, examinerSaisie, montantAffiche, nomAgence, suivreMontant } from './saisie-main-logique.js';
 
 export const PHRASE_LISTES_ILLISIBLES = 'Impossible de lire les fournisseurs et les chantiers. Rien n’est enregistré.';
 
@@ -68,9 +68,12 @@ export function fenetreSaisieMain({ client, donnees }) {
   const note = (cle) => h('p', { class: 'saisie-alerte', role: 'status', id: `saisie-${cle}`, hidden: true, dataset: { alerte: cle } });
   const notes = { date: note('date'), ttc: note('ttc'), ht: note('ht') };
   const entrees = {};
+  const montants = { calculee: null, corrigees: new Set() }; // TTC et HT : quelle case est calculée (20 %)
+  const calculs = Object.fromEntries(['ttc', 'ht'].map((cle) => [cle, h('p', { class: 'saisie-calcule', id: `saisie-calcul-${cle}`, hidden: true, dataset: { calcule: cle } }, PHRASE_CALCULE)]));
   const marqueHt = h('span', { class: 'saisie-marque' });
 
   function revoir() {
+    for (const [cle, p] of Object.entries(calculs)) p.hidden = montants.calculee !== cle;
     const e = examinerSaisie(v);
     const textes = {
       date: touches.has('date') && !v.date ? PHRASES_SERVEUR.date_obligatoire : null,
@@ -89,9 +92,17 @@ export function fenetreSaisieMain({ client, donnees }) {
 
   const etiquette = (texte, suite, pour) => h('label', { class: 'etiquette', for: pour }, texte, suite);
   const bloc = (cle, ...contenu) => h('div', { class: 'bloc-champ', dataset: { bloc: cle } }, ...contenu);
+  const taper = (cle, el) => {
+    v[cle] = el.value;
+    if (cle !== 'date') {
+      const autre = suivreMontant(v, montants, cle);
+      if (autre) entrees[autre].value = v[autre];
+    }
+    revoir();
+  };
   const saisie = (cle, type) => {
-    const el = h('input', { class: 'champ', type, id: `case-${cle}`, autocomplete: 'off', inputmode: type === 'text' ? 'decimal' : null, 'aria-describedby': `saisie-${cle}`, dataset: { champ: cle },
-      oninput: () => { v[cle] = el.value; revoir(); },
+    const el = h('input', { class: 'champ', type, id: `case-${cle}`, autocomplete: 'off', inputmode: type === 'text' ? 'decimal' : null, 'aria-describedby': type === 'text' ? `saisie-calcul-${cle} saisie-${cle}` : `saisie-${cle}`, dataset: { champ: cle },
+      oninput: () => taper(cle, el),
       onchange: () => { v[cle] = el.value; revoir(); },
       onblur: () => {
         touches.add(cle);
@@ -127,8 +138,8 @@ export function fenetreSaisieMain({ client, donnees }) {
       bloc('fournisseur', etiquette('Fournisseur', ' *', 'case-fournisseur'), fournisseur.element),
       bloc('date', etiquette('Date de la facture', ' *', 'case-date'), saisie('date', 'date'), notes.date),
       agence,
-      bloc('ttc', etiquette('Montant TTC', ' *', 'case-ttc'), saisie('ttc', 'text'), notes.ttc),
-      bloc('ht', etiquette('Montant HT', marqueHt, 'case-ht'), saisie('ht', 'text'), notes.ht),
+      bloc('ttc', etiquette('Montant TTC', ' *', 'case-ttc'), saisie('ttc', 'text'), calculs.ttc, notes.ttc),
+      bloc('ht', etiquette('Montant HT', marqueHt, 'case-ht'), saisie('ht', 'text'), calculs.ht, notes.ht),
       bloc('chantier', etiquette('Chantier', h('span', { class: 'saisie-facultatif' }, ' (facultatif)'), 'case-chantier'), chantier.element)));
     revoir();
     // Le curseur dans « Fournisseur », liste refermée (elle s'ouvre au clic ou à la frappe).

@@ -7,6 +7,7 @@ const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adr
 const fenetre = (page) => page.locator('.voile-dialogue .dialogue');
 const enregistrer = (page) => fenetre(page).getByRole('button', { name: 'Enregistrer' });
 const appels = (page) => page.evaluate(() => window.__saisies);
+const NOUVELLE = '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab';
 
 /** `o` : { vue (false : base sans 121), sans189 (refus du serveur à la sonde), reponse, refus, listesEnPanne, sansFournisseur, supabase, modeTest, theme } */
 async function ouvrir(page, o = {}) {
@@ -15,7 +16,7 @@ async function ouvrir(page, o = {}) {
   await ecrireDocument('reglages_maison/identite', IDENTITE);
   await poserFauxReseau(page);
   if (o.modeTest) await page.addInitScript(() => localStorage.setItem('chevalier-os.modeTest', '1'));
-  await page.addInitScript((opt) => {
+  await page.addInitScript(({ opt, NOUVELLE }) => {
     const faux = window.__faux;
     window.__saisies = [];
     window.__opt = opt;
@@ -35,12 +36,14 @@ async function ouvrir(page, o = {}) {
         window.__saisies.push(JSON.parse(init.body));
         await new Promise((ok) => { setTimeout(ok, 250); });
         if (window.__opt.refus) return rep({ ok: false, ...window.__opt.refus }, 409);
-        return rep({ ok: true, facture_id: '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab', avertissements: [], ...(window.__opt.reponse ?? { compte: true, raison: null, meme_possible: [] }) });
+        const corps = window.__saisies.at(-1);
+        faux.factures.push({ ...faux.factures[0], id: NOUVELLE, numero: 'MAIN-1', fournisseur_id: corps.fournisseur_id, date_facture: corps.date_facture, montant_ttc: corps.montant_ttc, montant_ht: corps.montant_ht ?? null, montant_tva: null, siret_lu: null, etablissement_id: null, extraction: null, fichier_path: null });
+        return rep({ ok: true, facture_id: NOUVELLE, avertissements: [], ...(window.__opt.reponse ?? { compte: true, raison: null, meme_possible: [] }) });
       }
       if (u.pathname === '/action/marquer_test_facture') { window.__marquees = [...(window.__marquees ?? []), JSON.parse(init.body)]; return rep({ ok: true }); }
       return base(url, init);
     };
-  }, o);
+  }, { opt: o, NOUVELLE });
   await connecter(page, undefined, { route: 'achatsfactures' });
   if (o.theme === 'clair') await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   else await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
@@ -140,10 +143,11 @@ test('SM-C6 plusieurs agences : la case apparaît, obligatoire ; changer de four
   await expect(page.locator('#case-agence')).toHaveValue('');
 });
 
-test('SM-C7 sans chantier : HT facultatif, l’appel n’a pas de montant_ht', async ({ page }) => {
+test('SM-C7 sans chantier : HT facultatif, vidé à la main, l’appel n’a pas de montant_ht', async ({ page }) => {
   await aLaMain(page);
   await expect(fenetre(page).locator('[data-bloc="ht"] label')).toHaveText('Montant HT (facultatif)');
   await remplir(page);
+  await page.locator('#case-ht').fill('');
   await enregistrer(page).click();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(await appels(page)).toEqual([{ fournisseur_id: 'fo1', date_facture: '2027-01-15', montant_ttc: 12000 }]);
@@ -152,6 +156,7 @@ test('SM-C7 sans chantier : HT facultatif, l’appel n’a pas de montant_ht', a
 test('SM-C8 chantier choisi et HT vide : étoile, phrase orange, « Enregistrer » grisé, aucun rouge', async ({ page }) => {
   await aLaMain(page);
   await remplir(page);
+  await page.locator('#case-ht').fill('');
   await choisir(page, 'chantier', /Villa Orvaline/);
   await expect(fenetre(page).locator('[data-bloc="ht"] label')).toHaveText('Montant HT *');
   const alerte = fenetre(page).locator('[data-alerte="ht"]');
@@ -234,6 +239,24 @@ for (const [nom, reponse, attendu] of [
   });
 }
 
+test('SM-FICHE après « Enregistrer », la fiche de la facture s’ouvre, le message reste ; au retour la liste garde son tri', async ({ page }) => {
+  await ouvrir(page);
+  const tri = page.locator('th[data-colonne="montant"]');
+  await page.locator('[data-tri="montant"]').click();
+  const sens = await tri.getAttribute('aria-sort');
+  expect(sens).not.toBeNull();
+  await creer(page, 'Facture');
+  await fenetre(page).locator('[data-action="saisir-a-la-main"]').click();
+  await remplir(page);
+  await enregistrer(page).click();
+  await expect(page).toHaveURL(new RegExp(`#/?achatsfactures/examiner/${NOUVELLE}`));
+  await expect(page.locator('.toast')).toContainText('elle compte dès maintenant.');
+  await expect(page.getByText('MAIN-1').first()).toBeVisible();
+  await capturer(page, '10-fiche-apres-enregistrer');
+  await page.goBack();
+  await expect(tri).toHaveAttribute('aria-sort', sens);
+});
+
 test('SM-C13 mode test : la facture est marquée « test », le message le dit', async ({ page }) => {
   await aLaMain(page, { modeTest: true });
   await remplir(page);
@@ -257,6 +280,35 @@ test('SM-C16 clavier : Tab suit les cases, Entrée sur « Enregistrer » envoie,
   await creer(page, 'Facture');
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+});
+
+test('SM-TVA4 un seul montant tapé : l’autre se calcule avec sa note, se corrige, se vide', async ({ page }) => {
+  await aLaMain(page);
+  const ttc = page.locator('#case-ttc');
+  const ht = page.locator('#case-ht');
+  const note = (cle) => fenetre(page).locator(`[data-calcule="${cle}"]`);
+  await expect(note('ht')).toBeHidden();
+  await remplir(page, { ttc: '1200' });
+  await expect(ht).toHaveValue(/^1\s000,00\s€$/);
+  await expect(note('ht')).toHaveText('calculé avec une TVA à 20 %');
+  await expect(note('ttc')).toBeHidden();
+  await page.keyboard.press('Tab'); // passer sur la case calculée sans la toucher la laisse calculée
+  await expect(note('ht')).toBeVisible();
+  await page.keyboard.press('Escape'); // la liste « Chantier » ouverte par Tab
+  await capturer(page, '8-ht-calcule');
+  await ht.fill('950');
+  await expect(note('ht')).toBeHidden();
+  await ttc.fill('2400');
+  await expect(ht).toHaveValue(/^950,00\s€$/);
+  await ht.fill('');
+  await ttc.fill('');
+  await ht.fill('1000');
+  await expect(ttc).toHaveValue(/^1\s200,00\s€$/);
+  await expect(note('ttc')).toBeVisible();
+  await capturer(page, '9-ttc-calcule');
+  await enregistrer(page).click();
+  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+  expect(await appels(page)).toEqual([{ fournisseur_id: 'fo1', date_facture: '2027-01-15', montant_ttc: 1200, montant_ht: 1000 }]);
 });
 
 test('SM-C16 thème clair', async ({ page }) => {

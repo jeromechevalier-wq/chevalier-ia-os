@@ -26,6 +26,33 @@ export function montantAffiche(texte) {
   return m.nombre === undefined ? texte : euros(m.nombre);
 }
 
+export const PHRASE_CALCULE = 'calculé avec une TVA à 20 %';
+
+/** L'autre montant, à 20 % de TVA, arrondi au centime : `source` 'ttc' rend le HT, 'ht' rend le TTC. Source vide, illisible ou pas supérieure à zéro : ''. */
+export function montantCalcule(source, texte) {
+  const n = lireMontant(texte).nombre;
+  if (!(n > 0)) return '';
+  const centimes = Math.round(n * 100);
+  return euros(Math.round(source === 'ttc' ? (centimes * 5) / 6 : (centimes * 6) / 5) / 100);
+}
+
+/**
+ * Après une frappe dans la case `cle` ('ttc' | 'ht') : remplit ou vide l'autre. `v` porte les textes des cases ; `etat` : { calculee: null|'ttc'|'ht', corrigees: Set }, gardé par l'appelant.
+ * Une case corrigée à la main n'est plus écrasée, même vidée ; les deux cases vides, on repart de zéro. Rend la clé de la case à réafficher, ou null.
+ */
+export function suivreMontant(v, etat, cle) {
+  const autre = cle === 'ttc' ? 'ht' : 'ttc';
+  if (etat.calculee === cle) { etat.calculee = null; etat.corrigees.add(cle); }
+  let change = null;
+  if (etat.calculee === autre || (!v[autre].trim() && !etat.corrigees.has(autre))) {
+    v[autre] = montantCalcule(cle, v[cle]);
+    etat.calculee = v[autre] ? autre : null;
+    change = autre;
+  }
+  if (!v.ttc.trim() && !v.ht.trim()) etat.corrigees.clear();
+  return change;
+}
+
 /**
  * Ce que dit la saisie. `v` : { fournisseurId, date, ttc, ht, chantierId, agenceId, agenceObligatoire }.
  * Rend { erreurs: { ttc, ht }, htManquant, complet } : `erreurs` = les phrases sous les cases (null = rien à dire), `htManquant` = chantier choisi et HT vide.
