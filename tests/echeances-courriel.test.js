@@ -2,6 +2,8 @@
 // est jouée par outils/base/tester-echeances.mjs. Données inventées.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { principal as creerAlerte, filtreEchec, nomAlerte } from '../scripts/maison/alerte-courriel-echeances.js';
 import {
   creerServiceCourrielEcheances, construireCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, nomSecretEnvoiEcheances,
 } from '../functions/src/base/echeances-courriel.js';
@@ -141,5 +143,50 @@ describe('E4-4 : les pannes', () => {
     assert.equal(message.messageId, '<echeances-semaine-2026-12-28@exemple.fr>');
     await envoyerCourriel({ reglage: SECRET, a: ['bureau@exemple.fr'], objet: 'o', texte: 't', html: 'h', jour: '2026-12-28', prefixeId: PREFIXE_ID_ECHEANCES, marque: 'esp-b', nodemailer });
     assert.equal(message.messageId, '<echeances-semaine-2026-12-28-espb@exemple.fr>');
+  });
+});
+
+describe('E4-9 : l\'alerte e-mail quand le rappel échoue', () => {
+  const ARGS = ['--projet', 'projet-essai', '--espace', 'esp-a', '--courriel', 'a@exemple.test'];
+  function google({ politiques = [], canaux = [] } = {}) {
+    const ecrits = [];
+    const requete = async ({ methode, url, corps }) => {
+      if (url.includes('/services/')) return { statut: 200, json: { state: 'ENABLED' } };
+      if (methode === 'GET') return { statut: 200, json: url.includes('alertPolicies') ? { alertPolicies: politiques } : { notificationChannels: canaux } };
+      ecrits.push(corps);
+      return { statut: 200, json: { name: 'projects/p/notificationChannels/1' } };
+    };
+    return { ecrits, options: { lireJeton: () => 'j', requete, afficher: () => {} } };
+  }
+
+  test('essai à blanc sans écriture, puis un canal et UNE politique ; aucune adresse dans le dépôt', async () => {
+    const g = google();
+    assert.equal(await creerAlerte(ARGS, g.options), 'essai');
+    assert.equal(g.ecrits.length, 0);
+    assert.equal(await creerAlerte([...ARGS, '--oui'], g.options), 'ecrit');
+    assert.equal(g.ecrits.length, 2);
+    assert.equal(g.ecrits[0].displayName, 'espa - echeances - e-mail des alertes');
+    assert.equal(g.ecrits[1].displayName, nomAlerte('esp-a'));
+    assert.deepEqual(g.ecrits[1].notificationChannels, ['projects/p/notificationChannels/1']);
+    assert.doesNotMatch(readFileSync(new URL('../scripts/maison/alerte-courriel-echeances.js', import.meta.url), 'utf8'), /@|chevalier-ia-os/i);
+  });
+  test('le filtre reconnaît la ligne que le serveur écrit vraiment en échec, et pas celle d\'un envoi réussi', async () => {
+    const filtres = async (cas) => {
+      const p = monter(cas);
+      await p.service.passage();
+      return p.journal.map((e) => `jsonPayload.message="${JSON.parse(ligneDeJournalEcheancesCourriel(e)).message}"`);
+    };
+    assert.ok((await filtres({ envoi: async () => { throw new ErreurEnvoi('smtp_injoignable', true); } })).includes(filtreEchec()));
+    assert.ok((await filtres({ panne: true })).includes(filtreEchec()));
+    assert.ok(!(await filtres({})).includes(filtreEchec()));
+  });
+  test('alerte déjà là : rien n\'est écrit ; canal à la même adresse : réutilisé', async () => {
+    const deja = google({ politiques: [{ displayName: nomAlerte('esp-a') }] });
+    assert.equal(await creerAlerte([...ARGS, '--oui'], deja.options), 'rien');
+    assert.equal(deja.ecrits.length, 0);
+    const canal = google({ canaux: [{ type: 'email', name: 'projects/p/notificationChannels/7', labels: { email_address: 'A@exemple.test' } }] });
+    assert.equal(await creerAlerte([...ARGS, '--oui'], canal.options), 'ecrit');
+    assert.equal(canal.ecrits.length, 1);
+    assert.deepEqual(canal.ecrits[0].notificationChannels, ['projects/p/notificationChannels/7']);
   });
 });
