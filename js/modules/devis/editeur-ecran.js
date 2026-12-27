@@ -817,10 +817,14 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         return pv === null ? '' : `${euros(pv)} / ${a.unite || 'u'}`;
       },
       ajouter: (choisis) => {
-        if (remplacer) {
-          const nouvelle = Ed.ligneDepuisArticle(choisis[0], { id: remplacer, articles: D.etat.articles, devis: travail });
+        // La ligne à remplacer a pu être supprimée depuis (le devis reste modifiable à côté du panneau) : les articles s'ajoutent alors comme d'habitude, aucun n'est perdu.
+        if (remplacer && Ed.trouverLigne(travail.sections, remplacer)) {
+          const [nouvelle, ...suite] = choisis.map((a, i) => Ed.ligneDepuisArticle(a, { id: i ? nouvelId() : remplacer, articles: D.etat.articles, devis: travail }));
           delete nouvelle.genre;
-          appliquer(travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) })));
+          let sections = travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) }));
+          let precedente = remplacer;
+          for (const l of suite) { sections = Ed.insererAutour(sections, l, precedente, 'apres'); precedente = l.id; } // plusieurs articles cochés : les suivants se posent juste dessous
+          appliquer(sections);
           bibliotheque?.fermer();
           toast('Ligne remplie depuis le catalogue', { duree: 2500 });
           return;
