@@ -444,7 +444,8 @@ describe('Journal, pannes, base sans trésorerie', () => {
       await assert.rejects(lireAssistant(q, TABLEAU, { recherche: PIEGES[0] }));
       await s.appeler('lire_echeancier_tresorerie', oauthDe(ALICE), { recherche: PIEGES[0] });
     } finally { process.stderr.write = ecrire.err; }
-    const texte = JSON.stringify([p.evenements, q.evenements, http, sorties]);
+    // Les durées mesurées (`dureeMs`, `demarrageMs`, …) changent d'un passage à l'autre et peuvent contenir « 1500 » par hasard : mises à 0. Tout le reste est fouillé tel quel.
+    const texte = JSON.stringify([p.evenements, q.evenements, http, sorties], (cle, v) => (/Ms$/.test(cle) && typeof v === 'number' ? 0 : v));
     for (const piege of [PIEGES[0], '1500', ALICE, 'NUM-PIEGE', '2026-12']) assert.ok(!texte.includes(piege), piege);
   });
   test('M1.31 une erreur de la base qui cite une valeur : phrase fixe, rien au journal ; une erreur imprévue aussi', async () => {
