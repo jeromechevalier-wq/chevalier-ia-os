@@ -9,7 +9,7 @@ import { MESSAGE_UTILISER_LIEN } from './connexion-logique.js';
 import { routeCourante } from './router.js';
 import { modulesActifsDuClient } from './registre.js';
 import { ouvrirEspaceModules } from './espace-modules.js';
-import { blocEchecMontage, EchecMontage } from './montage.js';
+import { blocEchecMontage, EchecMontage, moduleMonte } from './montage.js';
 import { appliquerIdentite } from './identite.js';
 import { titreOnglet } from './serveur.js';
 import { h, icone, remplir } from './ui.js';
@@ -145,14 +145,16 @@ export async function demarrerEspace(racine) {
       ouvrir(ev.compte);
     } else {
       fermer?.(); fermer = null; emailOuvert = null;
-      import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
+      // Les fichiers d'un module ne sont demandés que s'il a été monté (moduleMonte) : pas monté = aucun filtre à oublier, et la page de connexion ne télécharge pas des écrans que ce client n'a pas.
+      // L'historique des fiches sert aux Affaires (et Projets, qui en dépend) et à Devis (fiches « Clients » sans Affaires).
+      if (moduleMonte('affaires') || moduleMonte('devis')) import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
       oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
       import('./journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
       import('./sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
-      import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
-      import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-      import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-      import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+      if (moduleMonte('veille')) import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
+      if (moduleMonte('reseauxsociaux')) import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+      if (moduleMonte('rdv')) import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+      if (moduleMonte('automatisations')) import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
       document.body.classList.add('page-espace');
       const refus = ev.utiliserLien ? MESSAGE_UTILISER_LIEN : MESSAGE_REFUS_ESPACE;
       if (ev.etat === 'deconnecte') pageConnexion(racine, marque, { message: ev.refus ? refus : '', surConnexion: seConnecter, client, lienEnAvant: ev.utiliserLien === true });
