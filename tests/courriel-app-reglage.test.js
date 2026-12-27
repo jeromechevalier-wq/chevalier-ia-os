@@ -264,13 +264,13 @@ describe('E4 critères 26 à 29 de la spec', () => {
     assert.doesNotMatch(sorti, new RegExp(MOT_DE_PASSE), 'le mot de passe ne sort jamais');
     assert.doesNotMatch(sorti, HOTES_INTERDITS, 'le nom d’hôte ne sort jamais');
     assert.doesNotMatch(sorti, new RegExp(`${TEXTE_BIB}|mdp-essai`), 'le texte d’une erreur de la bibliothèque ne sort jamais');
-    // La réponse d'un réglage réussi : ces quatre clés, rien d'autre.
-    assert.deepEqual(Object.keys(await monter().regler()).sort(), ['branche', 'branche_le', 'de', 'essai']);
+    // La réponse d'un réglage réussi : ces cinq clés, rien d'autre.
+    assert.deepEqual(Object.keys(await monter().regler()).sort(), ['branche', 'branche_le', 'de', 'essai', 'type']);
     // Le mot de passe n'est jamais RELU : régler n'appelle pas le lecteur de secrets, et l'état ne rend que l'adresse et la date.
     const q = monter();
     await q.regler();
     assert.deepEqual(q.lus.secrets, [], 'régler ne lit aucun secret');
-    assert.deepEqual(Object.keys(await q.etat()).sort(), ['branche', 'branche_le', 'de', 'restant_aujourd_hui']);
+    assert.deepEqual(Object.keys(await q.etat()).sort(), ['branche', 'branche_le', 'de', 'restant_aujourd_hui', 'type']);
   });
   test('28 l’écran ne ré-affiche jamais le mot de passe : champ masqué, jamais pré-rempli, vidé après l’appel, rien de gardé dans le navigateur', () => {
     const ecran = lire('js/os/boite-envoi-ecran.js');
@@ -328,7 +328,7 @@ describe('E4 « Tester et enregistrer » : vérifier, ranger le secret, PUIS l�
     const t = Date.parse('2026-12-27T10:15:00Z');
     const p = monter({ maintenant: () => t });
     const r = await p.regler();
-    assert.deepEqual(r, { branche: true, de: BOITE, branche_le: '2026-12-27T10:15:00.000Z', essai: 'parti' });
+    assert.deepEqual(r, { branche: true, de: BOITE, branche_le: '2026-12-27T10:15:00.000Z', type: 'ovh_mxplan', essai: 'parti' });
     assert.deepEqual(p.fil.map((x) => x.quoi), ['verification', 'ecriture', 'envoi']);
     // La vérification : le serveur de la liste, le compte = l'adresse, les délais courts d'un essai.
     const { o } = p.fil[0];
@@ -507,7 +507,7 @@ describe('E4 `courriel_debrancher` et `courriel_etat`', () => {
     const p = monter({ maintenant: () => t });
     await p.regler();
     const contrat = { branche: true, de: BOITE, restant_aujourd_hui: PLAFOND_JOUR - 1 };
-    assert.deepEqual(await p.etat(NAV(), { reglage: true }), { ...contrat, branche_le: '2026-12-27T10:15:00.000Z' });
+    assert.deepEqual(await p.etat(NAV(), { reglage: true }), { ...contrat, branche_le: '2026-12-27T10:15:00.000Z', type: 'ovh_mxplan' });
     assert.deepEqual(await p.etat(NAV(), {}), contrat, 'un titulaire qui ne la demande pas : le contrat');
     assert.deepEqual(await p.etat(NAV(AUTRE), { reglage: true }), contrat, 'un compte non titulaire qui la demande : le contrat');
     for (const reglage of ['true', 1, {}, null]) assert.deepEqual(await p.etat(NAV(), { reglage }), contrat);
@@ -516,6 +516,21 @@ describe('E4 `courriel_debrancher` et `courriel_etat`', () => {
     assert.deepEqual(await main.etat(), { branche: true, de: BOITE, restant_aujourd_hui: PLAFOND_JOUR, branche_le: null });
     for (const brut of [null, '', 'texte', '{}', '[]', JSON.stringify({ branche_le: 'hier' }), JSON.stringify({ branche_le: 12 }), JSON.stringify({ branche_le: '2026-12-27' }), JSON.stringify({ branche_le: `2026-12-27T10:15:00Z ${MOT_DE_PASSE}` })]) assert.equal(brancheLe(brut), null, String(brut));
     assert.equal(texteBoiteBranchee({ hote: 'h', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'd', autre: 'jamais rangé' }, t), JSON.stringify({ hote: 'h', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'd', branche_le: '2026-12-27T10:15:00.000Z' }));
+  });
+  test('l’état d’une boîte branchée rend au TITULAIRE son type (et le numéro du serveur), jamais le serveur ; rien pour les autres ; rien pour un serveur hors liste', async () => {
+    for (const [sur, attendu] of [[{}, { type: 'ovh_mxplan' }], [{ type: 'ovh_pro', numero: '3' }, { type: 'ovh_pro', numero: '3' }], [{ type: 'ovh_exchange', numero: '12' }, { type: 'ovh_exchange', numero: '12' }]]) {
+      const p = monter();
+      const regle = await p.regler(sur);
+      const lu = await p.etat();
+      for (const r of [regle, lu]) assert.deepEqual([r.type, r.numero], [attendu.type, attendu.numero], JSON.stringify(sur));
+      assert.doesNotMatch(JSON.stringify([regle, lu]), HOTES_INTERDITS);
+      for (const autre of [await p.etat(NAV(AUTRE)), await p.etat(NAV(), {})]) assert.ok(!('type' in autre) && !('numero' in autre));
+    }
+    // Un serveur hors de la liste fermée (secret posé à la main) : pas de type inventé.
+    for (const hote of ['envoi.hote-exemple.test', `pro3.${HOTE_MX}`, `x${HOTE_MX}`]) {
+      const r = await monter({ secret: JSON.stringify({ hote, port: 587, utilisateur: BOITE, mot_de_passe: MOT_DE_PASSE, de: BOITE }) }).etat();
+      assert.ok(r.branche && !('type' in r) && !('numero' in r), hote);
+    }
   });
 });
 
