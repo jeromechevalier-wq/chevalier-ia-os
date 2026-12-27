@@ -138,23 +138,28 @@ export async function demarrerEspace(racine) {
     }
     if (emailOuvert === compte.email) fermer = f; else f();
   };
+  // Oublie ce que le compte précédent a laissé (filtres, sources) : à la déconnexion et au passage direct à un autre compte.
+  const oublier = () => {
+    // Les fichiers d'un module ne sont demandés que s'il a été monté (moduleMonte) : pas monté = aucun filtre à oublier, et la page de connexion ne télécharge pas des écrans que ce client n'a pas.
+    // L'historique des fiches sert aux Affaires (et Projets, qui en dépend) et à Devis (fiches « Clients » sans Affaires).
+    if (moduleMonte('affaires') || moduleMonte('devis')) import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
+    oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
+    import('./journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
+    import('./sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
+    if (moduleMonte('veille')) import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
+    if (moduleMonte('reseauxsociaux')) import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+    if (moduleMonte('rdv')) import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+    if (moduleMonte('automatisations')) import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+  };
   surveillerCompte((ev) => {
     if (ev.etat === 'connecte') {
       if (emailOuvert === ev.compte.email) return;
       fermer?.(); fermer = null;
+      if (emailOuvert) oublier(); // un autre compte remplace le précédent sans état « déconnecté » entre les deux
       ouvrir(ev.compte);
     } else {
       fermer?.(); fermer = null; emailOuvert = null;
-      // Les fichiers d'un module ne sont demandés que s'il a été monté (moduleMonte) : pas monté = aucun filtre à oublier, et la page de connexion ne télécharge pas des écrans que ce client n'a pas.
-      // L'historique des fiches sert aux Affaires (et Projets, qui en dépend) et à Devis (fiches « Clients » sans Affaires).
-      if (moduleMonte('affaires') || moduleMonte('devis')) import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
-      oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
-      import('./journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
-      import('./sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
-      if (moduleMonte('veille')) import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
-      if (moduleMonte('reseauxsociaux')) import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-      if (moduleMonte('rdv')) import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-      if (moduleMonte('automatisations')) import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+      oublier();
       document.body.classList.add('page-espace');
       const refus = ev.utiliserLien ? MESSAGE_UTILISER_LIEN : MESSAGE_REFUS_ESPACE;
       if (ev.etat === 'deconnecte') pageConnexion(racine, marque, { message: ev.refus ? refus : '', surConnexion: seConnecter, client, lienEnAvant: ev.utiliserLien === true });
