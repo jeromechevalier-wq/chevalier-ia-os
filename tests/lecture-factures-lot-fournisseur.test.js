@@ -324,8 +324,10 @@ describe('C3-10 : le rapport et le terminal', () => {
       fiche_prevue: fiche([{ ...ligne(1), designation: 'LIBELLE-SECRET', reference_fournisseur: 'REF-SECRETE' }], [{ ...ligne(1), designation: 'LIBELLE-SECRET', reference_fournisseur: 'REF-SECRETE' }], { ht: 100 }) }),
       refaire: async () => cadres('essai', { a_ecrire: true, gagnes: 2, detail: [{ nature: 'ligne', position: 1, classe: 'gagne', avant: null, apres: { page: 1, x: 0.1, y: 0.2, largeur: 0.3, hauteur: 0.01 } }] }) });
     const texte = texteRapportLot(r, { lot: { regle: 'regle-essai', numero: 1, total: 1 }, versionRegles: 'abc123', commit: 'def456' });
-    assert.doesNotMatch(texte, /SECRET|N-1|Fournisseur essai|100|120/, 'ni libellé, ni référence, ni numéro, ni nom, ni montant');
     const json = JSON.parse(texte);
+    // L'heure du rapport peut contenir « 100 » ou « 120 » (millisecondes) : elle seule est retirée, après contrôle que « le » n'est rien d'autre qu'une heure.
+    assert.match(json.le, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    assert.doesNotMatch(texte.replace(json.le, ''), /SECRET|N-1|Fournisseur essai|100|120/, 'ni libellé, ni référence, ni numéro, ni nom, ni montant');
     assert.match(json.resume.at(-1), /^LOT_OK regle-essai lot 1\/1 : ESSAI, 2 prête\(s\), 0 de côté, 4 cadre\(s\) à poser$/);
     assert.deepEqual(Object.keys(json.factures[0]).sort(), ['cadres', 'factureId', 'prete', 'relecture']);
     assert.deepEqual(Object.keys(json.factures[0].relecture).sort(), ['ecrit', 'lignes', 'lignes_gardees', 'raisons', 'resultat', 'signalements']);
