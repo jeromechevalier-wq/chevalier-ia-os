@@ -35,4 +35,4 @@ export const donnees = Object.freeze({
 
 /** La phrase d'un refus : le serveur écrit les siennes (avec `details.code`) ; une panne ou un réseau coupé n'en a pas. */
 // Le SDK ajoute « [400] » (statut HTTP) à la fin du message du serveur : retiré.
-export const messageRefus = (e) => (e?.details?.code && e.message ? e.message.replace(/\s*\[\d{3}\]$/, '') : 'La demande n’a pas abouti. Vérifie ta connexion et réessaie.');
+export { messageRefus } from '../../os/formats-communs.js';

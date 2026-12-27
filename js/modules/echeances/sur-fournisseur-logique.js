@@ -1,9 +1,12 @@
 // Module Échéances (E3) : logique pure de ce qui se montre chez les Achats. Aucun réseau, aucune page.
+import { dateFr } from '../../os/formats-communs.js';
+
 export const MAX_ALERTE = 3;
 
 const depuis = (jours, dateFin) => {
   if (Number.isInteger(jours) && jours < 0) { const n = -jours; return `expiré depuis ${n} jour${n > 1 ? 's' : ''}`; }
-  return /^\d{4}-\d{2}-\d{2}/.test(dateFin ?? '') ? `expiré le ${dateFin.slice(8, 10)}/${dateFin.slice(5, 7)}/${dateFin.slice(0, 4)}` : 'expiré';
+  const date = dateFr(dateFin);
+  return date ? `expiré le ${date}` : 'expiré';
 };
 
 /** Les lignes de l'alerte : 3 au plus (les plus anciennes d'abord, ordre du serveur), et le nombre qui reste. */

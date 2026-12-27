@@ -52,6 +52,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/calcul-surcout-vue.js',
     'js/modules/achatscommun/champs-reference.js',
     'js/modules/achatscommun/cles-metier.js',
+    'js/modules/achatscommun/compte-lecteur.js',
     'js/modules/achatscommun/contestations-donnees.js',
     'js/modules/achatscommun/contestations.js',
     'js/modules/achatscommun/courbe-groupe.js',
@@ -747,6 +748,8 @@ export const PRECHARGEMENT = {
     'js/os/crmsql-appel.js',
     'js/os/etat-adresse.js',
     'js/os/favoris.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   mcp: { modules: [
     'js/modules/mcp/donnees.js',
@@ -902,6 +905,8 @@ export const PRECHARGEMENT = {
     'js/os/case-fiche/logique.js',
     'js/os/case-fiche/textes.js',
     'js/os/crmsql-appel.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   reseauxsociaux: { modules: [
     'js/modules/reseauxsociaux/donnees.js',
@@ -1099,5 +1104,7 @@ export const PRECHARGEMENT = {
     'js/modules/visites/logique.js',
     'js/modules/visites/reglages.js',
     'js/os/etat-adresse.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
 };

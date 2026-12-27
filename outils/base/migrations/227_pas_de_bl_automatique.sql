@@ -1,5 +1,5 @@
 -- 227 : « AUCUN BL » POSÉ SEUL (rapprochement des BL, PR 3b, 26/12/2026) : quand l'étoile d'une habitude (225) est pleine, le robot des règles choisit « Aucun BL », sans clic, sur les factures arrivées après ce réglage.
--- PAS ENCORE INSTALLÉE. À installer APRÈS 225 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), comptages avant et
+-- INSTALLÉE le 27/12/2026 dans les deux maisons qui ont Achats (sauvegarde, essai à blanc, une transaction, comptages avant et après : aucune donnée changée, tables neuves vides ; code publié). Installée APRÈS 225 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), comptages avant et
 -- après (achats_bl_choix inchangée). Le code marche sans elle. Rejouable. Modifie des données existantes : NON (aucune table, aucune ligne). Aucune fonction « security definer ». Aucune IA.
 --
 -- APRÈS UN REJEU DE 222 : REJOUER 227 (222 remet le cadenas qui ne connaît pas la règle, et refuse de nouveau un numéro saisi à la main). Retour arrière : scripts/227-revenir.sql (aucune ligne effacée), AVANT 225-revenir.

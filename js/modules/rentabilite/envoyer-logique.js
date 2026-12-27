@@ -1,5 +1,6 @@
 // « Envoyer les achats » : la logique sans écran (arbre, cases, compteurs, phrases). Aucun appel réseau, aucun élément de page : testé seul.
 import { euros } from './fiche-logique.js';
+import { dateFr as dateFrCommune } from '../../os/formats-communs.js';
 import { achatCorrespond } from '../achatscommun/clients-chantiers.js';
 
 export const CATEGORIES = Object.freeze({ materiaux: 'Matériaux', fournitures: 'Fournitures', outils: 'Outils', equipements: 'Équipements', engins: 'Engins', locations: 'Locations', sous_traitants: 'Sous-traitants', autres: 'Autres' });
@@ -29,7 +30,7 @@ export const TEXTES = Object.freeze({
 
 export const clePart = (p) => `${p.objet_id}|${p.cle}`;
 export const pluriel = (n, mot, mots = `${mot}s`) => `${n} ${n > 1 ? mots : mot}`;
-export const dateFr = (j) => (typeof j === 'string' && /^\d{4}-\d{2}-\d{2}/.test(j) ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : '');
+export const dateFr = (j) => (typeof j === 'string' ? dateFrCommune(j) : '');
 const somme = (parts) => parts.reduce((s, p) => s + Math.round(Number(p.montant_ht) * 100), 0) / 100;
 export const total = somme;
 

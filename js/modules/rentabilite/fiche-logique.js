@@ -1,6 +1,7 @@
 // Fiche « Rentabilité » d'un chantier : LOGIQUE PURE (aucun écran, aucun réseau). Met en forme ce que la base rend ; ne recalcule ni la marge, ni son pourcentage, ni le total des achats, ni le
 // nombre de factures. Une seule somme est faite ici : « dont sous-traitance » (sousTraitance), que la base ne rend que par facture.
 import { dateFr } from '../achatscommun/dates.js';
+import { estIdentifiant } from '../../os/formats-communs.js';
 
 /** Les huit catégories, copie de CATEGORIES_AFFECTATION (js/modules/achatsfactures/affectation-mots.js) : un module n'en importe pas un autre. Verrou : test RC2-L5. */
 export const CATEGORIES = Object.freeze([
@@ -225,4 +226,4 @@ export const lignesHistorique = (lignes) => lignes.map((l) => ({ ordre: String(l
 export { lireMontant, montantPourChamp } from '../achatscommun/vendu-chantier.js';
 
 /** L'adresse porte un identifiant de chantier possible (sinon la base refuserait la lecture : le chantier est « introuvable »). */
-export const identifiantPossible = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(id ?? ''));
+export const identifiantPossible = (id) => estIdentifiant(String(id ?? ''));
