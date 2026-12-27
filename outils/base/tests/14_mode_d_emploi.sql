@@ -537,6 +537,13 @@ begin
   perform set_config('app.par_ou', '', true);
   perform set_config('app.suppression_par_fonction', '', true);
 end $$;
+-- 233 : un bon de livraison saisi à la main (donnée inventée), écrit PAR SA FONCTION (le bon, sa lecture « saisie » et la ligne de la saisie).
+do $$
+begin
+  perform set_config('app.par_ou', 'ecran', true);   -- une personne, par l'écran
+  perform public.saisir_bon_main((select f.id from public.fournisseurs f order by f.id limit 1), 'BL-ESSAI-233', current_date);
+  perform set_config('app.par_ou', '', true);
+end $$;
 -- 211 : une ligne dans chacune des onze tables des Échéances (données inventées), écrites PAR LES FONCTIONS du module ; la dernière (l'envoi) par la voie de la routine.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_p uuid; v_o uuid; v_f uuid; v_d uuid;

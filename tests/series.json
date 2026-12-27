@@ -73,6 +73,7 @@
     "bl-liens-porte.test.js",
     "bl-pas-de-bl.test.js",
     "bl-pas-de-bl-auto.test.js",
+    "achatsfactures-saisie-bon-porte.test.js",
     "bl-ecriture-main.test.js",
     "achats-compter-facture.test.js",
     "achats-sans-validation-serveur.test.js",

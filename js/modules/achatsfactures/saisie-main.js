@@ -10,7 +10,7 @@ import { chargerFavoris, estFavori } from '../achatscommun/favoris-partages.js';
 import { filtrerOptions, optionsChantiers, chantierAcceptable, decouperSurligne } from './agences.js';
 import { TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, VUE_A_RECLAMER } from './logique.js';
 import { TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, sonderSaisieQuiCompte } from './donnees.js';
-import { PHRASES_SERVEUR, PHRASE_CALCULE, PHRASE_HT_CHANTIER, agencesDuFournisseur, corpsSaisie, examinerSaisie, montantAffiche, nomAgence, suivreMontant } from './saisie-main-logique.js';
+import { GABARIT_FACTURE, PHRASES_SERVEUR, PHRASE_CALCULE, PHRASE_HT_CHANTIER, agencesDuFournisseur, montantAffiche, nomAgence, suivreMontant } from './saisie-main-logique.js';
 
 export const PHRASE_LISTES_ILLISIBLES = 'Impossible de lire les fournisseurs et les chantiers. Rien n’est enregistré.';
 
@@ -55,29 +55,33 @@ function chantiersProposes(chantiers, saisie) {
 }
 
 /**
- * La fenêtre « Ajouter une facture fournisseur ». `client` : lectures ; `donnees` : les données des factures (l'écriture y est).
+ * La fenêtre de saisie à la main : le GABARIT commun à la facture (« Ajouter une facture fournisseur », par défaut) et au bon de livraison (saisie-bon-logique.js, 233).
+ * `client` : lectures ; `donnees` : les données (l'écriture y est) ; `gabarit` : ce qui change d'une pièce à l'autre (titre, cases, règles, écriture ; voir GABARIT_FACTURE).
  * Rend { ok: true, resultat: { reponse, chantier } } après un enregistrement, sinon null.
  */
-export function fenetreSaisieMain({ client, donnees }) {
-  const v = { fournisseurId: null, date: '', ttc: '', ht: '', chantierId: null, agenceId: null, agenceObligatoire: false };
+export function fenetreSaisieMain({ client, donnees, gabarit: g = GABARIT_FACTURE }) {
+  const v = { fournisseurId: null, numero: '', date: '', ttc: '', ht: '', chantierId: null, agenceId: null, agenceObligatoire: false };
   const touches = new Set(); // on ne reproche une case vide ou fausse qu'après l'avoir quittée
   let listes = null;
   let majBouton = () => {};
   const zone = h('div', { class: 'pile', dataset: { role: 'saisie-main' } });
 
   const note = (cle) => h('p', { class: 'saisie-alerte', role: 'status', id: `saisie-${cle}`, hidden: true, dataset: { alerte: cle } });
-  const notes = { date: note('date'), ttc: note('ttc'), ht: note('ht') };
+  const notes = { numero: note('numero'), date: note('date'), ttc: note('ttc'), ht: note('ht') };
   const entrees = {};
   const montants = { calculee: null, corrigees: new Set() }; // TTC et HT : quelle case est calculée (20 %)
   const calculs = Object.fromEntries(['ttc', 'ht'].map((cle) => [cle, h('p', { class: 'saisie-calcule', id: `saisie-calcul-${cle}`, hidden: true, dataset: { calcule: cle } }, PHRASE_CALCULE)]));
   const marqueHt = h('span', { class: 'saisie-marque' });
+  const facultatif = () => h('span', { class: 'saisie-facultatif' }, ' (facultatif)');
+  const estMontant = (cle) => cle === 'ttc' || cle === 'ht';
 
   function revoir() {
     for (const [cle, p] of Object.entries(calculs)) p.hidden = montants.calculee !== cle;
-    const e = examinerSaisie(v);
+    const e = g.examiner(v);
     const textes = {
-      date: touches.has('date') && !v.date ? PHRASES_SERVEUR.date_obligatoire : null,
-      ttc: touches.has('ttc') ? (e.erreurs.ttc ?? (v.ttc.trim() ? null : PHRASES_SERVEUR.montant_invalide)) : null,
+      numero: g.numero && touches.has('numero') ? e.erreurs.numero : null,
+      date: touches.has('date') && !v.date ? g.phraseDate : null,
+      ttc: touches.has('ttc') ? (e.erreurs.ttc ?? (!g.ttcObligatoire || v.ttc.trim() ? null : PHRASES_SERVEUR.montant_invalide)) : null,
       ht: e.htManquant ? PHRASE_HT_CHANTIER : (touches.has('ht') ? e.erreurs.ht : null),
     };
     for (const [cle, texte] of Object.entries(textes)) {
@@ -86,7 +90,7 @@ export function fenetreSaisieMain({ client, donnees }) {
       entrees[cle]?.classList.toggle('saisie-a-voir', !!texte);
       entrees[cle]?.setAttribute('aria-invalid', String(!!texte));
     }
-    remplir(marqueHt, v.chantierId ? ' *' : h('span', { class: 'saisie-facultatif' }, ' (facultatif)'));
+    remplir(marqueHt, g.htAvecChantier && v.chantierId ? ' *' : facultatif());
     majBouton();
   }
 
@@ -94,19 +98,19 @@ export function fenetreSaisieMain({ client, donnees }) {
   const bloc = (cle, ...contenu) => h('div', { class: 'bloc-champ', dataset: { bloc: cle } }, ...contenu);
   const taper = (cle, el) => {
     v[cle] = el.value;
-    if (cle !== 'date') {
+    if (estMontant(cle)) {
       const autre = suivreMontant(v, montants, cle);
       if (autre) entrees[autre].value = v[autre];
     }
     revoir();
   };
   const saisie = (cle, type) => {
-    const el = h('input', { class: 'champ', type, id: `case-${cle}`, autocomplete: 'off', inputmode: type === 'text' ? 'decimal' : null, 'aria-describedby': type === 'text' ? `saisie-calcul-${cle} saisie-${cle}` : `saisie-${cle}`, dataset: { champ: cle },
+    const el = h('input', { class: 'champ', type, id: `case-${cle}`, autocomplete: 'off', inputmode: estMontant(cle) ? 'decimal' : null, maxlength: estMontant(cle) || type !== 'text' ? null : 80, 'aria-describedby': estMontant(cle) ? `saisie-calcul-${cle} saisie-${cle}` : `saisie-${cle}`, dataset: { champ: cle },
       oninput: () => taper(cle, el),
       onchange: () => { v[cle] = el.value; revoir(); },
       onblur: () => {
         touches.add(cle);
-        if (type === 'text') { el.value = montantAffiche(el.value); v[cle] = el.value; }
+        if (estMontant(cle)) { el.value = montantAffiche(el.value); v[cle] = el.value; }
         revoir();
       } });
     entrees[cle] = el;
@@ -134,13 +138,17 @@ export function fenetreSaisieMain({ client, donnees }) {
       fournir: (s) => chantiersProposes(listes.chantiers, s), messageVide: () => 'Aucun chantier',
       surChoix: (el) => { v.chantierId = el?.id ?? null; revoir(); } });
     poserAgences();
-    remplir(zone, h('div', { class: 'grille-2 saisie-grille' },
-      bloc('fournisseur', etiquette('Fournisseur', ' *', 'case-fournisseur'), fournisseur.element),
-      bloc('date', etiquette('Date de la facture', ' *', 'case-date'), saisie('date', 'date'), notes.date),
-      agence,
-      bloc('ttc', etiquette('Montant TTC', ' *', 'case-ttc'), saisie('ttc', 'text'), calculs.ttc, notes.ttc),
-      bloc('ht', etiquette('Montant HT', marqueHt, 'case-ht'), saisie('ht', 'text'), calculs.ht, notes.ht),
-      bloc('chantier', etiquette('Chantier', h('span', { class: 'saisie-facultatif' }, ' (facultatif)'), 'case-chantier'), chantier.element)));
+    // Les cases, une seule fois ; l'ordre (et la case « numero ») vient du gabarit.
+    const cases = {
+      fournisseur: () => bloc('fournisseur', etiquette('Fournisseur', ' *', 'case-fournisseur'), fournisseur.element),
+      numero: () => bloc('numero', etiquette(g.libelleNumero, ' *', 'case-numero'), saisie('numero', 'text'), notes.numero),
+      date: () => bloc('date', etiquette(g.libelleDate, ' *', 'case-date'), saisie('date', 'date'), notes.date),
+      agence: () => agence,
+      ttc: () => bloc('ttc', etiquette('Montant TTC', g.ttcObligatoire ? ' *' : facultatif(), 'case-ttc'), saisie('ttc', 'text'), calculs.ttc, notes.ttc),
+      ht: () => bloc('ht', etiquette('Montant HT', marqueHt, 'case-ht'), saisie('ht', 'text'), calculs.ht, notes.ht),
+      chantier: () => bloc('chantier', etiquette('Chantier', facultatif(), 'case-chantier'), chantier.element),
+    };
+    remplir(zone, h('div', { class: 'grille-2 saisie-grille', dataset: { piece: g.piece } }, ...g.ordre.map((cle) => cases[cle]())));
     revoir();
     // Le curseur dans « Fournisseur », liste refermée (elle s'ouvre au clic ou à la frappe).
     requestAnimationFrame(() => {
@@ -163,9 +171,9 @@ export function fenetreSaisieMain({ client, donnees }) {
   }
 
   return fenetreAction({
-    titre: 'Ajouter une facture fournisseur', libelle: 'Enregistrer', classe: 'dialogue-formulaire dialogue-saisie-main',
+    titre: g.titre, libelle: 'Enregistrer', classe: 'dialogue-formulaire dialogue-saisie-main',
     contenu: (maj) => { majBouton = maj; void charger(); return [zone]; },
-    pret: () => !!listes && examinerSaisie(v).complet,
-    executer: async () => ({ reponse: await donnees.saisirFactureMain(corpsSaisie(v)), chantier: !!v.chantierId }),
+    pret: () => !!listes && g.examiner(v).complet,
+    executer: async () => ({ reponse: await g.enregistrer(donnees, g.corps(v)), chantier: !!v.chantierId }),
   });
 }

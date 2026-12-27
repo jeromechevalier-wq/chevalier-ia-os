@@ -434,6 +434,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'choisir_bl', 'choisir_bl_bon', // 222 : le choix « BL » d'une ligne : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
+  'saisir_bon_main', // 233 : un bon de livraison saisi à la main : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
@@ -502,7 +503,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */,
   'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
-  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
+  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */, 'achats_bl_saisies_main' /* 233 */,
   'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
 ]);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
