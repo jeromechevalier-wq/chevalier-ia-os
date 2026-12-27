@@ -188,6 +188,33 @@ test('T-PR6.6 relecture lente après « Enregistrer » : la case garde le solde 
   expect(n(await champ.inputValue())).toBe('1 250,00');
 });
 
+for (const [quand, lenteur] of [['l\'envoi', { delaiEcriture: 1500 }], ['la relecture', { lenteur: 2500 }]]) {
+  test(`T-PR6.6b un solde retapé pendant ${quand} n'est pas écrasé au retour : il reste dans la case, prêt à être enregistré`, async ({ page }) => {
+    const lignes = JEU_4();
+    await ouvrir(page, { lignes, saisie: SAISIE(10000), previsionApres: previsionDe(lignes, { saisie: { montant: 125000, date: '2026-12-15', saisi_jour: '2026-12-15' } }), ...lenteur });
+    await page.evaluate((ms) => { window.__lenteurPrevision = ms; }, lenteur.lenteur ?? 0);
+    const champ = zone(page).locator('[data-role="saisie-solde"]');
+    await champ.fill('1 250,00');
+    await zone(page).locator('[data-role="enregistrer-solde"]').click();
+    await expect.poll(() => ecrits(page)).toEqual([{ montant: 125000, date: '2026-12-15' }]);
+    await champ.fill('1 300,00');
+    await expect(zone(page).locator('[data-role="derniere-saisie"]')).toContainText('Dernière saisie : le 15/12/26', { timeout: 15000 });
+    await expect(champ).toHaveValue('1 300,00');
+    await expect(zone(page).locator('[data-role="enregistrer-solde"]')).toBeEnabled();
+  });
+}
+
+test('T-PR6.6c la saisie refermée pendant l\'enregistrement se rouvre sur le solde qui vient d\'être enregistré', async ({ page }) => {
+  const lignes = JEU_4();
+  await ouvrir(page, { lignes, saisie: SAISIE(10000), delaiEcriture: 1500, previsionApres: previsionDe(lignes, { saisie: { montant: 125000, date: '2026-12-15', saisi_jour: '2026-12-15' } }) });
+  await zone(page).locator('[data-role="saisie-solde"]').fill('1 250,00');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await zone(page).locator('[data-role="fermer-saisie"]').click();
+  await expect(zone(page).locator('[data-role="bande-solde"]')).toContainText('15/12/26', { timeout: 15000 });
+  await zone(page).locator('[data-role="ouvrir-saisie"]').click();
+  expect(n(await zone(page).locator('[data-role="saisie-solde"]').inputValue())).toBe('1 250,00');
+});
+
 test('T-PR6.6 un solde négatif (compte à découvert) est accepté ; le montant « -300,50 » part en -30050 centimes', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
   await zone(page).locator('[data-role="saisie-solde"]').fill('-300,50');
