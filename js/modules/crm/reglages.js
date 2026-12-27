@@ -234,12 +234,11 @@ export function rendreReglagesCrm(page, ctx = {}) {
       h('span', { class: 'nom-filtre' }, icone('bookmark', { taille: 14 }), f.nom, h('span', { class: 'aide' }, ` · ${{ personnes: 'Personnes', organisations: 'Organisations', projets: 'Projets' }[f.liste] ?? 'Affaires'}`)),
       h('div', { class: 'groupe-boutons' },
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'renommer-filtre' }, onclick: async () => {
-          const nom = await demanderTexte('Renommer le filtre', { libelle: 'Nom du filtre', valeur: f.nom });
-          if (!nom) return;
-          const erreur = F.erreurNom(nom, F.filtresVisibles(D.etat.filtres, F.listeDuFiltre(f), D.compteCourant()?.email), f.id);
-          if (erreur) { toast(erreur, { type: 'erreur' }); return; }
-          await D.enregistrerFiltres(F.renommerFiltre(D.etat.filtres, f.id, nom));
-          toast('Filtre renommé');
+          await demanderTexte('Renommer le filtre', { libelle: 'Nom du filtre', valeur: f.nom, enregistrer: async (nom) => {
+            const erreur = F.erreurNom(nom, F.filtresVisibles(D.etat.filtres, F.listeDuFiltre(f), D.compteCourant()?.email), f.id);
+            if (erreur) { toast(erreur, { type: 'erreur' }); return false; }
+            try { await D.enregistrerFiltres(F.renommerFiltre(D.etat.filtres, f.id, nom)); toast('Filtre renommé'); return true; } catch (e) { console.warn(e); toast('Enregistrement impossible', { type: 'erreur' }); return false; }
+          } });
         } }, icone('pencil', { taille: 14 }), 'Renommer'),
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'supprimer-filtre' }, onclick: () => {
           const avant = D.etat.filtres;
