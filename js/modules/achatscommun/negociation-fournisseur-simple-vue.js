@@ -691,7 +691,7 @@ export function creerCorpsSimple(ctx) {
       const e = ui.envoye;
       const suite = !e ? null : e.remis ? h('p', { class: 'nf-sous', role: 'status', dataset: { role: 'remis-a-contacter' } }, TEXTES_ENVOI.remis)
         : e.metier === 'refuse' ? h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'contact-non-note' } }, TEXTES_ENVOI.contactRefuse)
-        : e.metier === 'fait' ? h('p', { class: 'nf-sous', dataset: { role: 'apres-envoi' } }, h('button', { type: 'button', class: 'ct-lien', disabled: ui.envoi.annul, dataset: { action: 'remettre-a-contacter' }, onclick: () => { void remettreAContacter(); } }, TEXTES_ENVOI.remettre)) : null;
+        : e.metier === 'fait' ? h('p', { class: 'nf-sous', dataset: { role: 'apres-envoi' } }, h('button', { type: 'button', class: 'ct-lien', disabled: ui.envoi.annul, dataset: { action: 'remettre-a-contacter' }, onclick: () => remettreAContacter() }, TEXTES_ENVOI.remettre)) : null;
       return h('div', { class: 'nf-message nf-message-email', dataset: { role: 'message', envoi: 'brique' } },
         titreMessage, cases, e ? null : aVerifier, o.brique, o.noteRetouche, e ? null : copieImpossible(), e ? null : noteContact, suite);
     }
