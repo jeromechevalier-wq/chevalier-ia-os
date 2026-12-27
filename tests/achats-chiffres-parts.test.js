@@ -87,7 +87,8 @@ describe('AF2.18 la porte', () => {
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */ /* 157 (rapprochement des BL) */,
       'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
       'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 (écriture à la main des BL) */,
-      'v_achats_supprimes', 'achats_suppressions' /* 206 : la trace des suppressions */]);
+      'v_achats_supprimes', 'achats_suppressions' /* 206 : la trace des suppressions */,
+      'courriels_envois', 'courriels_envois_issues', 'v_courriels_envois' /* 231 : les e-mails envoyés depuis l'écran */]);
     assert.ok(Object.isFrozen(LECTURES_INTERDITES_N8N));
   });
   test('AF2.18 n8n : 403 lecture_refusee, sans aucun SQL, pour chacune des six relations d\'affectation (quatre vues de 100 et 103, deux de 108)', async () => {
