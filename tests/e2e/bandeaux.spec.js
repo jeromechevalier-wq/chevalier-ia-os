@@ -30,3 +30,17 @@ test('3 une erreur reste affichée même si deux succès arrivent après', async
   await expect(page.locator('.toast')).toHaveCount(2);
   await page.screenshot({ path: `e2e/captures/bandeaux/3-erreur-conservee-${test.info().project.name}.png`, animations: 'disabled' });
 });
+
+test('4 deux retraits de suite au même message : les deux « Annuler » restent, chacun défait son geste', async ({ page }) => {
+  await connecter(page); await attendreCalme(page);
+  await page.evaluate(async () => {
+    const { toast } = await import('/js/os/ui.js');
+    window.__defaits = [];
+    for (const n of ['premier', 'second']) toast('Retiré', { duree: 20000, action: { libelle: 'Annuler', surClic: () => window.__defaits.push(n) } });
+  });
+  const annuler = page.locator('.toast [data-action="toast-action"]');
+  await expect(annuler).toHaveCount(2);
+  await annuler.first().click();
+  await annuler.last().click();
+  expect(await page.evaluate(() => window.__defaits)).toEqual(['premier', 'second']);
+});
