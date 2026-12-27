@@ -4,7 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { lister_hausses_achat, decider_hausse_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
+import { lister_hausses_achat, decider_hausse_achat, accepter_hausses_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES, COLONNES_HAUSSES_CARTES, COLONNES_HAUSSES_AVANT, COLONNES_HAUSSES_A_VERIFIER } from '../functions/src/base/assistant-achats.js';
 import { COLONNES_CALCUL_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, FO1 } from './_achats-essai.js';
@@ -98,6 +98,28 @@ describe('043 : les hausses de prix par l’assistant', () => {
     const appels = base.journal.filter((j) => j.sql.includes('"decider_hausse"'));
     assert.equal(appels.length, 1);
     assert.deepEqual(appels[0].valeurs, [A1, 'acceptee', '2026-11-20', 26, EMAIL]);
+  });
+
+  test('29 assistant : la liste donne la négociation ouverte ; accepter sans l’avoir montrée est refusé, avec elle (negociationVue) la base est appelée ; même chose par lot', async () => {
+    const NEG = id(801);
+    const d = [ligne(A1, { decision_id: NEG, decision: 'a_negocier', prix_decision: 24, date_prix_decision: '2026-10-01' })];
+    const base = avecHausses(d);
+    base.donnees.decisions_hausses = [{ id: NEG, article_fournisseur_id: A1, decision: 'a_negocier', archive_le: null }];
+    const vrai = base.ouvrir;
+    base.ouvrir = async (...a) => { const cx = await vrai(...a); const lire = cx.interroger; return { ...cx, interroger: async (sql, v) => (/"(decider_hausse|accepter_hausses)"/.test(sql) ? (base.journal.push({ sql, valeurs: v }), { rows: [{ valeur: sql.includes('"accepter_hausses"') ? { decision_ids: [DEC], nb: 1 } : DEC }] }) : lire(sql, v)) }; };
+    const { s } = service({ base });
+    const appels = () => base.journal.filter((j) => /"(decider_hausse|accepter_hausses)"/.test(j.sql)).length;
+    assert.equal((await lister_hausses_achat.executer(contexte(s, {}))).hausses[0].negociationId, NEG);
+    const vu = { articleFournisseurId: A1, dateDernier: '2026-11-20', prixDernier: 26 };
+    await assert.rejects(decider_hausse_achat.executer(contexte(s, { ...vu, decision: 'acceptee' })), (e) => e.code === 'negociation_ouverte' && /négociation a été ouverte/.test(e.message));
+    await assert.rejects(accepter_hausses_achat.executer(contexte(s, { hausses: [vu] })), (e) => e.code === 'negociation_ouverte' && e.message.includes(A1));
+    assert.equal(appels(), 0);
+    assert.equal((await decider_hausse_achat.executer(contexte(s, { ...vu, decision: 'acceptee', negociationVue: NEG }))).decisionId, DEC);
+    assert.equal((await accepter_hausses_achat.executer(contexte(s, { hausses: [{ ...vu, negociationVue: NEG }] }))).nb, 1);
+    assert.equal(appels(), 2);
+    assert.ok(z.strictObject(decider_hausse_achat.schema).safeParse({ ...vu, decision: 'acceptee', negociationVue: NEG }).success);
+    assert.match(decider_hausse_achat.description, /negociationVue/);
+    assert.match(accepter_hausses_achat.description, /negociationVue/);
   });
 
   test('H-M4 les outils : lecture pour tous les profils de lecture, décision pour les profils d’écriture ; schéma strict (décision fermée, date AAAA-MM-JJ, prix positif)', () => {

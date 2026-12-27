@@ -29,9 +29,9 @@ export async function chargerMoi() {
 
 // Lot 2 de la simplification de la fiche (19/12/2026) : la négociation (contacter, texte à copier, noter le résultat) vit sur l'écran Négociations ; ici, seulement « À négocier » et le lien « Voir la négociation → ».
 
-async function decider(hausse, decision) {
+async function decider(hausse, decision, neg) {
   await connexionPrete();
-  return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision));
+  return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision, neg));
 }
 
 /** L'écran des négociations d'un fournisseur, onglet « En cours ». */
@@ -66,7 +66,7 @@ export async function envoyerDecision({ decision, hausse, neg, articleId, nom, f
     // Base pas encore à jour : le geste d'avant, sans fenêtre.
     if (negociationFinie(neg) && !remplaceNegociation(hausse, neg)) { toast(TEXTES_OUVRIR.pasEncore); return null; } // l'ancienne porte rendrait la négociation terminée sans rien ouvrir
   }
-  return { r: await decider(hausse, decision), fenetre: false };
+  return { r: await decider(hausse, decision, neg), fenetre: false };
 }
 
 /** Range dans le tableau lu (`hausses`) la décision qu'on vient d'écrire, sans relire la base. */
@@ -81,7 +81,7 @@ export function noterDecision(hausses, articleId, decision, r) {
  * de l'onglet ; `carte` : les chiffres affichés sur la carte (date et prix du dernier achat) ; `filtres` : les filtres du haut. Rend null s'il n'y a rien à montrer.
  */
 /** Refus de la porte qui disent que la carte n'est plus à jour : l'écran relit alors les prix (surPerime). */
-export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat']);
+export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat', 'negociation_ouverte']);
 export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, dernierAchat = null, fournisseurId = null, nom = '', fournisseur = '', contacterApres = false }) {
   const index = () => (hausses ?? []).findIndex((x) => x.article_fournisseur_id === articleId);
   // Vue absente ou illisible (043 pas installée, panne) : pas de zone, comme avant. Vue lue mais article sans ligne (aucun achat sur la période) : la zone reste, « – ⓘ » (060).

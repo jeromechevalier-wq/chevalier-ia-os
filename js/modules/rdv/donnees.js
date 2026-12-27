@@ -182,6 +182,10 @@ export async function archiver(id, archive = true) {
 export async function majParametres(patch) {
   exigerEcriture();
   if (!etat.parametresLus) throw new ErreurRdv('Les réglages ne sont pas encore chargés : réessaie dans un instant.');
+  if (patch.rappel || patch.plage) { // 25 : jamais une heure de rappel en dehors de la plage d'envoi (avant de rien montrer ni écrire)
+    const raison = R.raisonRappelHorsPlage({ ...parametres(), ...patch });
+    if (raison) throw new ErreurRdv(raison);
+  }
   reglagesEnCours.push(patch);
   try {
     const existe = (await getDoc(doc(db, chemin('rdv_parametres'), DOC_REGLAGES))).exists();
