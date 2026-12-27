@@ -20,8 +20,11 @@ const TOUS_SI = new Set(['.github/workflows/base-essais.yml', 'outils/base/chois
   '.github/workflows/tests.yml', '.github/workflows/tests-nuit.yml', 'tests/niveau-de-test.js', 'scripts/preparer-fonctions.js']);
 const PARTS_MAX = 8;
 const PAR_PART = 5;
-// Ces essais rejouent toutes les migrations sur une base remplie : plus de 25 minutes sur GitHub. Chacun a sa machine et son délai.
+// Ces essais rejouent toutes les migrations sur une base remplie et ont chacun leur machine et leur délai.
 const LONGS = ANCIENNE_BASE;
+// Deux d'entre eux jouent en plus tous les fichiers de tests (45 à 50 minutes sur une machine) : cette liste est répartie sur plusieurs machines
+// (« --partie i/n », part-essai.js). Le reste de l'essai est joué par chaque part : aucun contrôle ni fichier n'est sauté.
+const DECOUPES = { 'tester-espace-partout.mjs': 4, 'tester-renommage.mjs': 4 };
 const DELAIS = { court: { delai: 600, limite: 60 }, long: { delai: 5400, limite: 100 } };   // secondes par essai ; minutes par job
 const LIT_LES_TESTS = /readdirSync\(\s*dossierTests\b|readdirSync\([^;\n]*'tests'\)/;
 
@@ -164,12 +167,15 @@ function choisir(changements, { essais = tousLesEssais(), lire = lectures, migra
   return { essais: candidats.filter((e) => choisis.has(e)), raison: `${choisis.size} essai(s) concerné(s) sur ${candidats.length}` };
 }
 
-// Des parts de taille proche, puis une part par essai long ; chaque essai est dans UNE part exactement.
+// Des parts de taille proche, puis une part par essai long ; chaque essai est dans UNE part exactement, sauf les découpés (une part par morceau).
 function repartir(essais) {
   const courts = essais.filter((e) => !LONGS.includes(e));
   const n = Math.min(PARTS_MAX, Math.ceil(courts.length / PAR_PART));
-  const parts = Array.from({ length: n }, (_, i) => ({ essais: courts.filter((_e, j) => j % n === i).join(' '), ...DELAIS.court }));
-  for (const e of essais.filter((x) => LONGS.includes(x))) parts.push({ essais: e, ...DELAIS.long });
+  const parts = Array.from({ length: n }, (_, i) => ({ essais: courts.filter((_e, j) => j % n === i).join(' '), args: '', ...DELAIS.court }));
+  for (const e of essais.filter((x) => LONGS.includes(x))) {
+    const m = DECOUPES[e] || 1;
+    for (let i = 1; i <= m; i += 1) parts.push({ essais: e, args: m > 1 ? `--partie ${i}/${m}` : '', ...DELAIS.long });
+  }
   return parts.map((p, i) => ({ partie: `${i + 1}/${parts.length}`, ...p }));
 }
 
@@ -180,7 +186,7 @@ function changementsDepuis(depuis) {
     .split('\n').filter(Boolean).map((l) => { const [statut, fichier] = l.split('\t'); return { statut, fichier }; });
 }
 
-module.exports = { COPIES, LONGS, PAR_PART, sources, DE_NUIT, ANCIENNE_BASE, TOUS_SI, PARTS_MAX, tousLesEssais, lectures, choisir, repartir, changementsDepuis };
+module.exports = { COPIES, DECOUPES, LONGS, PAR_PART, sources, DE_NUIT, ANCIENNE_BASE, TOUS_SI, PARTS_MAX, tousLesEssais, lectures, choisir, repartir, changementsDepuis };
 
 // Sur GitHub (job « Choix des essais ») : node outils/base/choisir-essais.js [<commit de départ>]. Sans commit : tous (hors DE_NUIT).
 if (require.main === module) {
