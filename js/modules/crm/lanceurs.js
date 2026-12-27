@@ -185,7 +185,12 @@ export function creerLanceurs({ fiche, typeFiche = 'affaire', nomSuggere = '', e
     return retirerAvecAnnulation({
       titre: 'Retirer le dossier de travail de cette fiche ?', message: 'Seul le lien est retiré de cette fiche : le dossier lui-même n’est pas supprimé.',
       faire: async () => { if (!(await ecrireDossier(''))) throw new Error('enregistrement'); },
-      defaire: async () => { await enregistrer({ urlDossier: ancien }); etat.urlDossier = ancien; afficherDossier(); },
+      defaire: async () => {
+        // Un autre dossier lié entre-temps (fiche redessinée, autre poste) n'est pas remplacé par l'ancien.
+        const actuel = (typeFiche === 'projet' ? PD.projet(fiche.id) : D.affaire(fiche.id))?.urlDossier;
+        if (actuel && actuel !== ancien) throw new Error('un autre dossier est lié');
+        await enregistrer({ urlDossier: ancien }); etat.urlDossier = ancien; afficherDossier();
+      },
       messageFait: 'Dossier de travail retiré',
     });
   }

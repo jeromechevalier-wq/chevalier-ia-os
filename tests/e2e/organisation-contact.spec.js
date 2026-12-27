@@ -78,3 +78,19 @@ test('7c la première modification écrit la liste (avec l\'ancienne valeur) et 
   await expect.poll(async () => (await lireDocument('crm_organisations/o1')).emails?.map((e) => e.valeur)).toEqual(['ancien@exemple.test', 'nouveau@exemple.test']);
   expect((await lireDocument('crm_organisations/o1')).email).toBe('');
 });
+
+test('C9 « Annuler » après le retrait d\'un numéro garde le numéro ajouté entre-temps', async ({ page }) => {
+  await creerOrganisation('o1', { nom: 'Boutique Exemple', telephones: [{ valeur: '04 92 00 00 01', type: 'travail' }] });
+  await connecter(page);
+  await aller(page, '#/crm/organisations/o1');
+  await ligne(page, 'tel').locator('[data-action="retirer-contact"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect.poll(async () => (await lireDocument('crm_organisations/o1')).telephones.length).toBe(0);
+  await attendreCalme(page);
+  await ligne(page, 'tel').locator('[data-action="ajouter-contact"]').click();
+  await page.getByRole('textbox', { name: 'Nouveau : téléphone' }).fill('04 92 00 00 02');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await lireDocument('crm_organisations/o1')).telephones.length).toBe(1);
+  await page.locator('.toast', { hasText: 'Retiré' }).getByRole('button', { name: 'Annuler' }).click();
+  await expect.poll(async () => (await lireDocument('crm_organisations/o1')).telephones.map((t) => t.valeur)).toEqual(['04 92 00 00 01', '04 92 00 00 02']);
+});

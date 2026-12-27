@@ -622,8 +622,9 @@ export function saisieEnCours(conteneur) {
  * (lien, type, copier pour un email, crayon au survol, croix), puis toujours « + Ajouter » (jusqu'à L.MAX_CONTACTS).
  * Tout se fait sur place, sans fenêtre : le crayon d'une valeur et « + Ajouter » ouvrent un champ (Entrée ou sortie = enregistre, Échap = annule).
  * `valeurs` : la liste [{ valeur, type }] ; `surEnregistrer(liste)` reçoit la liste complète (async, peut échouer).
+ * `lireActuelles()` (facultatif) rend la liste d'aujourd'hui dans la base : « Annuler » repart d'elle, car la fiche a pu être redessinée (et complétée) depuis le retrait.
  */
-export function champContacts({ libelle, genre, valeurs = [], surEnregistrer }) {
+export function champContacts({ libelle, genre, valeurs = [], surEnregistrer, lireActuelles = null }) {
   const email = genre === 'email';
   const minuscule = libelle.toLowerCase();
   const cle = (v) => (email ? L.normaliserEmail(v) : String(v ?? '').replace(/[^\d+]/g, '')); // deux écritures du même email ou numéro = un doublon
@@ -696,6 +697,7 @@ export function champContacts({ libelle, genre, valeurs = [], surEnregistrer }) 
       faire: async () => { if (!(await ecrire(liste.filter((c) => cle(c.valeur) !== cle(retire.valeur))))) throw new Error('écriture refusée'); },
       // « Annuler » remet seulement la valeur retirée dans la liste d'aujourd'hui : un ajout fait entre-temps n'est pas perdu.
       defaire: async () => {
+        if (lireActuelles) liste = lireActuelles().map((c) => ({ valeur: c.valeur, type: c.type }));
         if (liste.some((c) => cle(c.valeur) === cle(retire.valeur))) return;
         const nouvelle = liste.map((c) => ({ ...c }));
         nouvelle.splice(Math.min(i, nouvelle.length), 0, retire);
