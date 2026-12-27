@@ -186,6 +186,22 @@ test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouve
   await capturer(page, info, '3-fiche-deux-agences');
 });
 
+test('SIRET-1 une agence sans SIRET montre « – ⓘ » avec sa raison ; une agence avec SIRET garde son numéro', async ({ page }, info) => {
+  const donnees = jeu();
+  donnees.agences.push({ id: 'ag-2', fournisseur_id: 'f-quinc', siret: null, nom_agence: 'Agence Sud', ville: 'Valmoran', actif: true, fusionne_dans: null });
+  await poserBase(page, donnees);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  const sans = fiche(page).locator('[data-ligne="siret-ag-2"] dd');
+  await expect(sans.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(sans.locator('[role="tooltip"]')).toHaveText('Aucun SIRET enregistré pour cette agence.');
+  const avec = fiche(page).locator('[data-ligne="siret-ag-1"] dd');
+  await expect(avec).toContainText('90000000400011');
+  await expect(avec.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await sans.locator('button[data-role="info"]').hover();
+  await capturer(page, info, 'SIRET-1-agence-sans-siret');
+});
+
 // Relecture de la PR 911 : une bulle ne dit jamais une phrase fausse. « Lecture en erreur » n'est pas « vraiment absent ».
 test('CP-3 le code postal d’une agence : montré et modifié au crayon, saisi à l’ajout, contrôlé avant l’envoi ; illisible = « – ⓘ » et rien d’envoyé', async ({ page }, info) => {
   const donnees = jeu();
