@@ -39,7 +39,7 @@ export const MOTS_COMPTES = Object.freeze({
   legendeHerite: 'Texte gris : la ligne suit le compte de toute la facture.',
 });
 const SOURCES = Object.freeze({ carnet: 'retenu du dernier choix', habituel: 'd’après la catégorie', suggestion: 'suggéré', fournisseur: 'toujours pour ce fournisseur' });
-const RAISONS = Object.freeze({ plusieurs: 'plusieurs comptes possibles', sans_ia: 'sans IA' });
+const RAISONS = Object.freeze({ plusieurs: 'plusieurs comptes possibles', sans_ia: 'pas de remplissage' });
 export const marqueProposition = (source) => (SOURCES[source] ? `(${SOURCES[source]})` : null);
 
 export const libelleCompte = (c) => (c ? `${c.numero} · ${c.libelle}` : MOTS_COMPTES.compteInconnu);

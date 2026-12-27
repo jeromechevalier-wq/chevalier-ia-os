@@ -37,7 +37,7 @@ try {
   for (const f of fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort()) faire('plan', ['-f', path.join(ICI, 'migrations', f)]);
   faire('plan', ['-c', "select public.preparer_espace('espace-a');"]);
   faire('plan', ['-f', path.join(ICI, 'scripts', '209-decor-essai.sql')]);
-  faire('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_tiers']);
+  faire('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_tiers, robot_comptage']);
   const sql = (texte) => faire('plan', ['-t', '-A', '-c', `set app.espace_id = 'espace-a'; ${texte}`]);
   // Base jetable seulement : vieillir des lignes (les délais de 5 et 10 minutes).
   const vieillir = (table, minutes) => sql(`alter table public.${table} disable trigger user; update public.${table} set quand = quand - interval '${minutes} minutes'; alter table public.${table} enable trigger user;`);

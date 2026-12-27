@@ -34,9 +34,8 @@ async function capturer(page, nom, cible = zone(page)) {
   }
 }
 
-test('LC-E1 proposé : pointillés, ✨, « à valider » et la coche verte ; rien n’est enregistré tant que personne n’a cliqué', async ({ page }) => {
+test('LC-E1 proposé : pointillés, « à valider » et la coche verte ; rien n’est enregistré tant que personne n’a cliqué', async ({ page }) => {
   await ouvrir(page);
-  await expect(laCase(page)).toContainText('✨ ');
   await expect(laCase(page)).toContainText('Agence Nord');
   await expect(laCase(page)).toHaveAttribute('data-style', 'proposee');
   expect((await bord(laCase(page))).trait).toBe('dashed');
@@ -53,7 +52,6 @@ test('LC-E2 la coche verte enregistre l’agence tout de suite, sans « Accepter
   await ouvrir(page);
   await coche(page).click();
   await expect(laCase(page)).toHaveAttribute('data-style', 'ici');
-  await expect(laCase(page)).not.toContainText('✨');
   await expect(coche(page)).toHaveCount(0);
   await expect(etat(page)).toHaveText('validée par toi');
   const b = await bord(laCase(page));
@@ -175,11 +173,10 @@ test('LC-E9 base SANS la migration 175 : le choix est gardé à l’écran et la
   await capturer(page, 'LC-E9-base-sans-175');
 });
 
-test('LC-E10 rien n’est proposé : « À choisir » et son ⓘ, ni étincelle ni coche', async ({ page }) => {
+test('LC-E10 rien n’est proposé : « À choisir » et son ⓘ, ni proposition ni coche', async ({ page }) => {
   await ouvrir(page, { agences: [AGENCES[1], AGENCES[2]].map((a) => ({ ...a, siret: a.siret.replace('5000', '7000') })), propositions: {} });
   await expect(laCase(page)).toHaveAttribute('data-style', 'afaire');
   await expect(laCase(page)).toHaveText(/À choisir/);
-  await expect(laCase(page)).not.toContainText('✨');
   await expect(coche(page)).toHaveCount(0);
   await expect(zone(page).locator('.case-agence-ligne [data-role="info"]')).toBeVisible();
   await capturer(page, 'LC-E10-a-choisir');

@@ -56,7 +56,7 @@ test('MC-R1 la carte : ses colonnes, l’étoile, orange dès trois autres choix
 });
 test('MC-R1b l’étoile se règle ici, deux fois de suite, avec le réglage vu', async ({ page }) => {
   await ouvrir(page);
-  for (const [mode, aspect] of [['manuel', 'pointilles'], ['sans_ia', 'grise']]) {
+  for (const [mode, aspect] of [['manuel', 'contour'], ['sans_ia', 'interdit']]) {
     await rangs(page).nth(0).locator('[data-role="etoile-ia"]').click();
     await page.locator(`[data-role="choix-etoile"][data-mode="${mode}"]`).click();
     await expect(rangs(page).nth(0).locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', aspect);

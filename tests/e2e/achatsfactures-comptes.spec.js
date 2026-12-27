@@ -159,7 +159,7 @@ test('CF-E1 aucun lien : l’étoile de la facture est en pointillés, alignée 
   await ouvrir(page, { facture: { categorie: null } });
   await entrer(page);
   await expect(laCase(facture(page))).toHaveText(/À choisir/);
-  await expect(etoile(facture(page))).toHaveClass(/etoile-ia-pointilles/);
+  await expect(etoile(facture(page))).toHaveClass(/etoile-ia-contour/);
   const boites = [await etoile(facture(page)).boundingBox(), await etoile(ligne(page, 9)).boundingBox()];
   expect(Math.abs(boites[0].x - boites[1].x)).toBeLessThan(2);
   await capturer(page, 'CF-E1-aucun-lien', etape(page));
@@ -217,7 +217,7 @@ test('CF-E4 trois validations de suite : la question sous la facture, une seule 
   await expect(question(page)).toHaveCount(1); // la ligne 9 en est aussi à trois : elle attend son tour
   await facture(page).locator('[data-action="auto-oui"]').click();
   await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-facture', mode: 'auto', mode_vu: 'manuel' }]);
-  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-pointilles/);
+  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-contour/);
   await expect(question(page)).toContainText('Disque 125');
 });
 test('CF-E4b la question se pose aussi quand le compte est seulement proposé (dessin, page 3) ; « Non » remet la suite à zéro', async ({ page }) => {
@@ -245,7 +245,7 @@ test('CF-E6 étoile grise : rien de proposé pour la facture, les lignes comme s
   await ouvrir(page, avecRegle({ mode_ia: 'sans_ia' }));
   await entrer(page);
   await expect(laCase(facture(page))).toHaveText(/À choisir/);
-  await expect(facture(page)).toContainText('sans IA');
+  await expect(facture(page)).toContainText('pas de remplissage');
   await expect(ligne(page, 8)).toContainText('plusieurs comptes possibles');
   await capturer(page, 'CF-E6-grise', etape(page));
   await laCase(facture(page)).click();
@@ -290,7 +290,7 @@ test('CF-E9 fournisseur non reconnu, ou base avec 181 seule : étoile grise sans
   await ouvrir(page, { facture: { categorie: 'materiaux', habituel: MATIERES, retenable: false } });
   await entrer(page);
   await expect(etoile(facture(page))).toHaveCount(1);
-  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-pointilles/);
+  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-contour/);
   await expect(facture(page).locator('[data-role="etoile-lien"] button')).toHaveCount(0);
   await facture(page).locator('[data-action="valider-case"]').click();
   await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi');

@@ -743,7 +743,7 @@ test('AF4.2 AF4.3 AF4.10 Q1 : la catégorie est sous le chantier ; une case « �
   // Une case sur toute la facture, sur chaque bon (5) et sur chaque ligne des deux bons détaillés (3 et 3).
   await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(1 + 5 + await etape(page).locator('tr.etape-ligne [data-role="case-ou"]').count() - 1); // « Port » a son chantier, pas de catégorie
   for (const c of await etape(page).locator('[data-role="case-quoi"]').all()) await expect(c).toContainText('À choisir');
-  expect((await etape(page).locator('[data-role="case-quoi"]').allInnerTexts()).join(' ')).not.toMatch(/✨/);
+  await expect(etape(page).locator('[data-role="case-quoi"][data-style="proposee"]')).toHaveCount(0);
   await expect(etape(page).locator('[data-action="valider-case"], [data-action="valider-propositions"]')).toHaveCount(0); // l'IA ne propose rien ici
   await expect(caseLigne(page, 'af1-l1')).toContainText('chantier A');
   // La ligne « Aucun chantier » : « – ⓘ », aucune case catégorie (Q3).
@@ -954,10 +954,10 @@ const LUS = { af1: [
 const rangBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"]`);
 
 // A10 (variante B du 22/12/2026) : plus de « ✓ Valider » par bon ; UN bouton en bas de l'étape, « ✓ Valider les propositions (n) », et « Proposé, lu sur le bon : « <texte lu> » ».
-test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » en pointillés, « à valider », « Proposé, lu sur le bon : « … » ») ; RIEN n’est enregistré ni compté avant « Valider les propositions » ; « dépôt », inconnu, ambigu : « À choisir »', async ({ page }) => {
+test('C13 cas A : le chantier lu sur le bon est proposé (« chantier A » en pointillés, « à valider », « Proposé, lu sur le bon : « … » ») ; RIEN n’est enregistré ni compté avant « Valider les propositions » ; « dépôt », inconnu, ambigu : « À choisir »', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { propositions: LUS });
   await ouvrirEtape(page);
-  await expect(caseBon(page, '8812')).toHaveText(/✨ chantier A/);
+  await expect(caseBon(page, '8812')).toHaveText(/chantier A/);
   await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
   expect(await caseBon(page, '8812').evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
   await expect(rangBon(page, '8812').locator('[data-role="etiquette-etat"]')).toHaveText('à valider');
@@ -965,7 +965,7 @@ test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » e
   await expect(rangBon(page, '8812').locator('[data-action="valider-proposition"]')).toHaveCount(0); // plus de bouton par bon
   // Dépôt, nom inconnu, nom qui vise deux chantiers : jamais deviné.
   for (const n of ['8813', '8817', '8824']) {
-    await expect(caseBon(page, n)).not.toHaveText(/✨/);
+    await expect(caseBon(page, n)).not.toHaveAttribute('data-style', 'proposee');
     await expect(rangBon(page, n).locator('[data-role="proposition-lue"], [data-role="proposition-rappel"]')).toHaveCount(0);
   }
   await expect(etape(page).locator('[data-action="valider-propositions"]')).toHaveText('✓ Valider les propositions (2)'); // 8812 et 8820
@@ -989,14 +989,14 @@ test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » e
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : chantier à choisir sur 8 lignes');
 });
 
-test('C14 cas B : un autre choix est fait ; la case montre ce choix et, dessous, « ✨ Proposé : chantier B · Reprendre » ; « Reprendre » pose le chantier proposé', async ({ page }) => {
+test('C14 cas B : un autre choix est fait ; la case montre ce choix et, dessous, « Proposé : chantier B · Reprendre » ; « Reprendre » pose le chantier proposé', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { propositions: LUS });
   await ouvrirEtape(page);
   await choisir(page, caseBon(page, '8820'), 'chantier C');
   await expect(caseBon(page, '8820')).toHaveText(/chantier C/);
   await expect(caseBon(page, '8820')).not.toHaveAttribute('data-style', 'proposee');
   const rappel = rangBon(page, '8820').locator('[data-role="proposition-rappel"]');
-  await expect(rappel).toHaveText('✨ Proposé : chantier B · Reprendre');
+  await expect(rappel).toHaveText('Proposé : chantier B · Reprendre');
   await expect(rangBon(page, '8820').locator('[data-action="valider-proposition"]')).toHaveCount(0);
   await capturer(page, 'AF5a-cas-B-autre-choix', rangBon(page, '8820'), 'center');
   await rappel.locator('[data-action="reprendre-proposition"]').click();
@@ -1041,9 +1041,9 @@ test('C16 un compte lecteur lit la proposition sans « Valider les propositions 
   // Le compte devient lecteur (la coque le dit à l'écran par `ctx.compte.role`) ; un redessin de l'étape (« … » d'un bon) le prend en compte.
   await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
   await rangBon(page, '8813').locator('[data-role="detailler"]').click();
-  await expect(caseBon(page, '8812')).toHaveText(/✨ chantier A/);
+  await expect(caseBon(page, '8812')).toHaveText(/chantier A/);
   await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur le bon : « CHANTIER A »');
-  await expect(rangBon(page, '8820').locator('[data-role="proposition-rappel"]')).toHaveText('✨ Proposé : chantier B');
+  await expect(rangBon(page, '8820').locator('[data-role="proposition-rappel"]')).toHaveText('Proposé : chantier B');
   await expect(etape(page).locator('[data-action="valider-propositions"], [data-action="reprendre-proposition"]')).toHaveCount(0);
   expect(await affectations(page)).toEqual([]);
 });
@@ -1065,7 +1065,7 @@ test('TF-9 facture sans bon : le chantier lu en tête est proposé sur « Toute 
   await ouvrirFiche(page, 'af2', { propositionFacture: TETE() });
   await ouvrirEtape(page);
   const rang = etape(page).locator('[data-role="toute-la-facture"]');
-  await expect(caseFacture(page)).toHaveText(/✨ chantier B/);
+  await expect(caseFacture(page)).toHaveText(/chantier B/);
   await expect(caseFacture(page)).toHaveAttribute('data-style', 'proposee');
   await expect(rang.locator('[data-role="etiquette-etat"]')).toHaveText('à valider');
   await expect(rang.locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur la facture : « Chantier Les Oliviers »');
@@ -1076,7 +1076,7 @@ test('TF-9 facture sans bon : le chantier lu en tête est proposé sur « Toute 
   await page.keyboard.press('Escape');
   await choisir(page, caseFacture(page), 'chantier C');
   await expect(rang.locator('[data-role="lu-sur-la-facture"]')).toHaveText('Lu sur la facture : « Chantier Les Oliviers »');
-  await expect(rang.locator('[data-role="proposition-rappel"]')).toHaveText('✨ Proposé : chantier B · Reprendre');
+  await expect(rang.locator('[data-role="proposition-rappel"]')).toHaveText('Proposé : chantier B · Reprendre');
   await capturer(page, 'TF9-autre-choix', rang);
   await rang.locator('[data-action="reprendre-proposition"]').click();
   await expect(caseFacture(page)).toHaveText(/^\s*chantier B/);
