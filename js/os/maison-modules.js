@@ -78,8 +78,10 @@ export function lireModulesMasques(brut) {
  * comptes_jerome_seul ; `brut` = valeur du champ `modules` (modulesEcranBrut()). Rend { modules, accueil, avertissements } :
  * `accueil` = première route de la session (premier écran du PREMIER module de la liste du réglage qui est allumé ; 'console/vue' ou 'reglages' s'il n'y en a aucun),
  * ou null sans réglage (accueil d'avant : crm/accueil). `masques` = modules cachés (lireModulesMasques) : jamais l'accueil, on prend le premier module non caché.
+ * `essai` (27/12/2026, module témoin) : le mode d'essai, faux par défaut, seulement TRANSMIS à `verifierActivation` (sans lui, un module `gabarit` nommé par le réglage est refusé,
+ * avec un avertissement). Ce fichier est copié tel quel vers le serveur : il ne lit aucun signal lui-même ; seul js/main.js passe l'option, et seulement en mode émulateurs.
  */
-export function modulesDeLaMaison(tous, { titulaire = false, brut, masques = [] } = {}) {
+export function modulesDeLaMaison(tous, { titulaire = false, brut, masques = [], essai = false } = {}) {
   const lu = lireModulesMaison(brut);
   // Sans réglage : un module `surReglage` (Devis 0.2.0) n'est jamais monté, même pour le titulaire (il n'existe que dans une maison qui le liste).
   if (!lu.reglage) {
@@ -87,7 +89,7 @@ export function modulesDeLaMaison(tous, { titulaire = false, brut, masques = [] 
     // Accueil d'avant (null = crm/accueil), sauf si son module est caché : premier module non caché (A51, relecture du 29/11/2026).
     return { modules, accueil: masques.includes(moduleDeLaRoute(ROUTE_DEFAUT_MAISON)) ? premierNonCache(modules, masques) : null, avertissements: [] };
   }
-  const v = verifierActivation(lu.demandes, { maison: true });
+  const v = verifierActivation(lu.demandes, { maison: true, essai });
   const modules = tous.filter((m) => (m.id === ID_CONSOLE ? titulaire === true : v.actifs.includes(m.id)));
   const premier = lu.demandes.map(moduleDeclare).find((d) => d && v.actifs.includes(d.id) && !masques.includes(d.id) && d.ecrans.length);
   const accueil = premier ? (premier.entreeMenu || premier.ecrans[0].route) : (modules.some((m) => m.id === ID_CONSOLE) && !masques.includes(ID_CONSOLE) ? 'console/vue' : 'reglages');

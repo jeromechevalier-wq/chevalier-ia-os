@@ -4,6 +4,7 @@
 // Les noms viennent du serveur (`consoleBatiments`, Jérôme seul) : jamais écrits ici. Le dessin reste dans schema.js (aucun texte), la mise en forme dans logique.js.
 import { h, remplir } from '../../os/ui.js';
 import * as L from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 /**
  * Le bloc des bâtiments, à poser dans la section du schéma. Rend { element, afficher(reponse), erreur(message, reessayer), chargement() }.
@@ -79,7 +80,7 @@ export function blocBatiments() {
     chargement() {
       retirerInfos();
       remplir(boutons);
-      boutons.after(h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement des bâtiments')));
+      boutons.after(chargement({ forme: 'page', texte: 'Chargement des bâtiments' }));
     },
     afficher(r) { retirerInfos(); afficher(r); },
     erreur(message, reessayer) {

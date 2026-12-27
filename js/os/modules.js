@@ -37,6 +37,8 @@ const MONTAGES = {
   visites: () => import('../modules/visites/index.js'),
   // Rentabilité chantier (24/12/2026) : la fiche d'un chantier, hors menu ; monté seulement si le champ `modules` d'une maison le liste (`surReglage`).
   rentabilite: () => import('../modules/rentabilite/index.js'),
+  // Module témoin (27/12/2026) : module d'exemple (`gabarit`), jamais monté hors du mode d'essai (js/os/registre.js, `verifierActivation`).
+  temoin: () => import('../modules/temoin/index.js'),
 };
 
 const versModule = (d) => ({
