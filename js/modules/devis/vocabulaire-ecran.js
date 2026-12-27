@@ -14,6 +14,7 @@ import * as V from './vocabulaire-plans.js';
 import { motOuvrage } from './ouvrages.js';
 import { selecteurCatalogue } from './selecteur-catalogue.js';
 import { cleDeExpression, identifiantDeRegle, interpreter, suggestionEnAttente } from './vocabulaire.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const ERREUR_ECRITURE = 'Enregistrement impossible : ton compte n’a peut-être que le droit de lire cet espace, ou la connexion est coupée. Réessaie dans un instant, ou demande à un éditeur de l’espace.';
 const ERREUR_LECTURE = 'La liste des mots appris n’a pas pu être mise à jour. La dernière version reste affichée : vérifie ta connexion puis appuie sur « Réessayer ».';
@@ -423,7 +424,7 @@ export function rendreVocabulaire(conteneur) {
     remplir(avis, enErreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lecture' } }, ERREUR_LECTURE) : null,
       enErreur ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => D.relancerVocabulaire() }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);
     avis.hidden = !enErreur;
-    if (!D.estPretVocabulaire()) { remplir(compteur); remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPretVocabulaire()) { remplir(compteur); remplir(zone, chargement({ forme: 'page' })); return; }
     const tropGeneral = tropGeneralPour(D.etat.articles);
     const lignes = V.trierMots(V.filtrerMots(tous, criteres, recherche, tropGeneral), tri);
     remplir(compteur, V.phraseEtat(tous), lignes.length !== tous.length ? ` · ${lignes.length} affiché${lignes.length > 1 ? 's' : ''}` : '');

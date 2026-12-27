@@ -15,6 +15,7 @@ import { titreOnglet } from './serveur.js';
 import { h, icone, remplir } from './ui.js';
 import { oublierSourcesJournal } from './sources-journal.js';
 import { routeDansEspace, normaliserMarque, styleMarque, MARQUE_NEUTRE, MESSAGE_REFUS_ESPACE } from './marque.js';
+import { chargement } from './outils-ecran.js';
 
 /**
  * Fiche de marque d'un client : { marque } si elle existe et est active, { marque: null } si le client est inconnu ou inactif
@@ -109,7 +110,7 @@ export async function demarrerEspace(racine) {
   const client = routeDansEspace(routeCourante())?.client;
   appliquerIdentite(MARQUE_NEUTRE); // dès le départ : plus rien de l'identité de Jérôme (titre, icône, appli installée)
   if (!client) { pageIndisponible(racine); return; }
-  remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement')));
+  remplir(racine, chargement({ forme: 'page', texte: 'Chargement' }));
   const lu = await lireMarque(client);
   if (lu.erreur) { pageIndisponible(racine, { reessayer: () => demarrerEspace(racine) }); return; }
   if (!lu.marque) { pageIndisponible(racine); return; }
@@ -119,7 +120,7 @@ export async function demarrerEspace(racine) {
   let emailOuvert = null;
   const ouvrir = async (compte) => {
     emailOuvert = compte.email;
-    remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement')));
+    remplir(racine, chargement({ forme: 'page', texte: 'Chargement' }));
     const lu = await lireFicheClient(client);
     if (emailOuvert !== compte.email) return; // déconnecté pendant la lecture
     if (lu.erreur) { pageIndisponible(racine, { reessayer: () => ouvrir(compte) }); return; }

@@ -1,0 +1,12 @@
+/* Module témoin (module d'exemple, ordinateur seulement). Seulement les variables de css/tokens.css : jamais une taille ni une couleur écrite en dur.
+   Orange : « À faire » ; vert : « Fait » ; rouge : une lecture en échec ; le jaune reste aux boutons d'action. */
+.tem-etat { display: inline-flex; align-items: center; gap: var(--esp-3); font-size: var(--fs-menu); white-space: nowrap; }
+.tem-etat::before { content: ''; width: var(--esp-3); height: var(--esp-3); border-radius: 50%; }
+.tem-etat-a-faire { color: var(--attention); }
+.tem-etat-a-faire::before { background: var(--attention); }
+.tem-etat-fait { color: var(--succes); }
+.tem-etat-fait::before { background: var(--succes); }
+/* os.css écrit les phrases d'un état vide en couleur normale : une lecture en échec reste en rouge. */
+.page-temoin .etat-vide[data-etat='erreur'] p, .page-fiche-temoin .etat-vide[data-etat='erreur'] p { color: var(--retard); }
+.page-temoin .cellule-nom { display: block; overflow-wrap: anywhere; font-weight: var(--poids-moyen); color: var(--texte); }
+.page-temoin [data-colonne='montant'] { font-variant-numeric: tabular-nums; }

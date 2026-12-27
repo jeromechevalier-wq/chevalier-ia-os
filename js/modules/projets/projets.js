@@ -17,6 +17,7 @@ import * as P from './logique.js';
 import { proposerSorties } from './factures.js';
 
 import { cheminProjet, anneauProgression } from './composants.js';
+import { chargement } from '../../os/outils-ecran.js';
 const cfg = () => CRM.etat.config;
 
 export { cheminProjet };
@@ -406,7 +407,7 @@ export function rendreProjets(conteneur, { archives: surArchives = false } = {})
     remplir(zoneBascule, bascule());
     majFiltres();
     choixTri.maj(T.optionsMenu('projets', tri.critere), tri.critere, tri.sens);
-    if (!(D.estPret() && CRM.estPret())) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!(D.estPret() && CRM.estPret())) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (vue === 'kanban') rendreKanban();
     else rendreListe(vue === 'archives');
   }

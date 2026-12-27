@@ -3,6 +3,7 @@
 import { h, icone, remplir } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { texteAcces } from '../achatscommun/etat.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const ICONES = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 
@@ -19,7 +20,7 @@ export function dessinerAcces(zone, etat, relancer) {
 }
 
 /** Zone « chargement » et zone « erreur de chargement » (texte de §9 + Réessayer), communes à la liste et à l'écran de tri. */
-export const zoneChargement = (texte) => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, texte));
+export const zoneChargement = (texte) => chargement({ texte });
 export function zoneErreur(texte, relancer, libelle) {
   return h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } },
     h('p', { class: 'mon-espace-erreur' }, icone('triangle-alert', { taille: 18 }), ' ', texte),

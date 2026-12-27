@@ -107,6 +107,7 @@ describe('R1 branchement dans la coque', () => {
     assert.doesNotMatch(lire(`${DOSSIER}/ecran.js`), /barreOnglets|onglets\.js|td-onglet|td-segment|aria-pressed/, 'ni barre d\'onglets ni segment « Tout voir / À traiter » dans l\'écran');
   });
   test('R1 la feuille de style est chargée au premier affichage, comme Automatisations', () => {
-    assert.match((lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`)), /css\/tableaudebord\.css/);
+    // PR 1C des gabarits : la feuille passe par la brique `chargerFeuille` (son adresse css/<nom>.css est prouvée par tests/outils-ecran.test.js).
+    assert.match((lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`)), /chargerFeuille\('tableaudebord'\)/);
   });
 });
