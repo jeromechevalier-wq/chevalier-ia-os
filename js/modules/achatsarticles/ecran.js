@@ -1141,6 +1141,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     toast(TEXTE_DISSOCIE_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(d); void annulerDissociation(d); } } });
   }
 
+  /** « Annuler » cliqué pendant qu'une autre écriture part : le message s'est fermé au clic ; on le dit et on le repropose (sinon l'annulation serait perdue sans un mot). */
+  function reproposerPlusTard(proposer) { toast(TEXTE_ACTION_EN_COURS, { type: 'erreur', duree: 6000 }); proposer(); }
+
   /**
    * « Annuler » du bandeau (jamais bloqué par un autre envoi) : A57, la suggestion lue juste avant le refus revient (même article interne, même coefficient,
    * suggérée par l'IA) ; toutes sont essayées même si l'une échoue.
@@ -1166,7 +1169,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    */
   async function annulerDissociation(d) {
     // Tous ses articles ont été revalidés entre-temps (retirerDesBandeaux) : plus rien à remettre.
-    if (verrou || d.items.length === 0) return;
+    if (d.items.length === 0) return;
+    if (verrou) { reproposerPlusTard(() => bandeauDissocie(d)); return; }
     verrou = true;
     ecrireErreurAction('');
     let ecrit = null;
@@ -1309,8 +1313,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       selection = [];
       const referenceId = r?.article_reference_id ?? null;
       const b = { libelle: x.article.designation, items: [{ id, referenceId: referenceId ?? '', coefficient: 1 }] };
-      bandeaux.add(b);
-      toast(TEXTE_SANS_EQUIVALENT_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(b); void annulerSansEquivalent(b); } } });
+      bandeauSansEquivalent(b);
       void chargerApres(referenceId ? ecritSansEquivalent(id, referenceId, x.article.designation, x.article.unite) : null);
     } catch (e) {
       if (vivant) { ecrireErreurAction(messageErreur(e)); relireSiBesoin(e); }
@@ -1318,9 +1321,14 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       verrou = false;
     }
   }
+  function bandeauSansEquivalent(b) {
+    bandeaux.add(b);
+    toast(TEXTE_SANS_EQUIVALENT_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(b); void annulerSansEquivalent(b); } } });
+  }
   /** A75 : « Annuler » de « Marqué sans équivalent. » : dissocie l'article (l'action qui existe déjà ; la base désactive l'article interne). N'est PAS annulerDissociation (qui revalide). */
   async function annulerSansEquivalent(b) {
-    if (verrou || b.items.length === 0) return;
+    if (b.items.length === 0) return;
+    if (verrou) { reproposerPlusTard(() => bandeauSansEquivalent(b)); return; }
     verrou = true;
     ecrireErreurAction('');
     const { id } = b.items[0];
