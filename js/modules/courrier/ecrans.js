@@ -3,7 +3,7 @@
 // Module « Courrier » (V1, PR 8, 03/12/2026) : la liste des pièces reçues par e-mail (courrier/liste) et l'écran de tri d'une pièce (courrier/tri/<identifiant>). Réservé à un seul compte
 // (`seulJerome`, js/os/registre.js) et monté seulement si le champ `modules` de la maison le liste. Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien.
 // Les réglages du module (règles du tri, e-mails sans pièce jointe, étiquettes en lecture seule ; PAS d'export, décision de Jérôme du 05/12/2026) sont la PR 9 : reglages.js, montés par `reglages(page)` ci-dessous.
-import { naviguer } from '../../os/router.js';
+import { naviguer, decoderSur } from '../../os/router.js';
 import { MODULES_DECLARES } from '../../os/registre.js';
 import { clientBase } from '../../os/acces-base.js';
 import { modulesEcranBrut } from '../../os/comptes-maison.js';
@@ -39,7 +39,7 @@ export function afficher(conteneur, segs) {
   quitter();
   ajouterFeuille();
   montee = tri
-    ? rendreTri(conteneur, decodeURIComponent(segs[1]), { donnees: donneesCourrier(), modulesActifs: modulesActifs(), carte: carteEtiquettes() })
+    ? rendreTri(conteneur, decoderSur(segs[1]), { donnees: donneesCourrier(), modulesActifs: modulesActifs(), carte: carteEtiquettes() })
     : rendreListe(conteneur, { donnees: donneesCourrier() });
   conteneur.scrollTop = 0;
   return quitter;

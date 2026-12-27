@@ -163,7 +163,7 @@ describe('Chantiers sur les onglets', () => {
     const ecrans = sansComm(lire('js/modules/achatsfactures/ecrans.js'));
     assert.match(ecrans, /surFactureLue/);
     assert.match(ecrans, /poste\.titre === TITRE_CHANTIER_PAR_DEFAUT/);
-    assert.match(ecrans, /naviguer\(adresseChantier\(decodeURIComponent\(segs\[1\]\)\), \{ remplacer: true \}\)/);
+    assert.match(ecrans, /naviguer\(adresseChantier\(decoderSur\(segs\[1\]\)\), \{ remplacer: true \}\)/);
     assert.match(sansComm(lire('js/modules/achatsfactures/onglet-facture-sous.js')), /surFactureLue\?\.\(f\)/);
     const ecran = sansComm(lire('js/modules/achatschantiers/ecran.js'));
     assert.match(ecran, /let dernierDefilement/);

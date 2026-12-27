@@ -12,11 +12,14 @@ export function definirPrefixe(p = '') {
   routeDeSuivi = typeof location === 'undefined' ? '' : routeCourante(); // le préfixe change la lecture de l'adresse : le suivi repart de la page actuelle
 }
 
+/** Décode un morceau d'adresse ; mal encodé (« % » seul) : lu tel quel, jamais d'exception (sinon l'écran reste vide). */
+export const decoderSur = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
+
 /** Route (sans le « # » ni le préfixe) lue dans une adresse de la forme #/…. Fonction pure, testée seule. */
 export function routeDepuisHash(hash, pref = '') {
   // AM3 : une adresse peut porter une requête (#/achatsfactures/liste?tri=montant). Le « ? » LITTÉRAL (avant tout décodage) la sépare du chemin ; un « ? » faisant partie d'un identifiant
   // arrive toujours encodé (%3F, encodeURIComponent) et reste donc dans la route. Sans « ? » littéral : résultat identique à celui d'avant.
-  const brut = decodeURIComponent(sansRequete(String(hash ?? '')).replace(/^#\/?/, '')).replace(/\/+$/, '');
+  const brut = decoderSur(sansRequete(String(hash ?? '')).replace(/^#\/?/, '')).replace(/\/+$/, '');
   if (!pref) return brut || ROUTE_DEFAUT;
   const bas = brut.toLowerCase();
   const p = pref.toLowerCase();

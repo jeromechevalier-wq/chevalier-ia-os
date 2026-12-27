@@ -29,6 +29,10 @@ describe('AM3 · routeur', () => {
       if (h.startsWith('#/') && h !== '#/') assert.equal(routeDepuisHash(avecPrefixe, 'espace/acme'), ancienne(avecPrefixe, 'espace/acme'), avecPrefixe);
     }
   });
+  test('1. une adresse mal encodée (« % » seul) se lit telle quelle, sans exception', () => {
+    for (const h of ['#/courrier/tri/abc%', '#/achatsfactures/examiner/%E0%A4%A']) assert.equal(routeDepuisHash(h), h.slice(2), h);
+    assert.equal(routeDepuisHash('#/espace/acme/courrier/tri/abc%', 'espace/acme'), 'courrier/tri/abc%');
+  });
   test('1. avec « ? » : la route est celle du chemin ; %3F reste dans le chemin ; requeteDepuisHash ne lève jamais', () => {
     assert.equal(routeDepuisHash('#/achatsfactures/liste?tri=montant&sens=desc'), 'achatsfactures/liste');
     assert.equal(routeDepuisHash('#/espace/acme/achatsfactures/liste/a-examiner?q=x', 'espace/acme'), 'achatsfactures/liste/a-examiner');
