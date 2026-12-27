@@ -10,7 +10,7 @@ import { TEXTES_HEURES } from './heures-logique.js';
 import { creerCaseFiche } from '../../os/case-fiche/case-fiche.js';
 import { creationComplete } from '../../os/case-fiche/logique.js';
 import { classerEchecFiche } from '../achatscommun/chantier-client-logique.js';
-import { ID_TAUX, TEXTES_TAUX as T, creerSalarie, donneesSalaries, estDoublon, lireTaux, poserSalarie, rangeeTaux } from './taux-logique.js';
+import { ID_TAUX, TEXTES_TAUX as T, ajouterFicheChoisie, creerSalarie, donneesSalaries, estDoublon, lireTaux, rangeeTaux, salarieDeCeNom } from './taux-logique.js';
 
 export function carteTaux(page, { compte = null, lecture = false } = {}) {
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
@@ -84,20 +84,38 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
     await charger(true);
   }
 
-  // La case commune « fiche » : on choisit une personne déjà en fiche (elle reçoit le type « salarié ») ; un nom absent de la liste se crée.
+  // La case commune « fiche » : on choisit une personne déjà en fiche ; un nom absent de la liste se crée. Une fiche d'un autre type n'est jamais changée : elle est doublée (la fenêtre le dit avant).
   async function ajouter() {
     let confirmer = false;
     let majBouton = () => {};
     const repertoire = donneesSalaries();
     const effet = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'effet' } });
-    const dejaSalarie = (c) => c?.type?.code === 'salarie';
+    let rien = false; // la fiche choisie n'a rien à ajouter (déjà salariée, ou sa fiche « salarié » existe)
+    let verification = 0;
+    let enAttente = false;
+    let choisie = null;
+    const dire = (texte) => { effet.textContent = texte; effet.hidden = !texte; };
+    async function verifier(choix) {
+      const numero = ++verification;
+      const salarie = choix?.type?.code === 'salarie';
+      rien = salarie;
+      enAttente = Boolean(choix?.type) && !salarie;
+      dire(salarie ? T.dejaSalarie : '');
+      majBouton();
+      if (!enAttente) return;
+      let existe = false;
+      try { existe = await salarieDeCeNom(choix.nom); } catch { /* relu au moment d'écrire */ }
+      if (numero !== verification) return;
+      enAttente = false;
+      rien = existe;
+      dire(existe ? T.jumelle : T.doublee(choix.type.nom));
+      majBouton();
+    }
     const c = creerCaseFiche({
       libelle: T.personne, donnees: repertoire, avecFournisseurs: false, types: ['salarie'], annulerCreation: false, textes: { listeVide: T.listeVide },
       surChange: () => {
         confirmer = false;
-        const choix = c.etat.choix;
-        effet.textContent = dejaSalarie(choix) ? T.dejaSalarie : choix?.type ? T.change(choix.type.nom) : '';
-        effet.hidden = !effet.textContent;
+        if (c.etat.choix !== choisie) { choisie = c.etat.choix; void verifier(choisie); }
         majBouton();
       },
     });
@@ -105,14 +123,14 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
       titre: T.ajouterTitre,
       classe: 'dialogue-formulaire rentabilite-fenetre-mode',
       libelle: T.creer,
-      pret: () => (c.etat.choix ? !dejaSalarie(c.etat.choix) : creationComplete(c.etat.creation)),
+      pret: () => (c.etat.choix ? !rien && !enAttente : creationComplete(c.etat.creation)),
       contenu: (maj) => {
         majBouton = maj;
         return [h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, T.personne), c.element), effet];
       },
       messageErreur: (e) => (e?.doublonMontre ? '' : null),
       executer: async () => {
-        if (c.etat.choix) return poserSalarie(c.etat.choix.id, repertoire.etiquetteSalarie());
+        if (c.etat.choix) return ajouterFicheChoisie(c.etat.choix.id, repertoire.etiquetteSalarie());
         try { return await creerSalarie(c.etat.creation.nom, { confirmer }); } catch (e) {
           if (!estDoublon(e)) throw e;
           const k = classerEchecFiche(e);
@@ -122,7 +140,7 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
       },
     });
     if (!fait || !vivant) return;
-    toast(T.ajoutee, { duree: DUREE_MESSAGE });
+    toast(fait.resultat === 'deja' ? T.dejaSalarie : T.ajoutee, { duree: DUREE_MESSAGE });
     await charger(true);
   }
 

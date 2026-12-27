@@ -24,7 +24,8 @@ export const TEXTES_TAUX = Object.freeze({
   creer: 'Ajouter',
   listeVide: 'Aucune personne en fiche pour l\'instant : tape un nom pour créer la sienne.',
   dejaSalarie: 'Cette personne est déjà salariée.',
-  change: (type) => `Sa fiche est « ${type} ». Une fiche n’a qu’un seul type : elle passera en « Salarié ».`,
+  doublee: (type) => `Sa fiche « ${type} » reste telle quelle. Une deuxième fiche « Salarié » sera créée avec le même nom et les mêmes coordonnées.`,
+  jumelle: 'Une fiche « Salarié » à ce nom existe déjà : rien à ajouter.',
   organisation: 'C\'est une organisation : elle ne peut pas être salariée.',
   ajoutee: 'Personne ajoutée',
   typeIntrouvable: 'Le type « salarié » n\'a pas été trouvé dans les fiches.',
@@ -90,8 +91,38 @@ export function donneesSalaries(appeler) {
   };
 }
 
-/** Donne le type « salarié » à une fiche de personne déjà là (une fiche n'a qu'un type : il remplace le précédent). */
+/** Donne le type « salarié » à une fiche de personne qui n'a PAS de type (sinon il remplacerait le sien : voir `ajouterFicheChoisie`). */
 export async function poserSalarie(id, etiquetteId, appeler) {
   if (!etiquetteId) throw new Error(TEXTES_TAUX.typeIntrouvable);
   return appelerRepertoire({ action: 'poser_etiquettes', genre: 'personne', id, etiquettes: [etiquetteId] }, appeler);
+}
+
+/** Le nom comme la base le compare : sans accents, majuscules, espaces ni ponctuation. */
+const cleFiche = (nom) => String(nom ?? '').toLowerCase().replace(/œ/g, 'o').replace(/æ/g, 'a').normalize('NFD').replace(/[^a-z0-9]/g, '');
+
+/** Existe-t-il déjà une fiche « salarié » (non archivée) de ce nom ? */
+export async function salarieDeCeNom(nom, appeler) {
+  const r = await appelerRepertoire({ action: 'choix_avec_qui', texte: String(nom).trim().slice(0, 100), etiquette_code: 'salarie', limite: 100 }, appeler);
+  return (r?.personnes ?? []).some((p) => cleFiche(p?.nom) === cleFiche(nom));
+}
+
+const COORDONNEES = ['email', 'telephone', 'adresse', 'code_postal', 'ville'];
+
+/**
+ * La personne choisie devient un salarié. Une fiche d'un autre type n'est JAMAIS changée : on crée une deuxième fiche « salarié » avec son nom et ses coordonnées.
+ * La fiche est relue au moment d'écrire. Rend 'deja' (rien à écrire), 'typee' (fiche sans type : elle reçoit « salarié ») ou 'doublee'.
+ */
+export async function ajouterFicheChoisie(id, etiquetteId, appeler) {
+  if (!etiquetteId) throw new Error(TEXTES_TAUX.typeIntrouvable);
+  const fiche = (await appelerRepertoire({ action: 'lire_fiche', genre: 'personne', id }, appeler))?.fiche;
+  const type = fiche?.type?.code ?? null;
+  if (type === 'salarie') return 'deja';
+  if (type === null) {
+    await poserSalarie(id, etiquetteId, appeler);
+    return 'typee';
+  }
+  if (await salarieDeCeNom(fiche.nom, appeler)) return 'deja';
+  const coordonnees = Object.fromEntries(COORDONNEES.filter((c) => fiche[c]).map((c) => [c, fiche[c]]));
+  await appelerRepertoire({ action: 'creer_personne', nom: fiche.nom, ...coordonnees, etiquettes: [etiquetteId], confirmer_doublon: true }, appeler);
+  return 'doublee';
 }

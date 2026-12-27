@@ -197,7 +197,7 @@ export function barreFiltres({ liste, lireCriteres, ecrireCriteres, contexte = (
   const { champ: champRecherche, element: boiteRecherche } = champDeRecherche({ placeholder, valeur: lireCriteres().recherche || '',
     surSaisie: (v) => ecrireCriteres({ ...L.criteresComplets(liste, lireCriteres()), recherche: v }) });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
-  // Sans le module Affaires (socle seul), les filtres enregistrés ne sont pas lus : en enregistrer un effacerait les autres. Personnes et Organisations n'en proposent pas.
+  // Sans le module Affaires (socle seul), les filtres enregistrés ne sont pas lus : en enregistrer un était refusé. Personnes et Organisations n'en proposent pas.
   const sansEnregistrement = D.estNoyau() && ['personnes', 'organisations'].includes(liste);
   const boutonFiltres_ = boutonFiltres({ auClic: async () => {
     const r = await ouvrirFenetreFiltres(liste, lireCriteres(), sansEnregistrement ? null : { ...choix.optionEnregistrer(), estActif: (x) => L.criteresActifs(liste, { ...x, recherche: '' }) });

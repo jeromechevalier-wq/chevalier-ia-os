@@ -57,6 +57,49 @@ test('L2-B27 la fiche choisie reçoit le type « salarié » : aucune fiche n’
   assert.equal(appels.length, 1);
 });
 
+/** Faux répertoire : la fiche choisie, et les salariés que la recherche rend. */
+function repertoireAvec(fiche, salaries = []) {
+  const appels = [];
+  const appeler = async (d) => {
+    appels.push(d);
+    if (d.action === 'lire_fiche') return { fiche };
+    if (d.action === 'choix_avec_qui') return { personnes: salaries, etiquettes: [] };
+    return { ok: true };
+  };
+  return { appels, appeler, ecritures: () => appels.filter((a) => !['lire_fiche', 'choix_avec_qui'].includes(a.action)) };
+}
+const CLIENT = { genre: 'personne', id: 'p1', nom: 'Camille Exemple', email: 'camille@exemple.test', telephone: '0600000000', adresse: '1 rue Exemple', code_postal: '75001', ville: 'Paris', note: 'n', type: { code: 'client_particulier' } };
+
+test('L2-B28 une fiche d’un autre type n’est jamais changée : une deuxième fiche « salarié » reprend le nom et les coordonnées', async () => {
+  const r = repertoireAvec(CLIENT);
+  assert.equal(await L.ajouterFicheChoisie('p1', 'et-2', r.appeler), 'doublee');
+  assert.deepEqual(r.ecritures(), [{ action: 'creer_personne', nom: 'Camille Exemple', email: 'camille@exemple.test', telephone: '0600000000', adresse: '1 rue Exemple', code_postal: '75001', ville: 'Paris', etiquettes: ['et-2'], confirmer_doublon: true }]);
+  const nue = repertoireAvec({ genre: 'personne', id: 'p1', nom: 'Sans Coordonnées', email: null, telephone: '', type: { code: 'client_particulier' } });
+  await L.ajouterFicheChoisie('p1', 'et-2', nue.appeler);
+  assert.deepEqual(nue.ecritures(), [{ action: 'creer_personne', nom: 'Sans Coordonnées', etiquettes: ['et-2'], confirmer_doublon: true }]);
+});
+
+test('L2-B29 une fiche salariée de ce nom existe déjà (accents, casse, tirets ignorés) : pas de troisième fiche', async () => {
+  const r = repertoireAvec({ ...CLIENT, nom: 'Jean-Noël Exemple' }, [{ id: 'p9', nom: 'jean noel EXEMPLE' }]);
+  assert.equal(await L.ajouterFicheChoisie('p1', 'et-2', r.appeler), 'deja');
+  assert.deepEqual(r.ecritures(), []);
+  assert.deepEqual(r.appels.find((a) => a.action === 'choix_avec_qui'), { action: 'choix_avec_qui', texte: 'Jean-Noël Exemple', etiquette_code: 'salarie', limite: 100 });
+  const autre = repertoireAvec(CLIENT, [{ id: 'p9', nom: 'Camille Exemple Fils' }]);
+  assert.equal(await L.ajouterFicheChoisie('p1', 'et-2', autre.appeler), 'doublee');
+});
+
+test('L2-B30 fiche sans type : elle reçoit « salarié » ; fiche déjà salariée : reprise telle quelle ; type introuvable : rien ne part', async () => {
+  const sans = repertoireAvec({ genre: 'personne', id: 'p1', nom: 'X', type: null });
+  assert.equal(await L.ajouterFicheChoisie('p1', 'et-2', sans.appeler), 'typee');
+  assert.deepEqual(sans.ecritures(), [{ action: 'poser_etiquettes', genre: 'personne', id: 'p1', etiquettes: ['et-2'] }]);
+  const deja = repertoireAvec({ genre: 'personne', id: 'p1', nom: 'X', type: { code: 'salarie' } });
+  assert.equal(await L.ajouterFicheChoisie('p1', 'et-2', deja.appeler), 'deja');
+  assert.deepEqual(deja.ecritures(), []);
+  const rien = repertoireAvec(CLIENT);
+  await assert.rejects(() => L.ajouterFicheChoisie('p1', '', rien.appeler), { message: L.TEXTES_TAUX.typeIntrouvable });
+  assert.deepEqual(rien.appels, []);
+});
+
 test('L2-B20 et B23 la phrase « pas encore comptée » a disparu ; aucun nom de logiciel ou d’outil dans les sources et les textes du module', () => {
   const dossier = new URL('../js/modules/rentabilite/', import.meta.url);
   for (const f of readdirSync(dossier).filter((n) => n.endsWith('.js'))) assert.doesNotMatch(readFileSync(new URL(f, dossier), 'utf8'), /suivi ?chantier(?!s)\.com|batappli|obat\b|\bebp\b/i, f);
