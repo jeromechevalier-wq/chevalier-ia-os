@@ -3,7 +3,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decider } from './niveau-de-test.js';
 
 const { COPIES, LONGS, PAR_PART, sources, choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
@@ -40,9 +43,15 @@ describe('choix des essais de la base', () => {
     assert.ok(choisir(M('js/os/maison-modules.js')).essais.includes('tester-echeances.mjs'));
     assert.match(lire('.github/workflows/base-essais.yml'), /npm ci --prefix functions\n[^\n]*\n[^\n]*\n        run: node scripts\/preparer-fonctions\.js\n/);
   });
-  test('la table des copies dit exactement ce que preparer-fonctions.js fabrique, et l\'écran non copié ne concerne aucun essai', () => {
-    execFileSync(process.execPath, ['scripts/preparer-fonctions.js'], { cwd: new URL('..', import.meta.url), stdio: 'ignore' });
-    const partage = new URL('../functions/partage/', import.meta.url);
+  test('la table des copies dit exactement ce que preparer-fonctions.js fabrique, et l\'écran non copié ne concerne aucun essai', (t) => {
+    // Préparation jouée dans une COPIE du dépôt : le script efface puis refait functions/partage/modules/, que d'autres tests lisent en même temps.
+    const racine = fileURLToPath(new URL('..', import.meta.url));
+    const copie = mkdtempSync(join(tmpdir(), 'choix-essais-'));
+    t.after(() => rmSync(copie, { recursive: true, force: true }));
+    for (const d of ['js', 'scripts', 'functions/src', 'functions-plateforme/src']) cpSync(join(racine, d), join(copie, d), { recursive: true });
+    for (const f of ['version.json', 'functions/package.json']) cpSync(join(racine, f), join(copie, f));
+    execFileSync(process.execPath, ['scripts/preparer-fonctions.js'], { cwd: copie, stdio: 'ignore', env: { ...process.env, RESOURCE_DIR: '' } });
+    const partage = pathToFileURL(join(copie, 'functions', 'partage', '/'));
     const aPlat = readdirSync(partage).filter((f) => /\.(js|json)$/.test(f)).sort();
     assert.deepEqual(aPlat, Object.keys(COPIES).sort());
     const sansImports = (t) => t.split('\n').filter((l) => !/\bfrom\s*'/.test(l)).join('\n');
