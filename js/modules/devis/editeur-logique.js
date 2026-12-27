@@ -320,7 +320,7 @@ export function supprimerElement(sections, id) {
 
 /**
  * « Annuler » une suppression : remet dans `sections` (le devis d'aujourd'hui) seulement ce que la suppression de `id` avait retiré de `avant`. Ce qui a été tapé ou ajouté depuis reste.
- * Une ligne revient après l'élément qui la précédait (encore là). Une section aussi, mais après les lignes écrites depuis à cet endroit : elle ne les prend pas.
+ * Une ligne revient après l'élément qui la précédait (encore là). Sans précédent, elle revient en tête. Une section aussi, mais après les lignes et sous-sections écrites depuis à cet endroit : elle ne les prend pas.
  */
 export function remettreElement(sections, avant, id) {
   const anciens = aplatir(avant);
@@ -331,9 +331,9 @@ export function remettreElement(sections, avant, id) {
     const retires = anciens.slice(d, f).filter((e) => indexDe(els, e.id) === -1);
     if (!retires.length) return els;
     const precedent = anciens.slice(0, d).reverse().find((e) => indexDe(els, e.id) !== -1);
-    const suivant = anciens.slice(f).find((e) => indexDe(els, e.id) !== -1);
-    let place = precedent ? indexDe(els, precedent.id) + 1 : suivant ? indexDe(els, suivant.id) : els.length;
-    if (estSection(retires[0])) while (place < els.length && !estSection(els[place])) place += 1;
+    let place = precedent ? indexDe(els, precedent.id) + 1 : 0;
+    const niveau = niveauDe(retires[0]);
+    if (estSection(retires[0])) while (place < els.length && !(estSection(els[place]) && niveauDe(els[place]) <= niveau)) place += 1;
     return [...els.slice(0, place), ...retires, ...els.slice(place)];
   });
 }
