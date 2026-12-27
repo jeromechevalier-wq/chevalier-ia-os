@@ -26,12 +26,13 @@ function formulaireAjout(placeholder, libelleBouton, surAjout) {
   let ajoutEnCours = false; // Entrée ou double clic pendant l'écriture ne doivent pas ajouter deux fois
   return h('form', { class: 'ligne-ajout', onsubmit: async (e) => {
     e.preventDefault();
-    const v = champ.value.trim();
+    const tape = champ.value;
+    const v = tape.trim();
     if (!v) { champ.focus(); return; }
     if (ajoutEnCours) return;
     ajoutEnCours = true;
     try { await surAjout(v); } finally { ajoutEnCours = false; }
-    champ.value = '';
+    if (champ.value === tape) champ.value = ''; // la valeur suivante, tapée pendant l’écriture, reste
   } }, champ, h('button', { type: 'submit', class: 'bouton bouton-secondaire' }, icone('plus', { taille: 16 }), libelleBouton));
 }
 
