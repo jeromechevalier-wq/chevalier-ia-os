@@ -17,7 +17,8 @@ const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const BRIQUE = 'la brique';
 const SERVEUR = 'copié vers le serveur';   // scripts/preparer-fonctions.js le recopie tel quel : il ne peut pas importer la boîte à outils
 const A_PASSER = 'pas encore passé';       // passera sur la brique s'il rend exactement la même chose ; sinon sa raison deviendra « rend autre chose »
-const RAISONS = [BRIQUE, SERVEUR, A_PASSER, 'rend autre chose'];
+const AUTRE = 'rend autre chose';          // regardé (PR 1B : Visites, Échéances, Rentabilité) : la brique ne rend pas exactement la même chose, la copie reste ; le détail est écrit sur la ligne
+const RAISONS = [BRIQUE, SERVEUR, A_PASSER, AUTRE];
 
 const MORCEAUX = [
   {
@@ -25,7 +26,7 @@ const MORCEAUX = [
     quoi: 'Charger la feuille de style du module',
     motif: /function ajouterFeuille[A-Za-z]*\(/,
     brique: 'chargerFeuille (js/os/outils-ecran.js)',
-    max: 32,
+    max: 29,
     exceptions: {
       'js/modules/achatsarticles/ecrans.js': A_PASSER,
       'js/modules/achatschantiers/ecrans.js': A_PASSER,
@@ -36,12 +37,10 @@ const MORCEAUX = [
       'js/modules/courrier/ecrans.js': A_PASSER,
       'js/modules/devis/index.js': A_PASSER,
       'js/modules/devisbase/ecrans.js': A_PASSER,
-      'js/modules/echeances/ecrans.js': A_PASSER,
       'js/modules/mcp/ecrans.js': A_PASSER,
       'js/modules/pilotage/ecrans.js': A_PASSER,
       'js/modules/previsionnel/ecrans.js': A_PASSER,
       'js/modules/rdv/ecrans.js': A_PASSER,
-      'js/modules/rentabilite/ecrans.js': A_PASSER,
       'js/modules/reseauxsociaux/carte-ecran.js': A_PASSER,
       'js/modules/reseauxsociaux/ecrans.js': A_PASSER,
       'js/modules/reseauxsociaux/idees-ecran.js': A_PASSER,
@@ -55,7 +54,6 @@ const MORCEAUX = [
       'js/modules/tableaudebord/ecrans.js': A_PASSER,
       'js/modules/tresorerie/feuille.js': A_PASSER,
       'js/modules/veille/ecrans.js': A_PASSER,
-      'js/modules/visites/ecrans.js': A_PASSER,
       'js/os/case-fiche/case-fiche.js': A_PASSER,
       'js/os/feuille-excel.js': A_PASSER,
       'js/os/historique-gabarit.js': A_PASSER,
@@ -66,7 +64,7 @@ const MORCEAUX = [
     quoi: 'Rond de chargement écrit à la main',
     motif: "class: 'rond-chargement'",
     brique: 'chargement (js/os/outils-ecran.js)',
-    max: 57,
+    max: 52,
     exceptions: {
       'js/main.js': A_PASSER,
       'js/modules/achatsarticles/ecran.js': A_PASSER,
@@ -99,7 +97,6 @@ const MORCEAUX = [
       'js/modules/devis/vocabulaire-ecran.js': A_PASSER,
       'js/modules/devisbase/ecran.js': A_PASSER,
       'js/modules/devisbase/reglages-familles.js': A_PASSER,
-      'js/modules/echeances/commun.js': A_PASSER,
       'js/modules/pilotage/ecran.js': A_PASSER,
       'js/modules/previsionnel/acces.js': A_PASSER,
       'js/modules/previsionnel/panneau-document.js': A_PASSER,
@@ -108,15 +105,11 @@ const MORCEAUX = [
       'js/modules/projets/projets.js': A_PASSER,
       'js/modules/rdv/fiche.js': A_PASSER,
       'js/modules/rdv/liste.js': A_PASSER,
-      'js/modules/rentabilite/envoyer.js': A_PASSER,
-      'js/modules/rentabilite/fiche.js': A_PASSER,
-      'js/modules/rentabilite/heures.js': A_PASSER,
-      'js/modules/rentabilite/liste.js': A_PASSER,
+      'js/modules/rentabilite/envoyer.js': AUTRE, // « Lecture des achats… » : le bloc n'a pas d'attribut data-etat
       'js/modules/reseauxsociaux/commun.js': A_PASSER,
       'js/modules/tableauachats/ecran.js': A_PASSER,
       'js/modules/tresorerie/acces.js': A_PASSER,
-      'js/modules/visites/commun.js': A_PASSER,
-      'js/modules/visites/ecran-visite.js': A_PASSER,
+      'js/modules/visites/ecran-visite.js': AUTRE, // le rond seul dans une case de photo, avec role et aria-label, sans bloc ni texte
       'js/os/base-reglages-ecran.js': A_PASSER,
       'js/os/ecrans-differes.js': A_PASSER,
       'js/os/espace.js': A_PASSER,
@@ -132,7 +125,7 @@ const MORCEAUX = [
     quoi: 'Rond de chargement, forme « bloc » strictement identique',
     motif: "class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' })",
     brique: 'chargement (js/os/outils-ecran.js)',
-    max: 22,
+    max: 20,
     exceptions: {
       'js/modules/achatsarticles/ecran.js': A_PASSER,
       'js/modules/achatsarticles/fiche-article.js': A_PASSER,
@@ -146,11 +139,9 @@ const MORCEAUX = [
       'js/modules/courrier/acces.js': A_PASSER,
       'js/modules/devisbase/ecran.js': A_PASSER,
       'js/modules/devisbase/reglages-familles.js': A_PASSER,
-      'js/modules/echeances/commun.js': A_PASSER,
       'js/modules/previsionnel/acces.js': A_PASSER,
       'js/modules/tableauachats/ecran.js': A_PASSER,
       'js/modules/tresorerie/acces.js': A_PASSER,
-      'js/modules/visites/commun.js': A_PASSER,
       'js/os/base-reglages-ecran.js': A_PASSER,
       'js/os/historique-gabarit.js': A_PASSER,
       'js/os/identite-legale-ecran.js': A_PASSER,
@@ -163,7 +154,7 @@ const MORCEAUX = [
     quoi: 'Date « jj/mm/aaaa » par découpe',
     motif: '.slice(8, 10)}/${',
     brique: 'dateFr (js/os/formats-communs.js)',
-    max: 20,
+    max: 16,
     exceptions: {
       'js/modules/achatscommun/negociation-carnets-ecran.js': A_PASSER,
       'js/modules/achatscommun/negociation-fournisseur-avoir.js': A_PASSER,
@@ -177,12 +168,8 @@ const MORCEAUX = [
       'js/modules/devis/editeur-ecran.js': A_PASSER,
       'js/modules/devis/liste.js': A_PASSER,
       'js/modules/devis/logique.js': SERVEUR,
-      'js/modules/echeances/logique.js': A_PASSER,
-      'js/modules/echeances/sur-fournisseur-logique.js': A_PASSER,
-      'js/modules/rentabilite/envoyer-logique.js': A_PASSER,
       'js/modules/tableauachats/rapport-a-choisir.js': A_PASSER,
       'js/modules/tresorerie/logique-reprise.js': A_PASSER,
-      'js/modules/visites/logique.js': A_PASSER,
       'js/os/formats-communs.js': BRIQUE,
       'js/os/lecture-ia-logique.js': A_PASSER,
     },
@@ -207,7 +194,7 @@ const MORCEAUX = [
       'js/modules/achatsfactures/meme-facture-logique.js': A_PASSER,
       'js/modules/crm/logique.js': SERVEUR,
       'js/modules/devisbase/logique.js': A_PASSER,
-      'js/modules/rentabilite/fiche-logique.js': A_PASSER,
+      'js/modules/rentabilite/fiche-logique.js': AUTRE, // sans montant (null), cette fonction plante là où la brique écrit « — » : entrée acceptée différente
       'js/os/formats-communs.js': BRIQUE,
       'js/os/objectifs.js': A_PASSER,
     },
@@ -217,19 +204,18 @@ const MORCEAUX = [
     quoi: 'Retirer « [400] » d’un message du serveur',
     motif: '\\[\\d{3}\\]',
     brique: 'sansCodeHttp ou messageRefus (js/os/formats-communs.js)',
-    max: 15,
+    max: 14,
     exceptions: {
       'js/modules/achatscommun/chantier-client-logique.js': A_PASSER,
       'js/modules/automatisations/donnees.js': A_PASSER,
       'js/modules/crm/fichiers-donnees.js': A_PASSER,
       'js/modules/devis/donnees.js': A_PASSER,
       'js/modules/devisbase/logique.js': A_PASSER,
-      'js/modules/echeances/salaries-repertoire.js': A_PASSER,
+      'js/modules/echeances/salaries-repertoire.js': AUTRE, // retire aussi les espaces écrits après le « [400] », et corrige l'erreur elle-même avant de la relancer
       'js/modules/rdv/donnees.js': A_PASSER,
       'js/modules/reseauxsociaux/logique.js': SERVEUR,
       'js/modules/tableaudebord/donnees.js': A_PASSER,
       'js/modules/veille/donnees.js': A_PASSER,
-      'js/modules/visites/donnees.js': A_PASSER,
       'js/os/base-reglages.js': A_PASSER,
       'js/os/formats-communs.js': BRIQUE,
       'js/os/mode-test-donnees.js': A_PASSER,
@@ -241,12 +227,10 @@ const MORCEAUX = [
     quoi: 'Reconnaître un identifiant',
     motif: '[0-9a-f]{8}-[0-9a-f]{4}-',
     brique: 'estIdentifiant (js/os/formats-communs.js)',
-    max: 8,
+    max: 6,
     exceptions: {
       'js/modules/achatsfactures/upload.js': SERVEUR,
-      'js/modules/echeances/ecrans.js': A_PASSER,
       'js/modules/regles/donnees.js': A_PASSER,
-      'js/modules/visites/ecrans.js': A_PASSER,
       'js/os/actions-metier.js': A_PASSER,
       'js/os/formats-communs.js': BRIQUE,
       'js/os/supabase.js': A_PASSER,
@@ -258,7 +242,7 @@ const MORCEAUX = [
     quoi: 'Bouton « Réessayer »',
     motif: "dataset: { action: 'reessayer' }",
     brique: 'carteErreur (js/os/outils-ecran.js)',
-    max: 35,
+    max: 34,
     exceptions: {
       'js/modules/achatsarticles/ecran.js': A_PASSER,
       'js/modules/achatsarticles/fiche-article.js': A_PASSER,
@@ -276,18 +260,17 @@ const MORCEAUX = [
       'js/modules/courrier/acces.js': A_PASSER,
       'js/modules/devis/vocabulaire-ecran.js': A_PASSER,
       'js/modules/devisbase/ecran.js': A_PASSER,
-      'js/modules/echeances/commun.js': A_PASSER,
+      'js/modules/echeances/commun.js': AUTRE, // le bouton seul, posé dans les cartes du module (« pas installé », accès à la base, texte « ech-texte-manque »)
       'js/modules/pilotage/ecran.js': A_PASSER,
       'js/modules/previsionnel/acces.js': A_PASSER,
-      'js/modules/rentabilite/heures.js': A_PASSER,
-      'js/modules/rentabilite/liste.js': A_PASSER,
-      'js/modules/rentabilite/reglages-tiers.js': A_PASSER,
-      'js/modules/rentabilite/reglages.js': A_PASSER,
-      'js/modules/rentabilite/taux.js': A_PASSER,
+      'js/modules/rentabilite/heures.js': AUTRE, // le même bouton sert aussi à la carte « accès » (data-etat="acces"), que la brique ne sait pas rendre
+      'js/modules/rentabilite/liste.js': AUTRE, // le même bouton sert aussi à la carte « accès » (data-etat="acces"), que la brique ne sait pas rendre
+      'js/modules/rentabilite/reglages-tiers.js': AUTRE, // carte « rentabilite-panne », bouton sans icône et jamais grisé (occupe: false)
+      'js/modules/rentabilite/reglages.js': AUTRE, // carte « rentabilite-panne », bouton sans icône et jamais grisé (occupe: false)
+      'js/modules/rentabilite/taux.js': AUTRE, // carte « rentabilite-panne », bouton sans icône et jamais grisé (occupe: false)
       'js/modules/tableauachats/ecran.js': A_PASSER,
       'js/modules/tresorerie/acces.js': A_PASSER,
-      'js/modules/visites/commun.js': A_PASSER,
-      'js/modules/visites/gestes.js': A_PASSER,
+      'js/modules/visites/gestes.js': AUTRE, // petit bouton sans icône sous un message « erreur », dans une fenêtre
       'js/os/base-reglages-ecran.js': A_PASSER,
       'js/os/deploiement-ecran.js': A_PASSER,
       'js/os/identite-legale-ecran.js': A_PASSER,
