@@ -65,11 +65,14 @@ describe('E3 le fichier d’envoi, e-mail d’une personne (préfixe `courriel-a
     assert.ok(Object.isFrozen(DELAIS_ENVOI));
   });
   test('avant ou pendant le contenu : `avantContenu` n’est vrai que si rien n’a pu partir ; `sansConnexion` seulement pour un refus fait ici', async () => {
-    const e = (code, command, responseCode) => Object.assign(new Error('texte de la bibliothèque, jamais repris'), { code, command, responseCode });
+    const e = (code, command, responseCode, plus = {}) => Object.assign(new Error('texte de la bibliothèque, jamais repris'), { code, command, responseCode, ...plus });
     const lu = async (erreur) => { try { await envoyerCourriel(APP({ nodemailer: fausseBib(erreur) })); } catch (x) { return [x.code, x.avantContenu, x.sansConnexion, x.message]; } return null; };
     for (const [erreur, attendu] of [
-      [e('ECONNECTION'), ['smtp_injoignable', true]], [e('EDNS'), ['smtp_injoignable', true]], [e('ETLS'), ['smtp_injoignable', true]], [e('ECONNREFUSED'), ['smtp_injoignable', true]], [e('ENOTFOUND'), ['smtp_injoignable', true]],
-      [e('ETIMEDOUT', 'CONN'), ['smtp_injoignable', true]], [e('ETIMEDOUT', 'EHLO'), ['smtp_injoignable', true]], [e('ESOCKET', 'STARTTLS'), ['smtp_injoignable', true]], [e('ECONNRESET', 'AUTH PLAIN'), ['smtp_injoignable', true]],
+      [e('EDNS'), ['smtp_injoignable', true]], [e('ETLS'), ['smtp_injoignable', true]], [e('ECONNREFUSED'), ['smtp_injoignable', true]], [e('ENOTFOUND'), ['smtp_injoignable', true]],
+      [e('ESOCKET', 'CONN', undefined, { originalCode: 'ECONNREFUSED' }), ['smtp_injoignable', true]], [e('ETIMEDOUT', 'CONN', undefined, { timeoutType: 'CONNECT_TIMEOUT' }), ['smtp_injoignable', true]],
+      [e('ETIMEDOUT', 'CONN', undefined, { timeoutType: 'GREETING_TIMEOUT' }), ['smtp_injoignable', true]], [e('ETIMEDOUT', 'CONN', undefined, { timeoutType: 'UPGRADE_TIMEOUT' }), ['smtp_injoignable', true]],
+      // La bibliothèque met « CONN » aussi sur une coupure ou un silence APRÈS le contenu : tout ce qui n'est pas certain est un doute.
+      [e('ECONNECTION', 'CONN'), ['smtp_injoignable', false]], [e('ETIMEDOUT', 'CONN', undefined, { timeoutType: 'SOCKET_TIMEOUT' }), ['smtp_injoignable', false]], [e('ESOCKET', 'CONN'), ['smtp_injoignable', false]], [e('ECONNRESET', 'CONN'), ['smtp_injoignable', false]],
       [e('ETIMEDOUT', 'DATA'), ['smtp_injoignable', false]], [e('ETIMEDOUT'), ['smtp_injoignable', false]], [e('ESOCKET', 'MAIL FROM'), ['smtp_injoignable', false]], [e('ECONNRESET', 'RCPT TO'), ['smtp_injoignable', false]],
       [e('EAUTH', 'AUTH PLAIN'), ['smtp_refuse', true]], [e('EENVELOPE', 'RCPT TO'), ['smtp_refuse', false]], [e('EMESSAGE', 'DATA'), ['smtp_refuse', false]], [e(undefined, undefined, 552), ['smtp_refuse', false]],
       [e('EBIZARRE'), ['autre', false]], [new Error('inconnue'), ['autre', false]],

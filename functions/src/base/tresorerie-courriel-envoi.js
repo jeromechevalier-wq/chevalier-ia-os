@@ -41,12 +41,15 @@ export function lireReglageEnvoi(brut) {
   return { hote: r.hote.trim(), port, utilisateur: r.utilisateur.trim(), mot_de_passe: r.mot_de_passe, de: r.de.trim() };
 }
 
-const COMMANDES_AVANT = /^(CONN|EHLO|HELO|STARTTLS|AUTH)/i;
-const CODES_AVANT = ['ECONNECTION', 'EDNS', 'ETLS', 'EAUTH', 'ECONNREFUSED', 'ENOTFOUND'];
-/** Un échec de la bibliothèque → un code fermé (jamais son texte) + « est-ce survenu avant l'envoi du contenu ? ». Un doute (délai dépassé pendant DATA, coupure) = pas avant : jamais de nouvel essai. */
+// La bibliothèque ne dit PAS à quel moment une connexion a lâché : une coupure ou un silence pendant ou après le contenu arrive avec ECONNECTION, ETIMEDOUT ou ESOCKET et la commande « CONN », comme avant.
+// Sont donc « avant le contenu » les seuls cas certains ci-dessous ; tout le reste est un doute.
+const CODES_AVANT = ['EDNS', 'ETLS', 'EAUTH', 'ECONNREFUSED', 'ENOTFOUND'];
+const RESEAU_AVANT = ['ECONNREFUSED', 'ENOTFOUND'];   // gardés par la bibliothèque dans `originalCode` quand elle range l'échec sous ESOCKET
+const DELAIS_AVANT = ['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT'];   // connexion, salutation du serveur, passage en STARTTLS (jamais SOCKET_TIMEOUT)
+/** Un échec de la bibliothèque → un code fermé (jamais son texte) + « est-ce survenu avant l'envoi du contenu ? ». Un doute (coupure, silence) = pas avant : jamais de nouvel essai. */
 function erreurDe(e) {
   const c = String(e?.code ?? '');
-  const avant = CODES_AVANT.includes(c) || (['ETIMEDOUT', 'ESOCKET', 'ECONNRESET'].includes(c) && COMMANDES_AVANT.test(String(e?.command ?? '')));
+  const avant = CODES_AVANT.includes(c) || RESEAU_AVANT.includes(String(e?.originalCode ?? '')) || DELAIS_AVANT.includes(e?.timeoutType);
   if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'ETLS'].includes(c)) return new ErreurEnvoi('smtp_injoignable', avant);
   if (c === 'EAUTH') return new ErreurEnvoi('smtp_refuse', true);   // refus du mot de passe : rien n'est parti
   if (['EAUTH', 'EENVELOPE', 'EMESSAGE', 'EREQUEST', 'EPROTOCOL'].includes(c) || Number(e?.responseCode) >= 400) return new ErreurEnvoi('smtp_refuse', false);
