@@ -26,13 +26,32 @@ begin
      and (0 = any (roles) or (select oid from pg_roles where rolname = 'robot_sauvegarde') = any (roles));
   if v is not null then raise exception 'C0-1 : règle de lecture seule qui cache encore des lignes à la sauvegarde (rejouer 240) : %', v; end if;
   -- lignes_facture_lues_defaites vise robot_lecture seul depuis 198 : elle n'est pas concernée.
-  select string_agg(distinct r.t || ' : ' || g.rolname, ', ') into v
-    from avec r join pg_class c on c.oid = r.tab cross join lateral aclexplode(c.relacl) a join pg_roles g on g.oid = a.grantee
-   where not r.acces and r.regle <> 'lignes_facture_lues_defaites' and g.rolname <> 'robot_sauvegarde' and not (a.grantee = any (r.roles));
-  if v is not null then raise exception 'C0-1 : rôle avec un droit, sorti de la règle des saisies défaites (rejouer 240) : %', v; end if;
   select string_agg(t || '.' || regle, ', ') into v from avec where position('robot_sauvegarde' in coalesce(ecriture, '')) > 0;
   if v is not null then raise exception 'C0-1 : le rôle de sauvegarde apparaît dans une règle d''écriture : %', v; end if;
 end $$;
+
+-- Les rôles qui lisent une table des saisies défaites SANS être soumis à sa règle. Droits RÉELS (table ou colonne, hérités compris) ; couvert = il hérite d'un
+-- des rôles visés. Superutilisateurs et « bypassrls » passent au-dessus de toute règle : hors sujet.
+create or replace view pg_temp.sortis as
+  select r.t || ' : ' || g.rolname as qui
+    from pg_temp.regles r cross join pg_roles g
+   where not r.acces and r.regle <> 'lignes_facture_lues_defaites'   -- elle vise robot_lecture seul depuis 198
+     and g.rolname <> 'robot_sauvegarde' and g.rolname not like 'pg\_%' and not g.rolsuper and not g.rolbypassrls
+     and (has_table_privilege(g.oid, r.tab, 'select') or has_any_column_privilege(g.oid, r.tab, 'select'))
+     and not exists (select 1 from unnest(r.roles) x where pg_has_role(g.oid, x, 'usage'));
+do $$
+declare v text;
+begin
+  select string_agg(qui, ', ') into v from pg_temp.sortis;
+  if v is not null then raise exception 'C0-1 : rôle avec un droit, sorti de la règle des saisies défaites (rejouer 240) : %', v; end if;
+end $$;
+-- Le contrôle voit bien un droit d'UNE colonne donné après coup.
+begin;
+grant select (id) on public.factures_scans to robot_tiers;
+do $$ begin
+  perform pg_temp.egal((select string_agg(qui, ', ') from pg_temp.sortis), 'factures_scans : robot_tiers', 'C0-1 : un droit d''une colonne est vu');
+end $$;
+rollback;
 
 -- C0-2 : le retour arrière rend chaque règle MOT POUR MOT ; 240 n'ajoute que « robot_sauvegarde ou (le texte d'avant) » ; rejouée deux fois, rien ne change.
 -- Une règle reposée après 240 (son commentaire resté là) n'est pas écrasée par le retour arrière.
