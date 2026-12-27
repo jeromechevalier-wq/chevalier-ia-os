@@ -47,6 +47,18 @@ export function serveursDeBoite(type, numero = null) {
   return s.ports.map((port) => ({ hote, port }));
 }
 
+/**
+ * L'inverse, pour réafficher le choix à l'écran des titulaires : { type } ou { type, numero } d'un réglage rangé, lu d'après son serveur d'envoi ; null s'il est hors de la liste fermée
+ * (secret posé à la main). Ne rend jamais le nom d'hôte ni le port.
+ */
+export function typeDeBoite(reglage) {
+  const hote = typeof reglage?.hote === 'string' ? reglage.hote.trim().toLowerCase() : '';
+  const chiffres = /^[a-z]+([1-9][0-9]{0,2})\./.exec(hote)?.[1] ?? null;
+  const type = TYPES_BOITE.find((t) => SERVEURS_BOITE[t].hote(SERVEURS_BOITE[t].numero ? chiffres : null) === hote);
+  if (!type) return null;
+  return SERVEURS_BOITE[type].numero ? { type, numero: chiffres } : { type };
+}
+
 const estPiece = (p) => typeof p?.nom === 'string' && p.nom !== '' && Buffer.isBuffer(p?.contenu);
 
 export class ErreurEnvoi extends Error {
