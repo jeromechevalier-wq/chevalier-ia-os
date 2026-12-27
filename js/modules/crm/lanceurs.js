@@ -144,9 +144,13 @@ export function creerLanceurs({ fiche, typeFiche = 'affaire', nomSuggere = '', e
     const creer = async () => {
       const { nom, erreur } = nettoyerNomDossier(champNom.value);
       if (erreur) { champNom.classList.add('invalide'); toast(erreur, { type: 'erreur' }); return; }
+      if (etatForm.enCours) return; // une deuxième « Entrée » ne doit pas créer un deuxième dossier dans Drive
+      etatForm.enCours = true;
       bouton.disabled = true;
       bouton.lastChild.textContent = 'Création en cours…';
-      if (!(await creerEtLier(nom))) {
+      const cree = await creerEtLier(nom);
+      etatForm.enCours = false;
+      if (!cree) {
         bouton.disabled = false;
         bouton.lastChild.textContent = 'Créer le dossier';
       }

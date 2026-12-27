@@ -23,11 +23,14 @@ function boutonIcone(nom, libelle, onclick, disabled = false) {
 
 function formulaireAjout(placeholder, libelleBouton, surAjout) {
   const champ = h('input', { type: 'text', class: 'champ', placeholder, 'aria-label': placeholder });
+  let ajoutEnCours = false; // Entrée ou double clic pendant l'écriture ne doivent pas ajouter deux fois
   return h('form', { class: 'ligne-ajout', onsubmit: async (e) => {
     e.preventDefault();
     const v = champ.value.trim();
     if (!v) { champ.focus(); return; }
-    await surAjout(v);
+    if (ajoutEnCours) return;
+    ajoutEnCours = true;
+    try { await surAjout(v); } finally { ajoutEnCours = false; }
     champ.value = '';
   } }, champ, h('button', { type: 'submit', class: 'bouton bouton-secondaire' }, icone('plus', { taille: 16 }), libelleBouton));
 }

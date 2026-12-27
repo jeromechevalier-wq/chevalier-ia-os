@@ -223,7 +223,13 @@ export function sectionFactures(p) {
         onclick: (e) => ouvrirMenu(e.currentTarget, menuFacture(courant, f)) }, icone('ellipsis', { taille: 18 })));
   }
 
+  let ajoutEnCours = false; // Entrée ou double clic pendant l'écriture ne doivent pas créer deux factures
   async function ajouter() {
+    if (ajoutEnCours) return;
+    ajoutEnCours = true;
+    try { await enregistrerAjout(); } finally { ajoutEnCours = false; }
+  }
+  async function enregistrerAjout() {
     const courant = D.projet(p.id);
     if (!courant) return;
     const plan = await ou(() => D.ajouterFacture(courant.id, { libelle: champLibelle.value, montant: champMontant.value, dateEnvoi: champEnvoi.value, dateDemande: caseSans.boite.checked ? '' : champDemande.value, sansFacture: caseSans.boite.checked }), 'Ajout impossible');

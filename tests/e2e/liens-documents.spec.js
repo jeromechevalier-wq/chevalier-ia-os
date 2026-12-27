@@ -169,6 +169,41 @@ test.describe('Google branché (simulé)', () => {
     expect((await lireGoogle(page)).autorisations).toHaveLength(1);
   });
 
+  test('L4 bis deux « Entrée » (ou deux clics) pendant la création du dossier : un seul dossier dans Drive', async ({ page }) => {
+    await creerProjet('pr1', { titre: '' });
+    await connecter(page);
+    await reglerDrive(page);
+    await aller(page, FICHE);
+    if (!(await page.locator('[data-role="choix-dossier"]').count())) await page.locator('[data-action="ajouter-dossier"]').click();
+    await page.locator('[data-action="creer-dossier-ouvrir"]').click(); // fiche sans nom : un champ s'ouvre pour l'écrire
+    await page.locator('[data-champ="nom-dossier"]').fill('Zoulou');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await lireDocument('projets_projets/pr1')).urlDossier).not.toBe('');
+    await page.waitForTimeout(1000);
+    expect(drive.requetes.map((r) => r.corps.name)).toEqual(['Zoulou', 'Contrat', 'Livrables']);
+  });
+
+  test('L4 ter deux « Entrée » pendant la copie d’un document : une seule copie dans Drive, une seule ligne', async ({ page }) => {
+    await creerProjet('pr1', { titre: 'Refonte' });
+    await connecter(page);
+    await reglerDrive(page);
+    await aller(page, FICHE);
+    if (!(await page.locator('[data-role="choix-dossier"]').count())) await page.locator('[data-action="ajouter-dossier"]').click();
+    await page.locator('[data-action="creer-dossier-ouvrir"]').click();
+    await champDoc('projets_projets', 'pr1', 'urlDossier', dossierDrive(1));
+    await choisirDansGoogle(page, [unDocument('FICHIER_AAAAAAAAAA', 'Maquette.pdf', 'https://drive.google.com/file/d/FICHIER_AAAAAAAAAA/view')]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await expect(page.locator('[data-champ="copier"]')).toBeChecked();
+    await page.getByLabel('Nom du document').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => ((await lireDocument('projets_projets/pr1')).documents || []).length).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    expect(drive.copies).toHaveLength(1);
+    expect((await lireDocument('projets_projets/pr1')).documents).toHaveLength(1);
+  });
+
   test('L5 « Créer un dossier dans Google Drive » : autorisation refusée, Google qui refuse, sous-dossier manquant ; rien d\'enregistré à tort', async ({ page }) => {
     test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // le faux Google répond 403 puis 500 : le navigateur le note dans sa console
     await creerProjet('pr1', { titre: 'Refonte' });
