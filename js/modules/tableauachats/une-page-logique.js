@@ -102,7 +102,11 @@ export function calculerAControler(factures) {
 }
 
 /** Variation en pour cent, arrondie à l'unité ; null si la base de comparaison n'est pas positive. */
-export const variationPct = (actuel, avant) => (avant > 0 ? Math.round(((actuel - avant) / avant) * 100) : null);
+// On compte en centimes entiers et on multiplie avant de diviser : sinon un demi exact (−27,5 %) tombe juste à côté et l'arrondi perd un point.
+export const variationPct = (actuel, avant) => {
+  const base = Math.round(avant * 100);
+  return base > 0 ? Math.round(((Math.round(actuel * 100) - base) * 100) / base) : null;
+};
 
 /**
  * Case « Achats HT » : le dernier mois complet, le même mois un an avant, les 12 derniers mois complets et le cumul de l'année.
@@ -166,7 +170,7 @@ export function calculerBudgets(chantiers, sansChantier = null) {
     const depense = nombre(c.accepte_ht) ?? 0;
     const attente = nombre(c.en_attente_ht) ?? 0;
     return { id: c.chantier_id, nom: c.chantier || 'Chantier sans nom', budget: aBudget ? budget : null, depense, attente,
-      pct: aBudget ? partDuBudget(depense, budget) : null, pctAttente: aBudget ? Math.round((attente / budget) * 100) : null };
+      pct: aBudget ? partDuBudget(depense, budget) : null, pctAttente: aBudget ? Math.round((Math.round(attente * 100) * 100) / Math.round(budget * 100)) : null };
   }).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.depense - a.depense || a.nom.localeCompare(b.nom, 'fr'));
   return {
     lignes, nbPlus90: lignes.filter((l) => l.pct !== null && l.pct >= SEUIL_BUDGET).length, nbSansBudget: lignes.filter((l) => l.pct === null).length,

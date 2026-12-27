@@ -179,3 +179,8 @@ test('sans nom d’entreprise : rien après « Cordialement, » ; aucun article 
   assert.ok(composer([PANNEAU()], { entreprise: '' }).texte.includes('Cordialement,\n\n***'));
   assert.deepEqual(messageCarnets([]), { texte: '', total: null, aVerifier: [] });
 });
+
+test('arrondi des demis : 0,09 € sur une référence de 0,80 € s’écrit +11,3 %', () => {
+  const r = composer([article('d9', 'Vis', 'V-1', { prix_reference: '0.80', reference_facture_id: 'f0', reference_date: '2026-05-05' }, [achat('f1', '2026-06-12', 1000, 0.89, 0.09)])]);
+  assert.match(r.texte, /\+11,3 %/);
+});

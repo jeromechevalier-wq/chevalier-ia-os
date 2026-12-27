@@ -322,3 +322,10 @@ test('factures rangées : 29 sur 50 font 58 %, pas 57 % (calcul à virgule)', ()
   const avancement = factures.map((x, i) => ({ facture_id: x.facture_id, chantiers_reste: i < 29 ? 0 : 1, chantiers_montants: 1, chantiers_total_ht: 100, chantiers_fait_ht: i < 29 ? 100 : 0 }));
   assert.equal(L.calculerRangement(factures, '2026-11-01', { avancement }).chantier.pct, 58);
 });
+
+test('arrondi des demis : variation et part en attente comptées juste', () => {
+  assert.equal(L.variationPct(29, 40), -27); // −27,5 % : −27 (le demi vers le haut), jamais −28
+  assert.equal(L.variationPct(0.29, 0.4), -27);
+  const b = L.calculerBudgets([{ chantier_id: 'c1', chantier: 'Chantier', statut: 'en_cours', archive: false, budget_ht: 40, budget_renseigne: true, accepte_ht: 0, en_attente_ht: 23 }]);
+  assert.equal(b.lignes[0].pctAttente, 58); // 57,5 %
+});
