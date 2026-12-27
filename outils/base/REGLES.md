@@ -582,6 +582,9 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `migrations/226_surcout_plus_rapide.sql` | **PAS ENCORE INSTALLÉE** (lecture plus rapide, **mêmes résultats** ; après **047** et **100**, garde en tête). `v_hausses_cartes` et `v_hausses_surcout_lignes` réécrites (« full join » + « offset 0 » : ne pas simplifier) ; `bons_de_extraction` et `bons_de_facture` en plpgsql, arrêt immédiat quand l'analyse n'a aucun bon. |
 | `scripts/226-revenir.sql` | **Retour arrière** de 226 : remet les textes de 046, 047 et 100. Aucune ligne écrite ni effacée ; rejouable. |
 | `tests/226_surcout_plus_rapide.sql`, `tests/226_bons_plus_rapide.sql` | Preuve : mêmes lignes avant et après 226 (surcoût sur un an, bons d'une facture). |
+| `migrations/228_vues_plus_rapides.sql` | **PAS ENCORE INSTALLÉE** (suite de 226, **mêmes résultats** ; après **052**, **181**, **222** et **226**, garde en tête). `v_negociations` ne calcule plus rien sans négociation ; `bons_de_facture` en une seule requête ; `v_bl_facture` et `v_comptes_montants` sans les jointures refaites facture par facture. |
+| `scripts/228-revenir.sql` | **Retour arrière** de 228 : remet les textes de 052, 226, 222 et 181. Aucune ligne écrite ni effacée ; rejouable. |
+| `tests/228_negociations.sql`, `tests/228_bons_livraison.sql`, `tests/228_comptes.sql`, `tests/228_comparer.inc` | Preuve : mêmes lignes avant et après 228, sur les jeux des tests 53, 222 et 186. |
 
 ## Les 25 règles de la base, et comment la base les tient
 

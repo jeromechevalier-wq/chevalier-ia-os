@@ -800,6 +800,7 @@ grant select on compte_avant to public;
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/073_references_fourre_tout.sql   -- 073 refait la règle des références dans les vues de 052 et 066
+\ir ../migrations/228_vues_plus_rapides.sql   -- 228 réécrit v_negociations : un rejeu va jusqu'à la dernière migration
 select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 do $$
 declare x record;
@@ -1004,6 +1005,7 @@ reset role;
 -- 052 rejouée : tout revient.
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/073_references_fourre_tout.sql   -- 073 refait la règle des références dans les vues de 052 et 066
+\ir ../migrations/228_vues_plus_rapides.sql   -- 228 : un rejeu va jusqu'à la dernière migration
 select pg_temp.entrer('espace-v', 'achats-marqv@exemple.test');
 do $$
 declare x record;
