@@ -4,6 +4,7 @@
 export const SQL = Object.freeze({
   installe: "select to_regclass('public.previsionnel_changements') is not null as installe",
   annee_courante: 'select max(annee)::int as annee from public.previsionnel_fichiers',
+  annees_fichiers: 'select distinct annee::int as annee from public.previsionnel_fichiers order by annee desc',
   fichiers_annee: 'select id::text as id, annee::int as annee, nom, sha256, chemin, taille_octets::text as taille, cases_changees_client::int as cases_changees, cree_le::text as cree_le '
     + 'from public.previsionnel_fichiers where annee = $1::int order by cree_le desc, id desc',
   rubriques: 'select id::text as id, cle, titre, role, ordre::int as ordre from public.previsionnel_rubriques where annee = $1::int and archive_le is null order by ordre, cle',
