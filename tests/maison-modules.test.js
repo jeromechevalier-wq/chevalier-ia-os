@@ -89,7 +89,7 @@ test('7 lecture du document `ecran` : le champ est copié, oublié à la déconn
   viderComptesMaison();
   assert.equal(modulesEcranBrut(), undefined);
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques \}\)/); // modules cachés (A51, 29/11/2026)
+  assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques, \.\.\.OPTION_ESSAI \}\)/); // modules cachés (A51, 29/11/2026) ; 27/12/2026 : + l'option du mode d'essai (module témoin), vide hors des émulateurs
   assert.match(main, /if \(!m && accueilMaison\)/);
   assert.match(main, /'Page introuvable'/);
 });
