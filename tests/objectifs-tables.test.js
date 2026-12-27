@@ -65,3 +65,11 @@ describe('tables des objectifs : interrupteur', () => {
     for (const m of SOURCE.matchAll(/\b(?:doc|collection)\(db, ([^,)]+)/g)) assert.match(m[1], /^nom(Lecture|Ecriture)\(/, `nom en dur : ${m[1]}`);
   });
 });
+
+test('pourcentage d’un objectif : 23 sur 40 font 58 % (57,5 arrondi), pas 57', () => {
+  // objectifs.js importe Firebase (réseau) : on n'exécute que la fonction, lue dans sa source.
+  const code = SOURCE.match(/export (function pourcentage\(valeur, cible\) \{[\s\S]*?\n\})/)[1];
+  const pourcentage = new Function(`return ${code}`)();
+  assert.equal(pourcentage(23, 40), 58);
+  assert.equal(pourcentage(5, 0), 100);
+});
