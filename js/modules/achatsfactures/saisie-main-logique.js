@@ -16,7 +16,8 @@ export const PHRASE_HT_CHANTIER = 'Donne le montant HT pour que la facture compt
 export function lireMontant(texte) {
   const n = lireSaisie(texte);
   if (n === null) return { vide: true };
-  if (!Number.isFinite(n) || Math.abs(n) >= 1e10 || Math.abs(Math.round(n * 100) - n * 100) > 1e-4) return { illisible: true };
+  // « 1.500 » tapé pour mille cinq cents se lirait 1,50 € : trois chiffres ou plus après la virgule sont refusés, même s'ils finissent par des zéros.
+  if (/[.,](?:\s*\d){3}/.test(String(texte)) || !Number.isFinite(n) || Math.abs(n) >= 1e10 || Math.abs(Math.round(n * 100) - n * 100) > 1e-4) return { illisible: true };
   return { nombre: Math.round(n * 100) / 100 };
 }
 

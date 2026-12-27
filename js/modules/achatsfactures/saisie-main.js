@@ -63,6 +63,7 @@ export function fenetreSaisieMain({ client, donnees, gabarit: g = GABARIT_FACTUR
   const v = { fournisseurId: null, numero: '', date: '', ttc: '', ht: '', chantierId: null, agenceId: null, agenceObligatoire: false };
   const touches = new Set(); // on ne reproche une case vide ou fausse qu'après l'avoir quittée
   let listes = null;
+  let chantierTape = ''; // texte tapé dans « Chantier » sans choix dans la liste
   let majBouton = () => {};
   const zone = h('div', { class: 'pile', dataset: { role: 'saisie-main' } });
 
@@ -136,7 +137,8 @@ export function fenetreSaisieMain({ client, donnees, gabarit: g = GABARIT_FACTUR
       surChoix: (el) => { const id = el?.id ?? null; if (id === v.fournisseurId) return; v.fournisseurId = id; poserAgences(); revoir(); } });
     const chantier = champIntelligent({ etiquette: 'Chantier', placeholder: 'Aucun', ouvrirAuFocus: true, id: 'case-chantier',
       fournir: (s) => chantiersProposes(listes.chantiers, s), messageVide: () => 'Aucun chantier',
-      surChoix: (el) => { v.chantierId = el?.id ?? null; revoir(); } });
+      surChoix: (el) => { v.chantierId = el?.id ?? null; chantierTape = ''; revoir(); },
+      surSaisie: (texte) => { chantierTape = texte.trim(); revoir(); } });
     poserAgences();
     // Les cases, une seule fois ; l'ordre (et la case « numero ») vient du gabarit.
     const cases = {
@@ -173,7 +175,8 @@ export function fenetreSaisieMain({ client, donnees, gabarit: g = GABARIT_FACTUR
   return fenetreAction({
     titre: g.titre, libelle: 'Enregistrer', classe: 'dialogue-formulaire dialogue-saisie-main',
     contenu: (maj) => { majBouton = maj; void charger(); return [zone]; },
-    pret: () => !!listes && g.examiner(v).complet,
+    // Un chantier tapé mais pas choisi ne part pas : la pièce serait enregistrée sans lui, avec son nom encore à l'écran.
+    pret: () => !!listes && !chantierTape && g.examiner(v).complet,
     executer: async () => ({ reponse: await g.enregistrer(donnees, g.corps(v)), chantier: !!v.chantierId }),
   });
 }
