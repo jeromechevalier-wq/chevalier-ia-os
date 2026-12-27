@@ -39,6 +39,20 @@ test('Catalogue d’une ligne, deux articles cochés : le premier prend sa place
   await enregistre(page);
 });
 
+test('Catalogue d’une ligne : la quantité déjà tapée est gardée, les articles ajoutés en plus arrivent à 1', async ({ page }) => {
+  test.skip(test.info().project.name !== 'ordinateur', 'l’appli est faite pour l’ordinateur');
+  await ouvrirDevis(page);
+  const quantite = page.locator('tr[data-id="l1"] [data-champ="quantite"]');
+  await quantite.fill('12,5');
+  await quantite.press('Tab');
+  await enregistre(page);
+  const panneau = await catalogueDeLaLigne(page);
+  await panneau.locator('[data-action="ajouter-bibliotheque"]').click();
+  await expect.poll(() => libelles(page)).toEqual(['Carrelage', 'Pose', 'Autre ligne']);
+  await expect(quantite).toHaveValue('12,5');
+  await expect.poll(async () => (await lireDocument('devis_devis/d1')).sections[0].lignes.map((l) => l.quantite)).toEqual([12.5, 1, 1]);
+});
+
 test('Catalogue d’une ligne supprimée entre-temps : les articles cochés sont quand même ajoutés', async ({ page }) => {
   test.skip(test.info().project.name !== 'ordinateur', 'l’appli est faite pour l’ordinateur');
   await ouvrirDevis(page);
