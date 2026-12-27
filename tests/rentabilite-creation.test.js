@@ -27,6 +27,7 @@ function base({ demande = null, sql219 = null } = {}) {
       liberer: cx.liberer,
       async interroger(sql, v) {
         if (sql219 && /creation/.test(sql)) throw sql219;
+        if (b.rangementRefuse && sql.includes('tiers_ranger_objets')) throw b.rangementRefuse;
         if (sql.includes('creation_tiers_partir')) {
           if (b.demande && !v[4]) throw Object.assign(new Error('Cette demande est déjà partie'), { code: 'P0001', detail: 'creation_deja_partie' });
           b.demande ??= { creation_id: v[0], ...JSON.parse(v[2]), etat: 'a_verifier', essais: 0, accepte: false, nb_vides: 0 };
@@ -186,6 +187,16 @@ describe('C7 à C10 vérifications, renvoi, droits', () => {
     const absent = monter({ renvoiOuvert: true, b: base({ demande: demande() }) });
     assert.equal((await absent.agir('creations_renvoyer')).issue, 'accepte');
     assert.deepEqual(absent.l.creations().map((c) => c.corps.external_id), [ID]);
+  });
+  test('retrouvé mais la base ne le range pas : la ligne d’historique est refermée en échec', async () => {
+    for (const [erreur, raison] of [[Object.assign(new Error('refusé'), { code: 'P0001', detail: 'lignes_invalides' }), 'base'], [new Error('boum'), 'autre']]) {
+      const t = monter({ l: logiciel({ creation: 'coupure_apres' }) });
+      await t.envoyer();
+      t.b.rangementRefuse = erreur;
+      assert.equal((await t.agir('creations_verifier')).issue, 'a_verifier');
+      const e = t.b.echanges.at(-1);
+      assert.deepEqual([e.genre, e.resultat, e.raison, t.b.enregistres.length], ['verification', 'echec', raison, 0]);
+    }
   });
   test('nom différent ou deux chantiers : on reste à vérifier', async () => {
     for (const [existants, issue] of [
