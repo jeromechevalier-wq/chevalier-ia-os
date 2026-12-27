@@ -190,10 +190,18 @@ export function minuitAParis(jour, plus = 0) {
 /** 078 : la vue des contacts d'un fournisseur, ses colonnes lues par l'assistant, et la phrase du cas vide (la même que l'écran de N3). */
 export const VUE_CONTACTS_FOURNISSEUR = 'v_contacts_fournisseur';
 const COLONNES_CONTACTS_FOURNISSEUR = Object.freeze(['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le']);
+/** 234 (E5a) : la vue au nom neuf, qui rend en plus l'agence du contact (fusion suivie). Base sans 234 : la vue de 078, et la réponse ne porte pas la clé `agence`. */
+export const VUE_CONTACTS_FOURNISSEUR_AGENCE = 'v_contacts_fournisseur_agence';
+const COLONNES_AGENCE_DU_CONTACT = Object.freeze(['etablissement_id', 'agence_nom', 'agence_ville', 'agence_active']);
 const LIMITE_CONTACTS = 20;
 export const MESSAGE_AUCUN_CONTACT = 'Aucun contact saisi pour ce fournisseur.';
-export const MESSAGE_CONTACT_RIEN_A_MODIFIER = 'Dis ce qui change : le nom, le téléphone, l’e-mail ou « principal ».';
+export const MESSAGE_CONTACT_RIEN_A_MODIFIER = 'Dis ce qui change : le nom, le téléphone, l’e-mail, l’agence ou « principal ».';
 const contactRendu = (c) => ({ contactId: c.id, fournisseurId: c.fournisseur_id, nom: c.nom ?? null, telephone: c.telephone ?? null, email: c.email ?? null, principal: c.principal === true });
+/** 234 : le contact avec son agence (null : contact du fournisseur seul). `active` faux : l'agence a été désactivée depuis, le lien reste. */
+const contactRenduAvecAgence = (c) => ({
+  ...contactRendu(c),
+  agence: c.etablissement_id ? { agenceId: c.etablissement_id, nom: c.agence_nom ?? null, ville: c.agence_ville ?? null, active: c.agence_active !== false } : null,
+});
 /** 145 : la suite à donner quand des points restent (la correction ou l'acquittement, toujours avec la personne). */
 const CONSEIL_CONTROLES = 'Corrige la facture ou acquitte chaque point (avec l\'accord de la personne), puis recommence.';
 /** « D'abord les contrôles : N points à vérifier : … » ; tout est vert mais l'agence n'est pas enregistrée : la phrase le dit ; un contrôle pas fait garde sa phrase. */
@@ -2700,9 +2708,12 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     return transaction(e, true, 'lister_contacts_fournisseur', async (lire) => {
       if (!aVue(lire, VUE_CONTACTS_FOURNISSEUR, 'id')) return { contacts: [], message: MESSAGE_CONTACTS_PAS_INSTALLES, avertissement: AVERTISSEMENT };
-      const r = await lire(VUE_CONTACTS_FOURNISSEUR, { colonnes: [...COLONNES_CONTACTS_FOURNISSEUR], filtres: [['fournisseur_id', `eq.${fournisseurId}`]],
+      // 234 : la base connaît l'agence d'un contact (sa vue au nom neuf est dans le catalogue) : on lit cette vue, mêmes contacts, même ordre, l'agence en plus.
+      const avecAgence = aVue(lire, VUE_CONTACTS_FOURNISSEUR_AGENCE, 'etablissement_id');
+      const r = await lire(avecAgence ? VUE_CONTACTS_FOURNISSEUR_AGENCE : VUE_CONTACTS_FOURNISSEUR, {
+        colonnes: [...COLONNES_CONTACTS_FOURNISSEUR, ...(avecAgence ? COLONNES_AGENCE_DU_CONTACT : [])], filtres: [['fournisseur_id', `eq.${fournisseurId}`]],
         tri: ['principal.desc', 'nom.asc.nullslast', 'cree_le', 'id'], limite: LIMITE_CONTACTS });
-      return { contacts: r.lignes.map(contactRendu), ...(r.lignes.length ? {} : { message: MESSAGE_AUCUN_CONTACT }), avertissement: AVERTISSEMENT };
+      return { contacts: r.lignes.map(avecAgence ? contactRenduAvecAgence : contactRendu), ...(r.lignes.length ? {} : { message: MESSAGE_AUCUN_CONTACT }), avertissement: AVERTISSEMENT };
     });
   }
 
@@ -2711,14 +2722,16 @@ export function creerAssistantAchats({
     const r = await geste(e, voie, reserver, demande, demande.action);
     return { ok: true, ...(r.contact_id ? { contactId: r.contact_id } : {}) };
   }
-  const ajouterContactFournisseur = ({ fournisseurId, nom, telephone, emailContact, principal, ...qui }) => gesteContact(qui, {
+  // 234 : `agenceId` (facultatif) = l'agence du contact. À l'ajout : absent ou null = sans agence. À la modification : absent = on n'y touche pas, null = on la retire.
+  const ajouterContactFournisseur = ({ fournisseurId, nom, telephone, emailContact, principal, agenceId, ...qui }) => gesteContact(qui, {
     action: 'ajouter_contact_fournisseur', fournisseur_id: fournisseurId, ...(nom === undefined ? {} : { nom }), ...(telephone === undefined ? {} : { telephone }),
     ...(emailContact === undefined ? {} : { email: emailContact }), ...(principal === true ? { principal: true } : {}),
+    ...(agenceId === undefined || agenceId === null ? {} : { etablissement_id: agenceId }),
   });
-  async function modifierContactFournisseur({ contactId, nom, telephone, emailContact, principal, ...qui }) {
+  async function modifierContactFournisseur({ contactId, nom, telephone, emailContact, principal, agenceId, ...qui }) {
     const champs = {
       ...(nom === undefined ? {} : { nom }), ...(telephone === undefined ? {} : { telephone }), ...(emailContact === undefined ? {} : { email: emailContact }),
-      ...(principal === true ? { principal: true } : {}),
+      ...(principal === true ? { principal: true } : {}), ...(agenceId === undefined ? {} : { etablissement_id: agenceId }),
     };
     if (!Object.keys(champs).length) throw new ErreurAchats(MESSAGE_CONTACT_RIEN_A_MODIFIER, 'rien_a_modifier');
     return gesteContact(qui, { action: 'modifier_contact_fournisseur', id: contactId, champs });
