@@ -222,7 +222,7 @@ export const ARTICLES = Object.freeze([
       { titre: 'Envoyer', etapes: [
         ['Dans **Achats**, clique sur **Négociations**, puis sur le fournisseur. Clique sur **Contacter le fournisseur**.', 'email-contacter'],
         ['Coche les articles dont tu veux parler. Vérifie **À**, **Objet** et le message : tu peux tout changer. **De :** est la boîte de ton entreprise.', 'email-pret'],
-        ['Dans **Pièces jointes**, **voir** télécharge une facture et la croix la retire (**remettre** la fait revenir). **+ Ajouter un fichier** en ajoute une autre : 10 pièces et 10 Mo au plus.', 'email-pieces'],
+        ['Dans **Pièces jointes**, **voir** ouvre une facture dans un nouvel onglet et la croix la retire (**remettre** la fait revenir). **+ Ajouter un fichier** en ajoute une autre : 10 pièces et 10 Mo au plus.', 'email-pieces'],
         ['Clique sur **Envoyer**.'],
       ], savoir: 'Rien ne part sans ton clic sur **Envoyer**. Avec **M’envoyer une copie**, l’e-mail arrive aussi dans ta boîte, avec ses pièces.' },
       { titre: 'Après l’envoi', etapes: [
