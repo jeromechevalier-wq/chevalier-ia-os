@@ -53,6 +53,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/calcul-surcout-vue.js',
     'js/modules/achatscommun/champs-reference.js',
     'js/modules/achatscommun/cles-metier.js',
+    'js/modules/achatscommun/compte-lecteur.js',
     'js/modules/achatscommun/contestations-donnees.js',
     'js/modules/achatscommun/contestations.js',
     'js/modules/achatscommun/courbe-groupe.js',

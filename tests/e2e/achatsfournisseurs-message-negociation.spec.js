@@ -144,6 +144,7 @@ test('NGmsg-5 aucune écriture, une seule lecture des factures pour tous les art
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual([]);
   const ecran = (await cadre(page).allInnerTexts()).join('\n');
   expect(ecran).not.toMatch(/\bBL\b|bon de livraison/i);
+  await cadre(page).locator('[data-role="repli-pour-toi"] > summary').click(); // 27/12/2026 : replié à l'ouverture
   const interne = esp(await cadre(page).locator('[data-role="pour-toi"]').innerText());
   expect(interne).toMatch(/Avoir demandé :\s*–/);
   await zone(page).fill('Texte modifié à la main');
@@ -265,7 +266,7 @@ test('4A-3 « Copier » est sous la zone de texte, la liste des factures dessous
 test('4A-4, 4A-5, 4A-6 et 4A-9 la liste : sans doublon, par date ; décocher retire ses factures ; sans fichier : « – ⓘ » ; UNE lecture des chemins, jamais au rendu', async ({ page }) => {
   await ouvrir(page, jeuFactures());
   await expect(liste(page).locator('[data-action="telecharger-facture"]')).toHaveCount(4);
-  await expect(liste(page)).toContainText('Factures citées dans ce message :');
+  await expect(liste(page)).toContainText('Factures à joindre ('); // 27/12/2026 : nouveau titre
   expect((await citees(page).locator('> span:first-child').allInnerTexts())).toEqual([
     `FA-2025-0412 du ${jjmmaa(J_AVANT())}`, `FA-2026-0530 du ${jjmmaa(J_AVANT())}`, `FA-2026-0545 du ${jjmmaa(J_AVANT())}`, `FA 2026/1204 du ${jjmmaa(J_APRES())}`, `FA-2026-0877 du ${jjmmaa(J_APRES())}`]);
   // 4A-6 : la facture sans fichier
@@ -339,4 +340,72 @@ test('4A-10 un article parti d’une facture : le message cite cette facture, la
   await ligneCase(page, 'a').locator('[data-role="case-article"]').uncheck();
   await expect(citee(page, 'fb-a')).toHaveCount(0);
   expect(await texte(page)).toBe('Bonjour, un texte à moi.');
+});
+
+// Parcours « hausse → message » (27/12/2026), PR H1 : la fenêtre « Contacter », le message en premier. Les numéros sont ceux des critères de la spec (parcours-hausse-email, §10).
+const fen = (page) => page.locator('.nf-dialogue');
+const ouvrirBas = async (page, donnees) => { await ouvrir(page, donnees); await page.setViewportSize({ width: 1440, height: 900 }); };
+/** Le haut de chaque morceau de la fenêtre, dans l’ordre demandé. */
+const hauts = (page, selecteurs) => Promise.all(selecteurs.map(async (s) => (await fen(page).locator(s).first().boundingBox()).y));
+
+test('H1-1 la fenêtre « Contacter », de haut en bas : « À : », les cases, le texte, « Copier », les factures à joindre, puis deux blocs repliés', async ({ page }) => {
+  await ouvrirBas(page);
+  await expect(fen(page).locator('[data-role="factures-citees"] p')).toHaveText('Factures à joindre (6)');
+  const y = await hauts(page, ['[data-role="destinataire"]', '[data-role="articles-contactes"]', '[data-role="texte-contact"]', '[data-action="copier-texte"]', '[data-role="factures-citees"]', '[data-role="repli-pour-toi"]', '[data-role="repli-contacts"]']);
+  expect(y).toEqual([...y].sort((a, b) => a - b));
+  const a = fen(page).locator('[data-role="destinataire"]');
+  await expect(a).toContainText('★ principal');
+  await expect(a).toContainText('Contact Comptoir');
+  await expect(a.locator('[data-role="a-email"]')).toHaveAttribute('href', 'mailto:comptoir@exemple.test');
+  await expect(fen(page).locator('[data-role="pour-toi"]')).toBeHidden();
+  await expect(fen(page).locator('[data-role="contacts"]')).toBeHidden();
+  await capturer(page, 'H1-1-fenetre-trois-articles');
+});
+
+test('H1-2 sur 1440 × 900, un article et ses factures : le texte et le bouton jaune se voient sans défiler', async ({ page }) => {
+  await ouvrirBas(page, jeuMessage([ARTICLES[0]]));
+  await expect(fen(page).locator('[data-role="facture-citee"]')).toHaveCount(2);
+  await expect(fen(page).locator('[data-action="copier-texte"]')).toBeInViewport({ ratio: 1 });
+  expect((await zone(page).boundingBox()).y).toBeLessThan(700);
+  await capturer(page, 'H1-2-un-article-1440x900');
+});
+
+test('H1-10 contact principal sans e-mail : son nom, son téléphone, « – ⓘ » ; « Copier » reste actif', async ({ page }) => {
+  const d = jeuMessage([ARTICLES[0]]);
+  d.contacts = [{ ...d.contacts[0], email: null }];
+  await ouvrirBas(page, d);
+  const a = fen(page).locator('[data-role="destinataire"]');
+  await expect(a).toContainText('04 00 00 00 02');
+  await expect(a.locator('[data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('Pas d’adresse e-mail pour ce contact.');
+  await expect(fen(page).locator('[data-action="copier-texte"]')).toBeEnabled();
+});
+
+test('H1-11 aucun contact : le formulaire est ouvert en haut ; après l’ajout, la ligne « À : » le montre', async ({ page }) => {
+  const d = jeuMessage([ARTICLES[0]]);
+  d.contacts = [];
+  await ouvrirBas(page, d);
+  await expect(fen(page).locator('[data-role="contacts-vide"]')).toBeVisible();
+  await expect(fen(page).locator('[data-role="contact-formulaire"]')).toBeVisible();
+  await expect(fen(page).locator('[data-role="repli-contacts"]')).toHaveCount(0);
+  const y = await hauts(page, ['[data-role="contact-formulaire"]', '[data-role="texte-contact"]']);
+  expect(y[0]).toBeLessThan(y[1]);
+  await capturer(page, 'H1-11-aucun-contact');
+  await fen(page).locator('[data-champ="contact-nom"]').fill('Contact Accueil');
+  await fen(page).locator('[data-champ="contact-email"]').fill('accueil@exemple.test');
+  await fen(page).locator('[data-action="contact-enregistrer"]').click();
+  await expect(fen(page).locator('[data-role="destinataire"] [data-role="a-email"]')).toHaveText('accueil@exemple.test');
+  await expect(fen(page).locator('[data-role="repli-contacts"]')).toBeVisible();
+});
+
+test('H1-12 et H1-13 les deux blocs se déplient d’un clic, restent ouverts quand la fenêtre se redessine, et gardent leurs gestes', async ({ page }) => {
+  await ouvrirBas(page);
+  await fen(page).locator('[data-role="repli-contacts"] > summary').click();
+  await fen(page).locator('[data-role="repli-pour-toi"] > summary').click();
+  await expect(fen(page).locator('[data-action="contact-ajouter"]')).toBeVisible();
+  await expect(fen(page).locator('[data-action="contact-modifier"]')).toBeVisible();
+  await expect(fen(page).locator('[data-action="copier-pour-moi"]')).toBeVisible();
+  await fen(page).locator('[data-action="contact-modifier"]').click(); // la fenêtre se redessine
+  await expect(fen(page).locator('[data-role="contact-formulaire"]')).toBeVisible();
+  await expect(fen(page).locator('[data-role="pour-toi"]')).toBeVisible();
+  await capturer(page, 'H1-12-blocs-deplies');
 });

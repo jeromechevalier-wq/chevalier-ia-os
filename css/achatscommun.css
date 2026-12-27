@@ -498,6 +498,11 @@ a.ct-lien { display: inline; }
 .nf-dialogue .dialogue-corps { overflow-y: auto; }
 .nf-fenetre { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .nf-fenetre .nf-encart { border: 0; background: none; padding: 0; }
+/* Fenêtre « Contacter » (parcours hausse → message, 27/12/2026) : le message en premier, le reste dans deux blocs repliés. */
+.nf-fenetre [data-role="destinataire"] > .nf-sous { flex: none; }
+.nf-repli { min-width: 0; border: 1px solid var(--bordure); border-radius: var(--rayon); padding: var(--esp-3) var(--esp-4); }
+.nf-repli > summary { cursor: pointer; color: var(--texte2); font-size: var(--fs-petit); }
+.nf-repli[open] > summary { margin-bottom: var(--esp-3); }
 
 /* Migration 229 : une hausse « à vérifier » (libellés sans rapport) : pastille orange, jamais un pourcentage. */
 .av-pastille { display: inline-block; padding: var(--esp-1) var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap; }

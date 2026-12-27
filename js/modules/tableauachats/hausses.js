@@ -4,6 +4,7 @@
 // La personne qui décide vient du jeton vérifié par la porte, jamais du corps. Ce que la zone montre est décidé par hausses-logique.js (testé par node).
 // Après une réussite, seule la zone de la carte est redessinée (la liste et la courbe ne bougent pas) ; une erreur s'affiche en bandeau et les boutons reviennent ;
 // un refus « prix_change » ou « pas_en_hausse » relit aussi les prix de l'onglet, pour que la carte soit à jour.
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { h, remplir, toast, valeurManquante, confirmer } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
@@ -90,7 +91,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
   const racine = h('div', { class: 'ta-hausse', dataset: { role: 'hausse', article: articleId } });
   feuilleCommune(); // les couleurs des pastilles d'état vivent dans la feuille commune des Achats (PR « pastilles par fournisseur », 06/12/2026)
   let ouvert = false;
+  /** Un compte lecteur lit l'état (pastille, phrase, lien) : aucun bouton qui écrit, ni la phrase qui dit comment décider. */
   function dessiner() {
+    peindre();
+    if (compteLecteur()) for (const x of racine.querySelectorAll('.ta-hausse-boutons, [data-action="hausse-changer"], [data-role="carte-raison"], [data-role="hausse-filtres"]')) x.remove();
+  }
+  function peindre() {
     const hausse = hausses[index()] ?? null;
     // Négociation des hausses (048, PR B1) : l'état vient de v_negociations (lue après l'affichage), jamais recalculé ici. `neg` : la négociation de la décision en cours ;
     // `res` : sa pastille de résultat (Négocié, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à décider » (prix négocié dépassé).
