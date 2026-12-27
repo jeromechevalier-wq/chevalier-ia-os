@@ -16,7 +16,7 @@
 // - Trois niveaux (24/10/2026) : section (1), sous-section (1.1, `niveau: 2` dans `sections`), ligne (1.1.1). Une section de niveau 1 emporte ses sous-sections ; une sous-section
 //   ne change jamais de section de niveau 1 en se déplaçant (elle reste entre ses sœurs). Un devis sans `niveau` se comporte exactement comme avant.
 import {
-  coefficientDeMarge, prixVenteUnitaire, prixVenteDeLigne, totauxDevis, versCentimes, erreursChantier, numerosDevis,
+  coefficientDeMarge, prixVenteUnitaire, prixVenteDeLigne, totauxDevis, versCentimes, arrondiCentime, erreursChantier, numerosDevis,
   margeEffective, coefficientDepuisPourcentage, coefficientDepuisMontant, coefficientDepuisSaisie, emailValide, MAX_COPIE, MAX_DESTINATAIRES,
 } from './logique.js';
 import { TYPE_SAUT, estSaut, listeAcomptes, AVERTISSEMENT_SANS_AFFAIRE } from './logique.js';
@@ -115,7 +115,7 @@ export function prixVenteReglable(ligne, prixVente, modeMarge) {
  */
 export function avecPrixVente(ligne, prixVente, modeMarge) {
   if (!prixVenteReglable(ligne, prixVente, modeMarge)) return ligne;
-  if (sansCout(ligne)) return { ...ligne, prixAchat: Math.round(prixVente * 100) / 100, marge: 0 };
+  if (sansCout(ligne)) return { ...ligne, prixAchat: arrondiCentime(prixVente), marge: 0 };
   return { ...ligne, marge: margePourPrixVente(ligne.prixAchat, prixVente, modeMarge) };
 }
 
