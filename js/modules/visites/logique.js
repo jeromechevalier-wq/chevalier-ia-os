@@ -27,7 +27,7 @@ export function periodeDeDates(du, au, maintenant = new Date()) {
   return connue ? { periode: connue, du: '', au: '' } : { periode: 'perso', du, au };
 }
 
-export const dateFr = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j ?? '') ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : '');
+export { dateFr } from '../../os/formats-communs.js';
 const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 /** La case « Contenu » : les photos ; sans photo, les textes ; à défaut, les localisations ; '' si rien. */
 export function contenuTexte(v) {

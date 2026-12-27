@@ -3,6 +3,7 @@
 import { h, icone, iconeInfo, remplir, dialogue, toast, ecrirePreference } from '../../os/ui.js';
 import { naviguer, lien, ajouterGardeSortie } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { chargement } from '../../os/outils-ecran.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
@@ -288,7 +289,7 @@ export function rendreHeures(conteneur) {
     boutonExport.disabled = true;
     boutonExport.title = T.rienAExporter;
     dessinerOnglets();
-    if (etat === 'chargement') { remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT))); return; }
+    if (etat === 'chargement') { remplir(zone, chargement({ texte: TEXTE_CHARGEMENT })); return; }
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', T.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', T.pasInstalle)); return; }

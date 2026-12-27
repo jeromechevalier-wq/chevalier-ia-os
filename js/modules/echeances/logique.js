@@ -1,5 +1,6 @@
 // Module Échéances : logique pure de l'écran (dates, pastilles, filtres, tri, export). Aucun réseau, aucune page.
 import { correspondSaisie } from '../crm/recherche-texte.js';
+import { dateFr as dateFrCommune } from '../../os/formats-communs.js';
 import { ajouterMois, nomConcerne, filtrerCommun } from './vues-regles.js';
 
 export { ajouterMois, nomConcerne };
@@ -15,7 +16,7 @@ export const A_FAIRE = Object.freeze({ expire: 'Expiré', bientot: 'Bientôt', r
 export const TRI_DEPART = Object.freeze({ critere: 'date_fin', sens: 'asc' });
 export const RAPPELS = Object.freeze([0, 7, 15, 30, 45, 60, 90, 120, 180]);
 
-export const dateFr = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+export const dateFr = (iso) => (typeof iso === 'string' ? dateFrCommune(iso) : '');
 
 /** « jj/mm/aaaa » → « AAAA-MM-JJ » ; vide → '' ; date impossible → null. */
 export function lireDateFr(texte) {
