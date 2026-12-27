@@ -5,6 +5,7 @@ import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/u
 import { naviguer, lien } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { titreOnglet } from '../../os/serveur.js';
+import { chargement } from '../../os/outils-ecran.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { DUREE_MESSAGE, dateFr } from '../achatscommun/dates.js';
@@ -307,7 +308,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
 
   function dessiner() {
     if (!vivant) return;
-    if (etat === 'chargement') { remplir(corps, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTES.chargement))); return; }
+    if (etat === 'chargement') { remplir(corps, chargement({ texte: etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTES.chargement })); return; }
     if (etat === 'acces') { etatPlein('acces', texteAcces(etatAcces), boutonReessayer('reessayer', () => charger())); return; }
     if (etat === 'erreur') { etatPlein('erreur', TEXTES.erreur, boutonReessayer('reessayer', () => charger())); return; }
     if (etat === 'introuvable') { etatPlein('introuvable', TEXTES.introuvable); return; }
