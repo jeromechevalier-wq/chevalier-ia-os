@@ -171,7 +171,8 @@ set search_path = public, pg_temp as $$
          and not exists (select 1 from public.articles_fournisseur a
            where a.fournisseur_id = p_four and a.reference_normalisee = r and (a.vraie_reference or a.laisse_tel_quel)) then null
     else r end
-  from (select public.normaliser_reference(p_ref) as r) x
+  -- « offset 0 » : sans lui, la comparaison du numéro est recalculée pour CHAQUE bon de la table, sans index (4 ms par appel au lieu de quelques centièmes, mesuré sur 2000 bons).
+  from (select public.normaliser_reference(p_ref) as r offset 0) x
 $$;
 
 -- ------------------------------------------------------------------ 5. Les droits (à CHAQUE passage)
