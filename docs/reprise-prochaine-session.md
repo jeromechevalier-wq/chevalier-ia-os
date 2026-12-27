@@ -1,5 +1,22 @@
 # À faire au début de la prochaine session
 
+## Fusions du 27/12/2026
+
+Relevé sur GitHub le 27/12 (heure de Paris). « Fusionné » ne veut pas dire « en ligne » ni « migration installée » : seules les installations notées dans les PR 1606 et 1617 sont reprises ici.
+
+| Sujet | PR |
+|---|---|
+| Achats : négocier ou non depuis la ligne, fenêtre « Contacter », saisie à la main avec un seul montant, fiche fournisseur et agences (dont migration 234) | 1608, 1614, 1616, 1628, 1633 |
+| Rapprochement des bons de livraison : « Pas de BL » retenu, proposé, puis posé seul (migrations 225 et 227) | 1596, 1603, 1629 |
+| Vitesse des vues (migrations 226 et 230), contrôle de nuit de la répartition, comptage pour le rapport mensuel | 1602, 1612, 1605, 1607 |
+| Chantier relié au logiciel de chantier (migration 223) | 1594 |
+| E-mail depuis l'écran : base (migration 231), serveur, réglage de la boîte d'envoi ; robots sans double envoi ; alerte si le rappel des échéances échoue | 1615, 1625, 1630, 1660, 1640, 1643 |
+| Gabarits de modules : boîte à outils d'écran, outil de mesure, module témoin (invisible hors mode d'essai), fichiers communs sortis des Achats | 1609, 1610, 1620, 1624, 1626, 1627, 1631 |
+| Catalogue et articles : familles désactivées, liste coupée, retour à la liste standard | 1645, 1648, 1649, 1652, 1659 |
+| Écrans divers : étoile à trois signes, gras dans l'aide, page de connexion d'un client allégée | 1613, 1644, 1657 |
+| Tests stabilisés | 1635, 1638, 1639, 1647, 1651, 1653, 1655, 1656 |
+| Docs : migrations 223, 225, 226 et 227 installées | 1606, 1617 |
+
 ## Rapport de la nuit du 23/12/2026
 
 **Fusionné cette nuit** (vérifié sur GitHub, « Tests » vert) :
@@ -572,7 +589,7 @@ Le test 34 de la base (PR 853) s'est bloqué lui-même : il tenait le verrou d'u
 - Les droits réels du compte du serveur MCP dans la base (PR 792 : lecture de la porte, signal de rafraîchissement, `pg_trgm`, `par_ou` de la première vraie écriture).
 - La fédération d'identité Google et les secrets du robot de la PR 799 (ils n'existent pas encore).
 - Les scripts de test des migrations ne tournent pas sur GitHub : la coche « Tests » ne couvre pas les migrations.
-- `npm run test:module devis` seul échoue sur 5 tests de `devis-mcp.test.js` (ordre des fichiers sur un émulateur vide), aussi sur `main` : à mettre dans `.github/A-FAIRE.md`.
+- `npm run test:module devis` seul échoue sur 5 tests de `devis-mcp.test.js` (ordre des fichiers sur un émulateur vide), aussi sur `main` : à mettre dans `.github/A-FAIRE.md`. **✅ Réglé** (vérifié le 27/12/2026 : `devis-mcp.test.js` seul sur un émulateur vide, 112 sur 112).
 - À corriger dans une prochaine PR de docs : `outils/base/REGLES.md` et `.github/A-FAIRE.md` disent encore que 014 et 015 ne sont pas installées (elles le sont).
 
 ## Nuit du 28/11/2026
