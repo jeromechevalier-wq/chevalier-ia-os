@@ -336,11 +336,13 @@ test('3.3 « Oui » : l’écran dit que l’automatique n’est pas encore acti
   await photo(page, '3a-5-apres-oui');
 });
 
-test('3.4 et 3.10 posé par la règle (227) : ✨ et « automatique » sous la case ; la liste l’enlève ; plus de « pas encore actif »', async ({ page }) => {
+test('3.4 et 3.10 posé par la règle (227) : la case « posée seule » et « automatique » sous la case ; la liste l’enlève ; plus de « pas encore actif »', async ({ page }) => {
   await ouvrir(page, (x) => ({ ...sansNumero(x, { 12: { etat: null, lien_id: LIEN, mode_ia: 'auto' } }), auto: true, choix: { 12: { choix: 'pas_de_bl', numero: null, ordre: 5, par: 'regle' } } }));
   await ouvrirEtape(page);
   await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toHaveAttribute('data-style', 'auto');
-  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toContainText('✨ Aucun BL');
+  // Étoile « trois signes » (27/12/2026) : plus de « ✨ » devant le texte de la case ; l'état « posé seul » se lit par `data-style="auto"` (ligne au-dessus) et le mot « automatique » dessous.
+  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toContainText('Aucun BL');
+  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).not.toContainText('✨');
   await expect(ligne(page, 12).locator('[data-role="bl-automatique"]')).toHaveText('automatique');
   await expect(ligne(page, 12).locator('[data-role="auto-pas-encore"]')).toHaveCount(0);
   await ligne(page, 12).scrollIntoViewIfNeeded();
@@ -530,9 +532,10 @@ test('TU-24 « Écart avec le total HT » et « Aucune ligne lue » sont dans «
   await expect(hors.locator('h3')).toHaveText('Hors des lignes');
   await expect(hors.locator('[data-role="ligne-bl"]')).toHaveCount(1);
   await expect(hors.locator('[data-role="ligne-bl"]')).toContainText('Écart avec le total HT');
+  await hors.scrollIntoViewIfNeeded();
+  await photo(page, 'tu-24-hors-des-lignes');
   await hors.locator('[data-role="case-bl"]').click();
   await liste(page).locator('[data-role="entree-pas-de-bl"]').click();
   await expect.poll(async () => (await gestes(page)).map(([n, c]) => [n, c.endroit, c.choix])).toEqual([['choisir_bl', 'reste', 'pas_de_bl']]);
-  await hors.scrollIntoViewIfNeeded();
-  await photo(page, 'tu-24-hors-des-lignes');
+  await expect(bloc(page).locator('[data-role="hors-des-lignes"] [data-role="case-bl"]')).toBeVisible(); // l'étape relue garde le bloc
 });
