@@ -11,6 +11,22 @@ import { cheminRdv } from './liste.js';
 
 export const MESSAGE_ENVOI_NON_BRANCHE = 'L’envoi des SMS n’est pas encore branché sur cet espace : enregistre le rendez-vous, il partira dès que ce sera prêt.';
 
+const MESSAGE_ECHEC = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.';
+const ATTENTE_CONTACTS_MS = 10_000;
+
+/** Attend la liste des contacts venue du serveur. Faux si la lecture est refusée, ou si rien n'arrive à temps. */
+function attendreContacts() {
+  return new Promise((ok) => {
+    let arret = () => {};
+    let delai = null;
+    const finir = (lus) => { clearTimeout(delai); arret(); ok(lus); };
+    const voir = () => { if (CRM.etat.personnesLues) finir(true); else if (CRM.etat.personnesRefusees) finir(false); };
+    delai = setTimeout(() => finir(false), ATTENTE_CONTACTS_MS);
+    arret = CRM.surChangement(voir);
+    voir();
+  });
+}
+
 /** « 2026-11-17T10:00 » (champ date et heure, heure de Paris) -> instant ISO, ou '' si vide ou illisible. */
 export function creneauDepuisChamp(valeur) {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(valeur || ''));
@@ -106,6 +122,17 @@ export function rendreCreation(conteneur) {
   let enCours = false;
   async function enregistrer({ envoyer = false } = {}) {
     if (enCours) return;
+    // Les contacts ne sont pas encore lus sur le serveur (connexion lente ou coupée) : on les attend, sinon un nom déjà connu créerait une seconde fiche.
+    if (!CRM.etat.personnesLues) {
+      enCours = true;
+      boutonEnregistrer.disabled = true;
+      montrerErreurs([]);
+      const lus = await attendreContacts();
+      enCours = false;
+      boutonEnregistrer.disabled = false;
+      if (!zoneLignes.isConnected) return; // l'écran a été quitté pendant l'attente : rien n'est écrit
+      if (!lus) { montrerErreurs([MESSAGE_ECHEC]); return; }
+    }
     const nettoyes = lignes.map((l) => l.lire()).map((x) => {
       const nom = L.nettoyerEspaces(x.nom);
       // Un nom tapé sans cliquer la suggestion qui est exactement celui d'une fiche existante : on prend cette fiche (pas de doublon).
@@ -128,7 +155,7 @@ export function rendreCreation(conteneur) {
       naviguer(cheminRdv(id));
     } catch (e) {
       console.warn(e);
-      montrerErreurs([D.messageErreur(e, 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.')]);
+      montrerErreurs([D.messageErreur(e, MESSAGE_ECHEC)]);
       boutonEnregistrer.disabled = false;
     } finally { enCours = false; }
   }

@@ -52,6 +52,9 @@ export const etat = {
   pret: { personnes: false, organisations: false, affaires: false, activites: false, parametres: false },
   // `pret.parametres` dit « on arrête d'attendre » (même connexion coupée) ; celui-ci dit « la base a répondu, on sait ce qui est enregistré » : sans lui, aucune liste ne se réécrit.
   parametresLus: false,
+  // Même idée pour les contacts : `pret.personnes` passe vrai sur le cache vide (connexion coupée) ; `personnesLues` dit que la base a répondu, `personnesRefusees` qu'elle a refusé.
+  personnesLues: false,
+  personnesRefusees: false,
 };
 
 let compte = null;
@@ -214,7 +217,10 @@ export function membresDeEquipe(liste) {
 // Quand seul un horodatage serveur se précise (modifieLe, creeLe), les données affichées ne changent pas :
 // on met l'état à jour sans prévenir les écrans (pas de nouveau rendu, donc pas de glisser déposer interrompu).
 function ecouterListe(nom, cle) {
-  desabonnements.push(onSnapshot(collection(db, chemin(nom)), (snap) => {
+  // `includeMetadataChanges` pour les contacts : sans lui, une liste vide confirmée par le serveur après le « rien » du cache n'arriverait jamais.
+  desabonnements.push(onSnapshot(collection(db, chemin(nom)), { includeMetadataChanges: cle === 'personnes' }, (snap) => {
+    const nouvelleLecture = cle === 'personnes' && !etat.personnesLues && !snap.metadata.fromCache;
+    if (nouvelleLecture) etat.personnesLues = true;
     const docs = lireDocs(snap);
     const sig = signature(docs);
     const inchange = etat.pret[cle] && signatures[cle] === sig;
@@ -222,8 +228,11 @@ function ecouterListe(nom, cle) {
     signatures[cle] = sig;
     etat.pret[cle] = true;
     repere('lecture'); // première lecture de données de la session (repères du chargement : js/os/reperes.js)
-    if (!inchange) notifier();
-  }, (e) => console.warn(`${nom} indisponible`, e.code)));
+    if (!inchange || nouvelleLecture) notifier();
+  }, (e) => {
+    console.warn(`${nom} indisponible`, e.code);
+    if (cle === 'personnes') { etat.personnesRefusees = true; notifier(); }
+  }));
 }
 
 function ecouterParametres() {
@@ -283,6 +292,8 @@ export function arreter() {
   for (const cle of ['personnes', 'organisations', 'affaires', 'activites']) etat[cle] = [];
   for (const cle of Object.keys(etat.pret)) etat.pret[cle] = false;
   etat.parametresLus = false;
+  etat.personnesLues = false;
+  etat.personnesRefusees = false;
   for (const cle of Object.keys(signatures)) delete signatures[cle];
   initialisation = false;
   seance += 1;
