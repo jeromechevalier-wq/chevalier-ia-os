@@ -25,6 +25,7 @@ import { ouvrirCreationOrganisation } from '../crm/organisations.js';
 import {
   TYPE_SAUT, totauxDevis, erreursFinalisation, decisionChampFinalisation, erreursChantier, estExpire, UNITES_DUREE, MOMENTS_ACOMPTE, TYPES_ACOMPTE, detailAcomptes, erreursAcomptes, listeAcomptes, TAUX_TVA_DEFAUT, niveauSection, dureeEnTexte,
   affichageDe, gestionDechetsActive, ajustementActif, valeursAjustement, margeEffective, vueClient, MAX_COPIE, MAX_DESTINATAIRES, transitionPossible, TYPES_DECHETS, NOM_DEVIS_MAX, nettoyerNomDevis, emetteurImprime, estErreurEntreprise, ROUTE_MON_ENTREPRISE, sansAffaire,
+  arrondiCentime,
 } from './logique.js';
 import { formaterMontant } from './document.js';
 import { menuUnite } from './menu-unite.js';
@@ -1715,7 +1716,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         ev.target.removeAttribute('title');
         const nouvelle = Ed.avecPrixVente(lig, v, travail.modeMarge);
         changerLigne(l.id, { prixAchat: nouvelle.prixAchat, marge: nouvelle.marge });
-        ev.target.value = saisiePrix(v);
+        ev.target.value = saisiePrix(arrondiCentime(v)); // le prix enregistré (1,005 donne 1,01) : toFixed seul écrirait 1,00
       },
     });
     const taux = [...new Set([...D.etat.reglages.tauxProposes, ...TAUX_TVA_DEFAUT])].sort((a, b) => b - a);
