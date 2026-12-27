@@ -198,6 +198,9 @@ begin
 
     -- Les fiches écartées d'office, une fois par clé.
     for v_i in 1 .. cardinality(v_ecartees) loop
+      -- Un article ordinaire, seul avec une vraie référence, n'est pas « laissé de côté » : il n'est candidat à rien.
+      continue when cardinality(v_membres) = 0 and cardinality(v_ecartees) < 2 and v_jumelle.id is null
+        and not exists (select 1 from public.articles_fournisseur a where a.id = v_ecartees[v_i] and public.cause_reference(k.four, a.reference) in ('bon', 'plaque'));
       fournisseur_id := k.four; designation_normalisee := k.des; unite_normalisee := k.uni; sorte := 'prouve';
       fiche_id := v_ecartees[v_i]; role := 'laissee'; raison := v_raisons[v_i]; return next;
     end loop;
