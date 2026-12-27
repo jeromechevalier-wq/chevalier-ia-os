@@ -50,6 +50,7 @@ const COPIES = {
   'achats-formats-prix.js': 'js/modules/achatscommun/formats-prix.js', 'achats-historique-facture.js': 'js/modules/achatsfactures/historique-facture-logique.js',
   'achats-identite.js': 'js/modules/achatscommun/identite-destinataire.js', 'achats-logique.js': 'js/modules/achatsfactures/logique.js',
   'achats-negociations.js': 'js/modules/achatscommun/negociations.js', 'achats-noms-courts.js': 'js/modules/achatscommun/noms-courts.js',
+  'achats-pourcent.js': 'js/modules/achatscommun/pourcent.js',
   'achats-pastilles.js': 'js/modules/achatsfactures/pastilles.js', 'achats-rapport-logique.js': 'js/modules/tableauachats/rapport-logique.js',
   'achats-rapport-mots.js': 'js/modules/tableauachats/rapport-mots.js', 'achats-surcout-fournisseurs.js': 'js/modules/achatscommun/surcout-fournisseurs.js',
   'achats-une-page-logique.js': 'js/modules/tableauachats/une-page-logique.js', 'achats-unite-achat.js': 'js/modules/achatscommun/unite-achat.js',
