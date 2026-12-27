@@ -32,6 +32,8 @@ export const donnees = Object.freeze({
   /** Toutes les fiches témoin de l'espace (jamais celles qui ont été retirées). */
   liste: async () => (await action('lire_liste')).fiches,
   fiche: async (fiche_id) => (await action('lire_fiche', { fiche_id })).fiche,
+  /** La lecture de la « Sauvegarde » : toutes les fiches, ou un refus (jamais une partie). */
+  exporter: async () => (await action('exporter')).fiches,
   /** Rend l'identifiant de la fiche créée. */
   ajouter: async (champs) => (await ecrire('ajouter', champs)).id,
   /** La fiche sort des listes ; rien n'est supprimé. */

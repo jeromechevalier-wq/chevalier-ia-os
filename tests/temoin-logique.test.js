@@ -135,13 +135,13 @@ describe('témoin : l’état de la liste dans l’adresse', () => {
 
 describe('témoin : sauvegarde (Réglages)', () => {
   test('toutes les fiches lues, leurs cinq champs seulement, et la date de l’export', async () => {
-    const sortie = await rassemblerFiches({ liste: async () => [{ ...FICHES[0], interne: 'x' }] }, new Date('2026-12-27T10:00:00Z'));
+    const sortie = await rassemblerFiches({ exporter: async () => [{ ...FICHES[0], interne: 'x' }] }, new Date('2026-12-27T10:00:00Z'));
     assert.deepEqual(sortie, { exporte_le: '2026-12-27T10:00:00.000Z', fiches: [{ id: 'Atelier du bois', nom: 'Atelier du bois', jour: '2026-12-03', montant: 1250.5, etat: 'a_faire' }] });
     assert.equal(NOM_FICHIER, 'fiches-temoin.json');
   });
   test('cas vide : un fichier avec une liste vide ; lecture en échec : rien n’est rendu', async () => {
-    assert.deepEqual((await rassemblerFiches({ liste: async () => [] })).fiches, []);
-    await assert.rejects(rassemblerFiches({ liste: async () => { throw new Error('panne'); } }), /panne/);
+    assert.deepEqual((await rassemblerFiches({ exporter: async () => [] })).fiches, []);
+    await assert.rejects(rassemblerFiches({ exporter: async () => { throw new Error('panne'); } }), /panne/);
   });
 });
 
@@ -150,16 +150,16 @@ describe('témoin : forme du module', () => {
   const lire = (nom) => readFileSync(new URL(nom, DOSSIER), 'utf8');
   const sansCommentaires = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   test('les fichiers attendus, et eux seuls', () => {
-    assert.deepEqual(readdirSync(DOSSIER).sort(), ['adresse.js', 'donnees.js', 'ecran-liste.js', 'ecrans.js', 'export.js', 'fenetre.js', 'fiche.js', 'filtres.js', 'index.js', 'logique.js', 'reglages.js']);
+    assert.deepEqual(readdirSync(DOSSIER).sort(), ['adresse.js', 'deploiement.js', 'donnees.js', 'ecran-liste.js', 'ecrans.js', 'export.js', 'fenetre.js', 'fiche.js', 'filtres.js', 'index.js', 'logique.js', 'reglages.js']);
   });
-  test('seul donnees.js parle à la base, par la porte, et seulement par les quatre actions `temoin_*`', () => {
+  test('seul donnees.js parle à la base, par la porte, et seulement par les cinq actions `temoin_*`', () => {
     for (const nom of readdirSync(DOSSIER)) {
       const code = sansCommentaires(lire(nom));
       assert.doesNotMatch(code, /\bfetch\(|XMLHttpRequest|httpsCallable|firebase-firestore|localStorage|sessionStorage/, nom);
       if (nom !== 'donnees.js') assert.doesNotMatch(code, /clientBase\(/, nom);
     }
     assert.match(lire('donnees.js'), /clientBase\(\)\.action\(`temoin_\$\{nom\}`, corps\)/);
-    assert.deepEqual([...L.ACTIONS], ['lire_liste', 'lire_fiche', 'ajouter', 'retirer']);
+    assert.deepEqual([...L.ACTIONS], ['lire_liste', 'lire_fiche', 'exporter', 'ajouter', 'retirer']);
     assert.match(lire('donnees.js'), /if \(!ACTIONS\.includes\(nom\)\) throw/);
   });
   test('une écriture part toujours avec `confirme: true`', () => {

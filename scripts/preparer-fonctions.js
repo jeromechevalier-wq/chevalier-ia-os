@@ -185,8 +185,11 @@ console.log('functions/partage/achats-logique.js, achats-controles.js, achats-de
 
 // 195 (24/12/2026) : le rapport des achats par catégorie. L'assistant choisit les mois, additionne et dit les phrases avec EXACTEMENT les fichiers de l'écran (purs), copiés avec leurs imports réécrits.
 // Pas vers la plateforme clients (functions/src/base/ n'y existe pas ; les Achats n'y sont pas).
+// PR 1E (27/12/2026) : csv.js est sorti des Achats, le vrai fichier est js/os/csv.js (fichier pur, sans import) ; js/modules/achatscommun/csv.js n'est plus qu'un renvoi d'une ligne,
+// qui ne doit JAMAIS partir au serveur. La copie part donc du vrai fichier (« ../os/csv.js », lu depuis js/modules/) ; les imports '../achatscommun/csv.js' des autres fichiers sont réécrits comme avant.
+if (/^import /m.test(readFileSync(join(racine, 'js', 'os', 'csv.js'), 'utf8'))) throw new Error('js/os/csv.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
 const COPIES_RAPPORT = [['achatscommun/categories-achats.js', 'achats-categories.js'], ['achatscommun/base-supabase.js', 'achats-base-supabase.js'], ['achatscommun/noms-courts.js', 'achats-noms-courts.js'],
-  ['achatscommun/csv.js', 'achats-csv.js'], ['achatscommun/formats-prix.js', 'achats-formats-prix.js'], ['tableauachats/une-page-logique.js', 'achats-une-page-logique.js'],
+  ['../os/csv.js', 'achats-csv.js'], ['achatscommun/formats-prix.js', 'achats-formats-prix.js'], ['tableauachats/une-page-logique.js', 'achats-une-page-logique.js'],
   ['tableauachats/rapport-mots.js', 'achats-rapport-mots.js'], ['tableauachats/rapport-logique.js', 'achats-rapport-logique.js']];
 const IMPORTS_RAPPORT = { './base-supabase.js': './achats-base-supabase.js', '../achatscommun/noms-courts.js': './achats-noms-courts.js', '../achatscommun/categories-achats.js': './achats-categories.js',
   '../achatscommun/formats-prix.js': './achats-formats-prix.js', '../achatscommun/csv.js': './achats-csv.js', './une-page-logique.js': './achats-une-page-logique.js', './rapport-mots.js': './achats-rapport-mots.js' };

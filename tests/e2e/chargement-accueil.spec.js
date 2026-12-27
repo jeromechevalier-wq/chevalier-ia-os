@@ -18,8 +18,8 @@ import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne
 // Mesuré après : 206 chez Jérôme (moins 48 % ; le critère C1 demande au plus 258, soit moins 35 %), 164 chez un client, compté jusqu'à l'accueil AFFICHÉ comme chez Jérôme
 // (moins 9 % : son accueil EST un écran du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent
 // le démarrage). Le plafond de Jérôme reste sous 258 ; celui du client reste sous les 181 d'avant (marge courte, 8 fichiers : un chantier qui en ajoute le dit dans sa PR).
-const PLAFOND_JEROME = 229; // + 1 : js/os/menu-modules.js (la colonne des modules, 23/12/2026) ; avant, 228
-const PLAFOND_CLIENT = 178; // + 3 : connexion-moyens.js, connexion-logique.js, connexion-ecrans.js (se connecter sans compte Google, 11/12/2026) ; avant, 175 : 172 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (reperes.js, prechargement-modules.js, prechargement-liste.js)
+const PLAFOND_JEROME = 231; // + 2 : js/os/formats-communs.js et js/os/outils-ecran.js, la boîte à outils commune (PR 1627, 27/12/2026) : les fiches CRM et Projets, chargées au démarrage, s'en servent ; les retirer obligerait à recopier leur code ; avant, 229 : + 1 : js/os/menu-modules.js (la colonne des modules, 23/12/2026) ; avant, 228
+const PLAFOND_CLIENT = 180; // + 2 : la même boîte à outils commune (PR 1627, voir ci-dessus) ; avant, 178 : + 3 : connexion-moyens.js, connexion-logique.js, connexion-ecrans.js (se connecter sans compte Google, 11/12/2026) ; avant, 175 : 172 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (reperes.js, prechargement-modules.js, prechargement-liste.js)
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
 // Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).

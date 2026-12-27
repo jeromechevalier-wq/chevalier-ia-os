@@ -8,7 +8,7 @@ export const ETATS = Object.freeze({ a_faire: 'À faire', fait: 'Fait' });
 export const FILTRES_VIDES = Object.freeze({ nom: '', du: '', au: '', etat: '' });
 
 /** Les seules actions de la porte que l'écran appelle (préfixe `temoin_` ajouté par donnees.js). */
-export const ACTIONS = Object.freeze(['lire_liste', 'lire_fiche', 'ajouter', 'retirer']);
+export const ACTIONS = Object.freeze(['lire_liste', 'lire_fiche', 'exporter', 'ajouter', 'retirer']);
 
 export const NOM_MAX = 120;
 export const MONTANT_MAX = 1_000_000; // euros
