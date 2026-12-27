@@ -5,7 +5,7 @@
 // Données manquantes : jamais une ligne qui disparaît, toujours une case « sans valeur » avec son motif (texte des bulles de docs/ du module).
 import { createHash } from 'node:crypto';
 import { lireClasseur, ecrireMontants } from '../previsionnel/index.js';
-import { rapprocher, appliquerReponses, normaliser, repondre as repondreRapprochement } from '../previsionnel/rapprochement.js';
+import { rapprocher, appliquerReponses, normaliser, cleLigne, repondre as repondreRapprochement } from '../previsionnel/rapprochement.js';
 import { lireBalance, calculerMois, ranger, MOTIF_PRECEDENTE_ABSENTE } from '../previsionnel/balance.js';
 import { SQL } from './previsionnel-sql.js';
 import { creerContexteBalance, lireParLeCode, terminer, periodeDuPdf, MESSAGE_PDF_ILLISIBLE } from './previsionnel-balance-pdf.js';
@@ -136,12 +136,12 @@ export function remplirFichier(etat) {
 }
 
 /** Le « connu » du rapprochement (PR 2) : la base, avec pour une case que la base ne connaît pas la valeur du fichier précédent (décision B4). */
-export function construireConnu(base, classeurPrecedent, questions) {
+export function construireConnu(base, classeurPrecedent, questions, dAvant = new Map()) {
   const prec = new Map((classeurPrecedent?.lignes ?? []).map((l) => [l.ligne, l]));
   const valeur = (l, m) => {
     const c = base.cases.get(`${l.id}:${m}`);
     if (c) return c.montant ?? null;
-    return l.etat === 'active' ? (prec.get(l.ordre)?.valeurs[m] ?? null) : null;
+    return l.etat === 'active' ? ((dAvant.get(l.id) ?? prec.get(l.ordre)?.valeurs)?.[m] ?? null) : null;
   };
   return {
     annee: base.annee,
@@ -150,6 +150,28 @@ export function construireConnu(base, classeurPrecedent, questions) {
     moisValides: [...base.mois.values()].filter((x) => x.etat === 'valide').map((x) => x.mois),
     reponses: questions.filter((q) => q.etat === 'repondue' && q.objet.startsWith('rapp:') && q.reponse && typeof q.reponse === 'object').map((q) => q.reponse),
   };
+}
+
+/** Une ligne en attente de réponse n'est pas (sous son nom) à son rang dans le dernier fichier : ses montants « précédents » sont ceux du fichier le plus récent qui la porte encore. → Map id → valeurs. */
+async function valeursDAvant(cx, env, base, classeur) {
+  const cle = (l) => cleLigne('', l.libelle, compteDe(l.compte));
+  const rangs = new Map(classeur.lignes.map((l) => [l.ligne, l]));
+  let manquantes = base.lignes.filter((l) => l.etat === 'active' && !l.calculee && !(rangs.has(l.ordre) && cle(rangs.get(l.ordre)) === cle(l)));
+  const trouvees = new Map();
+  if (!manquantes.length) return trouvees;
+  const titres = new Map(base.rubriques.map((r) => [r.id, normaliser(r.titre)]));
+  for (const f of (await lire(cx, 'fichiers_annee', [base.annee])).slice(1)) {   // le premier est `classeur`, déjà regardé
+    const ancien = lireClasseur(await octetsDe(env, f.chemin));
+    const rubriques = new Map(ancien.rubriques.map((r) => [r.ligne, normaliser(r.titre)]));
+    manquantes = manquantes.filter((l) => {
+      let memes = ancien.lignes.filter((x) => !x.calculee && cle(x) === cle(l));
+      if (memes.length > 1) memes = memes.filter((x) => rubriques.get(x.rubriqueLigne) === titres.get(l.rubrique_id));
+      if (memes.length === 1) trouvees.set(l.id, memes[0].valeurs);
+      return memes.length === 0;
+    });
+    if (!manquantes.length) break;
+  }
+  return trouvees;
 }
 
 // ------------------------------------------------------------------ ranger les rubriques et les lignes d'un fichier (idempotent : sert au dépôt ET après une réponse)
@@ -205,6 +227,15 @@ export async function synchroniser(cx, env, annee, classeur, rap, connuBrut, bas
     const b = lignesBase.get(d.id);
     if (b && b.etat !== 'partie') await appeler(cx, 'f_changer_etat_ligne', [d.id, 'partie']);
   }
+  // Une ligne en attente de réponse garde son ancien rang : si ce rang est maintenant celui d'une AUTRE ligne, ses montants s'afficheraient (et s'écriraient) sous cet autre nom. Elle perd son rang (0) jusqu'à la réponse.
+  const placees = new Set([...rap.inchanges.map((x) => x.id), ...rap.disparus.map((d) => d.id)]);
+  const rangsPris = new Set([...rap.inchanges, ...rap.nouveaux].map((x) => x.ligne));
+  for (const b of base.lignes) {
+    if (b.etat !== 'active' || b.calculee || b.ordre === 0 || placees.has(b.id) || !cleRubriqueDe(b)) continue;
+    const f = parRangFichier.get(b.ordre);
+    const laSienne = f && !rangsPris.has(b.ordre) && (cleLigne('', f.libelle, compteDe(f.compte)) === cleLigne('', b.libelle, b.compte) || rap.douteux.some((x) => x.ligne === b.ordre && x.candidats.includes(b.id)));
+    if (!laSienne) await appeler(cx, 'f_ajouter_ligne', [annee, b.cle, cleRubriqueDe(b), b.libelle, b.compte, false, 0]);
+  }
   // Les questions du rapprochement : posées une fois ; celles qui n'ont plus d'objet sont closes (jamais celles d'une autre année, que son dernier fichier pose toujours).
   const ouvertes = new Map(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('rapp:')).map((q) => [q.objet, q]));
   const actuelles = new Set();
@@ -230,7 +261,7 @@ export async function synchroniser(cx, env, annee, classeur, rap, connuBrut, bas
 async function questionsVivantes(cx, env, annee, questions) {
   const etat = await etatDuFichier(cx, env, annee);
   if (!etat) return { etat: null, vivantes: new Map() };
-  const connu = construireConnu(etat.base, etat.classeur, questions);
+  const connu = construireConnu(etat.base, etat.classeur, questions, await valeursDAvant(cx, env, etat.base, etat.classeur));
   return { etat, vivantes: new Map(rapprocher(etat.classeur, connu).questions.map((q) => [objetRapprochement(q), q])) };
 }
 
@@ -265,7 +296,7 @@ export async function deposerFichier(cx, env, { nom, octets, classeur, confirmer
   const precedent = await etatDuFichier(cx, env, annee);
   const questions = await lire(cx, 'questions');
   const base = precedent?.base ?? await chargerBase(cx, annee);
-  const connu = construireConnu(base, precedent?.classeur ?? null, questions);
+  const connu = construireConnu(base, precedent?.classeur ?? null, questions, precedent ? await valeursDAvant(cx, env, base, precedent.classeur) : undefined);
   const rap = rapprocher(classeur, connu);
   if (precedent && rap.ancienFichier.signal && confirmerAncien !== true) return { ancien_fichier: true, mois: rap.ancienFichier.mois, annee, message: MOTIFS.ancien_fichier };
   const chemin = `previsionnel/${annee}/${empreinte}.xlsx`;
@@ -319,7 +350,7 @@ async function repondreRapprochementQuestion(cx, env, q, reponse) {
   try { enregistrable = repondreRapprochement(vivante, reponse); } catch { throw refus(400, 'reponse_invalide'); }
   await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify(enregistrable)]);
   const questions2 = await lire(cx, 'questions');
-  const connu2 = construireConnu(etat.base, etat.classeur, questions2);
+  const connu2 = construireConnu(etat.base, etat.classeur, questions2, await valeursDAvant(cx, env, etat.base, etat.classeur));
   await synchroniser(cx, env, an, etat.classeur, rapprocher(etat.classeur, connu2), connu2, etat.base, questions2);
   return { avertissements: [] };
 }
