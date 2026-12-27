@@ -120,10 +120,13 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       case 'date': return etat.date ? {} : null;
       case 'plusieurs': return etat.parts.length >= 2 && etat.parts.every((p) => Number.isInteger(p.montant) && p.montant > 0) ? {} : null;
       case 'retirer': return etat.raison.trim() ? {} : null;
-      case 'corriger': return corrections(e).length ? {} : null;
+      case 'corriger': return !montantIllisible(e) && corrections(e).length ? {} : null;
       default: return {};
     }
   }
+  /** Un montant tapé qu'on ne sait pas lire : rien ne s'enregistre (sinon les autres champs partaient et ce montant était perdu sans un mot). Case vide = montant laissé tel quel. */
+  const montantIllisible = (e) => e.origine !== 'achats' && (etat.champs.montantTape ?? '').trim() !== '' && !Number.isInteger(etat.champs.montant);
+
   /** Les champs réellement changés (liste de [clé, valeur envoyée, texte lisible]). */
   function corrections(e) {
     const c = etat.champs;
@@ -257,13 +260,13 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const saisi = estMouvementSaisi(e);
     const c = etat.champs;
     const bloque = (el) => { if (achats) { el.disabled = true; el.classList.remove('tresorerie-case-ecrire'); } return el; };
-    const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') c.montant = parseEuros(el.value); majPhrase(); majBouton(); }); return el; };
+    const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') { c.montantTape = el.value; c.montant = parseEuros(el.value); } majPhrase(); majBouton(); }); return el; };
     return h('div', { class: 'tresorerie-panneau', dataset: { role: 'corriger' } },
       // Achats retirés au compte (réservés au titulaire, `modules_jerome_seul`, 16/12/2026) : l'aide reste, sans lien vers un module que ce compte ne voit pas.
       achats ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-achats' } }, T.corrigerAchatsAide,
         ...(!moduleRetireAuCompte('achatsfactures') ? [' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)] : [])) : null,
       e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
-      rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: Number.isInteger(c.montant) ? eurosChamp(c.montant) : '', dataset: { role: 'saisie-montant' } }))))),
+      rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: c.montantTape ?? (Number.isInteger(c.montant) ? eurosChamp(c.montant) : ''), dataset: { role: 'saisie-montant' } }))))),
       saisi ? null : rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
       saisi ? null : rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
       e.nb_parts > 1 || e.solde ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
