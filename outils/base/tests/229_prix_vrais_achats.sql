@@ -1,7 +1,8 @@
--- 229 : seuls les vrais achats donnent un prix ; hausses « à vérifier ». Données INVENTÉES (espace-p, espace-q ; e-mails @exemple.test), aides recopiées du test 226.
+-- 229 : seuls les vrais achats donnent un prix ; hausses « à vérifier ». Données INVENTÉES (espace-p, espace-q, espace-r ; e-mails @exemple.test), aides recopiées du test 226.
 -- Les numéros suivent les critères de la spec (26/12/2026).
 -- PV-4 : la règle. PV-1, PV-2 : l'annulation d'avoir n'est plus un prix, la facture est intacte. PV-3 : l'éco-contribution seule n'a ni prix ni hausse.
 -- PV-5 : carnets sans les lignes écartées, et reprise par 229 rejouée. PV-6 : libellés sans rapport = à vérifier, hors compteur et totaux. PV-7 : une vraie hausse ne bouge pas.
+-- PV-10 : vitesse de « à vérifier » (chronomètre), calculée une fois par lecture, jamais périmée après une écriture.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '300s';
@@ -178,6 +179,65 @@ begin
   perform pg_temp.entrer('', '');
   perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 0::bigint, 'PV-6 : sans espace, rien');
   perform pg_temp.entrer('espace-p', 'p@exemple.test');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ PV-10 : VITESSE. « À vérifier » ne lit le carnet que des articles qui peuvent l'être, et n'est calculé qu'UNE fois par lecture.
+-- espace-r : 60 articles en hausse aux libellés stables (4 achats chacun), et 2 articles aux libellés sans rapport.
+set role porte;
+do $$
+declare v_j date := (select j from jour); v_qui text := 'r@exemple.test'; n int;
+begin
+  perform pg_temp.entrer('espace-r', v_qui);
+  perform pg_temp.chantier('espace-r');
+  perform pg_temp.four('espace-r', 'DELTA', 'Fournisseur DELTA', '5220004');
+  for n in 1..4 loop
+    perform pg_temp.achat('espace-r', 'DELTA', 'R-' || n, v_j - 50 + 10 * n,
+      (select jsonb_agg(pg_temp.ligne('R' || a, case when a <= 2 and n = 4 then 'Nettoyage final' else 'Produit numero ' || a end, 10, 1000 + 10 * n)) from generate_series(1, 60) a));
+  end loop;
+end $$;
+reset role;
+analyze;
+set role porte;
+do $$
+declare t0 timestamptz; v_tous numeric := 1e9; v_neuf numeric := 1e9; i int; n bigint;
+begin
+  perform pg_temp.entrer('espace-r', 'r@exemple.test');
+  for i in 1..3 loop
+    -- La référence : le carnet de CHAQUE hausse (ce que la liste coûterait sans le premier tri), mesurée sur la même machine au même moment.
+    t0 := clock_timestamp();
+    select count(*) into n from public.v_hausses_prix p cross join lateral public.hausse_libelles_sans_rapport(p.article_fournisseur_id, p.date_prix_janvier, p.date_dernier) x where p.hausse_janvier;
+    v_tous := least(v_tous, extract(epoch from clock_timestamp() - t0) * 1000);
+    perform pg_temp.egal(n, 2::bigint, 'PV-10 : la référence trouve les 2 articles');
+    perform set_config('app.hausses_a_verifier', '', true);
+    t0 := clock_timestamp();
+    select count(*) into n from public.v_hausses_a_verifier;
+    v_neuf := least(v_neuf, extract(epoch from clock_timestamp() - t0) * 1000);
+    perform pg_temp.egal(n, 2::bigint, 'PV-10 : la liste aussi');
+  end loop;
+  if v_neuf * 2 > v_tous then
+    raise exception 'PV-10 : « à vérifier » trop lent (% ms, contre % ms en lisant le carnet de chaque hausse)', round(v_neuf), round(v_tous);
+  end if;
+  raise notice 'PV-10 chrono : liste % ms, carnet de chaque hausse % ms', round(v_neuf), round(v_tous);
+end $$;
+
+-- Une fois par lecture, et jamais périmé. Ce bloc est UNE transaction qui n'a encore rien écrit.
+do $$
+declare v_memo text;
+begin
+  perform pg_temp.entrer('espace-r', 'r@exemple.test');
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 2::bigint, 'PV-10 : première lecture');
+  v_memo := current_setting('app.hausses_a_verifier', true);
+  perform pg_temp.egal(v_memo <> '', true, 'PV-10 : la liste est gardée');
+  perform set_config('app.hausses_a_verifier', jsonb_set(v_memo::jsonb, '{liste}', '[]')::text, true);   -- la liste gardée, vidée exprès
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 0::bigint, 'PV-10 : la seconde lecture reprend la liste gardée, sans recalcul');
+  perform pg_temp.entrer('espace-q', 'q@exemple.test');
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 1::bigint, 'PV-10 : un autre espace ne reprend pas la liste');
+  perform pg_temp.entrer('espace-r', 'r@exemple.test');
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 2::bigint, 'PV-10 : de retour, la liste juste');
+  -- Une écriture : le même article retrouve un libellé connu. Plus rien n'est repris de la liste gardée.
+  perform pg_temp.achat('espace-r', 'DELTA', 'R-5', (select j from jour) - 5, jsonb_build_array(pg_temp.ligne('R1', 'Produit numero 1', 10, 1100)));
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 1::bigint, 'PV-10 : après une écriture, recalculé');
 end $$;
 reset role;
 

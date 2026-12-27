@@ -418,26 +418,59 @@ $f$;
 
 -- Les hausses (la règle de v_hausses_etat et v_hausses_passage, 173 : UNE seule lecture de v_hausses_prix) dont les libellés n'ont aucun rapport.
 -- La lecture passe par une fonction : la vue ne DÉPEND pas de v_hausses_prix ni de v_prix_reference, que les retours arrière plus anciens (173, 132…) retirent ; sans elles, rien n'est à vérifier.
+-- VITESSE (27/12/2026), mêmes résultats :
+--   1. D'abord les seuls articles qui PEUVENT être à vérifier : deux de leurs libellés n'ont aucun mot en commun (les mots d'un jour sont la réunion des mots de ses
+--      libellés : sans une telle paire, aucun couple de jours n'est sans rapport). Aucun : ni hausse ni carnet n'est calculé. Sinon le détail, pour eux seuls.
+--   2. Calculé UNE fois par lecture : une lecture (v_negociations) traverse plusieurs vues qui demandent chacune la liste. Elle est gardée le temps de la transaction,
+--      et seulement tant que celle-ci N'A RIEN ÉCRIT (pas de numéro de transaction) : sans écriture à soi, le même instantané montre les mêmes données. La clé dit
+--      l'instantané, le rôle, l'espace, la personne et le jour. Après une écriture, tout est recalculé à chaque fois.
 create or replace function public.hausses_a_verifier()
 returns table (article_fournisseur_id uuid, date_avant date, date_dernier date, libelle_avant text, libelle_dernier text, facture_avant_id uuid, facture_dernier_id uuid)
 language plpgsql stable
 set search_path = public, pg_temp as $f$
 #variable_conflict use_column
+declare v_cle text; v_memo text; v_liste jsonb; v_possibles uuid[];
 begin
   if to_regclass('public.v_hausses_prix') is null or to_regclass('public.v_prix_reference') is null then return; end if;
+  if pg_current_xact_id_if_assigned() is null then
+    v_cle := concat_ws('|', pg_current_snapshot(), current_user, public.espace_courant(), current_setting('app.utilisateur', true), (now() at time zone 'Europe/Paris')::date);
+    v_memo := current_setting('app.hausses_a_verifier', true);
+    if v_memo <> '' then
+      if v_memo::jsonb ->> 'cle' = v_cle then v_liste := v_memo::jsonb -> 'liste'; end if;
+    end if;
+  end if;
+  if v_liste is null then
+    with libelles as materialized (
+      select distinct l.article_fournisseur_id as article, l.designation from public.lignes_facture l where l.article_fournisseur_id is not null and l.designation is not null
+    ), mots as materialized (
+      select l.article, public.libelle_mots(l.designation) as mots from libelles l
+       where l.article in (select p.article from libelles p group by p.article having count(*) > 1)
+    )
+    select coalesce(array_agg(distinct x.article), '{}') into v_possibles
+      from mots x join mots y on y.article = x.article and not (x.mots && y.mots)
+     where cardinality(x.mots) > 0 and cardinality(y.mots) > 0;
+    v_liste := '[]';
+    if cardinality(v_possibles) > 0 then
+      select coalesce(jsonb_agg(jsonb_build_object('article_fournisseur_id', h.article_fournisseur_id, 'date_avant', h.date_avant, 'date_dernier', h.date_dernier,
+               'libelle_avant', x.libelle_avant, 'libelle_dernier', x.libelle_dernier, 'facture_avant_id', x.facture_avant_id, 'facture_dernier_id', x.facture_dernier_id)), '[]')
+        into v_liste
+        from (select p0.article_fournisseur_id, p0.date_dernier, case when n.depasse then n.date_reference else p0.date_prix_janvier end as date_avant
+                from public.v_hausses_prix p0
+                left join lateral (select r.date_reference,
+                                          p0.date_dernier > r.date_reference and case when r.genre = 'negocie' then round(p0.prix_dernier, 2) > round(r.prix_reference, 2)
+                                                                                      else round(p0.prix_dernier, 6) > round(r.prix_reference, 6) end as depasse
+                                     from public.v_prix_reference r
+                                    where r.article_fournisseur_id = p0.article_fournisseur_id
+                                      and r.article_reference_id is not distinct from p0.article_reference_id and r.coefficient_decision is not distinct from p0.coefficient) n on true
+               where p0.article_fournisseur_id = any (v_possibles) and (p0.hausse_janvier or coalesce(n.depasse, false))
+              offset 0) h
+       cross join lateral public.hausse_libelles_sans_rapport(h.article_fournisseur_id, h.date_avant, h.date_dernier) x;
+    end if;
+    if v_cle is not null then perform set_config('app.hausses_a_verifier', jsonb_build_object('cle', v_cle, 'liste', v_liste)::text, true); end if;
+  end if;
   return query
-  select h.article_fournisseur_id, h.date_avant, h.date_dernier, x.libelle_avant, x.libelle_dernier, x.facture_avant_id, x.facture_dernier_id
-    from (select p0.article_fournisseur_id, p0.date_dernier, case when n.depasse then n.date_reference else p0.date_prix_janvier end as date_avant
-            from public.v_hausses_prix p0
-            left join lateral (select r.date_reference,
-                                      p0.date_dernier > r.date_reference and case when r.genre = 'negocie' then round(p0.prix_dernier, 2) > round(r.prix_reference, 2)
-                                                                                  else round(p0.prix_dernier, 6) > round(r.prix_reference, 6) end as depasse
-                                 from public.v_prix_reference r
-                                where r.article_fournisseur_id = p0.article_fournisseur_id
-                                  and r.article_reference_id is not distinct from p0.article_reference_id and r.coefficient_decision is not distinct from p0.coefficient) n on true
-           where p0.hausse_janvier or coalesce(n.depasse, false)
-          offset 0) h
-   cross join lateral public.hausse_libelles_sans_rapport(h.article_fournisseur_id, h.date_avant, h.date_dernier) x;
+  select r.article_fournisseur_id, r.date_avant, r.date_dernier, r.libelle_avant, r.libelle_dernier, r.facture_avant_id, r.facture_dernier_id
+    from jsonb_to_recordset(v_liste) r(article_fournisseur_id uuid, date_avant date, date_dernier date, libelle_avant text, libelle_dernier text, facture_avant_id uuid, facture_dernier_id uuid);
 end $f$;
 create or replace view public.v_hausses_a_verifier with (security_invoker = true) as
 select article_fournisseur_id, date_avant, date_dernier, libelle_avant, libelle_dernier, facture_avant_id, facture_dernier_id from public.hausses_a_verifier();
