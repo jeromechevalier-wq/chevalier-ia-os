@@ -129,14 +129,25 @@ async function copier({ db, n8n, client, base, workflows, curseurs, maintenant, 
   // Nouvelles exécutions de chaque workflow du client.
   const aEcrire = new Map(); // numéro -> exécution résumée
   let tronque = false;
+  // Sûreté : on ne copie que des exécutions bien rattachées à un workflow de CE client et à un numéro sain.
+  const retenir = (e, idWorkflow) => { if (e.id && MOTIF_ID_N8N.test(e.id) && e.workflowId === idWorkflow) aEcrire.set(e.id, e); };
+  // Celles « en cours » d'abord : n8n les cache de la liste ordinaire. Sans les garder ici, une exécution longue dépassée par une plus
+  // récente passait sous le repère et n'était jamais copiée (même en erreur). Elles n'avancent pas le repère. Un n8n qui refuse cette
+  // demande n'arrête pas la copie. Demandées AVANT les listes : celle qui finit entre les deux s'y retrouve, avec son état final.
+  if (sures.length) {
+    try {
+      const siens = new Set(sures.map((w) => w.id));
+      for (const e of await n8n.executionsEnCours()) if (siens.has(e.workflowId)) retenir(e, e.workflowId);
+    } catch (err) {
+      if (!(err instanceof ErreurN8n)) throw err;
+      logger.warn('Journal : exécutions en cours illisibles', { client, genre: err.genre });
+    }
+  }
   for (const w of sures) {
     const apresId = curseurs[w.id] ?? null;
     const { executions, tronque: coupe } = await n8n.executionsDuWorkflow(w.id, { apresId, max: apresId === null ? PREMIERE_COPIE_MAX : COPIE_MAX });
     tronque ||= coupe;
-    for (const e of executions) {
-      // Sûreté : on ne copie que des exécutions bien rattachées au workflow demandé et à un numéro sain.
-      if (e.id && MOTIF_ID_N8N.test(e.id) && e.workflowId === w.id) aEcrire.set(e.id, e);
-    }
+    executions.forEach((e) => retenir(e, w.id));
     const plusGrand = Math.max(numero(apresId ?? 0), ...executions.map((e) => numero(e.id)).filter(Number.isFinite));
     if (Number.isFinite(plusGrand) && plusGrand > 0) curseurs[w.id] = String(plusGrand);
   }
