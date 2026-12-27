@@ -66,11 +66,12 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
           toast(`La copie dans le dossier de travail n’a pas pu être faite (${e?.message || 'erreur'}) : le lien d’origine est gardé.`, { type: 'erreur', duree: 8000 });
         }
       }
+      if (etat.annule) return; // « Annuler » pendant la copie : la ligne n'est pas ajoutée
       const r = L.ajouterDocument(courant(), etat.nom, urlChoisie, false, etat.note, new Date().toISOString());
       if (r.erreurs.url) { toast(r.erreurs.url, { type: 'erreur' }); return; }
       if ((courant().documents || []).some((d) => d.url === r.patch.documents.at(-1).url)) { toast('Ce lien est déjà dans la liste', { type: 'info' }); return; }
-      formulaires.delete(cle);
-      afficherFormulaire();
+      // Un autre fichier a pu être choisi pendant la copie : son formulaire (et ce qu'on y tape) reste.
+      if (formulaires.get(cle) === etat) { formulaires.delete(cle); (afficheurs.get(cle) || afficherFormulaire)(); }
       await ecrire(r.patch);
     };
     // Case « Copier dans le dossier de travail » : seulement pour un fichier déjà dans Drive (pas « Importer »), si le dossier de travail est un dossier Drive.
@@ -88,7 +89,7 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
       champNom, champNote, caseCopie,
       h('div', { class: 'ligne-ajout' },
         h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'valider-lien' }, onclick: valider }, 'Ajouter'),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-lien' }, onclick: () => { formulaires.delete(cle); afficherFormulaire(); } }, 'Annuler'))));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-lien' }, onclick: () => { etat.annule = true; formulaires.delete(cle); afficherFormulaire(); } }, 'Annuler'))));
     champNom.focus?.();
   }
 
