@@ -52,7 +52,9 @@ export async function ouvrirPerdue(a) {
  *  - étape « vente gagnée » : feu d'artifice (si les célébrations sont allumées) ;
  *  - action suggérée par l'étape (réglage, aucune par défaut) : fenêtre où l'on accepte ou refuse, jamais créée toute seule.
  */
-export async function changerEtapeAvecBoites(a, etape) {
+export async function changerEtapeAvecBoites(affaire, etape) {
+  // L'affaire d'aujourd'hui : la fiche n'est pas refaite tant que la liste « Étape » a le focus, son objet peut dater d'un choix plus tôt.
+  const a = D.affaire(affaire.id) || affaire;
   const rouvre = a.statut === 'perdue';
   if (a.etape === etape && !rouvre) return;
   const r = await D.changerEtapeAffaire(a.id, etape);
