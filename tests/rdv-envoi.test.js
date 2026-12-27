@@ -186,7 +186,7 @@ describe('envoyerSms : deux demandes au même instant', () => {
     verdict(await Promise.allSettled([appel(requete), appel(requete)]));
     assert.equal((await maison.liste('rdv_messages')).length, 2);
     const client = creerAccesMemoire(scene());
-    const db = { doc: (chemin) => ({ get: async () => { const d = chemin.includes('/membres/') ? { role: 'editeur' } : { modules: { rdv: true } }; return { exists: true, get: (c) => d[c] }; } }) };
+    const db = { doc: (chemin) => ({ get: async () => { const d = chemin.startsWith('marques/') ? { actif: true } : chemin.includes('/membres/') ? { role: 'editeur' } : { modules: { rdv: true } }; return { exists: true, get: (c) => d[c] }; } }) };
     const chezClient = () => envoyerRdv({ db, auth: { uid: 'u', token: { email: 'ed@exemple.test', email_verified: true } }, donnees: { client: 'atelier', ...data }, sortie: fauxSortie(), maintenant: T0.getTime(), creerDonnees: () => client });
     verdict(await Promise.allSettled([chezClient(), chezClient()]));
     assert.equal((await client.liste('rdv_messages')).length, 2);
@@ -308,7 +308,7 @@ describe('C2 renvoyerSms (SMS abandonné d\'un participant)', () => {
   test('C2 chez les clients : un éditeur renvoie, un lecteur, un non-membre ou un module inactif sont refusés (« Action non autorisée. »)', async () => {
     const membres = { 'atelier/ed@exemple.test': { role: 'editeur' }, 'atelier/lec@exemple.test': { role: 'lecteur' }, 'sansrdv/ed@exemple.test': { role: 'editeur' } };
     const fiches = { atelier: { modules: { rdv: true } }, sansrdv: { modules: { devis: true } } };
-    const db = { doc: (chemin) => ({ get: async () => { const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin); const d = m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')]; return { exists: Boolean(d), get: (c) => d?.[c] }; } }) };
+    const db = { doc: (chemin) => ({ get: async () => { const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin); const d = chemin.startsWith('marques/') ? { actif: true } : m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')]; return { exists: Boolean(d), get: (c) => d?.[c] }; } }) };
     const auth = (email) => ({ uid: 'u', token: { email, email_verified: true } });
     const donnees = avec([abandonne()]);
     const sortie = fauxSortie();
@@ -345,7 +345,7 @@ describe('fonctions appelables chez les clients', () => {
   const fauxFirestore = ({ membres = {}, fiches = {} } = {}) => ({
     doc: (chemin) => ({ get: async () => {
       const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin);
-      const donnee = m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')];
+      const donnee = chemin.startsWith('marques/') ? { actif: true } : m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')];
       return { exists: Boolean(donnee), get: (champ) => donnee?.[champ] };
     } }),
   });
@@ -394,7 +394,7 @@ describe('solde ClickSend pour le bilan « Prêt à passer en vrai ? » (action 
   test('E1-18 chez un client : un éditeur lit le solde DE SON espace ; un lecteur, un non-membre, un module inactif et « interne » : refus neutre, aucune lecture', async () => {
     const fauxFirestore = (membres, fiches) => ({ doc: (chemin) => ({ get: async () => {
       const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin);
-      const donnee = m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')];
+      const donnee = chemin.startsWith('marques/') ? { actif: true } : m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')];
       return { exists: Boolean(donnee), get: (champ) => donnee?.[champ] };
     } }) });
     const db = fauxFirestore({ 'atelier/ed@exemple.test': { role: 'editeur' }, 'atelier/lec@exemple.test': { role: 'lecteur' }, 'sansrdv/ed@exemple.test': { role: 'editeur' } }, { atelier: { modules: { rdv: true } }, sansrdv: { modules: { devis: true } } });
@@ -494,7 +494,7 @@ describe('D2 numéros désinscrits : « Réautoriser » et SMS manuel bloqué', 
   test('D2-2 chez les clients : un éditeur avec le module réautorise (sans rendez-vous) ; un lecteur, un non-membre ou un module inactif sont refusés (« Action non autorisée. »)', async () => {
     const membres = { 'atelier/ed@exemple.test': { role: 'editeur' }, 'atelier/lec@exemple.test': { role: 'lecteur' }, 'sansrdv/ed@exemple.test': { role: 'editeur' } };
     const fiches = { atelier: { modules: { rdv: true } }, sansrdv: { modules: { devis: true } } };
-    const db = { doc: (chemin) => ({ get: async () => { const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin); const d = m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')]; return { exists: Boolean(d), get: (c) => d?.[c] }; } }) };
+    const db = { doc: (chemin) => ({ get: async () => { const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin); const d = chemin.startsWith('marques/') ? { actif: true } : m ? membres[`${m[1]}/${m[2]}`] : fiches[chemin.replace(/^clients\//, '')]; return { exists: Boolean(d), get: (c) => d?.[c] }; } }) };
     const auth = (email) => ({ uid: 'u', token: { email, email_verified: true } });
     const donnees = monde();
     const sortie = fauxSortie({ branche: false });

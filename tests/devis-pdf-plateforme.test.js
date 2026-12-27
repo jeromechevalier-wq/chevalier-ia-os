@@ -24,6 +24,9 @@ const MAINTENANT = new Date('2026-10-26T10:00:00Z');
 const PRIX_ACHAT = 137.42; // valeur distinctive : elle ne doit apparaître nulle part dans le document du client
 
 const FICHES = {
+  'marques/a': { actif: true },
+  'marques/b': { actif: true },
+  'marques/c': { actif: true },
   'clients/a': { modules: { affaires: true, devis: true } },
   'clients/b': { modules: { affaires: true, devis: true } },
   'clients/c': { modules: { affaires: true } },
@@ -162,7 +165,7 @@ describe('D1 déclencheur : fabrique chez un client dont le module devis est act
     assert.equal((await g(evenement('a', 'd-a', FINALISE, { ...FINALISE, pdf: { statut: 'ok' } }))).suite, 'ignore');
     assert.deepEqual(db.lectures, []);
     await g(evenement('a', 'd-a', { statut: 'brouillon' }, FINALISE));
-    assert.deepEqual(db.lectures, ['clients/a']);
+    assert.deepEqual(db.lectures, ['marques/a', 'clients/a']); // client actif ? puis ses modules
   });
 });
 
@@ -498,7 +501,7 @@ describe('3 logo de l’espace : le serveur le lit lui-même dans le stockage (j
     const brouillon = (extra = {}) => fabriquerPdfClient({ ...extra, db: fauxDb(), auth: auth(ALICE), donnees: { client: 'a', devisId: 'd-a', brouillon: true }, convertir: f.convertir, stockage: f.stockage, nomBucket: BUCKET, creerDonnees: m.creerDonnees, maintenant: () => MAINTENANT.getTime() });
     return { m, f, lus, brouillon };
   };
-  const retirer = () => { delete FICHES['marques/a']; };
+  const retirer = () => { FICHES['marques/a'] = { actif: true }; }; // client toujours actif, sans logo
 
   test('3 chez un client, le logo de l’espace est lu par son chemin marques/<client>/… et mis dans le PDF en data:image (écran = même document)', async () => {
     const { f, lus, brouillon } = await avecLogo(adresse('marques/a/logo-1700000000000.png'), PNG);

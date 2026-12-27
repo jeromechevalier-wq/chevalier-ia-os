@@ -40,6 +40,7 @@ beforeEach(async () => {
   assert.ok(r.ok);
   faux.vider();
   Object.assign(faux.etat, { panne: false, coupe: false, latenceMs: 0, taillePage: 100 });
+  for (const c of ['alma', 'boris', 'dora']) await db.doc(`marques/${c}`).set({ actif: true });
   await db.doc('clients/alma').set({ modules: { automatisations: true } });
   await db.doc('clients/boris').set({ modules: { automatisations: true } });
   await db.doc('clients/dora').set({ modules: { affaires: true } }); // sans le module

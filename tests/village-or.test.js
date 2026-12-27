@@ -542,6 +542,7 @@ describe('6.1 à 6.3 cœur de l’or sur Firestore (émulateur)', { skip: emulat
     const espion = { doc: () => { lus += 1; throw new Error('aucune lecture attendue'); }, collection: () => { lus += 1; throw new Error('aucune lecture attendue'); }, runTransaction: () => { throw new Error('aucune écriture attendue'); } };
     assert.deepEqual(await creerVillageOr({ db: espion, horodatage }).acheter({ uid: 'u1', article: 'parcelle', lectureSeule: true }), { ok: true, achete: false, raison: 'lecture_seule' });
     assert.equal(lus, 0);
+    await db.doc('marques/a').set({ actif: true });
     await db.doc(`clients/a/membres/${ALICE}`).set({ role: 'editeur' });
     await db.doc(`clients/a/membres/${LEA}`).set({ role: 'lecteur' });
     const auth = (email) => ({ uid: `u-${email.split('@')[0]}`, token: { email, email_verified: true } });
@@ -556,6 +557,7 @@ describe('6.1 à 6.3 cœur de l’or sur Firestore (émulateur)', { skip: emulat
   });
 
   test('6.A2 plateforme : éditrice gagne ; lectrice 0 lecture_seule ; non-membre, autre client, interne, client mal formé : refus neutre ; facture validée : indisponible', async () => {
+    await db.doc('marques/a').set({ actif: true });
     await db.doc(`clients/a/membres/${ALICE}`).set({ role: 'editeur' });
     await db.doc(`clients/a/membres/${LEA}`).set({ role: 'lecteur' });
     await devis('d1', {}, 'clients/a/', { acteur: ALICE });
@@ -770,6 +772,7 @@ describe('6.1 à 6.3 cœur de l’or sur Firestore (émulateur)', { skip: emulat
     assert.equal((await s.ramasser({ uid: 'u1', objet: 'o-enclos1' })).ramasse, 10);
     assert.equal((await portefeuille('u1', 'clients/a/')).or, 10);
     assert.equal(await portefeuille('u1'), null);
+    await db.doc('marques/a').set({ actif: true });
     await db.doc(`clients/a/membres/${ALICE}`).set({ role: 'editeur' });
     await db.doc(`clients/a/membres/${LEA}`).set({ role: 'lecteur' });
     const auth = (email) => ({ uid: `u-${email.split('@')[0]}`, token: { email, email_verified: true } });

@@ -240,6 +240,7 @@ describe('P. Règles de la plateforme clients', () => {
     test('Q7 un client sans document : la lecture passe pour un membre (document absent = aucun module), refusée pour les autres', async () => {
       await env.withSecurityRulesDisabled(async (c) => {
         await setDoc(doc(c.firestore(), 'clients', 'sans-fiche', 'membres', ALICE), { role: 'editeur' });
+        await setDoc(doc(c.firestore(), 'marques', 'sans-fiche'), { actif: true }); // client actif, mais sans document clients/<client>
       });
       const f = await assertSucceeds(fiche(ctx(ALICE), 'sans-fiche'));
       assert.equal(f.exists(), false);
@@ -769,5 +770,42 @@ describe('Village par utilisateur sur la plateforme (27/11/2026)', () => {
       await assertFails(setDoc(chemin(db, 'a', ALICE, 'p-cache-4'), CACHEE));
       await assertFails(deleteDoc(chemin(db, 'a', ALICE, 'p-cache-3')));
     }
+  });
+});
+
+describe('CD. Un client désactivé n’a plus accès à rien ; réactivé, il retrouve tout (27/12/2026)', () => {
+  const activer = (actif) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'marques', 'a'), { actif }));
+
+  test('CD.1 données, fiche du client, équipe et village : ni lecture ni écriture, pour l’éditrice comme pour la lectrice', async () => {
+    await activer(false);
+    for (const email of [ALICE, LEA]) {
+      const db = ctx(email);
+      for (const c of [...DONNEES, ...SANS_SUPPRESSION]) await aucunDroit(db, 'a', c);
+      await assertFails(getDoc(doc(db, 'clients', 'a')));
+      await assertFails(getDocs(collection(db, 'clients', 'a', 'membres')));
+      await assertFails(getDoc(doc(db, 'clients', 'a', 'membres', CLARA)));
+      await assertFails(getDoc(doc(db, 'clients', 'a', 'village_utilisateurs', `uid-${email}`)));
+      await assertFails(setDoc(doc(db, 'clients', 'a', 'village_utilisateurs', `uid-${email}`, 'batiments', 'b-essai'), { sorte: 'besoin', cache: true }));
+    }
+  });
+
+  test('CD.2 un autre client actif n’est pas touché, y compris pour un compte membre des deux', async () => {
+    await activer(false);
+    await droitsComplets(ctx(BOB), 'b', 'crm_personnes');
+    await lectureSeule(ctx(CLARA), 'b', 'crm_affaires');
+  });
+
+  test('CD.3 fiche de marque absente : même refus', async () => {
+    await env.withSecurityRulesDisabled((c) => deleteDoc(doc(c.firestore(), 'marques', 'a')));
+    await aucunDroit(ctx(ALICE), 'a', 'crm_personnes');
+  });
+
+  test('CD.4 réactivé : les droits et les données reviennent, rien n’a été effacé', async () => {
+    await activer(false);
+    await aucunDroit(ctx(ALICE), 'a', 'crm_personnes');
+    await activer(true);
+    for (const c of DONNEES) assert.equal((await getDoc(doc(ctx(LEA), 'clients', 'a', c, 'existant'))).data().valeur, 1);
+    await droitsComplets(ctx(ALICE), 'a', 'crm_personnes');
+    await lectureSeule(ctx(LEA), 'a', 'crm_affaires');
   });
 });
