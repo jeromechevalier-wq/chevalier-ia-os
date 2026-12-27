@@ -324,6 +324,10 @@ export async function changerEtape(c, args) {
 }
 export async function marquerPerdue(c, args) {
   const a = await lire(c, C.affaires, args.id, 'Affaire');
+  // Envoi renvoyé (même raison, précision identique ou non redonnée) : ni second événement dans le fil, ni précision effacée.
+  if (a.statut === 'perdue' && a.raisonPerdue === args.raison && (args.detail === undefined || texte(args.detail) === (a.raisonPerdueDetail ?? ''))) {
+    return { operationId: null, rien: true, message: 'Rien à changer : l’affaire est déjà dans cet état.' };
+  }
   const plan = L.planMarquerPerdue(a, { raison: args.raison, detail: args.detail }, await contexte(c));
   return appliquerRegle(c, plan, args, (p) => ({ id: a.id, statut: 'perdue' }));
 }
@@ -383,7 +387,7 @@ async function modeleDemande(c, modeleId) {
 export async function creerProjet(c, args) {
   const { modeleId, proprietaire, description, ...valeurs } = args;
   const ctx = await contexte(c, proprietaire);
-  verifierMessages(PL.validerProjet(valeurs, ctx.config));
+  verifierMessages(PL.validerProjet({ ...valeurs, dateDebut: valeurs.dateDebut || ctx.aujourdhui }, ctx.config)); // sans début donné, c'est aujourd'hui : la fin ne peut pas le précéder
   if (valeurs.urlGithub !== undefined) verifierMessages(L.validerUrlGithub(valeurs.urlGithub));
   if (valeurs.urlDossier !== undefined) verifierMessages(L.validerUrlDossier(valeurs.urlDossier));
   await verifierOffre(c, valeurs.offreId);
@@ -398,11 +402,13 @@ export async function creerProjet(c, args) {
 export async function creerProjetDepuisAffaire(c, args) {
   const { affaireId, modeleId, description, ...valeurs } = args;
   const a = await lire(c, C.affaires, affaireId, 'Affaire');
-  verifierMessages(PL.validerProjet({ titre: valeurs.titre || a.titre, dateDebut: valeurs.dateDebut, dateFin: valeurs.dateFin }, (await contexte(c)).config));
+  const { config, aujourdhui } = await contexte(c);
+  verifierMessages(PL.validerProjet({ titre: valeurs.titre || a.titre, dateDebut: valeurs.dateDebut || aujourdhui, dateFin: valeurs.dateFin }, config));
   const [projets, modele, notesAffaire] = await Promise.all([c.donnees.liste(C.projets), modeleDemande(c, modeleId), c.donnees.liste(C.notes, { champ: 'affaireId', valeur: a.id })]);
   const plan = PL.planCreerProjetDepuisAffaire({ affaire: a, projets, valeurs: nettoyerTest(valeurs), modele, notesAffaire, texteNote: description }, await contexte(c));
   verifierMessages(plan.erreurs);
-  return sortie(await c.ecrire({ operations: plan.ecritures, parametres: args }), { id: plan.id, titre: plan.titre, affaireId, modeleId: modele?.id ?? null, noteEpingleeId: plan.noteId, ...rappelTest(plan.titre, plan.ecritures[0].donnees) });
+  // L'affaire n'est liée que si elle n'a pas changé depuis sa lecture : un second envoi croisé ne crée pas un deuxième projet.
+  return sortie(await c.ecrire({ operations: siInchangee(plan.ecritures, C.affaires, a), parametres: args }), { id: plan.id, titre: plan.titre, affaireId, modeleId: modele?.id ?? null, noteEpingleeId: plan.noteId, ...rappelTest(plan.titre, plan.ecritures[0].donnees) });
 }
 
 export async function modifierProjet(c, args) {
@@ -449,7 +455,8 @@ export async function terminerProjet(c, args) {
   const p = await lireProjet(c, args.id);
   const plan = PL.planTerminerProjet(p, await contexte(c), args.impaye ? { impaye: { raison: args.impaye.raison } } : {});
   refusFactures(plan);
-  return appliquerRegle(c, plan, args, () => ({ id: p.id, statut: 'termine', abandonnees: args.impaye ? PL.facturesAPayer(p).map((f) => f.id) : [] }), 'le projet');
+  // « abandonnees » ne nomme que ce que le plan abandonne vraiment (aucune quand la clôture n'est pas bloquée par les factures).
+  return appliquerRegle(c, plan, args, () => ({ id: p.id, statut: 'termine', abandonnees: plan.patch.factures ? PL.facturesAPayer(p).map((f) => f.id) : [] }), 'le projet');
 }
 
 export async function ajouterLivrableProjet(c, args) {
