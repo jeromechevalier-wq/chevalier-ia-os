@@ -36,7 +36,7 @@ export async function demanderSuppressionPersonne(p) {
   try {
     await D.supprimerPersonne(p.id, choix);
     toast('Personne supprimée');
-    naviguer('crm/personnes');
+    if (location.hash.includes(p.id)) naviguer('crm/personnes'); // parti ailleurs pendant la suppression : on n'y est pas ramené
     return true;
   } catch (e) {
     console.warn(e);

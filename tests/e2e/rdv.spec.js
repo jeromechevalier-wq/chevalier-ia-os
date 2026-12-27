@@ -658,3 +658,26 @@ test('création : lecture des contacts refusée, le bouton redevient cliquable a
   await expect(bouton).toBeEnabled();
   expect(await listerDocuments('rdv_participants')).toHaveLength(0);
 });
+
+test('création : parti sur une autre page pendant l’enregistrement, on n’est pas ramené sur la fiche du rendez-vous', async ({ page }) => {
+  // Connexion lente : l'écriture du rendez-vous est retenue tant qu'on ne la relâche pas.
+  let relacher;
+  const retenue = new Promise((ok) => { relacher = ok; });
+  let retenues = 0;
+  await page.route(/Firestore\/Write/, async (route) => {
+    if (decodeURIComponent(route.request().postData() || '').includes('rdv_rendezvous')) { retenues += 1; await retenue; }
+    await route.continue();
+  });
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('Mme Lente');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 07');
+  await remplirCreneau(page);
+  await page.getByRole('button', { name: 'Enregistrer sans envoyer' }).click();
+  await expect.poll(() => retenues).toBeGreaterThan(0);
+  await page.evaluate(() => { location.hash = '#/rdv/archives'; });
+  await expect(page.locator('.page-rdv .bascule-vue[data-vue="archives"]')).toHaveAttribute('aria-pressed', 'true');
+  relacher();
+  await expect(page.locator('.toast').filter({ hasText: 'Rendez-vous enregistré' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/rdv\/archives$/);
+});
