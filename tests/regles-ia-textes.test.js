@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit, ETOILE } from '../js/modules/regles/textes.js';
+import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit } from '../js/modules/regles/textes.js';
 import { creerDonneesRegles, fournisseurValide } from '../js/modules/regles/donnees.js';
 import { inscriptionsRegles, csvTableRegles, TABLES_EXPORT, MESSAGE_COUPE } from '../js/modules/regles/export.js';
 import { lusParBon } from '../js/modules/achatsfactures/affectation-donnees.js';
@@ -59,12 +59,15 @@ describe('S13 textes et mots interdits', () => {
     // Dessin 03 corrigé : titre du cadre, « Pour les prochaines factures de … : », les trois choix et leur phrase.
     assert.equal(TEXTES_ETOILE.titre('Fournisseur A', NOMS_CASES_ARTICLE.chantier), 'Réglage de Fournisseur A pour : le chantier');
     assert.equal(TEXTES_ETOILE.pourProchaines('Fournisseur A'), 'Pour les prochaines factures de Fournisseur A :');
-    assert.deepEqual(MODES_ETOILE.map((m) => m.libelle), ['Valider automatiquement ce que l’IA propose', 'Valider moi-même ce que l’IA propose', 'Ne pas utiliser l’IA']);
-    assert.deepEqual(MODES_ETOILE.map((m) => m.long), ['Valider automatiquement', 'Valider moi-même', 'Ne pas utiliser l’IA']);
-    assert.equal(TEXTES_ETOILE.explication('auto', { exemple: 'Aucun chantier' }), 'L’IA remplit et valide seule (aujourd’hui : « Aucun chantier »).');
-    assert.equal(TEXTES_ETOILE.explication('manuel', { exemple: 'chantier A' }), 'L’IA remplit, tu valides à chaque fois (aujourd’hui : « chantier A »).');
-    assert.equal(TEXTES_ETOILE.explication('manuel'), 'L’IA remplit, tu valides à chaque fois.');
-    assert.equal(TEXTES_ETOILE.explication('sans_ia'), 'Tu saisis le chantier toi-même.');
+    // 27/12/2026 : les noms et les explications du menu.
+    const noms = ['Remplissage et validation automatiques', 'Remplissage automatique', 'Pas de remplissage'];
+    assert.deepEqual(MODES_ETOILE.map((m) => m.libelle), noms);
+    assert.deepEqual(MODES_ETOILE.map((m) => m.long), noms);
+    assert.deepEqual(['auto', 'manuel', 'sans_ia'].map((m) => TEXTES_LIEN_IA.choix[m]), ['Tu n’as rien à faire.', 'À toi de valider.', 'À toi de choisir.']);
+    assert.equal(TEXTES_ETOILE.explication('auto', { exemple: 'Aucun chantier' }), 'Tu n’as rien à faire (aujourd’hui : « Aucun chantier »).');
+    assert.equal(TEXTES_ETOILE.explication('manuel', { exemple: 'chantier A' }), 'À toi de valider (aujourd’hui : « chantier A »).');
+    assert.equal(TEXTES_ETOILE.explication('manuel'), 'À toi de valider.');
+    assert.equal(TEXTES_ETOILE.explication('sans_ia', { exemple: 'chantier A' }), 'À toi de choisir.');
     assert.equal(TEXTES_ETOILE.suiteEnregistre('auto', 'Fournisseur A'), 'Les prochaines factures de Fournisseur A seront validées automatiquement, sauf si l’IA hésite ou que la facture est inhabituelle.');
     assert.equal('aide' in TEXTES_ETOILE, false, 'la phrase « Valider confirme d’un coup… » est périmée (variante B)');
     assert.equal(TEXTES_BON.luDepot('dépot'), 'Lu sur le bon : « dépot » (pas un chantier)');
@@ -83,17 +86,15 @@ describe('S13 textes et mots interdits', () => {
     assert.deepEqual([ETIQUETTES_ETAT.aValider, ETIQUETTES_ETAT.auto, ETIQUETTES_ETAT.par('par toi')], ['à valider', 'validée automatiquement', 'validée par toi']);
     assert.equal(TEXTES_BON.proposeLu('CHANTIER A'), 'Proposé, lu sur le bon : « CHANTIER A »');
     assert.equal(TEXTES_BON.luSansChantier('Résidence'), 'Lu sur le bon : « Résidence » (aucun chantier de ce nom)');
-    assert.equal(ETOILE, '✨');
-    assert.ok(lire('js/modules/achatsarticles/ecran.js').includes('✨'), 'même caractère que la pastille des Articles');
     // L'auteur sans adresse : même mot que etiquetteCase (etat-ia.js).
     assert.ok(lire('js/modules/achatsfactures/etat-ia.js').includes('validée par l\'ancien circuit'));
   });
-  test('S1 trois aspects, dans l\'ordre du cadre ; un mode inconnu vaut « je valide moi-même » (défaut de la porte)', () => {
-    assert.deepEqual(MODES_ETOILE.map((m) => [m.mode, m.aspect]), [['auto', 'pleine'], ['manuel', 'pointilles'], ['sans_ia', 'grise']]);
+  test('S1 trois formes, dans l\'ordre du cadre ; un mode inconnu vaut « je valide moi-même » (défaut de la porte)', () => {
+    assert.deepEqual(MODES_ETOILE.map((m) => [m.mode, m.aspect]), [['auto', 'pleine'], ['manuel', 'contour'], ['sans_ia', 'interdit']]);
     assert.equal(modeDecrit('n_importe_quoi').mode, 'manuel');
     const css = lire('css/achatscommun.css');
-    for (const a of ['pleine', 'pointilles', 'grise']) assert.match(css, new RegExp(`\\.etoile-ia-${a}\\s*\\{[^}]*border-style:\\s*(solid|dashed)`));
-    assert.match(css, /\.etoile-ia-pointilles\s*\{[^}]*dashed/);
+    assert.match(css, /\.etoile-ia-pleine \.icone\s*\{\s*fill:\s*currentColor/);
+    assert.match(css, /\.etoile-ia\.a-faire\s*\{\s*color:\s*var\(--attention\)/);
     // S12 : taille des petits boutons, variables de thème seulement (aucune couleur écrite en dur).
     const bloc = css.slice(css.indexOf('A10 (22/12/2026)'));
     assert.match(bloc, /\.etoile-ia-bouton\s*\{[^}]*var\(--h-ctrl-petit\)/);

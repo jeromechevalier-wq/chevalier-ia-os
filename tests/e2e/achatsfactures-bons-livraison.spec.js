@@ -331,7 +331,7 @@ test('BL-T57b étape « Chantiers » : l’indice du BL lié sous le bon et sous
   await ronds(page).locator('[data-rond="chantiers"]').click();
   const etape = page.locator('[data-bloc="etape-chantiers"]');
   const rangBon = etape.locator('tr[data-role="bon"][data-bon="8812"]');
-  const ligne2 = etape.locator('tr.etape-ligne[data-ligne="2"]');
+  const ligne2 = etape.locator('tr[data-role="rang-etape"][data-pour="2"]'); // 27/12/2026 : sous la ligne 2, dans le tableau unique
   await expect(rangBon.locator('[data-role="ecrit-a-la-main"]')).toHaveCount(2);
   await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').first()).toContainText('Écrit à la main sur le BL : « Chantier essai B » · Proposé : ');
   await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').nth(1)).toHaveText('Écrit à la main sur le BL : « Nom inconnu » · devant R-99 · Sac (aucun chantier de ce nom)');

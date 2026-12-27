@@ -194,7 +194,7 @@ async function principal() {
       // Pour les TESTS seulement (« set role porte ») ; robot_courrier (054, Courrier PR 1) est le quatrième rôle, robot_lecture (058, PR 7b) le cinquième et robot_tiers (207) le sixième : depuis PostgreSQL 16, celui qui crée un rôle sans être superutilisateur
       // en devient administrateur mais ne peut pas « devenir » ce rôle. Il se donne ce droit (SET), sans hériter de ses droits.
       // Les migrations, elles, sont déjà jouées SANS ce droit.
-      const g = commande('plan', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
+      const g = commande('plan', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers, robot_comptage to current_user with set true, inherit false');
       if (g.status !== 0) throw new Error(`Droit SET sur les rôles refusé :\n${g.stderr}`);
     }
     // Chaque fichier de test part d'une copie neuve de la base migrée (les données d'un test ne gênent pas le suivant).

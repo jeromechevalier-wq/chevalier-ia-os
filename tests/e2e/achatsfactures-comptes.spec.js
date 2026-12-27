@@ -13,6 +13,8 @@ const rond = (page) => ronds(page).locator('[data-rond="comptes"]');
 const etape = (page) => page.locator('[data-bloc="etape-comptes"]');
 const facture = (page) => etape(page).locator('[data-role="compte-facture"]');
 const ligne = (page, n) => etape(page).locator(`[data-role="compte-ligne"][data-endroit="ligne:af1-l${n}"]`);
+/** 27/12/2026 (tableau unique) : une ligne qui suit le compte de la facture n'a rien sous elle ; « Déplier » (à côté de « Compte de la facture ») montre le compte de chaque ligne. */
+const deplier = async (page) => { const b = etape(page).locator('[data-role="detailler"]'); if (await b.getAttribute('aria-expanded') === 'false') await b.click(); };
 const laCase = (carte) => carte.locator('[data-role="case-compte"]');
 const menu = (page) => page.locator('[data-role="menu-case"]');
 const envois = (page, chemin = '/action/affecter_compte') => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -38,6 +40,10 @@ test('CO-E1 un compte proposé pour toute la facture ; la ligne qui diffère mon
   await expect(laCase(ligne(page, 9))).toContainText('606300');
   await expect(ligne(page, 8)).toContainText('plusieurs comptes possibles');
   await expect(laCase(ligne(page, 8))).toHaveText(/À choisir/);
+  await expect(ligne(page, 1)).toHaveCount(0); // elle suit : rien sous elle avant « Déplier »
+  await expect(etape(page).locator('[data-role="compte-ligne"]')).toHaveCount(2);
+  await deplier(page);
+  await expect(etape(page).locator('[data-role="compte-ligne"]')).toHaveCount(13);
   await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
   await expect(ligne(page, 1)).toContainText('comme toute la facture');
   await expect(etape(page).locator('[data-role="reste-comptes"]')).toHaveText('Reste : 1 ligne à choisir');
@@ -92,6 +98,7 @@ test('CO-E4 changer le compte de la facture ne change pas la ligne qui a le sien
   await menu(page).getByRole('option', { name: '613500 · Locations' }).click();
   await expect(laCase(facture(page))).toContainText('613500');
   await expect(laCase(ligne(page, 9))).toContainText('606300');
+  await deplier(page);
   await expect(laCase(ligne(page, 1))).toContainText('613500');
   await laCase(ligne(page, 9)).click();
   await menu(page).getByRole('option', { name: 'Comme toute la facture' }).click();
@@ -159,7 +166,7 @@ test('CF-E1 aucun lien : l’étoile de la facture est en pointillés, alignée 
   await ouvrir(page, { facture: { categorie: null } });
   await entrer(page);
   await expect(laCase(facture(page))).toHaveText(/À choisir/);
-  await expect(etoile(facture(page))).toHaveClass(/etoile-ia-pointilles/);
+  await expect(etoile(facture(page))).toHaveClass(/etoile-ia-contour/);
   const boites = [await etoile(facture(page)).boundingBox(), await etoile(ligne(page, 9)).boundingBox()];
   expect(Math.abs(boites[0].x - boites[1].x)).toBeLessThan(2);
   await capturer(page, 'CF-E1-aucun-lien', etape(page));
@@ -191,6 +198,7 @@ test('CF-E3 facture suivante : le compte de la règle est proposé, la ligne d�
   await expect(laCase(facture(page))).toContainText('613500');
   await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('proposé, à valider');
   await expect(facture(page).locator('[data-action="valider-case"]')).toHaveCount(1);
+  await deplier(page);
   await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'herite');
   await expect(laCase(ligne(page, 9))).toContainText('606300');
   await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
@@ -204,6 +212,7 @@ test('CF-E3b le lien qui vient de naître vaut tout de suite : la ligne d’une 
   await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'a_choisir');
   await etape(page).locator('[data-action="valider-comptes"]').click();
   await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi · retenu pour ce fournisseur');
+  await deplier(page);
   await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'herite');
   await expect(rond(page)).toContainText('100 % ✓');
 });
@@ -217,7 +226,7 @@ test('CF-E4 trois validations de suite : la question sous la facture, une seule 
   await expect(question(page)).toHaveCount(1); // la ligne 9 en est aussi à trois : elle attend son tour
   await facture(page).locator('[data-action="auto-oui"]').click();
   await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-facture', mode: 'auto', mode_vu: 'manuel' }]);
-  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-pointilles/);
+  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-contour/);
   await expect(question(page)).toContainText('Disque 125');
 });
 test('CF-E4b la question se pose aussi quand le compte est seulement proposé (dessin, page 3) ; « Non » remet la suite à zéro', async ({ page }) => {
@@ -245,7 +254,7 @@ test('CF-E6 étoile grise : rien de proposé pour la facture, les lignes comme s
   await ouvrir(page, avecRegle({ mode_ia: 'sans_ia' }));
   await entrer(page);
   await expect(laCase(facture(page))).toHaveText(/À choisir/);
-  await expect(facture(page)).toContainText('sans IA');
+  await expect(facture(page)).toContainText('pas de remplissage');
   await expect(ligne(page, 8)).toContainText('plusieurs comptes possibles');
   await capturer(page, 'CF-E6-grise', etape(page));
   await laCase(facture(page)).click();
@@ -273,6 +282,7 @@ test('CF-E7b posé par l’automatique : « validée automatiquement », étoile
   await ouvrir(page, { ...avecRegle({ mode_ia: 'auto' }), choix: { facture: { reponse: 'compte', compte: LOCATIONS, ordre: 1, origine: 'automatique', par: 'robot:regles' } }, ordre: 1 });
   await entrer(page);
   await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('validée automatiquement');
+  await deplier(page);
   await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
   await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'propose');
   await capturer(page, 'CF-E7-automatique', etape(page));
@@ -290,7 +300,7 @@ test('CF-E9 fournisseur non reconnu, ou base avec 181 seule : étoile grise sans
   await ouvrir(page, { facture: { categorie: 'materiaux', habituel: MATIERES, retenable: false } });
   await entrer(page);
   await expect(etoile(facture(page))).toHaveCount(1);
-  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-pointilles/);
+  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-contour/);
   await expect(facture(page).locator('[data-role="etoile-lien"] button')).toHaveCount(0);
   await facture(page).locator('[data-action="valider-case"]').click();
   await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi');

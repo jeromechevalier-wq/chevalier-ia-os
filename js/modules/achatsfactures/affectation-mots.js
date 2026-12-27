@@ -101,7 +101,7 @@ export const MOTS_ETAPE = Object.freeze({
   qteAbsente: 'Quantité non lue sur la facture.',
   ligneSansRangee: 'Cette ligne n\'est pas encore dans la répartition : recharge la page.',
   // AF3b-2 (16/12/2026) : ligne par ligne, partage d'une ligne en quantités, bandeau « Partage retiré · Annuler ».
-  detailler: 'Détailler par ligne',
+  deplier: 'Déplier',
   replier: 'Replier',
   partager: 'Partager cette ligne en quantités…',
   partageSansQuantite: 'Pas de quantité : cette ligne ne peut pas se partager.',
@@ -178,10 +178,9 @@ export const phraseTropPartage = (ecart, cible, unite) => `Il y a ${ecart} ${uni
 /** Le bandeau qui suit le retrait d'un partage. */
 export const phraseBandeauPartage = (designation) => `Partage retiré · Ligne « ${designation} »`;
 
-// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (✨ en pointillés) ; rien n'est enregistré avant « Valider ».
+// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (en pointillés) ; rien n'est enregistré avant « Valider ».
 // A10 (variante B validée le 22/12/2026) : plus de « ✓ Valider » sur chaque bon ; UN seul bouton par étape, « ✓ Valider les propositions (n) » (textes : js/modules/regles/textes.js).
 export const MOTS_PROPOSITION = Object.freeze({
-  etoile: '✨',
   luSurLeBon: 'Proposé, lu sur le bon.',
   propose: 'Proposé',
   marqueListe: '(lu sur le bon)',

@@ -17,7 +17,8 @@ export const MOTS_COMPTES = Object.freeze({
   erreur: 'Les comptes de cette facture n’ont pas pu être lus.',
   toute: 'Toute la facture',
   compteFacture: 'Compte de la facture',
-  lignes: 'Une ligne, seulement si elle diffère',
+  deplier: 'Déplier',
+  replier: 'Replier',
   aChoisir: 'À choisir',
   commeFacture: 'Comme toute la facture',
   parLigne: 'Chaque ligne a son compte',
@@ -39,7 +40,7 @@ export const MOTS_COMPTES = Object.freeze({
   legendeHerite: 'Texte gris : la ligne suit le compte de toute la facture.',
 });
 const SOURCES = Object.freeze({ carnet: 'retenu du dernier choix', habituel: 'd’après la catégorie', suggestion: 'suggéré', fournisseur: 'toujours pour ce fournisseur' });
-const RAISONS = Object.freeze({ plusieurs: 'plusieurs comptes possibles', sans_ia: 'sans IA' });
+const RAISONS = Object.freeze({ plusieurs: 'plusieurs comptes possibles', sans_ia: 'pas de remplissage' });
 export const marqueProposition = (source) => (SOURCES[source] ? `(${SOURCES[source]})` : null);
 
 export const libelleCompte = (c) => (c ? `${c.numero} · ${c.libelle}` : MOTS_COMPTES.compteInconnu);

@@ -235,6 +235,14 @@ async function ouvrirFicheArticle(page, modes = {}, mode = {}) {
   return page.locator('[data-role="onglet-article"] [data-role="decision-prix"] section[data-article="art-rond"]');
 }
 
+/** Depuis le 27/12/2026, ouvrir depuis la fiche mène chez le fournisseur (fenêtre « Contacter ») : on revient à la fiche. */
+async function revenirALaFiche(page) {
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#\/achatsfournisseurs\/liste\/negociations/);
+  await page.waitForTimeout(800); // l'écran du fournisseur a fini de lire (ce faux jeu n'a pas sa fiche : il revient à la liste)
+  await page.goBack();
+  await expect(page.locator('[data-role="onglet-article"] [data-role="decision-prix"]')).toBeVisible();
+}
+
 test('ON-1 fiche d’un article : « À négocier » ouvre la même fenêtre ; « Annuler » rend les boutons ; ouvrir passe par ouvrir_negociation', async ({ page }) => {
   const zone = await ouvrirFicheArticle(page);
   const bouton = zone.locator('[data-decision="a_negocier"]');
@@ -247,8 +255,8 @@ test('ON-1 fiche d’un article : « À négocier » ouvre la même fenêtre ; �
   await expect(bouton).toHaveText('À négocier');
   await bouton.click();
   await ouvrirBtn(page).click();
-  await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
-  await expect(page.locator('.toast')).toContainText('Négociation ouverte.');
+  await expect(page.locator('.toast').filter({ hasText: 'Négociation ouverte.' })).toBeVisible();
+  await revenirALaFiche(page); // la pastille de la fiche relue vient de la base : la fausse base de ce jeu ne change pas ses hausses
   const a = await actions(page);
   expect(a.map((x) => x.action)).toEqual(['ouvrir_negociation']);
   expect(a[0].corps).toMatchObject({ article_fournisseur_id: 'art-rond', facture_id: 'fac-3', date_reference: '2026-06-12' });
@@ -261,6 +269,7 @@ test('ON-11b fiche d’un article : après une négociation terminée, prix inch
   const zone = await ouvrirFicheArticle(page, { creerNegociation: { negociation: creation, discussion } });
   await zone.locator('[data-decision="a_negocier"]').click();
   await ouvrirBtn(page).click(); // la fausse base rend aussitôt une négociation déjà terminée
+  await revenirALaFiche(page);
   await expect(zone.locator('[data-role="hausse-pastille"][data-decision="resultat"]')).toBeVisible();
   const bouton = zone.locator('button[data-decision="a_negocier"]');
   await expect(bouton).toBeEnabled();

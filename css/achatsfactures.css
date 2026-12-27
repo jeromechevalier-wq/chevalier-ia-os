@@ -458,6 +458,47 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .tableau-etape .etape-part-rang .etape-part-ou { display: inline-block; margin-inline-start: 28px; }
 .tableau-etape .etape-part-rang td.montant { color: var(--texte2); font-size: var(--fs-menu); }
 .etape-menu-pied { display: flex; flex-direction: column; }
+/* 27/12/2026 : UN seul tableau « Les lignes », le même à toutes les étapes (« la facture doit avoir la même tête partout, comme dans le PDF »). L'étape n'ajoute que sa case : à droite sur la ligne du
+   bon, et sous une ligne dans une rangée de plus (jamais une colonne de plus). Les cases gardent leurs 240 px (liste 162, coche 32, étoile 34 et deux écarts de 6 ; 250 avec les marges de la cellule), alignées entre elles. Couleurs du thème seulement. */
+.lignes-bon-etape { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-3); text-align: start; white-space: normal; }
+.lignes-bon-gauche { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); font-weight: var(--poids-normal, 400); }
+.lignes-bon-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1) var(--esp-2); min-height: var(--h-ctrl); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
+.lignes-bon-droite { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-2); font-weight: var(--poids-normal, 400); }
+.lignes-bon-gauche .etape-rangee-mots { align-items: flex-start; min-height: 0; text-align: start; }
+.etape-cases .etape-rangee { display: grid; grid-template-columns: auto 240px; column-gap: var(--esp-2); align-items: start; margin-top: 0; }
+.etape-cases .etape-rangee-nom { display: flex; align-items: center; justify-content: flex-end; min-height: var(--h-ctrl); color: var(--texte2); font-size: var(--fs-menu); white-space: nowrap; }
+.etape-cases .etape-case-zone { display: block; flex: 1 1 0; min-width: 0; }
+.etape-cases .etape-case { width: 100%; box-sizing: border-box; white-space: nowrap; }
+.etape-cases .case-ia, .etape-cases .case-et-coche { gap: 6px; }
+.etape-cases .case-ia { flex: 1 1 auto; }
+.etape-cases .case-et-coche { flex: 1 1 0; }
+.etape-cases .etape-case-texte { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.etape-cases .etoile-lien { width: 34px; }
+.etape-cases .coche-valider { width: 32px; }
+.etape-cases .etape-ou-ligne { display: flex; align-items: center; gap: var(--esp-1); border-radius: var(--rayon); }
+.etape-cases .etape-proposition { overflow-wrap: anywhere; }
+.etape-toute { margin-block: var(--esp-2); padding: var(--esp-2); border: 1px solid var(--bordure); border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 8%, var(--panneau)); }
+.etape-toute.etape-surligne, html body .examiner-bloc table.tableau-lignes tr.etape-surligne > :is(td, th) { outline: 2px solid var(--attention); outline-offset: -2px; background: color-mix(in srgb, var(--attention) 16%, transparent); }
+[data-gabarit='lignes'] [data-etape-cle] { scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes, 0px) + var(--esp-7)); }
+html body .examiner-bloc table.tableau-lignes tr.rang-etape > td { padding-top: 0; border-top: 0; white-space: normal; }
+/* Les cases s'alignent entre elles (au-dessus du tableau, sur la ligne d'un bon, sous une ligne) : la même marge de côté partout, quelle que soit la largeur de l'écran. */
+html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-etape > td, html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.etape-rang-bon > th { padding-inline: var(--esp-2); }
+.rang-etape-contenu { display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-2); padding-bottom: var(--esp-1); }
+.rang-etape-contenu > .etape-garde, .rang-etape-contenu > .etape-gris { max-width: 100%; text-align: end; }
+.rang-etape-contenu .etape-part-rang { display: grid; grid-template-columns: auto 7em 7em 240px; column-gap: var(--esp-2); align-items: baseline; color: var(--texte2); font-size: var(--fs-menu); }
+.rang-etape-contenu .etape-part-rang .montant { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.etape-detail-fleche { font-size: var(--fs-micro); }
+[data-gabarit='lignes'] .etape-detail { flex: none; width: 84px; padding-inline: 0; justify-content: center; } /* « Déplier » et « Replier » : la même largeur, rien ne glisse */
+/* Étape « Comptes » dans le gabarit : le compte de la facture au-dessus du tableau, celui d'une ligne sous elle ; à gauche ce qui se lit (catégorie, état), à droite la case. */
+.etape-comptes .compte-carte { padding-inline: var(--esp-2); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-3); }
+.etape-comptes .compte-carte.compte-carte-ligne { width: 100%; padding: 0; border: 0; }
+.etape-comptes .compte-gauche { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.etape-comptes .compte-carte-ligne .compte-gauche { align-items: flex-end; text-align: end; }
+.etape-comptes .compte-droite { flex: none; width: 240px; display: flex; flex-direction: column; }
+.etape-comptes .compte-droite .compte-choix { margin-top: 0; }
+.etape-comptes .compte-tete { align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: var(--esp-1) var(--esp-3); }
+.etape-comptes .compte-carte-ligne .compte-tete { justify-content: flex-end; min-height: var(--h-ctrl); }
+.etape-comptes .compte-tete > :first-child { overflow-wrap: normal; }
 .etape-menu-partage { display: flex; align-items: center; gap: var(--esp-1); }
 .etape-menu-partage .etape-menu-entree { flex: 1; }
 .etape-fenetre-partage .dialogue-tete .bouton-icone { display: none; } /* la fenêtre se ferme seulement par « Valider le partage » ou « Annuler » */
