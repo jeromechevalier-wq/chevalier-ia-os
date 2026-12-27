@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { creerAccesBase } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { lireReglageEnvoi, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-courriel-envoi.js';
+import { lireReglageEnvoi, typeDeBoite, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-courriel-envoi.js';
 import { lireFichierFacture } from './reserve-factures.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { USAGES_COURRIEL, RefusUsage, usageValide } from './courriel-usages.js';
@@ -259,13 +259,13 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     try { return await Promise.race([promesse, Promise.resolve(limite).then(() => DEPASSE)]); } finally { limite?.annuler?.(); }
   }
 
-  /** La boîte d'envoi de l'espace : { reglage, de, depuis } (de = l'adresse nue ; depuis = la date du branchement, ou null), ou null si elle n'est pas branchée (secret absent, illisible, « débranché », ou expéditeur hors règle). */
+  /** La boîte d'envoi de l'espace : { reglage, de, depuis, choix } (de = l'adresse nue ; depuis = la date du branchement, ou null ; choix = le type et le numéro, ou null), ou null si elle n'est pas branchée (secret absent, illisible, « débranché », ou expéditeur hors règle). */
   async function lireBoite(config) {
     let brut = null;
     try { brut = await lireSecret(nomSecretCourrielApp(config.espace)); } catch { return null; }
     const reglage = lireReglageEnvoi(brut);
     const de = reglage ? adresseNue(reglage.de) : null;
-    return de ? { reglage, de, depuis: brancheLe(brut) } : null;
+    return de ? { reglage, de, depuis: brancheLe(brut), choix: typeDeBoite(reglage) } : null;
   }
 
   /** Ce compte est-il titulaire de l'espace ? Demandé au serveur à CHAQUE appel ; une panne ou une fiche illisible = non. */
@@ -287,7 +287,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
   }
 
   // ————— courriel_etat —————
-  // `pourReglage` (E4) : l'écran des Réglages d'un TITULAIRE reçoit en plus `branche_le` (la date du branchement, ou null). Tout autre compte, ou toute autre demande : la réponse du contrat, sans rien de plus.
+  // `pourReglage` (E4) : l'écran des Réglages d'un TITULAIRE reçoit en plus `branche_le` (la date du branchement, ou null) et, s'ils se reconnaissent, `type` et `numero` (jamais le serveur). Tout autre compte, ou toute autre demande : la réponse du contrat, sans rien de plus.
   async function etat(config, qui, pourReglage = false) {
     const plus = (depuis) => (pourReglage ? { branche_le: depuis } : {});
     const pasBranche = { branche: false, de: null, restant_aujourd_hui: null, ...plus(null) };
@@ -301,7 +301,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
       throw e;
     }
     const restant = Number(lu?.restant);
-    return { branche: true, de: boite.de, restant_aujourd_hui: Number.isInteger(restant) && restant >= 0 ? restant : null, ...plus(boite.depuis) };
+    return { branche: true, de: boite.de, restant_aujourd_hui: Number.isInteger(restant) && restant >= 0 ? restant : null, ...plus(boite.depuis), ...(pourReglage ? boite.choix : null) };
   }
 
   // ————— courriel_envoyer —————
@@ -470,7 +470,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
       essai = rendu?.etat === 'parti' ? 'parti' : 'incertain';
     } catch (e) { essai = traduire(e).code === 'plafond' ? 'plafond' : 'echec'; }
     noter.essai = essai;
-    return { branche: true, de: demande.adresse, branche_le: depuis, essai };
+    return { branche: true, de: demande.adresse, branche_le: depuis, ...typeDeBoite(reglage), essai };
   }
 
   async function debrancher(config) {
