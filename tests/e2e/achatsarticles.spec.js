@@ -2333,7 +2333,8 @@ test('C8-12 base encore en 043 : la liste est grisée sur 12 mois avec sa raison
   // PR AL : la carte voisine « Noms du client sur les factures » demande seulement si ce compte peut modifier (`alias_client_lire`, lecture) ; rien sur la période.
   // La section temporaire « Outils » (PR 12d-2) fait UNE LECTURE seule (`achats_reperes_lot_etat`) à l'ouverture de Réglages › Achats : ce n'est pas un envoi.
   // « Pris par » (PR 1585) : la carte voisine lit les liens « texte → personne » (`personnes_lues_retenues`, lecture seule) : pas un envoi non plus.
-  expect((await appels(page)).filter((a) => !a.startsWith('alias_client_') && !a.startsWith('achats_reperes_lot_etat') && a !== 'personnes_lues_retenues')).toEqual([]);
+  // E-mail (E4) : le bloc « Boîte d’envoi » de Réglages lit l'état de la boîte (`courriel_etat`, lecture seule, chargée après coup) : pas un envoi non plus.
+  expect((await appels(page)).filter((a) => !a.startsWith('alias_client_') && !a.startsWith('achats_reperes_lot_etat') && a !== 'personnes_lues_retenues' && a !== 'courriel_etat')).toEqual([]);
   await capturer(page, info, 'C8-12-base-043');
 });
 
