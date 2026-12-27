@@ -238,6 +238,22 @@ async function tracerBloques(ctx, { rdv, participants, desinscrits, dus, dusSans
   }
 }
 
+/**
+ * Ajoute un numéro à la liste des désinscrits (STOP). Deux STOP peuvent arriver en même temps : l'écriture exige que la liste n'ait pas changé depuis sa lecture, sinon on relit.
+ * Jamais abandonné en silence : après 10 essais, une erreur ordinaire (l'adresse des réponses répond 500 et ClickSend renvoie le message).
+ */
+async function noterDesinscription({ base, donnees }, numero) {
+  const ch = chemin(base, T.param, 'desinscrits');
+  for (let essai = 0; essai < 10; essai += 1) {
+    const existants = await donnees.lireDoc(ch);
+    const numeros = [...new Set([...(Array.isArray(existants?.numeros) ? existants.numeros : []), numero])].slice(-2000);
+    if (!existants) { if (await donnees.creerSiAbsent(ch, { numeros })) return; continue; }
+    const r = await donnees.majDoc(ch, { numeros }, { lastUpdateTime: existants.updateTime });
+    if (!(r === false || PRECONDITION(r))) return;
+  }
+  throw new Error('Liste des désinscrits occupée');
+}
+
 export const ACTIONS_RDV = Object.freeze({
   'rdv.aEnvoyer': {
     ecrit: true,
@@ -405,12 +421,7 @@ export const ACTIONS_RDV = Object.freeze({
           rattache = 'confirme';
         } else creerMessage(docId, { rendezVousId: '', orphelin: true, comprise: false, desinscription: stop || undefined });
       }
-      if (stop) {
-        const existants = await donnees.lireDoc(chemin(base, T.param, 'desinscrits'));
-        const numeros = [...new Set([...(Array.isArray(existants?.numeros) ? existants.numeros : []), numero])].slice(-2000);
-        if (existants) await donnees.majDoc(chemin(base, T.param, 'desinscrits'), { numeros });
-        else await donnees.creerSiAbsent(chemin(base, T.param, 'desinscrits'), { numeros });
-      }
+      if (stop) await noterDesinscription(ctx, numero);
       // Plus de 20 opérations (un numéro dans beaucoup de rendez-vous) : plusieurs lots, le repère « déjà vu » partant dans le premier ; jamais de coupure silencieuse.
       try {
         for (let i = 0; i < operations.length; i += LOT_MAX) await donnees.ecrireLot(operations.slice(i, i + LOT_MAX));

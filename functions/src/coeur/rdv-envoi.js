@@ -128,7 +128,7 @@ const TYPES_AVEC_CRENEAUX = ['confiance', 'creneaux', 'relance'];
  * si le renvoi est abandonné à son tour, il peut l'être à nouveau). Le nouveau SMS a un identifiant fixe (`ren_<ancien>`) et l'écriture exige que l'ancien n'ait pas changé : deux appels
  * simultanés ne créent qu'un SMS.
  * Refus : envoi pas branché, participant d'un autre rendez-vous, participant désinscrit (STOP : aussi la liste `desinscrits`), aucun SMS abandonné, double clic (2 minutes), rendez-vous archivé ou annulé
- * (sauf le SMS d'ANNULATION lui-même), rendez-vous plus ouvert ou sans créneau à venir pour les SMS de présentation, de créneaux et de relance.
+ * (sauf le SMS d'ANNULATION lui-même), rappel ou confirmation dont le moment est passé (`R.momentPasse`), rendez-vous plus ouvert ou sans créneau à venir pour les SMS de présentation, de créneaux et de relance.
  * Jamais le numéro ni le texte dans la réponse d'erreur. Les SMS « envoyés », « en échec » ou « réservés » ne se renvoient pas ici (la fonction planifiée les reprend seule).
  */
 export async function renvoyerSms({ donnees, ctx, espace, sortie, rendezVousId, participantId }) {
@@ -152,6 +152,7 @@ export async function renvoyerSms({ donnees, ctx, espace, sortie, rendezVousId, 
       if (!R.estOuvert(rdv)) return 'Ce rendez-vous n’est plus ouvert : ce SMS n’a plus de sens.';
       if (!aVenir) return 'Tous les créneaux sont passés : ce SMS n’a plus de sens.';
     }
+    if (R.momentPasse(m, rdv, maintenantMs)) return 'Le moment de ce SMS est passé : il n’a plus de sens.';
     return null;
   };
   const renvoyables = abandonnes.filter((m) => !sens(m));
