@@ -386,6 +386,26 @@ export function vider(el) {
   return el;
 }
 
+// ---------------------------------------------------------------- fin de session
+
+// Les fenêtres sont posées sur <body>, hors de l'écran : redessiner la page de connexion ne les retire pas. Chacune donne ici de quoi la fermer.
+const aFermerAvecLaSession = new Set();
+
+/** `fermer` sera appelé si la session se ferme pendant que la fenêtre est là. Rend la fonction qui l'oublie (fenêtre refermée autrement). */
+export function fermerAvecLaSession(fermer) {
+  aFermerAvecLaSession.add(fermer);
+  return () => aFermerAvecLaSession.delete(fermer);
+}
+
+/** Session fermée (ici ou dans un autre onglet) : fenêtres, menus et messages se ferment. Une fenêtre qui attend une réponse reçoit « abandon ». */
+export function fermerFenetresDeSession() {
+  relacherLesBoutonsOccupes();
+  for (const fermer of [...aFermerAvecLaSession].reverse()) fermer(); // la dernière ouverte d'abord
+  detacherMenu?.();
+  document.querySelectorAll('#toasts > .toast').forEach((t) => t.remove());
+  if (zoneErreurOccupe) zoneErreurOccupe.textContent = '';
+}
+
 // ---------------------------------------------------------------- toasts
 
 /** lien : { libelle, href } ajoute un lien cliquable dans le message (ex. "Ouvrir la fiche"). */
@@ -501,6 +521,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       if (ferme) return;
       if (!force && peutFermer?.() === false) return;
       ferme = true;
+      oublierFenetre();
       document.removeEventListener('keydown', surTouche);
       voile.remove();
       ouvreur?.setAttribute('aria-expanded', 'false');
@@ -508,6 +529,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       fenetreRefermee();
       resoudre(valeur);
     }
+    const oublierFenetre = fermerAvecLaSession(() => fermer(null, true)); // même si `peutFermer` refuse : la session n'existe plus
     auMontage?.({ boite, boutons: elementsBoutons, fermer });
     requestAnimationFrame(() => {
       const cible = boite.querySelector('[autofocus], input, select, textarea') || elementsBoutons.at(-1);

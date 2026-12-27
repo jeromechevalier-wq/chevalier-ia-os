@@ -29,7 +29,7 @@ import { oublierSourcesJournal } from './os/sources-journal.js';
 import { demarrerJournal, arreterJournal } from './os/journal-donnees.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/crm/donnees.js';
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
-import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
+import { h, icone, lirePreference, vider, remplir, toast, fermerFenetresDeSession } from './os/ui.js';
 import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
 import { afficherBandeauServeurTest } from './os/bandeau-serveur-test.js';
 import { serveurDuNavigateur, SERVEUR_TEST, SERVEUR_PRODUCTION, modulesDuServeur, accueilDuServeurTest, compteDuServeur, besoinsDuServeur } from './os/serveur.js';
@@ -237,6 +237,7 @@ function fermerSession() {
   modulesCachesSession = [];
   oublierModulesRetires();
   if (!session) return;
+  fermerFenetresDeSession(); // fiches, confirmations, menus et messages de la session : rien ne reste par-dessus la page de connexion
   arretRoute?.();
   arretRoute = null;
   arretLiens?.();

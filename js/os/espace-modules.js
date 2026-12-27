@@ -17,7 +17,7 @@ import { normaliserMarque, routeDansEspace } from './marque.js';
 import { portailDevisBranche } from './portail-branche.js';
 import { PORTAILS, portailDeRoute, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './portail.js';
 import { actionsDuPortail } from './portail-actions.js';
-import { h, icone, vider, remplir } from './ui.js';
+import { h, icone, vider, remplir, fermerFenetresDeSession } from './ui.js';
 import { monterModules } from './montage.js';
 import { repere, sessionOuverte } from './reperes.js';
 import { CROCHETS_TEST } from './firebase.js';
@@ -165,6 +165,7 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
   sessionOuverte(modules.map((m) => m.id), { sansEcrans: CROCHETS_TEST.sansPrechargementEcrans === true }); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
 
   return function fermer() {
+    fermerFenetresDeSession(); // comme js/main.js : rien de la session ne reste par-dessus la page de connexion
     arretRoute();
     arretLiens();
     vue?.quitter?.();
