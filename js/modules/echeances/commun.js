@@ -4,6 +4,7 @@ import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { lien } from '../../os/router.js';
+import { chargement as chargementCommun } from '../../os/outils-ecran.js';
 import { aFaire } from './logique.js';
 import { TEXTE_PAS_INSTALLE, estPasInstalle, messageRefus } from './donnees.js';
 
@@ -24,7 +25,7 @@ export function pastille(l) {
 }
 export const marqueTest = (l) => (l?.test ? [' ', etiquetteTest()] : null);
 
-export const chargement = (texte = 'Chargement…') => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, texte));
+export const chargement = (texte = 'Chargement…') => chargementCommun({ texte });
 export const boutonReessayer = (surClic) => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: surClic }, icone('refresh-cw', { taille: 16 }), 'Réessayer');
 
 /** Lecture en échec : pas installé, ou le message demandé et « Réessayer ». */
