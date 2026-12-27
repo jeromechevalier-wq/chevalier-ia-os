@@ -11,7 +11,7 @@ export const TAILLE_LOT = 50;
 /** Au-delà, on s'arrête entre deux lots : le passage de la nuit suivante reprend où la base en est. */
 export const BUDGET_PASSAGE_MS = 400_000;
 export const ESSAIS_MAX = 3;
-/** Un lot, ou la lecture de la vue de contrôle, peut dépasser les 10 s de la porte (même délai que la relecture d'une grosse facture). Budget + un lot + la lecture restent sous les 540 s. */
+/** Un lot, ou la lecture de la vue de contrôle, peut dépasser les 10 s de la porte (même délai que la relecture d'une grosse facture). Budget + un lot + la lecture restent sous les 720 s de la fonction (contrôle de la répartition compris). */
 export const DELAI_REQUETE_PASSAGE_MS = 60_000;
 /** Le module des Achats dans le registre (functions/partage/registre.js) : sans lui, la maison n'a pas de carnets. */
 export const MODULE_ACHATS = 'achatsfactures';
