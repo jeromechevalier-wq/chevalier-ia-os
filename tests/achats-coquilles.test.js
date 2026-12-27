@@ -56,7 +56,7 @@ describe('A1 déclaration : cinq modules réservés à un seul compte, jamais ch
   test('A1 le montage existe pour chaque module (sinon la coque planterait) et js/main.js : la Console et les Achats passent par le même filtre (js/os/maison-modules.js, sans réglage : `!seulJerome || titulaire`)', () => {
     const montages = sansComm(lire('js/os/modules.js'));
     for (const id of ACHATS) assert.match(montages, new RegExp(`${id}: \\(\\) => import\\('\\.\\./modules/${id}/index\\.js'\\)`), id);
-    assert.match(lire('js/main.js'), /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques \}\)/);
+    assert.match(lire('js/main.js'), /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques, \.\.\.OPTION_ESSAI \}\)/); // 27/12/2026 : + l'option du mode d'essai (module témoin), vide hors des émulateurs
   });
 });
 
@@ -113,7 +113,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
   test('A2 le menu de Jérôme : le bloc vient entre Maintenance et Console, et la page Réglages garde son ordre', () => {
     const ids = MODULES.map((m) => m.id);
     assert.ok(ids.indexOf('tableaudebord') < ids.indexOf('achatsfournisseurs') && ids.indexOf('tableauachats') < ids.indexOf('console'));
-    assert.deepEqual(reglagesDesModules(ids).map((r) => r.libelle).slice(-5), ['Maintenance', 'Achats', 'Chantier', 'Connecter mon ChatGPT', 'Console']); // Rentabilité chantier : ajout voulu (24/12/2026), déclaré après les Achats
+    assert.deepEqual(reglagesDesModules(ids).map((r) => r.libelle).slice(-6), ['Maintenance', 'Achats', 'Chantier', 'Fiches témoin', 'Connecter mon ChatGPT', 'Console']); // 27/12/2026 : + le module témoin (module d'exemple, jamais allumé hors mode d'essai), déclaré après « Chantier ». // Rentabilité chantier : ajout voulu (24/12/2026), déclaré après les Achats
   });
 });
 
