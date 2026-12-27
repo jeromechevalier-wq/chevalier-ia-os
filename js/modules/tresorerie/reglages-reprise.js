@@ -57,7 +57,8 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
     dire(null);
     if (!lot) return;
     let rep;
-    try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; }
+    choisir.disabled = true; bouton.disabled = true;   // le fichier vérifié est celui qui partira ; pas de seconde vérification par-dessus
+    try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; } finally { choisir.disabled = false; bouton.disabled = false; }
     const phrases = apercuValide(rep) ? phrasesApercu(rep) : null;
     if (!phrases) { dire(T.fichierIllisible); return; }
     const r = await confirmerParPhrase({ titre: T.titreApercu, aide: [T.rienEcrit, ...phrases].join(' '), details: detailsApercu(rep), phrase: rep.phrase_confirmation, libellePhrase: T.phrase, libelleBouton: T.reprendre });
