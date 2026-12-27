@@ -15,6 +15,8 @@ import { idDossierDrive, documentDepuisChoix, copierFichier, infoFichier, etatCo
 // Formulaire ouvert, gardé hors de la fiche : la fiche est redessinée quand des données arrivent, le formulaire en cours de saisie ne doit pas disparaître.
 const EXPLICATION = 'Les documents de cette fiche. « + Ajouter » choisit un fichier dans Google Drive (ou envoie un fichier de l’ordinateur) et, par défaut, le copie dans le dossier de travail. Une adresse web se met dans une note.';
 const formulaires = new Map();
+const modifications = new Map(); // ligne en cours de modification (fiche + adresse) → ce qui a été tapé ({ nom, note } : seuls les champs touchés)
+const listes = new Map(); // fiche → fonction qui redessine la liste de la section la plus récente
 const afficheurs = new Map(); // fiche → fonction qui redessine le formulaire de la section la plus récente (la fiche peut être redessinée pendant une action : on redessine alors la nouvelle section, pas l'ancienne)
 
 /**
@@ -146,23 +148,31 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
     });
   }
 
+  const cleLigne = (lien) => JSON.stringify([cle, lien.url]);
+
   function ligneModifiable(lien) {
-    let nom = lien.libelle;
-    let note = lien.note;
+    const id = cleLigne(lien);
+    const tape = modifications.get(id) || {};
+    modifications.set(id, tape);
     const enregistrerLigne = async () => {
-      await ecrire(L.modifierLien(courant(), lien, { libelle: nom, note }));
+      modifications.delete(id);
+      if (await ecrire(L.modifierLien(courant(), lien, { libelle: tape.nom ?? lien.libelle, note: tape.note ?? lien.note }))) return;
+      // Refusé : la ligne revient en modification avec ce qui a été tapé, même si la fiche a été refaite entre-temps.
+      if (!modifications.has(id)) { modifications.set(id, tape); listes.get(cle)?.(); }
     };
-    const champNom = champ(`Nom de ${lien.libelle}`, lien.libelle, (v) => { nom = v; }, { max: 200 });
-    const champNote = champ(`Note de ${lien.libelle}`, lien.note, (v) => { note = v; }, { placeholder: 'Note (facultative)', max: L.LONGUEUR_MAX_NOTE });
+    const annuler = () => { modifications.delete(id); remplir(liste, ...lignes()); };
+    const retenir = (nomDuChamp) => (v) => { tape[nomDuChamp] = v; modifications.set(id, tape); };
+    const champNom = champ(`Nom de ${lien.libelle}`, tape.nom ?? lien.libelle, retenir('nom'), { max: 200 });
+    const champNote = champ(`Note de ${lien.libelle}`, tape.note ?? lien.note, retenir('note'), { placeholder: 'Note (facultative)', max: L.LONGUEUR_MAX_NOTE });
     for (const c of [champNom, champNote]) c.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); enregistrerLigne(); }
-      if (e.key === 'Escape') { e.stopPropagation(); remplir(liste, ...lignes()); }
+      if (e.key === 'Escape') { e.stopPropagation(); annuler(); }
     });
     return h('li', { class: 'ligne-lien ligne-lien-edition', dataset: { lien: lien.url } },
       h('div', { class: 'form-lien' }, champNom, champNote,
         h('div', { class: 'ligne-ajout' },
           h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-lien' }, onclick: enregistrerLigne }, 'Enregistrer'),
-          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-modification-lien' }, onclick: () => remplir(liste, ...lignes()) }, 'Annuler'))));
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-modification-lien' }, onclick: annuler }, 'Annuler'))));
   }
 
   function ligne(lien) {
@@ -177,7 +187,8 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
       h('button', { type: 'button', class: 'bouton-icone', dataset: { action: 'retirer-lien' }, 'aria-label': `Retirer ${lien.libelle}`, onclick: () => retirerLien(lien) }, icone('x', { taille: 14 })));
     return li;
   }
-  const lignes = () => (liens.length ? [h('ul', { class: 'liste-liens' }, liens.map(ligne))] : []);
+  const lignes = () => (liens.length ? [h('ul', { class: 'liste-liens' }, liens.map((l) => (modifications.has(cleLigne(l)) ? ligneModifiable(l) : ligne(l))))] : []);
+  listes.set(cle, () => remplir(liste, ...lignes()));
   remplir(liste, ...lignes());
 
   // Ligne « Documents  + Ajouter » : toujours au-dessus de la liste. Sans Google branché, aucun ajout possible : une phrase le dit.

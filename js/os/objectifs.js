@@ -358,6 +358,7 @@ export function rendreReglagesObjectifs(conteneur) {
 
   // Ajout d'un indicateur calculé (nouveaux contacts, rendez-vous, passages à une étape, chiffre d'affaires signé / facturé / encaissé selon les options).
   const zoneCalcule = h('div', { class: 'ajout-calcule', dataset: { role: 'ajout-calcule' } });
+  let saisie = {}; // ce qui a été choisi ou tapé dans cette zone ({ calcul, etapeId, cible }) : elle est refaite à chaque changement venu d'ailleurs
   function rendreAjoutCalcule() {
     const choix = regles.proposables(etat.objectifs);
     if (!choix.length) { vider(zoneCalcule); return; }
@@ -369,16 +370,27 @@ export function rendreReglagesObjectifs(conteneur) {
     const maj = () => {
       const c = choix.find((x) => x.id === selection.value);
       selEtape.hidden = !c?.etape;
-      cible.value = c?.unite === '€' ? '1000' : '5';
+      cible.value = saisie.cible ?? (c?.unite === '€' ? '1000' : '5');
       explication.textContent = c?.explication || '';
     };
-    selection.addEventListener('change', maj);
+    if (choix.some((c) => c.id === saisie.calcul)) selection.value = saisie.calcul;
+    else delete saisie.cible; // l'indicateur choisi n'est plus proposé : sa cible ne passe pas à un autre
+    if (etapes.some((e) => e.id === saisie.etapeId)) selEtape.value = saisie.etapeId;
+    selection.addEventListener('change', () => { saisie.calcul = selection.value; delete saisie.cible; maj(); });
+    selEtape.addEventListener('change', () => { saisie.etapeId = selEtape.value; });
+    cible.addEventListener('input', () => { saisie.calcul = selection.value; saisie.cible = cible.value; });
     maj();
     remplir(zoneCalcule, h('div', { class: 'ligne-ajout' }, selection, selEtape, cible,
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-calcule' }, onclick: async () => {
         const c = choix.find((x) => x.id === selection.value);
         if (!c) return;
-        try { await ajouterObjectifCalcule({ calcul: c.id, etapeId: c.etape ? selEtape.value : null, cible: cible.value }); toast('Objectif ajouté'); } catch (e) { console.warn(e); toast('Ajout impossible', { type: 'erreur' }); }
+        const envoyee = saisie;
+        saisie = {}; // vidé AVANT la réponse : la zone refaite après l'ajout repart des valeurs de départ
+        try { await ajouterObjectifCalcule({ calcul: c.id, etapeId: c.etape ? selEtape.value : null, cible: cible.value }); toast('Objectif ajouté'); } catch (e) {
+          console.warn(e);
+          toast('Ajout impossible', { type: 'erreur' });
+          if (!Object.keys(saisie).length) { saisie = envoyee; rendreAjoutCalcule(); }
+        }
       } }, icone('plus', { taille: 16 }), 'Ajouter un indicateur calculé')), explication);
   }
 
