@@ -205,6 +205,40 @@ test('9 « Nombre de relances » est une case avec les deux petites flèches (ha
   await expect(heure).toBeEnabled();
 });
 
+test('25 une heure de rappel en dehors de la plage d’envoi est refusée avec la raison (heure, plage ou rallumage)', async ({ page }) => {
+  await connecter(page);
+  await allerA(page, 'Réglages');
+  await ouvrirSectionReglages(page, 'Rendez-vous');
+  const rappel = page.locator('#reglages-rdv-rappel');
+  const heure = rappel.getByLabel('Heure du rappel');
+  await expect(heure).toHaveValue('19:00');
+  await heure.fill('22:00');
+  await heure.blur();
+  await expect(page.getByText(/22h00.*en dehors de la plage d’envoi \(8h00 à 20h30\)/).first()).toBeVisible();
+  await expect(heure).toHaveValue('19:00');
+  const plage = page.locator('#reglages-rdv-plage');
+  const fin = plage.getByLabel('Fin de la plage d’envoi');
+  await fin.fill('18:00');
+  await fin.blur();
+  await expect(page.getByText(/19h00.*en dehors de la plage d’envoi \(8h00 à 18h00\)/).first()).toBeVisible();
+  await expect(fin).toHaveValue('20:30');
+  expect((await lireDocument('rdv_parametres/reglages'))?.plage?.fin ?? '20:30').toBe('20:30');
+  expect((await lireDocument('rdv_parametres/reglages'))?.rappel?.heure ?? '19:00').toBe('19:00');
+  // Rappel éteint : la plage se change ; le rallumer avec une heure restée dehors est refusé.
+  const bascule = rappel.getByRole('switch', { name: 'Envoyer un rappel la veille' });
+  await bascule.click();
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.rappel?.actif).toBe(false);
+  await fin.fill('18:00');
+  await fin.blur();
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.plage?.fin).toBe('18:00');
+  await bascule.click();
+  await expect(page.getByText(/19h00.*en dehors de la plage d’envoi \(8h00 à 18h00\)/).first()).toBeVisible();
+  await expect(bascule).toHaveAttribute('aria-checked', 'false');
+  await expect(heure).toBeDisabled();
+  expect((await lireDocument('rdv_parametres/reglages')).rappel.actif).toBe(false);
+  await capture(page, '25-rappel-hors-plage');
+});
+
 test('11 plusieurs numéros d’alerte avec un interrupteur par numéro, et le choix du numéro donné aux participants', async ({ page }) => {
   await connecter(page);
   await allerA(page, 'Réglages');

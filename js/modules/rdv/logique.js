@@ -124,6 +124,19 @@ export function lirePlage(plage) {
   return { debut, fin };
 }
 
+/**
+ * Un rappel la veille réglé en dehors de la plage d'envoi ne partirait pas à l'heure demandée : la raison à afficher, ou '' si tout va bien.
+ * Bornes comprises ; rappel éteint : rien à redire.
+ */
+export function raisonRappelHorsPlage(parametres) {
+  const p = params(parametres);
+  if (!p.rappel.actif) return '';
+  const { debut, fin } = lirePlage(p.plage);
+  const heure = minutesDe(p.rappel.heure, 19 * 60);
+  if (heure >= debut && heure <= fin) return '';
+  return `Refusé : le rappel de ${heureDeMinutes(heure)} est en dehors de la plage d’envoi (${heureDeMinutes(debut)} à ${heureDeMinutes(fin)}). Choisis une heure dans la plage, ou change d’abord la plage.`;
+}
+
 /** Premier instant (≥ ms) où un SMS d'échéance peut partir : tout de suite dans la plage, sinon à l'ouverture suivante. */
 export function prochaineOuverture(ms, plage) {
   const { debut, fin } = lirePlage(plage);
