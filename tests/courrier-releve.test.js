@@ -283,6 +283,20 @@ describe('Courrier PR 5 : relève', () => {
     assert.deepEqual([...new Set(appels)].sort(), ['connect', 'fetch', 'fetchOne', 'logout', 'mailboxOpen', 'on', 'search']);
   });
 
+  test('5.1 bis recherche refusée par le serveur de la boîte : une erreur, jamais « aucun e-mail » ; une boîte vide reste vide', async () => {
+    let reponse;
+    const Faux = class {
+      on() {} async connect() {} async logout() {}
+      async mailboxOpen() { return { uidValidity: 9n }; }
+      async search() { return reponse; }   // la bibliothèque rend `false` sur un refus du serveur, [] quand rien ne correspond
+    };
+    const m = await ouvrirBoite({ hote: 'hote.test', port: 993, utilisateur: 'u', mot_de_passe: 'p' }, { Client: Faux });
+    reponse = false;
+    await assert.rejects(m.lister(new Date('2026-12-07')), /recherche_refusee/);
+    reponse = [];
+    assert.deepEqual(await m.lister(new Date('2026-12-07')), []);
+  });
+
   test('5.13 un seul fichier importe la bibliothèque de messagerie', () => {
     const dossier = new URL('../functions/src/', import.meta.url);
     const fichiers = readdirSync(dossier, { recursive: true }).filter((f) => f.endsWith('.js') && /from 'imapflow'|import\('imapflow'\)/.test(readFileSync(new URL(f, dossier), 'utf8')));

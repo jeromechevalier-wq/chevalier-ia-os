@@ -716,4 +716,27 @@ test.describe('Google branché (simulé)', () => {
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${process.env.HOME}/chantiers-crm/captures-corrections-dossiers-2/P6-parent-recree${page.viewportSize().width < 768 ? '-telephone' : ''}.png`, animations: 'disabled' });
   });
+
+  test('L21 ajout refusé par la base : le nom et la note tapés restent, et un nouvel essai ne recopie pas le fichier', async ({ page, erreursConsole }) => {
+    await creerProjet('pr1', { titre: 'Refonte', urlDossier: 'https://drive.google.com/drive/folders/1AbC_dEf-1234567' });
+    await connecter(page);
+    await aller(page, FICHE);
+    const form = page.locator('[data-role="form-lien"][data-mode="document"]');
+    await choisirDansGoogle(page, [{ ...unDocument('FICHIER_AAAAAAAAAA', 'Devis.pdf', 'https://drive.google.com/file/d/FICHIER_AAAAAAAAAA/view'), parentId: 'AUTRE_DOSSIER_123' }]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await form.getByLabel('Nom du document').fill('Devis signé');
+    await form.getByLabel('Note (facultative)').fill('envoyé au client');
+    const maison = await lireDocument('reglages_maison/maison');
+    await ecrireDocument('reglages_maison/maison', { comptes_autorises: [] }); // la base refuse l'écriture
+    await form.locator('[data-action="valider-lien"]').click();
+    await expect(page.locator('.toast-erreur', { hasText: 'Enregistrement impossible' })).toBeVisible();
+    await expect(form.getByLabel('Nom du document')).toHaveValue('Devis signé');
+    await expect(form.getByLabel('Note (facultative)')).toHaveValue('envoyé au client');
+    await ecrireDocument('reglages_maison/maison', maison);
+    await form.locator('[data-action="valider-lien"]').click();
+    await champDoc('projets_projets', 'pr1', 'documents', [{ libelle: 'Devis signé', url: 'https://drive.google.com/file/d/COPIE_1_abcdefghij/view', note: 'envoyé au client', ajouteLe: expect.any(String) }]);
+    await expect(form).toHaveCount(0);
+    expect(drive.copies).toHaveLength(1);
+    erreursConsole.length = 0; // le refus (403) est voulu
+  });
 });

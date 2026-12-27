@@ -12,7 +12,7 @@ import { creerOngletFichiers } from './fichiers-onglet.js';
 import { creerLanceurs } from './lanceurs.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { sectionLiensEtDocuments } from './liens-documents.js';
-import { changerEtapeAvecBoites, ouvrirPerdue, demanderSuppressionAffaire } from './affaires.js';
+import { changerEtapeAvecBoites, ouvrirPerdue, demanderSuppressionAffaire, rouvrirAffaire, basculerArchiveAffaire } from './affaires.js';
 import * as PD from '../projets/donnees.js';
 import * as P from '../projets/logique.js';
 import { carteProjetMini } from '../projets/composants.js';
@@ -96,9 +96,9 @@ export function rendreFicheAffaire(conteneur, id) {
     majLibelleMontant(a.montant ?? '');
     const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
       onclick: (e) => ouvrirMenu(e.currentTarget, [
-        ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => D.rouvrir(a.id) }] : []),
+        ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) }] : []),
         entreeMarquerTest(a, (patch) => D.majAffaire(a.id, patch)),
-        { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => D.archiverAffaire(a.id, !a.archive) },
+        { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveAffaire(a) },
         { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionAffaire(a) },
       ]) }, icone('ellipsis', { taille: 20 }));
     // Action d'un module (ex. « Créer un devis ») : le bouton jaune de la page tant que l'affaire est ouverte ; gagnée (« Créer le projet » est jaune) ou perdue (« Rouvrir » est jaune), l'action reste en contour.
@@ -109,7 +109,7 @@ export function rendreFicheAffaire(conteneur, id) {
         boutonExterne,
         h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'perdue', onclick: () => ouvrirPerdue(a) }, 'Perdue'),
       ]
-      : [boutonExterne, h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'rouvrir', onclick: () => D.rouvrir(a.id) }, icone('rotate-ccw', { taille: 16 }), 'Rouvrir')];
+      : [boutonExterne, h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'rouvrir', onclick: () => rouvrirAffaire(a) }, icone('rotate-ccw', { taille: 16 }), 'Rouvrir')];
 
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/crm/affaires', 'Affaires'),

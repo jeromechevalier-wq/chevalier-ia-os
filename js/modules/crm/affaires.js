@@ -37,7 +37,8 @@ export async function ouvrirPerdue(a) {
     boutons: [{ libelle: 'Annuler', valeur: false }, {
       libelle: 'Marquer comme perdue', valeur: true, style: 'principal',
       avantFermeture: async () => {
-        const res = await D.marquerAffairePerdue(a.id, { raison: raison.value, detail: detail.value });
+        let res;
+        try { res = await D.marquerAffairePerdue(a.id, { raison: raison.value, detail: detail.value }); } catch (e) { console.warn(e); erreur.textContent = 'Enregistrement impossible, réessaie.'; return false; }
         if (res.erreurs?.raison) { erreur.textContent = res.erreurs.raison; raison.classList.add('invalide'); return false; }
         return true;
       },
@@ -57,7 +58,8 @@ export async function changerEtapeAvecBoites(affaire, etape) {
   const a = D.affaire(affaire.id) || affaire;
   const rouvre = a.statut === 'perdue';
   if (a.etape === etape && !rouvre) return;
-  const r = await D.changerEtapeAffaire(a.id, etape);
+  let r;
+  try { r = await D.changerEtapeAffaire(a.id, etape); } catch (e) { console.warn(e); toast('Changement impossible', { type: 'erreur' }); return; }
   if (r.erreurs && Object.keys(r.erreurs).length) { toast('Changement impossible', { type: 'erreur' }); return; }
   if (L.estEtapeGagnee(etape, D.etat.config) && a.etape !== etape) celebrerGagne(messageBravo(), a.titre);
   if (r.suggestion) {
@@ -65,18 +67,23 @@ export async function changerEtapeAvecBoites(affaire, etape) {
   }
 }
 
+// La base peut refuser (droits, règles) : on le dit, au lieu de ne rien faire.
+const refus = (message) => (e) => { console.warn(e); toast(message, { type: 'erreur' }); };
+export const rouvrirAffaire = (a) => D.rouvrir(a.id).catch(refus('Changement impossible'));
+export const basculerArchiveAffaire = (a) => D.archiverAffaire(a.id, !a.archive).catch(refus('Modification impossible'));
+
 /** Entrées du menu "Déplacer vers…" d'une affaire. */
 export function entreesDeplacement(a) {
   const entrees = L.etapesActives(D.etat.config).map((e) => ({ libelle: `Déplacer vers : ${e.libelle}`, icone: 'arrow-right-left', desactive: a.etape === e.id && L.estVivante(a), action: () => changerEtapeAvecBoites(a, e.id) }));
   entrees.push({ libelle: 'Perdue…', icone: 'x', action: () => ouvrirPerdue(a) });
-  if (a.statut === 'perdue') entrees.push({ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => D.rouvrir(a.id) });
+  if (a.statut === 'perdue') entrees.push({ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) });
   return entrees;
 }
 
 export function menuAffaire(a) {
   return [
     { libelle: 'Ouvrir la fiche', icone: 'briefcase', action: () => naviguer(`crm/affaires/${a.id}`) },
-    ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => D.rouvrir(a.id) }] : []),
+    ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) }] : []),
     ...entreesArchiveSuppression(a),
   ];
 }
@@ -85,7 +92,7 @@ export function menuAffaire(a) {
 export function entreesArchiveSuppression(a) {
   return [
     entreeMarquerTest(a, (patch) => D.majAffaire(a.id, patch)),
-    { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => D.archiverAffaire(a.id, !a.archive) },
+    { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveAffaire(a) },
     { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionAffaire(a) },
   ];
 }

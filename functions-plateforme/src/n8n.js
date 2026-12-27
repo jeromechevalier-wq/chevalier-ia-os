@@ -112,6 +112,7 @@ export function creerLecteurN8n({ cle, url, fetchImpl = globalThis.fetch, delaiM
     /**
      * Exécutions d'un workflow, de la plus récente à la plus ancienne, jusqu'à rencontrer `apresId` (déjà copiée) ou `max` exécutions.
      * Renvoie { executions, tronque }. Aucune donnée de contenu n'est demandée à n8n (pas de includeData).
+     * n8n ne met JAMAIS dans cette liste les exécutions « en cours » : voir executionsEnCours.
      */
     async executionsDuWorkflow(workflowId, { apresId = null, max = 200 } = {}) {
       const executions = [];
@@ -125,6 +126,16 @@ export function creerLecteurN8n({ cle, url, fetchImpl = globalThis.fetch, delaiM
         return true;
       });
       return { executions, tronque };
+    },
+
+    /** Les exécutions « en cours », tous workflows confondus (sans contenu) : n8n ne les rend que si on les demande par leur état. */
+    async executionsEnCours({ max = 500 } = {}) {
+      const executions = [];
+      await parcourir('/executions', { status: 'running', includeData: false }, (page) => {
+        executions.push(...page.map(resumer));
+        return executions.length < max;
+      });
+      return executions;
     },
 
     /** Une exécution (sans contenu). Lève ErreurN8n('introuvable') si n8n l'a déjà effacée. */
