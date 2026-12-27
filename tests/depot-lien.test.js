@@ -189,13 +189,13 @@ describe('Lien d’envoi temporaire (depotdocument)', () => {
 
 describe('Dépôt d’un document : la base a écrit la fiche mais sa réponse se perd', () => {
   /** La base écrit la fiche puis répond par une erreur (coupure au retour). `relecture: false` : elle ne sait plus non plus dire si la fiche existe. `ecrit: false` : rien n'est écrit. */
-  async function deposerAvecCoupure({ ecrit = true, relecture = true } = {}) {
+  async function deposerAvecCoupure({ ecrit = true, relecture = true, autreChemin = false } = {}) {
     const collections = structuredClone(base);
     const memoire = creerAccesMemoire(collections);
     let coupee = false;
     const donnees = {
       ...memoire,
-      document: async (nom, id) => { if (coupee && !relecture && nom === 'documents_stockes') throw new Error('UNAVAILABLE'); return memoire.document(nom, id); },
+      document: async (nom, id) => { if (coupee && !relecture && nom === 'documents_stockes') throw new Error('UNAVAILABLE'); if (coupee && autreChemin && nom === 'documents_stockes') return { id, chemin: 'documents/affaire/a1/un-autre.pdf' }; return memoire.document(nom, id); },
       appliquer: async (ecritures, options) => {
         const fiche = ecritures.some((e) => e.collection === 'documents_stockes');
         if (!fiche || coupee) return memoire.appliquer(ecritures, options);
@@ -217,6 +217,11 @@ describe('Dépôt d’un document : la base a écrit la fiche mais sa réponse s
     assert.equal(s.fiches.length, 1);
     assert.equal(s.objets.has(s.fiches[0].chemin), true, 'la fiche ne doit jamais rester sans son fichier');
     assert.equal(s.r?.id, s.fiches[0].id);
+  });
+  test('la fiche relue à cet identifiant désigne un autre fichier : ce n’est pas la nôtre, erreur rendue et notre fichier retiré', async () => {
+    const s = await deposerAvecCoupure({ ecrit: false, autreChemin: true });
+    assert.ok(s.e);
+    assert.equal(s.objets.size, 0);
   });
   test('on ne sait pas si la fiche est là : le fichier est gardé et l’erreur est rendue', async () => {
     const s = await deposerAvecCoupure({ relecture: false });

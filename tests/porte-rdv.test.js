@@ -33,6 +33,7 @@ function creerBase() {
     lister: async (chemin, { limite = 100 } = {}) => dansTable(chemin).slice(0, limite).map(([c]) => { const { updateTime, ...sans } = lire(c); return sans; }),
     listerPar: async (chemin, champ, valeur, { limite = 500 } = {}) => dansTable(chemin).filter(([, x]) => x.d[champ] === valeur).slice(0, limite).map(([c]) => { const { updateTime, ...sans } = lire(c); return sans; }),
     ecrireLot: async (operations) => {
+      if (operations.length < 1 || operations.length > 20) throw new Error('Lot invalide'); // même limite que le vrai adaptateur
       for (const o of operations) {
         if (o.type === 'creer' && docs.has(o.chemin)) { const e = new Error('existe'); e.code = 6; throw e; }
         if (o.type === 'maj' && !docs.has(o.chemin)) { const e = new Error('absent'); e.code = 5; throw e; }
@@ -940,5 +941,52 @@ describe('réponse reçue écrite en plusieurs lots : le second échoue', () => 
     await m.action('rdv.enregistrerReponse', envoi);
     assert.deepEqual([part(m, restant).etatReponse, part(m, restant).creneauxOk], ['saisie', [2]]);
     assert.equal(part(m, 'r99').etatReponse, 'attente');
+  });
+});
+
+describe('beaucoup de personnes au même numéro dans UN SEUL rendez-vous : plus de 20 écritures', () => {
+  const NUMERO = '+33600000001';
+  const envoi = { numero: NUMERO, texte: '1', idFournisseur: 'gros-1', recuLe: iso(T0) };
+  const personnes = Array.from({ length: 12 }, (_, i) => `p${i + 1}`);
+  const semerGroupe = () => { const m = monde(); m.semer('r1', {}, personnes.map((p) => [p, p, NUMERO])); return m; };
+  const part = (m, p) => m.base.docs.get(`rdv_participants/r1-${p}`).d;
+  const traces = (m) => [...m.base.docs.values()].filter((x) => x.d.idFournisseur === 'gros-1');
+  const uneFoisChacune = (m) => assert.deepEqual(traces(m).map((x) => x.d.participantId).filter(Boolean).sort(), personnes.map((p) => `r1-${p}`).sort());
+
+  test('la réponse est acceptée : chaque personne a sa trace, le renvoi répond « déjà vu »', async () => {
+    const m = semerGroupe();
+    const r = await m.action('rdv.enregistrerReponse', envoi);
+    assert.deepEqual([r.deja, r.rattache], [false, 'ambigu']);
+    for (const p of personnes) assert.equal(part(m, p).etatReponse, 'incomprise', p);
+    assert.equal(traces(m).length, 13);
+    uneFoisChacune(m);
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, true);
+    assert.equal(traces(m).length, 13);
+  });
+
+  test('coupure au milieu du rendez-vous : le renvoi applique le reste, sans rien refaire', async () => {
+    const m = semerGroupe();
+    const vrai = m.base.ecrireLot;
+    let n = 0;
+    m.base.ecrireLot = async (ops) => { if (++n === 2) throw new Error('panne'); return vrai(ops); };
+    await assert.rejects(() => m.action('rdv.enregistrerReponse', envoi), /panne/);
+    const faites = personnes.filter((p) => part(m, p).etatReponse !== 'attente');
+    assert.ok(faites.length > 0 && faites.length < personnes.length, 'la coupure tombe bien au milieu du rendez-vous');
+    m.base.docs.get(`rdv_participants/r1-${faites[0]}`).d = { ...part(m, faites[0]), etatReponse: 'saisie', creneauxOk: [2] };
+    m.temps.t += 60000;
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, false);
+    assert.deepEqual([part(m, faites[0]).etatReponse, part(m, faites[0]).creneauxOk], ['saisie', [2]], 'pas appliquée deux fois');
+    for (const p of personnes.slice(1).filter((x) => x !== faites[0])) assert.equal(part(m, p).etatReponse, 'incomprise', p);
+    assert.equal(traces(m).length, 13);
+    uneFoisChacune(m);
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, true);
+  });
+
+  test('STOP d’un numéro partagé par deux personnes : l’état du rendez-vous tient compte des deux', async () => {
+    const m = monde();
+    m.semer('r1', {}, [['p1', 'A', NUMERO], ['p2', 'B', NUMERO], ['p3', 'C', '+33600000003']]);
+    m.base.docs.get('rdv_participants/r1-p3').d = { ...part(m, 'p3'), etatReponse: 'comprise', creneauxOk: [1] };
+    await m.action('rdv.enregistrerReponse', { ...envoi, texte: 'STOP' });
+    assert.equal(m.base.docs.get('rdv_rendezvous/r1').d.etat, 'a_valider');
   });
 });
