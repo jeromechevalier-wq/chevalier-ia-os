@@ -517,6 +517,30 @@ describe('le reflet : ce qu’ils disent est recopié, une panne n’efface rien
     }
   }
 
+  // Seulement des jours de marge (la veille de la tranche) : aucune ligne utile.
+  const margeSeule = (corps) => new Response(JSON.stringify({ lignes_heures: [ligneTiers({ jour: corps.date_debut, chantier: 'c1', heures: 7, cout: 100 })] }));
+
+  test('seulement des jours de marge : comme une liste vide, les jours vidés sont notés', async () => {
+    let panne = false;
+    const t = service({ logiciel: fauxLogiciel({ chantiers, heures: heures(), panne: (n, c) => (panne && n === 'get-lignes-heures' ? margeSeule(c) : null) }) });
+    await t.s.passage();
+    panne = true;
+    await t.s.passage();
+    assert.ok(fin(t.base).detail.notes.some((x) => x.includes('ont été vidés')));
+    assert.ok(!fin(t.base).detail.historique_complet);
+  });
+
+  test('liste des chantiers ratée, puis seulement des jours de marge : pas cru, rien n’est effacé', async () => {
+    let panne = false;
+    const t = service({ logiciel: fauxLogiciel({ chantiers, heures: heures(), panne: (n, c) => (!panne ? null : n === 'get-chantiers-list' ? new Response('pas du json') : n === 'get-lignes-heures' ? margeSeule(c) : null) }) });
+    await t.s.passage();
+    const avant = t.base.jours.size;
+    panne = true;
+    await t.s.passage();
+    assert.equal(t.base.jours.size, avant);
+    assert.equal(fin(t.base).resultat, 'echec');
+  });
+
   test('la requête « historique à jour » jouée sur une vraie base est celle du code', () => {
     const sql = readFileSync(new URL('../outils/base/tests/207b_relecture_historique.sql', import.meta.url), 'utf8');
     assert.ok(sql.includes(`${SQL_HISTORIQUE_FAIT};`));
