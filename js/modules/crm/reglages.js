@@ -234,8 +234,8 @@ export function rendreReglagesCrm(page, ctx = {}) {
   }
 
   function rafraichir() {
-    // Chaque liste se réécrit en entier : tant que les réglages enregistrés ne sont pas arrivés, on ne peut rien toucher (même apparence), sinon le vide les remplacerait.
-    sections.forEach((s) => { s.inert = !D.etat.pret.parametres; });
+    // Chaque liste se réécrit en entier : tant que la base n’a pas répondu avec les réglages enregistrés, on ne peut rien toucher (même apparence), sinon le vide les remplacerait.
+    sections.forEach((s) => { s.inert = !D.etat.parametresLus; });
     sProjets.hidden = !avecProjets || !D.etat.config.options.boutonsDepot;
     config.rafraichir();
     etatGoogle.textContent = googleDisponible() ? 'Google Drive est branché.' : 'Google Drive n’est pas encore branché : l’identifiant client Google manque (guide pas à pas : docs/google-drive.md). Les boutons Google restent cachés sur les fiches.';

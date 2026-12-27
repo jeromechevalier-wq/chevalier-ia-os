@@ -88,3 +88,83 @@ test('3 Affaires et projets : ajouter une offre avant l’arrivée des réglages
   await champ.press('Enter');
   await expect.poll(noms).toEqual(['Offre déjà là', 'Ajoutée après']);
 });
+
+/**
+ * Connexion coupée au moment où les réglages sont lus : la vraie base répond alors « rien » depuis son cache. Renvoie la fonction qui rétablit.
+ */
+async function couperLaConnexion(page) {
+  await page.route((u) => u.pathname.endsWith('/js/modules/crm/donnees.js'), async (route) => {
+    const reponse = await route.fetch();
+    const avant = await reponse.text();
+    let corps = avant.replace(/\bonSnapshot,(?=[^;]*firebase-firestore)/, 'onSnapshot as lireEnDirect, disableNetwork, enableNetwork,');
+    if (corps === avant) throw new Error('coupure impossible');
+    corps += `\nfunction onSnapshot(ref, ...suite) {
+      if (ref.path !== 'crm_parametres') return lireEnDirect(ref, ...suite);
+      let arret = null; let fini = false;
+      window.__retablir = () => enableNetwork(db);
+      disableNetwork(db).then(() => { if (!fini) arret = lireEnDirect(ref, ...suite); });
+      return () => { fini = true; arret?.(); };
+    }\n`;
+    await route.fulfill({ response: reponse, body: corps });
+  });
+  return () => page.evaluate(() => window.__retablir());
+}
+/** La lecture venue du cache est arrivée (les réglages sont « prêts » à l'écran, sans rien dedans). */
+const lectureDuCache = (page) => page.waitForFunction(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.parametres);
+const items = async (chemin) => (await lireDocument(chemin))?.items?.map((x) => x.nom);
+
+test('4 Connexion coupée à l’ouverture : ajouter une étiquette ou un secteur depuis les Réglages n’efface rien', async ({ page }) => {
+  await ecrireDocument('crm_parametres/etiquettes', { items: [{ id: 'vip', nom: 'Déjà là', couleur: '#b98ee0', ordre: 1 }] });
+  await ecrireDocument('crm_parametres/listes', { secteurs: ['Mon secteur'], sources: ['Ma source'] });
+  const retablir = await couperLaConnexion(page);
+  await ouvrir(page, 'reglages/crm');
+  const etiquette = page.getByRole('textbox', { name: 'Nouvelle étiquette' });
+  const secteur = page.getByRole('textbox', { name: 'Nouveau secteur' });
+  await expect(etiquette).toBeAttached();
+  await lectureDuCache(page);
+  await tenter(() => etiquette.fill('Trop tôt', COURT), () => etiquette.press('Enter', COURT), () => secteur.fill('Trop tôt', COURT), () => secteur.press('Enter', COURT));
+  await retablir();
+
+  await attendreCalme(page);
+  expect(await items('crm_parametres/etiquettes')).toContain('Déjà là');
+  expect((await lireDocument('crm_parametres/listes')).secteurs).toContain('Mon secteur');
+  // La connexion revenue, on ajoute comme avant.
+  await etiquette.fill('Après');
+  await etiquette.press('Enter');
+  await expect.poll(() => items('crm_parametres/etiquettes')).toEqual(['Déjà là', 'Après']);
+});
+
+test('5 Connexion coupée : créer une étiquette ou un secteur « à la volée » (depuis une fiche) est refusé, rien n’est effacé', async ({ page }) => {
+  await ecrireDocument('crm_parametres/etiquettes', { items: [{ id: 'vip', nom: 'Déjà là', couleur: '#b98ee0', ordre: 1 }] });
+  await ecrireDocument('crm_parametres/listes', { secteurs: ['Mon secteur'], sources: ['Ma source'] });
+  const retablir = await couperLaConnexion(page);
+  await ouvrir(page, 'reglages/crm');
+  await lectureDuCache(page);
+  // Les deux mêmes appels que les champs « Étiquettes » et « Secteur » des fiches. Sans réponse de la base, l'écriture resterait en attente : on ne l'attend pas.
+  const refus = await page.evaluate(async () => {
+    const D = await import('/js/modules/crm/donnees.js');
+    const essai = (p) => Promise.race([p.then(() => 'écrit', () => 'refusé'), new Promise((r) => setTimeout(() => r('en attente d’écriture'), 1500))]);
+    return [await essai(D.creerEtiquette('Trop tôt')), await essai(D.ajouterValeurListe('secteurs', 'Trop tôt'))];
+  });
+  expect(refus).toEqual(['refusé', 'refusé']);
+  await retablir();
+
+  await attendreCalme(page);
+  expect(await items('crm_parametres/etiquettes')).toEqual(['Déjà là']);
+  expect((await lireDocument('crm_parametres/listes')).secteurs).toEqual(['Mon secteur']);
+});
+
+test('6 Espace neuf ouvert connexion coupée : dès qu’elle revient, les réglages ne restent pas bloqués', async ({ page }) => {
+  const retablir = await couperLaConnexion(page);
+  await ouvrir(page, 'reglages/crm');
+  const champ = page.getByRole('textbox', { name: 'Nouvelle étiquette' });
+  await expect(champ).toBeAttached();
+  await lectureDuCache(page);
+  await retablir();
+  // La base répond « rien » elle aussi : l'écran doit se débloquer tout seul (sans recharger la page).
+  await expect(page.locator('#reglages-etiquettes')).not.toHaveAttribute('inert');
+
+  await champ.fill('Première');
+  await champ.press('Enter');
+  await expect.poll(() => items('crm_parametres/etiquettes')).toContain('Première');
+});

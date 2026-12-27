@@ -25,6 +25,8 @@ export const TAILLE_DEPOT_MAX_OCTETS = 10 * 1024 * 1024;
 export const MESSAGE_PDF_TROP_GROS = messagePdfTropGros();
 const MOTIF_CHEMIN = /^\/depot\/([A-Za-z0-9_-]{43})\/?$/;
 
+const MESSAGE_TROP_GROS_DOCUMENT = `Fichier trop gros pour ce lien (${TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024} Mo au plus) : onglet « Documents » de la fiche, bouton « Ajouter un fichier ».`;
+
 const idDe = (jeton) => `depot_${createHash('sha256').update(jeton).digest('hex').slice(0, 40)}`;
 /** Genres de liens d'envoi : un document d'une fiche (onglet « Documents »), une facture d'achat (PDF transmis au service des achats), les photos d'une visite ou le PDF d'une échéance. */
 export const GENRES_DEPOT = Object.freeze(['depot', 'depot_achat', 'depot_visite', 'depot_echeance']);
@@ -132,6 +134,9 @@ button:disabled{opacity:.5;cursor:default}
   });
 })();
 </script></body></html>`;
+
+/** Page d'envoi d'un document d'une fiche : la limite est dite AVANT l'envoi (au-delà d'environ 32 Mo, la plateforme refuserait sans notre phrase). */
+const PAGE_DOCUMENT = PAGE.replace('/*taille*/', () => `if (fichier.size > ${TAILLE_DEPOT_MAX_OCTETS}) { dire(${JSON.stringify(MESSAGE_TROP_GROS_DOCUMENT)}); return; }`);
 
 /** Page d'envoi d'une facture d'achat : PDF seulement (même script que la page des documents). */
 const PAGE_ACHAT = PAGE
@@ -246,7 +251,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       try { lien = await lireLien(donnees(), jeton, t); } catch { /* base indisponible : page « expiré » */ }
       if (!branche(lien)) lien = null; // service (achats, visites, échéances) pas branché ici : « plus valable »
       if (!lien) return repondre(res, 404, 'text/html; charset=utf-8', PAGE_EXPIREE);
-      return repondre(res, 200, 'text/html; charset=utf-8', lien.genre === 'depot_achat' ? PAGE_ACHAT : lien.genre === 'depot_visite' ? PAGE_VISITE : lien.genre === 'depot_echeance' ? PAGE_ECHEANCE : PAGE);
+      return repondre(res, 200, 'text/html; charset=utf-8', lien.genre === 'depot_achat' ? PAGE_ACHAT : lien.genre === 'depot_visite' ? PAGE_VISITE : lien.genre === 'depot_echeance' ? PAGE_ECHEANCE : PAGE_DOCUMENT);
     }
     if (req.method !== 'PUT' && req.method !== 'POST') { res.setHeader('Allow', 'GET, PUT, POST'); return json(res, 405, { ok: false, erreur: 'Méthode non permise.' }); }
 
@@ -260,7 +265,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       if (apercu?.genre === 'depot_echeance') return json(res, 413, { ok: false, erreur: 'Ce fichier dépasse 10 Mo.' });
       if (apercu?.genre === 'depot_achat') return json(res, 413, { ok: false, erreur: messagePdfTropGros(octets.length) });
       if (apercu?.genre === 'depot_visite') return json(res, 413, { ok: false, erreur: 'Photo trop grosse (5 Mo au plus) : choisis-la depuis la page du lien, qui la réduit toute seule.' });
-      return json(res, 413, { ok: false, erreur: `Fichier trop gros pour ce lien (${TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024} Mo au plus) : onglet « Documents » de la fiche, bouton « Ajouter un fichier ».` });
+      return json(res, 413, { ok: false, erreur: MESSAGE_TROP_GROS_DOCUMENT });
     }
 
     const base = donnees();

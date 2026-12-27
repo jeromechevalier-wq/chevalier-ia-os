@@ -736,6 +736,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/compte-lecteur.js',
     'js/modules/achatscommun/crayon.js',
     'js/modules/achatscommun/csv.js',
+    'js/modules/achatscommun/dates.js',
     'js/modules/achatscommun/essai.js',
     'js/modules/achatscommun/etat.js',
     'js/modules/achatscommun/favoris-partages.js',
