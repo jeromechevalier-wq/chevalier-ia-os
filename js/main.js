@@ -242,15 +242,19 @@ function fermerSession() {
   arreterSocle();
   arreterJournal();
   arreterObjectifs();
-  import('./modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // chargement à la demande : pas de dépendance circulaire
+  // Les fichiers d'un module ne sont demandés que si la session fermée l'avait monté (session.apis) : pas monté = aucun filtre à oublier, et la page de connexion
+  // ne télécharge pas des écrans que cette maison (ou ce compte) n'a pas. Même règle que chez un client (js/os/espace.js).
+  // L'historique des fiches sert aux Affaires (et Projets, qui en dépend) et à Devis (fiches « Clients » sans Affaires).
+  const { apis } = session;
+  if (apis.has('affaires') || apis.has('devis')) import('./modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // chargement à la demande : pas de dépendance circulaire
   oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
   import('./os/journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
   import('./os/sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
-  import('./modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
-  import('./modules/pilotage/ecran.js').then((m) => m.oublierFiltresPilotage()).catch(() => {});
-  import('./modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-  import('./modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-  import('./modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+  if (apis.has('veille')) import('./modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
+  if (apis.has('pilotage')) import('./modules/pilotage/ecran.js').then((m) => m.oublierFiltresPilotage()).catch(() => {});
+  if (apis.has('reseauxsociaux')) import('./modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+  if (apis.has('rdv')) import('./modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+  if (apis.has('automatisations')) import('./modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
   session = null;
   besoinsVillage = [];
   besoinsMaison = [];
