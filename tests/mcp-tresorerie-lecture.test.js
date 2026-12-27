@@ -431,7 +431,9 @@ describe('Contenu', () => {
 });
 
 describe('Journal, pannes, base sans trésorerie', () => {
-  test('M1.30 données pièges : rien dans le journal, appel réussi ou raté', async () => {
+  test('M1.30 données pièges : rien dans le journal, appel réussi ou raté', async (t) => {
+    // Le journal du serveur note l'âge du processus (demarrageMs) : une mesure du hasard, qui vaut parfois 1500 comme un montant piège. On la fige.
+    t.mock.method(process, 'uptime', () => 0.5);
     const sorties = [];
     const ecrire = { out: process.stdout.write.bind(process.stdout), err: process.stderr.write.bind(process.stderr) };
     const p = service({ base: fausseBase() });
@@ -444,6 +446,7 @@ describe('Journal, pannes, base sans trésorerie', () => {
       await assert.rejects(lireAssistant(q, TABLEAU, { recherche: PIEGES[0] }));
       await s.appeler('lire_echeancier_tresorerie', oauthDe(ALICE), { recherche: PIEGES[0] });
     } finally { process.stderr.write = ecrire.err; }
+    assert.equal(http[0].demarrageMs, 500, 'la mesure est bien figée');
     const texte = JSON.stringify([p.evenements, q.evenements, http, sorties]);
     for (const piege of [PIEGES[0], '1500', ALICE, 'NUM-PIEGE', '2026-12']) assert.ok(!texte.includes(piege), piege);
   });

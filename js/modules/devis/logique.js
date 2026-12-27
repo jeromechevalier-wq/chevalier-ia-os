@@ -123,7 +123,8 @@ export function coefficientDeMarge(marge, mode) {
 export function prixVenteUnitaire(prixAchat, marge, mode) {
   const { coefficient } = coefficientDeMarge(marge, mode);
   if (coefficient === null || !estNombre(prixAchat)) return null;
-  return arrondiCentime(prixAchat * coefficient);
+  // Marge sur la vente : on divise par (100 − marge) nettoyé. Multiplier par 1 / (1 − marge/100) perdait des demi-centimes aux fortes marges.
+  return arrondiCentime(mode === 'marge_vente' ? prixAchat * 100 / Number((100 - marge).toPrecision(12)) : prixAchat * coefficient);
 }
 
 /** La marge la plus précise l'emporte : ligne, puis section, puis devis. Absente = on remonte ; 0 est une vraie valeur. */
@@ -175,7 +176,7 @@ export function valeursAjustement(devis) {
 /** Coefficient (4 décimales) d'un pourcentage d'ajustement. { coefficient, erreur } : erreur si le résultat est ≤ 0. */
 export function coefficientDepuisPourcentage(pourcentage) {
   if (!estNombre(pourcentage)) return { coefficient: null, erreur: 'Écris un pourcentage (exemple : 10 ou -5,5).' };
-  const coefficient = Math.round((1 + pourcentage / 100) * 10000) / 10000;
+  const coefficient = arrondiDemi(10000 + pourcentage * 100) / 10000; // en dix-millièmes : le demi exact monte
   return coefficient > 0 ? { coefficient, erreur: null } : { coefficient: null, erreur: 'Le pourcentage doit laisser un prix supérieur à 0 (pas moins de -100 %).' };
 }
 /** Coefficient (4 décimales) qui ajoute `montant` euros au total HT brut du devis (sans son ajustement actuel). */
@@ -183,14 +184,16 @@ export function coefficientDepuisMontant(devis, montant) {
   if (!estNombre(montant)) return { coefficient: null, erreur: 'Écris un montant en euros (exemple : 150 ou -20,50).' };
   const avant = totauxDevis(sansAjustement(devis)).totalBrutHt;
   if (!(avant > 0)) return { coefficient: null, erreur: 'Le devis n’a pas encore de total : ajoute d’abord des lignes avec un prix.' };
-  const coefficient = Math.round(((avant + montant) / avant) * 10000) / 10000;
+  // Une seule division, sur des centimes : le demi exact (48 € − 16,62 € = 0,65375) reste un demi et monte.
+  const avantC = versCentimes(avant);
+  const coefficient = arrondiDemi((avantC + Number((montant * 100).toPrecision(15))) * 10000 / avantC) / 10000;
   return coefficient > 0 ? { coefficient, erreur: null } : { coefficient: null, erreur: 'Ce montant ferait tomber le total à 0 € ou moins : choisis un montant plus petit.' };
 }
 /** Coefficient écrit directement : doit être un nombre > 0 (arrondi à 4 décimales). */
 export function coefficientDepuisSaisie(coefficient) {
   if (!estNombre(coefficient)) return { coefficient: null, erreur: 'Écris un coefficient (exemple : 1,10).' };
   if (!(coefficient > 0)) return { coefficient: null, erreur: 'Le coefficient doit être plus grand que 0 (exemple : 1,10).' };
-  return { coefficient: Math.round(coefficient * 10000) / 10000, erreur: null };
+  return { coefficient: arrondiDemi(coefficient * 10000) / 10000, erreur: null };
 }
 
 // ---------------------------------------------------------------- affichage du devis (cases du menu « Options »)

@@ -712,6 +712,26 @@ test('ED7 devis modifié ailleurs : un bandeau le dit, rien n’est écrasé ni 
   await expect(page.locator('[data-valeur="conflit"]')).toBeHidden();
 });
 
+test('ED2b « Annuler » après une suppression remet seulement ce qui a été retiré : ce qui a été tapé ou ajouté depuis reste', async ({ page }) => {
+  await semer();
+  await nouveauBrouillon(page);
+  for (const nom of ['Première', 'Deuxième']) {
+    await ajouterLibre(page);
+    await lignes(page).last().locator('[data-champ="libelle"]').fill(nom);
+  }
+  await lignes(page).nth(0).locator('[data-action="menu-ligne"]').click();
+  await page.getByRole('menuitem', { name: 'Supprimer' }).click();
+  await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(lignes(page)).toHaveCount(1);
+  // Pendant les 8 secondes du message : on corrige la ligne restante et on en ajoute une.
+  await lignes(page).nth(0).locator('[data-champ="libelle"]').fill('Deuxième corrigée');
+  await page.locator('[data-action="ajouter-texte"]').click(); // un seul clic : le message ne dure que 8 secondes
+  await lignes(page).last().locator('[data-champ="libelle"]').fill('Troisième');
+  await page.locator('[data-action="toast-action"]').click({ timeout: 8000 });
+  await expect(lignes(page)).toHaveCount(3);
+  expect(await textes(page)).toEqual(['Première', 'Deuxième corrigée', 'Troisième']);
+});
+
 test('ED8 quitter l’éditeur par le menu de gauche (« Affaires ») avec un changement non enregistré ouvre la fenêtre de sortie ; « Annuler » de la barre fait de même', async ({ page }) => {
   await semer();
   await nouveauBrouillon(page);

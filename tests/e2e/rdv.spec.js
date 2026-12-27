@@ -584,3 +584,77 @@ test('D2-2 cas d’erreur : le serveur refuse « Réautoriser » : le message es
   await expect(page.locator('.toast')).toContainText('La liste vient de changer : réessaie.');
   await expect(bouton).toBeEnabled();
 });
+
+test('création : « Enregistrer » avant la fin du chargement des contacts attend les fiches (aucune fiche en double)', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
+  // Connexion lente : la demande de la liste des contacts est retenue tant qu'on ne la relâche pas.
+  let relacher;
+  const retenue = new Promise((ok) => { relacher = ok; });
+  let retenues = 0;
+  await page.route(/Firestore\/Listen/, async (route) => {
+    if (decodeURIComponent(route.request().postData() || '').includes('crm_personnes')) { retenues += 1; await retenue; }
+    await route.continue();
+  });
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('M. Durand');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 01');
+  await remplirCreneau(page);
+  await expect.poll(() => retenues).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Enregistrer sans envoyer' }).click();
+  await page.waitForTimeout(1000); // rien ne doit s'écrire pendant ce temps
+  expect(await listerDocuments('rdv_participants')).toHaveLength(0);
+  relacher();
+  await expect(page).toHaveURL(/#\/rdv\/liste\/.+/);
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+  expect((await listerDocuments('rdv_participants'))[0].personneId).toBe('p1');
+});
+
+/** Remplace l'écoute des seuls contacts (`corps` : JavaScript avec `ref`, `suite` et `lireEnDirect`). */
+async function detournerLesContacts(page, corps) {
+  await page.route((u) => u.pathname.endsWith('/js/modules/crm/donnees.js'), async (route) => {
+    const reponse = await route.fetch();
+    const avant = await reponse.text();
+    const apres = avant.replace(/\bonSnapshot,(?=[^;]*firebase-firestore)/, 'onSnapshot as lireEnDirect, disableNetwork, enableNetwork,');
+    if (apres === avant) throw new Error('détournement impossible');
+    await route.fulfill({ response: reponse, body: `${apres}\nfunction onSnapshot(ref, ...suite) {\n  if (ref.path !== 'crm_personnes') return lireEnDirect(ref, ...suite);\n  ${corps}\n}\n` });
+  });
+}
+const MESSAGE_ECHEC = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.';
+async function remplirDurand(page) {
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('M. Durand');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 01');
+  await remplirCreneau(page);
+}
+
+test('création : connexion coupée avant la lecture des contacts, rien n’est écrit, un message le dit et on peut réessayer', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
+  await detournerLesContacts(page, `let arret = null; let fini = false;
+    window.__retablir = () => enableNetwork(db);
+    disableNetwork(db).then(() => { if (!fini) arret = lireEnDirect(ref, ...suite); });
+    return () => { fini = true; arret?.(); };`);
+  await remplirDurand(page);
+  await page.waitForFunction(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.personnes); // le « rien » du cache est arrivé
+  const bouton = page.getByRole('button', { name: 'Enregistrer sans envoyer' });
+  await bouton.click();
+  await expect(page.locator('.rdv-erreurs')).toHaveText(MESSAGE_ECHEC, { timeout: 15_000 });
+  await expect(bouton).toBeEnabled();
+  await page.evaluate(() => window.__retablir());
+  await bouton.click();
+  await expect(page).toHaveURL(/#\/rdv\/liste\/.+/);
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+  expect((await listerDocuments('rdv_participants')).map((p) => p.personneId)).toEqual(['p1']);
+});
+
+test('création : lecture des contacts refusée, le bouton redevient cliquable avec un message et rien n’est écrit', async ({ page }) => {
+  await detournerLesContacts(page, `setTimeout(() => suite.at(-1)({ code: 'permission-denied' }), 0);
+    return () => {};`);
+  await remplirDurand(page);
+  const bouton = page.getByRole('button', { name: 'Enregistrer sans envoyer' });
+  await bouton.click();
+  await expect(page.locator('.rdv-erreurs')).toHaveText(MESSAGE_ECHEC);
+  await expect(bouton).toBeEnabled();
+  expect(await listerDocuments('rdv_participants')).toHaveLength(0);
+});
