@@ -321,3 +321,18 @@ test('7.8 export : un refus du serveur se dit en français, sans téléchargemen
   await page.locator('#reglages-export-previsionnel [data-action="exporter-previsionnel"]').click();
   await expect(page.locator('.toast, [role="alert"]').filter({ hasText: /réservé|autoris/ }).first()).toBeVisible();
 });
+
+test('7.8 export : fichier Excel illisible, la sauvegarde part avec les CSV et le message le dit', async ({ page }) => {
+  await ouvrir(page);
+  await corriger(page, 'Produit 1', '1 500');
+  await expect(caseDe(page, 'Produit 1').locator('input')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await attendreCalme(page);
+  await ouvrirSectionReglages(page, 'Prévisionnel');
+  await page.evaluate(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (u, i) => (String(u).endsWith('previsionnel_telecharger_fichier') ? new Response(JSON.stringify({ code: 'erreur_base', message: 'x' }), { status: 503, headers: { 'Content-Type': 'application/json' } }) : f(u, i)); });
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('#reglages-export-previsionnel [data-action="exporter-previsionnel"]').click()]);
+  const texte = (await readFile(await fichier.path())).toString('latin1');
+  expect(texte).toContain('valeurs.csv');
+  expect(texte).not.toContain('previsionnel.xlsx');
+  await expect(page.locator('.toast, [role="alert"]').filter({ hasText: 'sans le fichier Excel' }).first()).toBeVisible();
+});
