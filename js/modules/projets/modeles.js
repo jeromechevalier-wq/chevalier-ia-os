@@ -1,7 +1,7 @@
 // Modèles de projet : la liste (dans les Réglages, section « Modèles de projets ») et la fiche d'un modèle (ses livrables types par phase).
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
 import { h, icone, remplir, dialogue, confirmer, demanderTexte, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+import { naviguer, routeCourante, lien } from '../../os/router.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import * as CRM from '../crm/donnees.js';
 import * as L from '../crm/logique.js';
@@ -36,9 +36,11 @@ export function rendreModeles(conteneur, { page = true } = {}) {
   async function nouveau() {
     const nom = await demanderTexte('Ajouter un modèle', { libelle: 'Nom du modèle' });
     if (!nom) return;
+    const depart = routeCourante();
     try {
       const id = await D.creerModele({ nom });
-      naviguer(`projets/modeles/${id}`);
+      if (routeCourante() === depart) naviguer(`projets/modeles/${id}`);
+      else toast('Modèle créé', { lien: { libelle: 'Ouvrir le modèle', href: lien(`projets/modeles/${id}`) }, duree: 5000 }); // parti ailleurs pendant la création : on n'y est pas ramené
     } catch (e) { console.warn(e); toast(messageErreur(e, 'Création impossible'), { type: 'erreur' }); }
   }
 

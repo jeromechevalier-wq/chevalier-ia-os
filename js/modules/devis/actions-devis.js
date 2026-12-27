@@ -2,7 +2,7 @@
 // Les règles (quelle entrée existe, grisée ou non, avec quelle phrase) sont dans liste.js (entreesActionsDevis, pur et testé) ; ici on branche chaque entrée sur son action.
 // Le statut ne change QUE par les fonctions du serveur (donnees.js), jamais par une écriture directe. Un refus du serveur ou une panne s'affiche dans un message, sans fermer l'écran.
 import { h, toast, dialogue, confirmer } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+import { naviguer, routeCourante, lien } from '../../os/router.js';
 import * as CRM from '../crm/donnees.js';
 import * as D from './donnees.js';
 import { MESSAGE_TEST_REFUSE, MESSAGE_TEST_ECHEC } from '../crm/composants.js';
@@ -156,6 +156,15 @@ function attendreDevis(id, ms = 4000) {
   });
 }
 
+/**
+ * Après une création : ouvre le devis si l'adresse est restée celle du clic (`depart`). Partie ailleurs pendant une connexion lente, la personne n'est pas ramenée :
+ * `message` dit le succès, avec un lien vers le devis.
+ */
+export function ouvrirDevisCree(devisId, depart, message, options) {
+  if (routeCourante() === depart) naviguer(`devis/editeur/${devisId}`, options);
+  else toast(message, { lien: { libelle: 'Ouvrir le devis', href: lien(`devis/editeur/${devisId}`) }, duree: 5000 });
+}
+
 let creationSansAffaire = false; // un double clic ne crée pas deux brouillons
 /**
  * « Nouveau devis » (liste, menu « + », ancienne adresse devis/editeur) : crée tout de suite un brouillon SANS affaire et ouvre l'éditeur, où l'on choisit l'affaire.
@@ -164,10 +173,11 @@ let creationSansAffaire = false; // un double clic ne crée pas deux brouillons
 export async function creerDevisSansAffaire({ remplacer = false, silencieux = false } = {}) {
   if (creationSansAffaire) return true;
   creationSansAffaire = true;
+  const depart = routeCourante();
   try {
     const r = await D.creerBrouillon(Ed.valeursDeCreation(null, null));
     if (!r.id) throw new Error(Object.values(r.erreurs)[0] || ERREUR_ECRITURE);
-    naviguer(`devis/editeur/${r.id}`, remplacer ? { remplacer: true } : undefined);
+    ouvrirDevisCree(r.id, depart, 'Devis créé', remplacer ? { remplacer: true } : undefined);
     return true;
   } catch (e) {
     console.warn(e?.code ?? '', e?.message ?? '');
@@ -182,7 +192,7 @@ export async function creerDevisSansAffaire({ remplacer = false, silencieux = fa
  * Crée un brouillon qui copie un devis (même affaire, mêmes lignes) et ouvre l'éditeur.
  * `prixDuJour` : les lignes venues d'un article actif sont refaites depuis le catalogue d'aujourd'hui (Ed.repriserSections) ; le devis d'origine n'est jamais touché.
  */
-export async function dupliquerDevis(source, { prixDuJour = false } = {}) {
+export async function dupliquerDevis(source, { prixDuJour = false, depart = routeCourante() } = {}) {
   try {
     let contenu = Ed.copieDeDevis(source, nouvelId);
     let message = null;
@@ -208,18 +218,20 @@ export async function dupliquerDevis(source, { prixDuJour = false } = {}) {
       if (await attendreDevis(r.id)) { const m = await D.modifierBrouillon(r.id, contenu); copie = Object.keys(m.erreurs).length === 0; }
     } catch (e) { console.warn(e); }
     // Le brouillon existe même si la copie du contenu a échoué : on l'ouvre et on le dit.
-    if (!copie) toast('Le brouillon est créé, mais son contenu n’a pas pu être copié : ajoute les lignes à la main, ou réessaie depuis la liste.', { type: 'erreur', duree: 10000 });
+    const reste = routeCourante() === depart;
+    if (!copie) toast('Le brouillon est créé, mais son contenu n’a pas pu être copié : ajoute les lignes à la main, ou réessaie depuis la liste.', { type: 'erreur', duree: 10000, lien: reste ? null : { libelle: 'Ouvrir le devis', href: lien(`devis/editeur/${r.id}`) } });
     else if (message) toast(message, { duree: 12000 });
-    naviguer(`devis/editeur/${r.id}`);
+    if (copie || reste) ouvrirDevisCree(r.id, depart, 'Devis dupliqué'); // copie ratée et partie ailleurs : le message d'erreur porte déjà le lien
   } catch (e) { dire(e); }
 }
 
 /** Crée le brouillon suivant d'un devis finalisé, envoyé ou refusé (fonction du serveur `nouvelleVersion`) et ouvre l'éditeur. */
 export async function creerNouvelleVersion(d) {
+  const depart = routeCourante();
   try {
     const r = await D.nouvelleVersion(d.id);
     if (r?.ok === false || !r?.devisId) throw new Error('La nouvelle version n’a pas pu être créée.');
-    naviguer(`devis/editeur/${r.devisId}`);
+    ouvrirDevisCree(r.devisId, depart, 'Nouvelle version créée');
   } catch (e) { dire(e); }
 }
 
