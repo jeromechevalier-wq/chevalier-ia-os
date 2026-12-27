@@ -82,11 +82,11 @@ function logiciel({ creation = 'ok', existants = [chantierTiers('c1', { external
   return { fetch, appels, chantiers, creations: () => appels.filter((a) => a.nom === 'create-chantier-external') };
 }
 
-function monter({ b = base(), l = logiciel(), titulaire = true, renvoiOuvert = false, secret = REGLAGE } = {}) {
+function monter({ b = base(), l = logiciel(), titulaire = true, renvoiOuvert = false, secret = REGLAGE, connecteurs } = {}) {
   const journal = [];
   const s = creerServiceCreations({
     lireConfiguration: async () => CONFIG, ouvrirConnexion: b.ouvrir, lireSecret: async () => secret, lireModulesActifs: async () => ['rentabilite'],
-    estCompteAutorise: async () => true, estTitulaire: async () => titulaire, fetch: l.fetch, attendre: async () => {}, maintenant: () => MAINTENANT, journal: (e) => journal.push(e), renvoiOuvert,
+    estCompteAutorise: async () => true, estTitulaire: async () => titulaire, fetch: l.fetch, attendre: async () => {}, maintenant: () => MAINTENANT, journal: (e) => journal.push(e), renvoiOuvert, ...(connecteurs ? { connecteurs } : {}),
   });
   const agir = (action, plus = {}) => s.executer(ECRAN, { action, id: ID, ...plus });
   return { s, b, l, journal, agir, envoyer: () => agir('creations_envoyer', { champs: CHAMPS }) };
@@ -150,6 +150,29 @@ describe('C2 à C6 l’envoi et la vérification', () => {
     await t.envoyer();
     assert.equal((await t.agir('creations_verifier')).issue, 'cree');
     assert.deepEqual([t.l.creations().length, t.b.enregistres], [1, ['r-1']]);
+  });
+  const noterRefuse = () => {
+    const b = base();
+    const ouvrir = b.ouvrir;
+    b.ouvrir = async () => { const cx = await ouvrir(); return { liberer: cx.liberer, interroger: async (sql, v) => { if (sql.includes('creation_tiers_noter')) throw Object.assign(new Error('x'), { code: 'XX000' }); return cx.interroger(sql, v); } }; };
+    return b;
+  };
+  const ligneEnvoi = (t) => { const e = t.b.echanges.at(-1); return [e.genre, e.resultat, e.raison ?? null]; };
+  test('accepté mais « noter » échoue : la ligne d’historique est quand même refermée', async () => {
+    const t = monter({ b: noterRefuse() });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(ligneEnvoi(t), ['envoi', 'reussi', null]);
+  });
+  test('sans réponse et « noter » échoue : la ligne d’historique est quand même refermée en échec', async () => {
+    const t = monter({ b: noterRefuse(), l: logiciel({ creation: 'delai' }) });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(ligneEnvoi(t), ['envoi', 'echec', 'delai_depasse']);
+  });
+  test('l’envoi lève : la ligne d’historique est refermée en échec', async () => {
+    const connecteurs = { chantier_cle: () => ({ creerChantier: async () => { throw new Error('boum'); } }) };
+    const t = monter({ connecteurs });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(ligneEnvoi(t), ['envoi', 'echec', 'autre']);
   });
   test('après « parti », une panne ne devient jamais un refus', async () => {
     const b = base();
