@@ -51,6 +51,7 @@
     "achatsfactures-points-acquittes.test.js",
     "achats-historique-acquittements.test.js",
     "achats-carnets-passage.test.js",
+    "achats-repartition-controle.test.js",
     "achats-negociation-porte.test.js",
     "lecture-factures-interim.test.js",
     "achatsfactures-reperes-champs.test.js",

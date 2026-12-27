@@ -221,6 +221,8 @@ html body .examiner-bloc table.tableau-lignes tr.rang-bandeau-prix > td { paddin
 .saisie-facultatif { color: var(--texte2); font-weight: var(--poids-normal); }
 .saisie-alerte { margin: 0; color: var(--attention); font-size: var(--fs-petit); }
 .saisie-alerte .icone { vertical-align: -2px; }
+.saisie-calcule { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.saisie-calcule[hidden] { display: none; }
 .dialogue-saisie-main .champ.saisie-a-voir { border-color: var(--attention); }
 .dialogue-saisie-main .erreur { color: var(--attention); }
 /* A80 : fenêtre rouge « IBAN déclaré faux ailleurs » (proposition A du dessin du 30/11/2026). */
