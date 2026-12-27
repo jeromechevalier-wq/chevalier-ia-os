@@ -125,14 +125,12 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 
 /* Filtre « Rapprochés » : une ligne par association. Les fournisseurs sont l'un sous l'autre, noms complets. */
 .association-refs { display: block; font-size: var(--fs-menu); overflow-wrap: anywhere; }
-/* Tableau à déplier : le triangle (ou le « ↳ » d'une ligne dépliée) dans une marge de même largeur, pour aligner les noms. */
+/* Tableau à déplier : le bouton « Déplier / Replier » (ou le « ↳ » d’une ligne dépliée) dans une marge de même largeur, pour aligner les noms. */
 .arbre-nom { display: flex; align-items: flex-start; gap: var(--esp-2); min-width: 0; }
 .arbre-nom > div { flex: 1 1 0; min-width: 0; }
 .arbre-nom .lien-ligne { max-width: 100%; }
-.arbre-nom .cellule-nom { display: block; min-width: 0; } /* crm.css réserve 170px : avec le triangle, la colonne n'a plus cette place */
-.arbre-triangle, .arbre-marge { flex: none; inline-size: 24px; }
-.arbre-triangle { display: inline-grid; place-items: center; block-size: 24px; background: none; border: 0; padding: 0; color: var(--texte2); cursor: pointer; border-radius: var(--rayon); }
-.arbre-triangle:hover { background: var(--survol); color: var(--texte); }
+.arbre-nom .cellule-nom { display: block; min-width: 0; } /* crm.css réserve 170px : avec le bouton « Déplier », la colonne n'a plus cette place */
+.arbre-marge { flex: none; inline-size: 84px; } /* la largeur du bouton « Déplier / Replier » (.bouton-deplier) : les noms restent alignés */
 .arbre-marge { text-align: center; color: var(--texte2); }
 .arbre-enfant { padding-inline-start: var(--esp-4); }
 .arbre-enfant .lien-ligne { color: var(--texte2); }

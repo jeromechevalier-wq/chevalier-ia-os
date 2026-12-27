@@ -107,6 +107,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/surcout-fournisseurs.js',
     'js/modules/achatscommun/telecharger-csv.js',
     'js/os/bloc-repliable.js',
+    'js/os/bouton-deplier.js',
     'js/os/csv.js',
     'js/os/etat-adresse.js',
     'js/os/poids-euros.js',

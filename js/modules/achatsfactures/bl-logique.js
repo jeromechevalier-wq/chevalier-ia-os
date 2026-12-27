@@ -46,7 +46,7 @@ export const MOTS_BL = Object.freeze({
   aValider: 'à valider', aRegarder: 'à regarder', ecartTotal: 'Écart avec le total HT', aucuneLigne: 'Aucune ligne lue', sansPourcent: 'Aucun montant : le pourcentage ne peut pas être calculé.',
   montantLigneNonLu: 'Le montant de cette ligne n’a pas été lu.',
   // Tableau unique (27/12/2026) : l'étape ajoute ses cases au tableau « Les lignes ».
-  deplier: 'Déplier', replier: 'Replier', horsLignes: 'Hors des lignes', autresBons: 'Autres bons de cette facture',
+  horsLignes: 'Hors des lignes', autresBons: 'Autres bons de cette facture',
   blIllisible: 'Ce BL n’a pas pu être ouvert. Réessaie.', numeroCorrige: 'Le numéro du BL est corrigé, mais le lien n’est pas fait.',
 });
 

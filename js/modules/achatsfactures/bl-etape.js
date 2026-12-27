@@ -5,6 +5,7 @@
 // La barre des étapes (affectation-etape.js) dessine le bouton ; ce fichier garde l'état et dit ce que l'étape ajoute au tableau. Aucune règle de rapprochement ici : voir bl-logique.js.
 import { h, icone, iconeInfo, toast, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
+import { boutonDeplier } from '../../os/bouton-deplier.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { bonsDe, lectureQuiColle } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
@@ -344,8 +345,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
   /** Ce qui se lit sous le titre d'un bon : la ligne grise d'avant, ce qui est écrit à la main sur le BL, l'avertissement, « Chercher… », le refus d'un geste. */
   const sousLeBon = (d, x) => [h('small', { class: 'aide bl-detail', dataset: { role: 'detail-bon' } }, detailDuBon(x)), ecrits(x.rangee), avertissement(d, x), blocRecherche(d, x), phraseErreur(x.cle)].flat().filter(Boolean);
   const montantDuBon = (x) => (x.rangee.bon_cite === false ? null : h('span', { class: 'bl-montant-bon', dataset: { role: 'montant-bon' } }, ' · ', ouManque(x.montant === null ? '—' : euros(x.montant), MOTS_BL.montantNonLu, 'Montant du bon')));
-  const boutonDeplier = (cle) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit etape-detail', 'aria-expanded': String(deplies.has(cle)), disabled: occupe(), dataset: { action: 'detailler', role: 'detailler' },
-    onclick: () => { deplies = basculerDans(deplies, cle); fermerListe(); redessiner(); } }, deplies.has(cle) ? MOTS_BL.replier : MOTS_BL.deplier, h('span', { class: 'etape-detail-fleche', 'aria-hidden': 'true' }, deplies.has(cle) ? ' ▴' : ' ▾'));
+  const boutonDetail = (cle, numero) => boutonDeplier({ ouvert: deplies.has(cle), quoi: `BL ${numero}`, desactive: occupe(), dataset: { action: 'detailler', role: 'detailler' },
+    surClic: () => { deplies = basculerDans(deplies, cle); fermerListe(); redessiner(); } });
   const basculerDans = (ensemble, cle) => new Set(ensemble.has(cle) ? [...ensemble].filter((v) => v !== cle) : [...ensemble, cle]);
   const droiteDuBon = (d, x, groupe) => h('div', { class: 'bl-actions' }, etatDuBon(x, groupe), actionsDuBon(d, x, groupe));
   /** « Aucun BL » pour tout le bon : le bon a quitté les groupes, le geste se défait au même endroit. */
@@ -402,7 +403,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
       dansLeTableau.add(numero);
       const trouve = groupeDe.get(numero) ?? null;
       const aDesLignes = endroits !== null && [...titreDe.values()].includes(numero);
-      const deplier = aDesLignes ? [' ', boutonDeplier(`bon:${numero}`)] : null;
+      const deplier = aDesLignes ? [' ', boutonDetail(`bon:${numero}`, numero)] : null;
       const montrer = () => { if (blVu()) voirBl(null); };
       if (trouve) {
         const { x, groupe } = trouve;

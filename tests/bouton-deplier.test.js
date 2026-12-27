@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
-const DOSSIERS = ['js/modules/achatsfactures'];
+const DOSSIERS = ['js/modules/achatsfactures', 'js/modules/achatsarticles'];
 /** Une chaîne écrite dans le code qui commence par le mot (les commentaires, qui citent les mots entre « », ne comptent pas). */
 const EN_DUR = /['"`](Déplier|Replier)\b/;
 

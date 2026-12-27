@@ -1,6 +1,7 @@
 // Étape « 2 · Bons de livraison », la liste « BL » par ligne (rapprochement des BL, PR 2, 26/12/2026). Un test par critère du brief. Aucun réseau réel : le faux réseau de l'étape
 // « Chantiers », plus les vues et les portes des bons (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL2 donne un dossier.
 import { test, expect, ecrireDocument, connecter, attendreCalme, ouvrirSectionReglages } from './outils.js';
+import { verifierBoutonDeplier } from './_bouton-deplier.js';
 import { FICHE, poserFauxReseau, ronds, factures } from './_faux-affectation.js';
 
 const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b2`;
@@ -538,4 +539,15 @@ test('TU-24 « Écart avec le total HT » et « Aucune ligne lue » sont dans «
   await liste(page).locator('[data-role="entree-pas-de-bl"]').click();
   await expect.poll(async () => (await gestes(page)).map(([n, c]) => [n, c.endroit, c.choix])).toEqual([['choisir_bl', 'reste', 'pas_de_bl']]);
   await expect(bloc(page).locator('[data-role="hors-des-lignes"] [data-role="case-bl"]')).toBeVisible(); // l'étape relue garde le bloc
+});
+
+test('BD-1 le bouton de la ligne d’un bon est celui de la brique « Déplier / Replier », ouvert comme fermé', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  const bouton = bloc(page).locator('tr[data-bon="8812"] [data-role="detailler"]');
+  await verifierBoutonDeplier(bouton, false, 'BL 8812');
+  await photo(page, 'bd1-bons-replie');
+  await bouton.click();
+  await verifierBoutonDeplier(bouton, true, 'BL 8812');
+  await photo(page, 'bd1-bons-deplie');
 });
