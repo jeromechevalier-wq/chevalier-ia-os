@@ -60,6 +60,7 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
         try {
           const jeton = await obtenirJeton({ email: D.compteCourant()?.email || '' });
           urlChoisie = (await copierFichier({ jeton, fichierId: etat.fichierId, parentId: dossier, nom: etat.nomOriginal })).url;
+          Object.assign(etat, { urlDocument: urlChoisie, etatCopie: 'dejaDans', copier: false }); // un nouvel essai ne recopie pas
           toast('Copie faite dans le dossier de travail', { type: 'info' });
         } catch (e) {
           if (!e?.saisie && !e?.annule) console.warn(e);
@@ -72,7 +73,9 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
       if ((courant().documents || []).some((d) => d.url === r.patch.documents.at(-1).url)) { toast('Ce lien est déjà dans la liste', { type: 'info' }); return; }
       // Un autre fichier a pu être choisi pendant la copie : son formulaire (et ce qu'on y tape) reste.
       if (formulaires.get(cle) === etat) { formulaires.delete(cle); (afficheurs.get(cle) || afficherFormulaire)(); }
-      await ecrire(r.patch);
+      if (await ecrire(r.patch)) return;
+      // Ajout refusé : le formulaire revient avec le nom et la note tapés, sauf si un autre fichier a été choisi entre-temps.
+      if (!formulaires.has(cle)) { formulaires.set(cle, etat); (afficheurs.get(cle) || afficherFormulaire)(); }
     };
     // Case « Copier dans le dossier de travail » : seulement pour un fichier déjà dans Drive (pas « Importer »), si le dossier de travail est un dossier Drive.
     const dossierDrive = idDossierDrive(courant().urlDossier);
