@@ -9,7 +9,7 @@ import { planifier, badgeTest } from '../crm/composants.js';
 import * as D from './donnees.js';
 import * as R from './logique.js';
 import { bulleSms, compteurSms, infoTelephone } from './composants.js';
-import { creneauDepuisChamp, MESSAGE_ENVOI_NON_BRANCHE } from './creation.js';
+import { attendreContacts, creneauDepuisChamp, MESSAGE_ENVOI_NON_BRANCHE } from './creation.js';
 import { chargement } from '../../os/outils-ecran.js';
 
 const SYMBOLES = {
@@ -192,6 +192,18 @@ async function modifierLeRendezVous(rdv, parts) {
         if (enCours) return false;
         enCours = true;
         if (boutonEnregistrer) boutonEnregistrer.disabled = true;
+        // Les contacts ne sont pas encore lus sur le serveur (connexion lente ou coupée) : on les attend, sinon un nom déjà connu créerait une seconde fiche.
+        if (avantEnvoi && !CRM.etat.personnesLues) {
+          erreur.textContent = '';
+          const lus = await attendreContacts();
+          const fermee = !objet.isConnected; // fenêtre fermée pendant l'attente : rien n'est écrit
+          if (fermee || !lus) {
+            if (!fermee) erreur.textContent = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.';
+            enCours = false;
+            if (boutonEnregistrer) boutonEnregistrer.disabled = false;
+            return false;
+          }
+        }
         const cible = { objet: objet.value, adresse: adresse.value };
         if (avantEnvoi) {
           cible.creneaux = champsCreneaux.map((c) => creneauDepuisChamp(c.value)).filter(Boolean);

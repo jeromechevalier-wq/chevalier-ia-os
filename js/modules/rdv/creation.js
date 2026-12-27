@@ -15,7 +15,7 @@ const MESSAGE_ECHEC = 'Enregistrement impossible. Vérifie ta connexion, puis r�
 const ATTENTE_CONTACTS_MS = 10_000;
 
 /** Attend la liste des contacts venue du serveur. Faux si la lecture est refusée, ou si rien n'arrive à temps. */
-function attendreContacts() {
+export function attendreContacts() {
   return new Promise((ok) => {
     let arret = () => {};
     let delai = null;
