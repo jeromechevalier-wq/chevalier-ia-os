@@ -1109,30 +1109,39 @@ export function planCreerProjet(valeurs, ctx, { modele = null, texteNote = '' } 
   };
 }
 
+/**
+ * Factures et documents vivent dans le projet et la liste est réécrite EN ENTIER : le serveur ne l'écrit que si le projet n'a pas changé depuis
+ * la lecture qui a servi au calcul (`exigerAvant`, voir coeur/ecriture.js), sinon un geste croisé serait effacé. L'écran ignore cette condition.
+ */
+const siProjetInchange = (ecritures, projet) => ecritures.map((e) => (e.type === 'modifier' && e.collection === C.projets && e.id === projet.id ? { ...e, exigerAvant: projet } : e));
+
 /** `suite` (facultatif) : { avant: le projet avant, ctx } ; si le patch change les documents, le fil le dit (filtre « Documents »). */
-export const planMajProjet = (id, patch, suite = null) => ({
-  ecritures: [
-    ...modifierSiPatch(C.projets, id, patch, MARQUES_MODIFICATION),
-    ...(suite?.avant && patch?.documents !== undefined
-      ? evenements(evenementsDocuments(suite.avant.documents, patch.documents, suite.avant, suite.ctx, (type, texte, projet, c) => evenementProjet(type, texte, projet, c)), suite.ctx) : []),
-  ],
-});
+export const planMajProjet = (id, patch, suite = null) => {
+  const ecritures = modifierSiPatch(C.projets, id, patch, MARQUES_MODIFICATION);
+  if (!suite?.avant || patch?.documents === undefined) return { ecritures };
+  const faits = evenementsDocuments(suite.avant.documents, patch.documents, suite.avant, suite.ctx, (type, texte, projet, c) => evenementProjet(type, texte, projet, c));
+  return { ecritures: [...siProjetInchange(ecritures, suite.avant), ...evenements(faits, suite.ctx)] };
+};
 
 /** Applique le résultat d'une règle de projet ({ erreurs?, patch, evenements }) : le patch sur le projet, puis les événements du fil. */
 export function planResultatProjet(projetId, resultat, ctx) {
   if (resultat.erreurs && Object.keys(resultat.erreurs).length) return { ...resultat, ecritures: [] };
   return { ...resultat, ecritures: [...modifierSiPatch(C.projets, projetId, resultat.patch, MARQUES_MODIFICATION), ...evenements(resultat.evenements, ctx)] };
 }
+function planSurProjetLu(projet, resultat, ctx) {
+  const plan = planResultatProjet(projet.id, resultat, ctx);
+  return { ...plan, ecritures: siProjetInchange(plan.ecritures, projet) };
+}
 export const planChangerPhase = (projet, phase, ctx) => planResultatProjet(projet.id, changementPhase(projet, phase, ctx), ctx);
-export const planTerminerProjet = (projet, ctx, options = {}) => planResultatProjet(projet.id, terminerProjet(projet, ctx, options), ctx);
+export const planTerminerProjet = (projet, ctx, options = {}) => planSurProjetLu(projet, terminerProjet(projet, ctx, options), ctx);
 export const planRouvrirProjet = (projet, ctx) => planResultatProjet(projet.id, rouvrirProjet(projet, ctx), ctx);
-export const planAjouterFacture = (projet, valeurs, ctx) => planResultatProjet(projet.id, ajouterFacture(projet, valeurs, ctx), ctx);
-export const planModifierFacture = (projet, id, valeurs, ctx) => planResultatProjet(projet.id, modifierFacture(projet, id, valeurs, ctx), ctx);
-export const planMarquerFacturePayee = (projet, id, options, ctx) => planResultatProjet(projet.id, marquerFacturePayee(projet, id, options, ctx), ctx);
-export const planNoterFactureEnvoyee = (projet, id, options, ctx) => planResultatProjet(projet.id, noterFactureEnvoyee(projet, id, options, ctx), ctx);
-export const planRemettreFactureAPayer = (projet, id, ctx) => planResultatProjet(projet.id, remettreFactureAPayer(projet, id, ctx), ctx);
-export const planAbandonnerFacture = (projet, id, raison, ctx) => planResultatProjet(projet.id, abandonnerFacture(projet, id, raison, ctx), ctx);
-export const planSupprimerFacture = (projet, id, ctx) => planResultatProjet(projet.id, supprimerFacture(projet, id, ctx), ctx);
+export const planAjouterFacture = (projet, valeurs, ctx) => planSurProjetLu(projet, ajouterFacture(projet, valeurs, ctx), ctx);
+export const planModifierFacture = (projet, id, valeurs, ctx) => planSurProjetLu(projet, modifierFacture(projet, id, valeurs, ctx), ctx);
+export const planMarquerFacturePayee = (projet, id, options, ctx) => planSurProjetLu(projet, marquerFacturePayee(projet, id, options, ctx), ctx);
+export const planNoterFactureEnvoyee = (projet, id, options, ctx) => planSurProjetLu(projet, noterFactureEnvoyee(projet, id, options, ctx), ctx);
+export const planRemettreFactureAPayer = (projet, id, ctx) => planSurProjetLu(projet, remettreFactureAPayer(projet, id, ctx), ctx);
+export const planAbandonnerFacture = (projet, id, raison, ctx) => planSurProjetLu(projet, abandonnerFacture(projet, id, raison, ctx), ctx);
+export const planSupprimerFacture = (projet, id, ctx) => planSurProjetLu(projet, supprimerFacture(projet, id, ctx), ctx);
 export const planArchiverProjet = (projet, archive, ctx) => planResultatProjet(projet.id, archiverProjet(projet, archive, ctx), ctx);
 
 /**
