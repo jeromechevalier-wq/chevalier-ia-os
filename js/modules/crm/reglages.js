@@ -138,7 +138,8 @@ export function rendreReglagesCrm(page, ctx = {}) {
 
   const config = sectionsConfiguration({ avecProjets });
 
-  page.append(...config.elements, sOffres, sSecteurs, sSources, sEtiquettes, sFiltres, sDebut, sProjets, sFichiers, sExport);
+  const sections = [...config.elements, sOffres, sSecteurs, sSources, sEtiquettes, sFiltres, sDebut, sProjets, sFichiers, sExport];
+  page.append(...sections);
 
   function ligneOffre(o, i, liste) {
     const nom = h('input', { type: 'text', class: 'champ', value: o.nom, 'aria-label': `Nom de l'offre ${o.nom}`,
@@ -230,6 +231,8 @@ export function rendreReglagesCrm(page, ctx = {}) {
   }
 
   function rafraichir() {
+    // Chaque liste se réécrit en entier : tant que les réglages enregistrés ne sont pas arrivés, on ne peut rien toucher (même apparence), sinon le vide les remplacerait.
+    sections.forEach((s) => { s.inert = !D.etat.pret.parametres; });
     sProjets.hidden = !avecProjets || !D.etat.config.options.boutonsDepot;
     config.rafraichir();
     etatGoogle.textContent = googleDisponible() ? 'Google Drive est branché.' : 'Google Drive n’est pas encore branché : l’identifiant client Google manque (guide pas à pas : docs/google-drive.md). Les boutons Google restent cachés sur les fiches.';
