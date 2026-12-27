@@ -52,6 +52,19 @@ export async function poserFauxVisites(page, options = {}) {
   });
   await page.route('https://base.exemple.test/**', (route) => route.fulfill({ status: 200, headers: ENTETES, contentType: 'application/pdf', body: '%PDF-essai' }));
   const appels = [];
+  etat.fiches = [];
+  await page.route('**/crmsqlBase', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
+    const c = route.request().postDataJSON()?.data ?? {};
+    const rendre = (status, corps) => route.fulfill({ status, headers: ENTETES, contentType: 'application/json', body: JSON.stringify(corps) });
+    if (c.action === 'choix_avec_qui') return rendre(200, { result: { etiquettes: [{ id: uid(801), code: 'client_particulier' }, { id: uid(802), code: 'client_entreprise' }], fournisseurs: [], organisations: [], personnes: [] } });
+    etat.fiches.push(c);
+    const deja = etat.clients.find((x) => x.nom.toLowerCase() === String(c.nom).toLowerCase());
+    if (deja && !c.confirmer_doublon) return rendre(409, { error: { status: 'ALREADY_EXISTS', message: 'Une fiche porte déjà ce nom : c’est peut-être la même.', details: { code: 'doublon_nom', fiche_existante: { genre: deja.genre, id: deja.id, nom: deja.nom, archivee: false } } } });
+    const fiche = { genre: c.action === 'creer_personne' ? 'personne' : 'organisation', id: uid(850 + etat.fiches.length), nom: c.nom, ville: null };
+    etat.clients.push(fiche);
+    return rendre(200, { result: { id: fiche.id, fiche } });
+  });
   await page.route('**/visitesBase', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
     const c = route.request().postDataJSON()?.data ?? {};
@@ -88,7 +101,15 @@ export async function poserFauxVisites(page, options = {}) {
         return ok({ demande_id: c.demande_id });
       }
       case 'retirer_element': { if (etat.retraitEnPanne.has(c.element_id)) return refus('INTERNAL', 500, 'panne'); etat.elements = etat.elements.filter((e) => e.element_id !== c.element_id); return ok({ element_id: c.element_id }); }
-      case 'lister_clients': return ok({ clients: etat.clients.filter((x) => !c.texte || x.nom.toLowerCase().includes(c.texte.toLowerCase())).slice(0, c.limite ?? 20) });
+      case 'lister_clients': return ok({ clients: etat.clients.filter((x) => (!c.client_id || x.id === c.client_id) && (!c.texte || x.nom.toLowerCase().includes(c.texte.toLowerCase()))).slice(0, c.limite ?? 20) });
+      case 'envoyer': {
+        // Comme la base : un renvoi du même élément n'écrit rien de plus ; la visite est créée au premier élément.
+        const deja = etat.elements.some((e) => e.element_id === c.element_id);
+        if (!trouve()) etat.visites.push({ visite_id: c.visite_id, jour: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()), numero: (etat.demandes[c.client_id] ?? []).find((d) => d.demande_id === c.demande_id)?.nb_visites + 1 || 1,
+          faite_par: JEROME, etat: 'a_relire', demande_id: c.demande_id, demande_etat: 'en_cours', client_genre: c.client_genre, client_id: c.client_id, client_nom: etat.clients.find((x) => x.id === c.client_id)?.nom ?? 'Client', adresse: c.adresse ?? null, nb_textes: 0, nb_photos: 0, nb_localisations: 0 });
+        if (!deja) etat.elements.push({ element_id: c.element_id, genre: c.genre, texte: c.texte ?? null, latitude: c.latitude ?? null, longitude: c.longitude ?? null, le: new Date().toISOString(), auteur: JEROME });
+        return ok({ deja, visite_id: c.visite_id, demande_id: trouve().demande_id, numero: trouve().numero });
+      }
       case 'lister_demandes': return ok({ demandes: etat.demandes[c.client_id] ?? [] });
       case 'changer_demande': {
         // Le faux serveur ne recompte pas : il pose un numéro inventé (« rendu par la base »), pour voir que l'écran relit.
