@@ -24,7 +24,7 @@ node scripts/nouveau-module.mjs <nom> --libelle "<Nom à l'écran>" --oui    # �
 | Coque et tests à listes | les lignes posées aux repères `gabarit:<zone>` | `js/os/registre.js`, `js/os/modules.js`, `js/os/postes-coque.js`, `js/os/etat-adresse.js`, `tests/registre.test.js` |
 | Clients | la ligne « absent chez les clients » de `.github/A-FAIRE.md` et de la page Réglages > Déploiement | |
 
-Le module **naît éteint partout** (`seulJerome`, `surReglage`) : on l'allume espace par espace.
+Le module **naît éteint partout** (`seulJerome`, `surReglage`) : on l'allume espace par espace. Attention : chez le propriétaire, `seulJerome` seul ne réserve rien sans le champ `modules_jerome_seul` de la fiche de la maison (voir `.github/A-FAIRE.md`, « Module Échéances, à l'allumage », pour la règle).
 
 **Ce qui reste à la main :**
 

@@ -5,6 +5,7 @@ import { collection, query, where, onSnapshot } from 'https://www.gstatic.com/fi
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { db, app } from '../../os/firebase.js';
 import * as CRM from './donnees.js';
+import { sansCodeHttp } from '../../os/formats-communs.js';
 
 export const COLLECTION_FICHIERS = 'documents_stockes';
 export const MESSAGE_RESEAU_FICHIERS = 'Ça n’a pas abouti. Vérifie ta connexion internet, puis réessaie : rien n’a été perdu.';
@@ -14,7 +15,7 @@ const DELAI_DEPOT_MS = 300_000; // le serveur a 300 s pour un gros fichier
 /** Erreur d'appel -> message à afficher (le SDK ajoute « [403] » en fin de message : on l'enlève). */
 export function messageDErreurFichier(e) {
   const code = String(e?.code ?? '').replace('functions/', '');
-  const message = String(e?.message ?? '').replace(/\s*\[\d{3}\]$/, '').trim();
+  const message = sansCodeHttp(e?.message).trim();
   return CODES_LISIBLES.includes(code) && message && message !== code ? message : MESSAGE_RESEAU_FICHIERS;
 }
 

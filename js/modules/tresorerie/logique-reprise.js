@@ -2,6 +2,7 @@
 // Le fichier de reprise est fabriqué hors de l'application par le programme de lecture du classeur ; l'écran le CHOISIT, le fait vérifier par le serveur (aperçu, rien n'est écrit), puis
 // demande de recopier une phrase de confirmation que le SERVEUR a calculée (il la revérifie). Aucune règle métier ici, aucun nom ni montant gardé en dehors de l'écran.
 import { eurosTotal } from './logique.js';
+import { dateFr as dateFrCommune } from '../../os/formats-communs.js';
 
 export const ACTION_REPRISE_APERCU = 'tresorerie_reprise_apercu';
 export const ACTION_REPRISE_LIRE = 'tresorerie_reprise_lire';
@@ -91,7 +92,7 @@ export function phrasesApercu(rep) {
 const NOMS_CHAMPS = { montant: 'montant', echeance: 'échéance', paiement: 'paiement' };
 const SENS = { client: 'client', fournisseur: 'fournisseur' };
 const quoi = (d) => `${d.societe ?? '–'} · ${d.numero ?? 'sans numéro'}`;
-const valeurLisible = (champ, v) => (champ === 'montant' && typeof v === 'string' ? `${v.replace('.', ',')} €` : (champ === 'echeance' && /^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : (v || 'sans date')));
+const valeurLisible = (champ, v) => (champ === 'montant' && typeof v === 'string' ? `${v.replace('.', ',')} €` : (champ === 'echeance' && /^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? dateFrCommune(v) : (v || 'sans date')));
 const AFFICHES_MAX = 20;
 /** Ce qui demande un coup d'œil, ligne par ligne : société, numéro et CE QUI DIFFÈRE (jamais un simple nombre). Au plus 20 lignes, puis « … et N autres ». */
 export function detailsApercu(rep) {

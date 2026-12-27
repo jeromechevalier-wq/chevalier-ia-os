@@ -212,7 +212,7 @@ const SERVICES_NEUFS = [
 
 describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` ; Courrier et pont Trésorerie inchangés', () => {
   test('MJ12 verrou statique : le mot n\'apparaît dans functions/src que dans config.js, outils-maison.js, gestionnaire.js, compteurs-menu.js, index.js et assistant-branchement.js', () => {
-    const PERMIS = ['functions/src/coeur/config.js', 'functions/src/mcp/outils-maison.js', 'functions/src/mcp/gestionnaire.js', 'functions/src/base/compteurs-menu.js', 'functions/src/index.js', 'functions/src/assistant-branchement.js',];
+    const PERMIS = ['functions/src/coeur/config.js', 'functions/src/mcp/outils-maison.js', 'functions/src/mcp/gestionnaire.js', 'functions/src/base/compteurs-menu.js', 'functions/src/index.js', 'functions/src/assistant-branchement.js'];
     const tous = (dossier) => readdirSync(join(RACINE, dossier)).flatMap((n) => {
       const chemin = `${dossier}/${n}`;
       return statSync(join(RACINE, chemin)).isDirectory() ? tous(chemin) : chemin.endsWith('.js') ? [chemin] : [];
