@@ -104,10 +104,15 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 3. Le compte des bons de livraison
+-- La phrase EN VIGUEUR est gardée : « Aucun BL » si 227 est installée (sa vue v_bl_auto est le repère), « Pas de BL » sinon.
+do $vue$
+declare v_mot text := case when to_regclass('public.v_bl_auto') is null then 'Pas de BL' else 'Aucun BL' end;
+begin
+  execute format($sql$
 create or replace view public.v_bl_facture with (security_invoker = true) as
 select f.id as facture_id, coalesce(e.cites, 0) as cites, coalesce(e.recus, 0) as recus, coalesce(e.a_valider, 0) as a_valider,
        case when e.cites > 0 then round(100.0 * e.recus / e.cites, 1) end as pct,
-       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Pas de BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, coalesce(e.deja_ailleurs, 0) as deja_ailleurs
+       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « %s ».' else public.bl_raison_texte(y.raison) end as raison_texte, coalesce(e.deja_ailleurs, 0) as deja_ailleurs
   from public.factures f
   left join (select v.facture_id, (count(*) filter (where v.bon_cite))::integer as cites, (count(*) filter (where v.bon_cite and v.sens = 'lie'))::integer as recus,
                     (count(*) filter (where v.sens = 'propose'))::integer as a_valider, (count(*) filter (where v.sens = 'lie' and v.alerte is not null))::integer as deja_ailleurs
@@ -117,7 +122,9 @@ select f.id as facture_id, coalesce(e.cites, 0) as cites, coalesce(e.recus, 0) a
                                    then case when exists (select 1 from public.bons_de_facture(f.id)) then 'tous_sans_bl' else 'bons_non_surs' end
                                  else 'aucun_bl_cite' end as raison) y
  where f.statut <> 'refusee' and f.archivee_le is null
-   and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id);
+   and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id)
+$sql$, v_mot);
+end $vue$;
 
 -- ------------------------------------------------------------------ 4. Les montants par compte
 -- Après 221, les vues lisent les chantiers par v_chantiers_en_vigueur (le nom du logiciel de chantier) : la même source qu'en place est gardée.

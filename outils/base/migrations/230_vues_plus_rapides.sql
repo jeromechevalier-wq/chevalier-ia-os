@@ -1,5 +1,6 @@
 -- 230 : suite de 226, MÊMES RÉSULTATS, plus vite (26/12/2026). Trois vues et une fonction refaites (« create or replace ») : aucune table, colonne,
--- index, droit ni donnée. PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 052, 181, 222 et 226 (avec ou sans 221).
+-- index, droit ni donnée. PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 052, 181, 222 et 226 (avec ou sans 221 et 227).
+-- 227 réécrit aussi v_bl_facture (version lente, phrase « Aucun BL ») : après une installation, un rejeu ou un retour arrière de 227, REJOUER 230.
 --   1. v_negociations (052 mot pour mot, plus deux « where exists ») : sans aucune négociation, le surcoût n'est plus calculé du tout ;
 --   2. bons_de_facture (226) : une seule requête au lieu de deux (rien ne peut changer entre la lecture de l'analyse et celle des lignes) ;
 --   3. v_bl_facture (222) : les factures et leurs bons sont empilés puis regroupés, au lieu d'une jointure refaite facture par facture ;
@@ -122,10 +123,15 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 3. Le compte des bons de livraison
+-- La phrase EN VIGUEUR est gardée : « Aucun BL » si 227 est installée (sa vue v_bl_auto est le repère), « Pas de BL » sinon.
+do $vue$
+declare v_mot text := case when to_regclass('public.v_bl_auto') is null then 'Pas de BL' else 'Aucun BL' end;
+begin
+  execute format($sql$
 create or replace view public.v_bl_facture with (security_invoker = true) as
 select g.facture_id, g.cites, g.recus, g.a_valider,
        case when g.cites > 0 then round(100.0 * g.recus / g.cites, 1) end as pct,
-       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Pas de BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, g.deja_ailleurs
+       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « %s ».' else public.bl_raison_texte(y.raison) end as raison_texte, g.deja_ailleurs
   from (
     -- Les factures montrées et leurs bons EMPILÉS puis regroupés (plus de jointure : PostgreSQL recomptait tous les bons pour CHAQUE facture).
     -- Un filtre sur facture_id descend encore dans les deux branches. NE PAS réécrire en « left join ».
@@ -146,7 +152,9 @@ select g.facture_id, g.cites, g.recus, g.a_valider,
   ) g
  cross join lateral (select case when g.cites > 0 then null
                                  when g.a_des_bons then case when exists (select 1 from public.bons_de_facture(g.facture_id)) then 'tous_sans_bl' else 'bons_non_surs' end
-                                 else 'aucun_bl_cite' end as raison) y;
+                                 else 'aucun_bl_cite' end as raison) y
+$sql$, v_mot);
+end $vue$;
 
 -- ------------------------------------------------------------------ 4. Les montants par compte
 -- Après 221, les vues lisent les chantiers par v_chantiers_en_vigueur (le nom du logiciel de chantier) : la même source qu'en place est gardée.
