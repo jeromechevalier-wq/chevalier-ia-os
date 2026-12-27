@@ -225,6 +225,7 @@ export function reglages(page) {
     erreurGenerale.textContent = '';
     enCours = true;
     majBoutons();
+    const envoye = JSON.stringify(brouillon);
     try {
       const r = await D.enregistrerReglages(brouillon);
       const cles = Object.keys(r.erreurs);
@@ -233,9 +234,12 @@ export function reglages(page) {
         toast('Corrige les erreurs avant d’enregistrer', { type: 'erreur' });
         return;
       }
-      brouillon = brouillonDe(r.reglages);
-      reference = JSON.stringify(brouillon);
+      const enregistre = brouillonDe(r.reglages);
+      reference = JSON.stringify(enregistre);
       toast('Réglages des devis enregistrés');
+      // Saisie faite pendant l'envoi : on garde le brouillon et l'écran tels quels (le curseur aussi), « Enregistrer » reste allumé.
+      if (JSON.stringify(brouillon) !== envoye) return;
+      brouillon = enregistre;
       rendre();
     } catch (e) {
       console.warn(e);
