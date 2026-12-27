@@ -81,8 +81,9 @@ export function lireArchive({ messagesCsv, connexionsCsv = null, profilCsv = nul
       return cle;
     };
     const expediteur = ajouter(m.de, m.urlDe);
-    const destinataires = listeVirgules(m.vers);
     const urls = listeVirgules(m.urlVers);
+    // Une seule adresse de profil = une seule personne, même si son nom contient une virgule (« Nom, MBA »).
+    const destinataires = urls.length === 1 && !/\s/.test(urls[0]) ? [String(m.vers ?? '').trim()] : listeVirgules(m.vers);
     destinataires.forEach((nom, i) => ajouter(nom, urls.length === destinataires.length ? urls[i] : ''));
     if (expediteur) {
       c.ecrits.set(expediteur, (c.ecrits.get(expediteur) ?? 0) + 1);

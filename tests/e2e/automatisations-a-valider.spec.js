@@ -303,3 +303,20 @@ test('14 une décision que le serveur n’a pas pu joindre affiche un message qu
   await expect(zoneAValider(page).locator('.prop-carte[data-id="p1"]')).toBeVisible();
   expect((await lireDocument('automatisations_propositions/p1')).etat).toBe('a_valider');
 });
+
+test('15 corriger une valeur sur plusieurs lignes garde les retours à la ligne', async ({ page }) => {
+  await brancherDecider(page);
+  await ecrireDocument('automatisations_propositions/p15', proposition({ champsProposes: [{ nom: 'Message', valeur: 'Bonjour,\nvoici la proposition.' }] }));
+  await ouvrirChezJerome(page);
+  const c = carte(page, 'p15');
+  await c.getByRole('button', { name: 'Corriger', exact: true }).click();
+  const champ = c.getByRole('textbox', { name: 'Valeur de « Message »' });
+  await expect(champ).toHaveValue('Bonjour,\nvoici la proposition.');
+  await champ.press('ControlOrMeta+a');
+  await champ.pressSequentially('Bonjour,');
+  await champ.press('Enter');
+  await champ.pressSequentially('à bientôt.');
+  await c.getByRole('button', { name: /corrections/ }).click();
+  await expect.poll(() => appels.length).toBe(1);
+  expect(appels[0].champs).toEqual([{ nom: 'Message', valeur: 'Bonjour,\nà bientôt.' }]);
+});

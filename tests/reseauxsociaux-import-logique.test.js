@@ -227,3 +227,19 @@ test('document d’import en échec : une seule écriture, statut echec, message
   const h = I.historiqueImports([{ id: 'a', creeLe: new Date('2026-01-01') }, { id: 'b', creeLe: new Date('2026-03-01') }, { id: 'c' }]);
   assert.deepEqual(h.map((x) => x.id), ['b', 'a', 'c']);
 });
+
+test('un destinataire unique dont le nom contient une virgule (« Nom, MBA ») reste UNE personne : la conversation n\'est pas prise pour un groupe', async () => {
+  const nom = 'Emma Essai, MBA';
+  const url = 'https://www.linkedin.com/in/emma-essai';
+  const moi = 'https://www.linkedin.com/in/olivia-exemple';
+  const messages = [
+    ...messagesFictifs(),
+    { conv: 'conv-emma', de: PROPRIO, urlDe: moi, vers: nom, urlVers: url, date: '2026-11-04 09:00:00 UTC' },
+    { conv: 'conv-emma', de: nom, urlDe: url, vers: PROPRIO, urlVers: moi, date: '2026-11-05 09:00:00 UTC' },
+  ];
+  const a = await lireTout(archiveFictive({ messages }));
+  assert.deepEqual([...a.conversations.get('conv-emma').participants.values()].map((x) => x.nom), [PROPRIO, nom]);
+  const p = await plan({ archive: a });
+  assert.equal(p.resultat.ignoreesGroupe, 1); // le seul vrai groupe
+  assert.equal(p.resultat.activitesCreees, 3);
+});
