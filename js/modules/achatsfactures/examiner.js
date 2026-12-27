@@ -1172,7 +1172,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     majCaseAgence();
     return zoneCaseAgence;
   }
-  // Le réglage de l'IA de cette case, par fournisseur (étoile ✨ à côté de « Agence ») : le même gabarit que l'étape « Chantiers ». « Sans IA » : l'agence devinée n'est ni montrée ni retenue.
+  // Le réglage de l'IA de cette case, par fournisseur (étoile à côté de « Agence ») : le même gabarit que l'étape « Chantiers ». « Sans IA » : l'agence devinée n'est ni montrée ni retenue.
   const reglageAgence = creerReglageIA({ donnees: () => regles, caseCode: 'agence', variante: 'case', titre: TEXTES_FICHE_COMPTE.agence, lectureSeule: () => compteLecteur(),
     surChangement: (mode) => { const avant = agenceSansIa; agenceSansIa = mode === 'sans_ia'; if (avant !== agenceSansIa && agenceDevinee && vivant && lecture === 'ok' && d) rendre(); } });
   // 178 (23/12/2026) : l'étoile du texte qui désigne l'agence, à droite de la case ; elle remplace le réglage par fournisseur dès que la base la porte. Changée : la fiche est relue
@@ -1362,7 +1362,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   /**
-   * La case « Agence » (gabarit de la liste de choix unique, dessin du 23/12/2026) : « À choisir », « ✨ proposée » en pointillés avec sa coche verte, « validée » au bord gris fin.
+   * La case « Agence » (gabarit de la liste de choix unique, dessin du 23/12/2026) : « À choisir », « proposée » en pointillés avec sa coche verte, « validée » au bord gris fin.
    * Facture qui compte : choisir une autre agence la change tout de suite (porte `changer_agence`, 143). Facture rejetée : la case grisée « non modifiable ».
    */
   function majCaseAgence() {
@@ -1379,6 +1379,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const compte = f.statut !== 'a_valider';
     const lecteur = compteLecteur();
+    reglageAgence.aFaire(false); // remis plus bas s'il y a une agence à valider
     const obligatoire = !compte && !allume() ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, 'obligatoire') : null;
     const parLien = etoileAgence.present();
     let titre;
@@ -1418,6 +1419,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const etat = etatDeChoix({ valeur: proposee ? null : montree, auteur, proposition: proposee });
     // Agence posée par l'automatique, contrôles passés, « plus de validation » allumé : faire compter la facture reste le geste d'une personne (145) ; la coche le porte.
     const aCompter = etat === 'auto' && allume() && !pasEncore();
+    reglageAgence.aFaire(!lecteur && !occupe && (etat !== 'auto' && etat !== 'valide' || aCompter));
     const laCase = caseChoix({ etat, texte: montree?.libelle ?? T.aChoisir, role: 'case-agence', roleTexte: 'agence-facture', nom: T.agence, desactive: occupe || lecteur, enCours: agenceEnCours,
       surOuvrir: (zone) => ouvrirListeAgences(zone, { choisir: (a) => validerAgence(a), aChoisir: agenceVidable() ? () => remettreAgenceAChoisir() : null, proposee, actuelle: proposee ? null : montree?.id ?? null }),
       coche: (proposee || aCompter) && !lecteur ? { valeur: montree.libelle, toujours: aCompter, desactive: occupe, enCours: agenceEnCours, onclick: () => validerAgence(montree) } : null, etoile });

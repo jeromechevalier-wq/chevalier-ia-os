@@ -30,6 +30,7 @@ import { creerServiceLectureBl, ligneDeJournalLectureBl } from './base/lecture-b
 import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceCarnetsPassage, ligneDeJournalCarnets } from './base/carnets-passage.js';
+import { creerServiceControleRepartition, ligneDeJournalRepartition } from './base/repartition-controle.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
 import { creerServiceReglesCases } from './base/regles-ia-cases.js';
@@ -49,6 +50,7 @@ import { creerServiceLectureAssistant } from './base/assistant-lecture.js';
 import { creerBranchementAssistant } from './assistant-branchement.js';
 import { avecSecondeAdresse } from './adresses.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
+import { creerPorteComptageMensuel, ligneDeJournalComptage } from './base/comptage-mensuel.js';
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
@@ -572,9 +574,16 @@ const serviceCarnetsPassage = creerServiceCarnetsPassage({
   lireModulesActifs: lireModulesActifsCourrier,
   journal: (e) => process.stdout.write(`${ligneDeJournalCarnets(e)}\n`),
 });
+// Dans la même fonction, APRÈS les carnets (donc même alerte « un robot a échoué ») : le contrôle de la répartition des factures entre chantiers, en lecture seule, qui ne corrige rien.
+const serviceControleRepartition = creerServiceControleRepartition({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  journal: (e) => process.stdout.write(`${ligneDeJournalRepartition(e)}\n`),
+});
 export const achatsCarnetsPassage = onSchedule(
-  { region: 'europe-west9', schedule: '40 0 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
-  async () => { await serviceCarnetsPassage.passage(); },
+  { region: 'europe-west9', schedule: '40 0 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 720, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await serviceCarnetsPassage.passage(); await serviceControleRepartition.controle(); },
 );
 // Contrôle de la copie de nuit (PR 8) : TROIS FOIS PAR JOUR (8 h 30, 14 h 30, 20 h 30), lecture seule : une ligne de journal en ERREUR si aucune copie n'a réussi depuis plus de 36 heures. Sans base, sans la migration 085 ou
 // sans aucune copie tentée : finit sans erreur, en une requête. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
@@ -1312,6 +1321,20 @@ export const consoleConformiteRobot = onRequest(
     dbOs,
     ...actionsRobotConformite({ db: dbOs, dbApp, ouvrirBase: ouvrirBaseMaison, projetCourant: projetOuNull, horodatage: () => FieldValue.serverTimestamp() }),
     journal: (e) => process.stdout.write(`${ligneDeJournalRobot(e)}\n`),
+  })(req, res),
+);
+
+// `comptageMensuel` (rapport mensuel, étape 1) : porte en lecture seule qui ne rend que des nombres pour un mois (base/comptage-mensuel.js). Jeton d'identité Google du SEUL compte
+// désigné par la fiche de la maison (`comptage_robot_compte`) ; sans ce champ, inerte. Absente de la plateforme (RESERVEES_JEROME).
+export const comptageMensuel = onRequest(
+  { region: 'europe-west9', maxInstances: 1, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: compteDeService('porte-serveur') },
+  (req, res) => creerPorteComptageMensuel({
+    verifierJeton: verifierJetonRobot,
+    audience: () => adresseFonction('comptageMensuel'),
+    compteRobot: async () => (await lireReglagesMaison()).comptage_robot_compte,
+    lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+    ouvrirConnexion: ouvreurPorte,
+    journal: (e) => process.stdout.write(`${ligneDeJournalComptage(e)}\n`),
   })(req, res),
 );
 

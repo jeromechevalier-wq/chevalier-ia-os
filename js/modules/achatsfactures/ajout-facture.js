@@ -1,5 +1,7 @@
 // « Ajouter des factures » : la fenêtre d'envoi, la marque « test » et le message de fin. Un seul chemin : « + Nouveau › Facture » (PR 1545).
 import { toast } from '../../os/ui.js';
+import { naviguer } from '../../os/router.js';
+import { adresseFacture } from './onglets-liens.js';
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { lireInterrupteur } from '../achatscommun/sans-validation.js';
@@ -30,6 +32,8 @@ async function saisirALaMain(donnees) {
   }
   toast(messageSaisie(reponse, { chantier, test }), { duree: DUREE_MESSAGE });
   for (const f of ecouteurs) f();
+  // La facture enregistrée s'ouvre : dans la liste (triée), on la croyait disparue.
+  if (reponse?.facture_id) naviguer(adresseFacture(reponse.facture_id));
 }
 
 /** A64 : mode test allumé + facture NOUVELLE (jamais une facture déjà connue) : marquée « test » avant le fichier suivant. */

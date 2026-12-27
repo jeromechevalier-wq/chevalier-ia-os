@@ -1,9 +1,10 @@
 // L'étoile PAR LIEN (23/12/2026, spec et maquette validées par le propriétaire) : chaque case où un texte lu fait proposer un choix (« combo box IA ») porte son étoile, à droite. Elle dit ce que
-// l'IA fait de CE texte, chez ce fournisseur : pleine = automatique, pointillés = je valide moi-même (le départ), grise = sans IA. Un clic ouvre le menu des trois choix.
+// l'IA fait de CE texte, chez ce fournisseur : pleine = automatique, contour = je valide moi-même (le départ), cercle barré = sans IA. Un clic ouvre le menu des trois choix.
 //  - Un texte qui a déjà un lien : le choix du menu s'enregistre tout de suite.
 //  - Un texte sans lien : le choix du menu attend, ici, le prochain choix de la case (« Ton prochain choix sera retenu en automatique. ») ; RIEN n'est enregistré sans choix.
 //  - Après 3 validations de suite : « Toujours automatiquement pour « … » ? Oui · Non ». Un lien ne change JAMAIS tout seul ; « Non » remet la suite à zéro (la base, migration 178).
-//  - Rien de lu, ou un texte qui ne peut pas être retenu : étoile grise, sans menu.
+//  - Rien de lu, ou un texte qui ne peut pas être retenu : cercle barré, sans menu.
+//  - Couleur (27/12/2026) : orange seulement quand il y a à faire. La case le dit (./liste-choix.js) ; ici, la question « Toujours … ? » le dit pour son étoile.
 // Une étoile par lien, pour tout l'espace. « Automatique » : le serveur remplit la case des factures arrivées ensuite (valider_choix_auto, 178) ; ici on ne fait que montrer et régler.
 // Un lien qui ne vient pas d'un texte lu (24/12/2026 : le compte de toute la facture) donne ses propres phrases (`mots`, à la place de celles de TEXTES_LIEN_IA) et sa clé d'attente (`cle`).
 // Un contrôleur par écran et par case. Il ne lit rien : l'écran lui donne les liens (vue v_liens_ia_facture) ; null = base sans 178, l'écran garde le réglage par fournisseur.
@@ -36,6 +37,8 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
   let attentes = new Map(); // texte lu (sans lien) → le réglage voulu pour le lien qui naîtra
   let messages = new Map(); // texte lu → la phrase d'un refus ou d'un choix non retenu
   let enCours = false;
+  const signes = new Map(); // endroit → le signe dessiné en dernier
+  const demandes = new Set(); // les endroits où la question est posée
 
   const a = (endroit) => liens?.find((l) => l.endroit === endroit) ?? null;
   const attenteDe = (l) => (l && !l.lien_id ? attentes.get(cleDe(l)) ?? null : null);
@@ -88,7 +91,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
     /** Les liens lus pour cette facture (null : base sans la vue). `nouvelle` : une autre facture, les choix en attente sont oubliés. */
     mettre(rangees, { nouvelle = false } = {}) {
       liens = Array.isArray(rangees) ? rangees : null;
-      if (nouvelle) { attentes = new Map(); messages = new Map(); }
+      if (nouvelle) { attentes = new Map(); messages = new Map(); signes.clear(); demandes.clear(); }
     },
     present: () => liens !== null,
     texte: (endroit) => sansLieuRepete(a(endroit)?.texte_lu ?? null),
@@ -101,7 +104,9 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       const mode = modeDe(l);
       const reglable = Boolean(l?.retenable) && !bloque && !lecture();
       const zone = h('span', { class: 'etoile-lien', dataset: { role: 'etoile-lien', endroit } });
-      const signe = etoileIA(mode, reglable ? { label: motsDe(l).aria(sansLieuRepete(l.texte_lu), mode), desactive: enCours, onclick: () => (listeOuverte(zone) ? fermerListe() : ouvrirMenu(zone, l)) } : { label: l ? null : T.rienLu });
+      const aFaire = demandes.has(endroit);
+      const signe = etoileIA(mode, reglable ? { label: motsDe(l).aria(sansLieuRepete(l.texte_lu), mode), desactive: enCours, aFaire, onclick: () => (listeOuverte(zone) ? fermerListe() : ouvrirMenu(zone, l)) } : { label: l ? null : T.rienLu, aFaire });
+      signes.set(endroit, signe);
       signe.title = !l ? T.rienLu : !l.retenable ? motsDe(l).nonRetenable : MODES_ETOILE.find((m) => m.mode === mode).long;
       zone.append(signe);
       return zone;
@@ -119,6 +124,9 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       const message = messages.get(cleDe(l));
       const demander = !bloque && !lecture() && doitDemander(l, valeurId) && !deja.has(l.lien_id);
       if (demander) deja.add(l.lien_id);
+      // La question colore l'étoile de la case, qu'elle soit dessinée avant ou après.
+      if (demander) demandes.add(endroit); else demandes.delete(endroit);
+      signes.get(endroit)?.classList.toggle('a-faire', demander);
       const reponse = (role, texte, mode) => h('button', { type: 'button', class: 'etape-lien', disabled: enCours, dataset: { action: role }, onclick: () => repondre(l, mode) }, texte);
       return [attente ? petit('etoile-en-attente', motsDe(l).attente[attente]) : null,
         demander ? h('p', { class: 'question-auto', dataset: { role: 'question-auto' } }, motsDe(l).question(sansLieuRepete(l.texte_lu), Number(l.validations_de_suite)), ' ', reponse('auto-oui', T.oui, 'auto'), ' · ', reponse('auto-non', T.non, 'manuel')) : null,

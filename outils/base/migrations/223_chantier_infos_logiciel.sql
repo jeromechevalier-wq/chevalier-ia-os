@@ -1,6 +1,6 @@
 -- 223 : CLIENT, DATES ET ADRESSE D'UN CHANTIER RELIÉ SUIVENT LE LOGICIEL DE CHANTIER, comme le nom (221) : la vue « en vigueur » les montre, `chantiers` n'est pas réécrite
 -- par la copie. Brief CLIENT-DATES-SUIVIS (specs privées).
--- PAS ENCORE INSTALLÉE. À installer APRÈS 221 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
+-- Installée le 27/12/2026 dans les deux maisons qui ont Achats. Ailleurs : à installer APRÈS 221 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
 -- comptages avant et après : `chantiers` identique. Le code marche sans elle. Rejouable.
 -- Modifie des données existantes : NON à l'installation. Une colonne neuve et vide (`chantiers_tiers.adresse`). Aucune fonction « security definer ».
 --
