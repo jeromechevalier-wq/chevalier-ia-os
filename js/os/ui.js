@@ -421,6 +421,20 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
 
 // ---------------------------------------------------------------- boîtes de dialogue
 
+/** « Tab » au bord d'une fenêtre : on repart de l'autre bout. Un menu ouvert par-dessus (rendu hors de la fenêtre) gère ses touches lui-même. */
+function garderLeFocus(e, boite) {
+  const actif = document.activeElement;
+  if (e.defaultPrevented || (actif && actif !== document.body && !boite.contains(actif))) return;
+  const arrets = [...boite.querySelectorAll('a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable="true"]')]
+    .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+  if (!arrets.length) return;
+  const bord = e.shiftKey ? arrets[0] : arrets.at(-1);
+  if (actif === bord || !boite.contains(actif)) {
+    e.preventDefault();
+    (e.shiftKey ? arrets.at(-1) : arrets[0]).focus();
+  }
+}
+
 /**
  * Boîte de dialogue modale.
  * boutons : [{ libelle, valeur, style: 'principal' | 'danger' | 'discret', desactive, avantFermeture }]
@@ -464,12 +478,16 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
     voile.append(boite);
     document.body.append(voile);
     // Échap ferme la fenêtre du dessus, où que soit le focus (un champ intelligent qui ferme sa liste garde l'événement).
+    // « Tab » reste dans la fenêtre du dessus au lieu de partir sur la page derrière.
     function surTouche(e) {
-      if (e.key !== 'Escape' || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
+      if ((e.key !== 'Escape' && e.key !== 'Tab') || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
+      if (e.key === 'Tab') { garderLeFocus(e, boite); return; }
       e.stopPropagation();
       fermer(null);
     }
     document.addEventListener('keydown', surTouche);
+    // « Entrée » qui vient de fermer la fenêtre : sans preventDefault, la même frappe activait le bouton qui retrouve le focus, et la fenêtre (ou son menu) se rouvrait.
+    boite.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ferme) e.preventDefault(); });
     voile.addEventListener('mousedown', (e) => { if (e.target === voile) fermer(null); });
     let ferme = false;
     function fermer(valeur, force = false) {
@@ -533,7 +551,8 @@ export async function demanderTexte(titre, { libelle = '', valeur = '', libelleO
       { libelle: libelleOk, valeur: () => champ.value.trim(), style: 'principal' },
     ],
     auMontage: ({ boutons }) => {
-      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') boutons.at(-1).click(); });
+      // preventDefault : sinon la même frappe « Entrée » activait le bouton qui retrouve le focus, et la fenêtre se rouvrait.
+      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); boutons.at(-1).click(); } });
     },
   });
   return r ? r : null;
@@ -558,6 +577,9 @@ export function estTelephone() {
 
 // ---------------------------------------------------------------- menu contextuel ("⋯")
 
+// Retire le menu ouvert ET ses écoutes : retiré seul de la page, il continuait à capter Tab et Échap (touche Tab morte après un second clic sur son bouton).
+let detacherMenu = null;
+
 /**
  * Petit menu flottant sous un élément (ou au-dessus avec `{ placement: 'haut' }`, pour un bouton placé en bas de l'écran).
  * `alignement` : bord du bouton sur lequel le menu s'aligne, 'droite' (défaut) ou 'gauche' (« + Nouveau », en haut à gauche).
@@ -569,13 +591,17 @@ export function estTelephone() {
  * Clavier : flèches et Tab passent d'une entrée à l'autre, Entrée choisit. Renvoie la fonction de fermeture.
  */
 export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignement = 'droite' } = {}) {
+  detacherMenu?.();
   document.querySelector('.menu-pop')?.remove();
   const menu = h('div', { class: 'menu-pop', role: 'menu', id, dataset: { placement } });
-  const fermer = () => {
+  const detacher = () => {
     menu.remove();
     document.removeEventListener('pointerdown', surClicExterieur, true);
     document.removeEventListener('keydown', surTouche, true);
     ancre.setAttribute?.('aria-expanded', 'false');
+  };
+  const fermer = () => {
+    detacher();
     ancre.focus?.();
   };
   function surClicExterieur(e) { if (!menu.contains(e.target) && !ancre.contains(e.target)) fermer(); }
@@ -599,6 +625,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignem
     }, it.icone ? icone(it.icone, { taille: 16 }) : null, it.libelle, it.nombre !== undefined && it.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(it.nombre)) : null));
   }
   document.body.append(menu);
+  detacherMenu = detacher;
   const r = ancre.getBoundingClientRect();
   const l = menu.offsetWidth;
   if (placement === 'haut') {
@@ -905,7 +932,8 @@ export function iconeInfo(texte, nom = '', { roleTexte = null, garderLignes = fa
   bouton.addEventListener('mouseleave', () => { if (document.activeElement !== bouton) fermer(); });
   bouton.addEventListener('focus', ouvrir);
   bouton.addEventListener('blur', fermer);
-  bouton.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); fermer(); } });
+  // Échap n'est gardé que s'il ferme la bulle : bulle déjà fermée, il ferme la fenêtre autour.
+  bouton.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bouton.classList.contains('ouvert')) { e.stopPropagation(); fermer(); } });
   bouton.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (bouton.classList.contains('ouvert') && document.activeElement !== bouton) fermer(); else ouvrir(); });
   return bouton;
 }

@@ -4,6 +4,7 @@ import { h, icone, vider, remplir, toast, confirmer, dialogue } from '../../os/u
 import * as D from './donnees.js';
 import * as PD from '../projets/donnees.js';
 import * as L from './logique.js';
+import { remettreALaPlace } from './filtres-enregistres-logique.js';
 import * as P from '../projets/logique.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { estChezClient, logoEspace } from '../../os/contexte.js';
@@ -326,7 +327,7 @@ function sectionModelesAffaire() {
           icone(m.actif === false ? 'archive-restore' : 'archive', { taille: 14 }), m.actif === false ? 'Activer' : 'Désactiver'),
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'supprimer-modele-affaire' }, onclick: () => retirerAvecAnnulation({
           titre: 'Supprimer le modèle', message: `Supprimer « ${m.nom} » ? Les affaires déjà créées ne changent pas.`, libelleOk: 'Supprimer', danger: true,
-          faire: () => D.enregistrerModelesAffaire(tous.filter((x) => x.id !== m.id)), defaire: () => D.enregistrerModelesAffaire(tous), messageFait: 'Modèle supprimé' }) }, icone('trash-2', { taille: 14 }), 'Supprimer')));
+          faire: () => D.enregistrerModelesAffaire(tous.filter((x) => x.id !== m.id)), defaire: () => D.enregistrerModelesAffaire(remettreALaPlace(D.etat.modelesAffaire, m, i)), messageFait: 'Modèle supprimé' }) }, icone('trash-2', { taille: 14 }), 'Supprimer')));
   }
   function rafraichir() {
     const tous = D.etat.modelesAffaire;
