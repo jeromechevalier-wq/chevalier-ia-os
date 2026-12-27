@@ -340,6 +340,13 @@ do $$ begin
     values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
   perform set_config('app.contacts_fournisseur_porte', '', true);
 end $$;
+-- 234 : l'agence d'un contact (contacts_fournisseur.etablissement_id) est au mode d'emploi, « non modifiable » en direct comme les autres champs d'un contact
+-- (l'essai plus bas vérifie le vrai verrou).
+do $$ begin
+  if not exists (select 1 from pg_temp.mode_champs() m where m.objet = 'contacts_fournisseur' and m.champ = 'etablissement_id' and m.modifiable = 'non' and m.archive_le is null) then
+    raise exception '234 : contacts_fournisseur.etablissement_id manque au mode d''emploi (ou n''y est pas « non »)';
+  end if;
+end $$;
 -- 121 : la marque « saisie à la main » et un refus de rapprochement (données inventées), écrits sous le rôle de la porte avec la marque que posent les fonctions de la saisie ;
 -- sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
 do $$

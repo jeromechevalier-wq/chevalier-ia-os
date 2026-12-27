@@ -360,10 +360,12 @@ create or replace function pg_temp.photo222() returns text language sql as $$
     union all select pg_get_triggerdef(g.oid) from pg_trigger g where g.tgname = 'achats_bl_choix_relecture_garde') y $$;
 \ir ../scripts/235-revenir.sql   -- 235 lit le rapprochement : son retour arrière se joue avant
 \ir ../scripts/227-revenir.sql   -- la photo est celle de 222 seule (227, installée dans la base de test, redéfinit la vue des comptes)
+\ir ../migrations/230_vues_plus_rapides.sql  -- 230 reste en place sur la photo : chaque rejeu de 222 la rejoue ensuite
 create temp table photo_222 as select pg_temp.photo222() as avant, (select count(*) from public.achats_bl_choix) as n;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
 \ir ../migrations/222_bl_choix_par_ligne.sql
+\ir ../migrations/230_vues_plus_rapides.sql  -- 230 réécrit v_bl_facture : un rejeu va jusqu'à la dernière migration
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : rejouée deux fois, aucune différence'); end $$;
 \ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
 \ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
@@ -379,12 +381,14 @@ do $$ begin
 end $$;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/222_bl_choix_par_ligne.sql
+\ir ../migrations/230_vues_plus_rapides.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : réinstallée'); end $$;
 
 -- 179 puis 181 rejouées avec 222 installée, puis 222 : tout revient.
 \ir ../migrations/179_bons_deja_factures.sql
 \ir ../migrations/181_comptes_achats.sql
 \ir ../migrations/222_bl_choix_par_ligne.sql
+\ir ../migrations/230_vues_plus_rapides.sql
 do $$ begin perform pg_temp.egal(pg_temp.photo222(), (select avant from photo_222), '1.9 : 179 et 181 rejouées puis 222, photo identique'); end $$;
 
 -- Un retour arrière plus ancien joué SEUL est refusé tant que 222 est là (sinon la protection « bl » partirait sans le dire).

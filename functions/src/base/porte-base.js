@@ -207,6 +207,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat', 'v_lignes_corrections_en_vigueur',
   // 078 (fiche fournisseur, N1) : les contacts actifs d'un fournisseur, principal d'abord. Ouverte AVANT l'écran qui la lira (N3). La table contacts_fournisseur n'est jamais lue en direct.
   'v_contacts_fournisseur',
+  // 234 (E5a) : les mêmes contacts avec leur agence (identifiant, nom, ville, active). Ouverte AVANT l'écran qui la lira (E5) ; base sans 234 : l'écran garde la vue de 078.
+  'v_contacts_fournisseur_agence',
   // 090 (SIA, 13/12/2026) : la nature des articles (frais, charge : seulement ceux-là sont lus, jamais toute la table) et la raison et la confiance des suggestions de l'IA, en lecture de secours
   // (base sans 090 : l'écran marche comme avant). Les tables suggestions_ia_* ne sont JAMAIS lues en direct (l'état d'une passe passe par l'action suggestions_articles).
   'v_articles_nature', 'v_suggestions_ia_raisons',
@@ -333,8 +335,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation',
   // 074 et 075 (M16) : lire_facture_achat (valeurs corrigées, valeurs lues, SIREN affiché), le repère « corrigée » de lister_factures_achat et lire_corrections_achat.
   'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat',
-  // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat).
-  'v_contacts_fournisseur',
+  // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat). 234 : les mêmes, avec leur agence.
+  'v_contacts_fournisseur', 'v_contacts_fournisseur_agence',
   // 090 (SIA) : la nature des articles (lire_facture_achat dit la nature de chaque ligne ; les lignes sont lues par lignes_facture, déjà ouverte).
   'v_articles_nature',
   // 114 (spec 10, E) : les articles des seules factures rejetées, cachés de lister_articles comme de l'écran.
@@ -418,6 +420,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'regler_lecture_factures_moteur', // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
   'regler_controles_factures_source', // 138 (A1a) : la source des contrôles des factures, réglée par le titulaire seul depuis l'écran (le serveur contrôle l'identité)
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078 : les contacts d'un fournisseur, gestes d'une personne
+  'ajouter_contact_fournisseur_agence', 'contact_fournisseur_agence', // 234 : ajouter un contact avec son agence, et le contrôle de l'agence : jamais par /rpc pour n8n ; fermées aussi par la base (revoke)
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
