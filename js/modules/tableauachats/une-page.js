@@ -283,7 +283,7 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
       `Les factures de ${mois} : part rangée sur un chantier, part reliée à ses bons de livraison${k.etat === 'eteint' ? '' : ', part avec son compte'}`,
       c.etat === 'indisponible' ? `Chantier : ${RAISON_RANGEMENT}` : c.etat === 'vide' ? `Chantier : aucune facture à ranger en ${mois}`
         : c.restantes.nb === 0 ? 'Chantier : toutes les factures sont rangées' : `${entier(c.restantes.nb)} ${s(c.restantes.nb, 'facture à ranger', 'factures à ranger')} sur un chantier : ${euros(c.restantes.montant)}`,
-      b.etat === 'indisponible' ? `Bon de livraison : ${RAISON_RANGEMENT}` : b.etat === 'vide' ? `Bon de livraison : aucune facture de ${mois} ne cite un bon`
+      b.etat === 'indisponible' ? `Bon de livraison : ${RAISON_RANGEMENT}` : b.etat === 'vide' ? `Bon de livraison : aucune facture à relier en ${mois}`
         : b.restantes.nb === 0 ? 'Bon de livraison : tout est relié' : `${entier(b.restantes.nb)} ${s(b.restantes.nb, 'facture', 'factures')} avec des bons de livraison à relier : ${euros(b.restantes.montant)}`,
       k.etat === 'eteint' ? null : k.etat === 'indisponible' ? `Compte : ${RAISON_RANGEMENT}` : k.etat === 'vide' ? `Compte : aucune facture à ranger en ${mois}`
         : k.restantes.nb === 0 ? 'Compte : toutes les factures ont leur compte' : `${entier(k.restantes.nb)} ${s(k.restantes.nb, 'facture', 'factures')} sans compte choisi : ${euros(k.restantes.montant)}`,

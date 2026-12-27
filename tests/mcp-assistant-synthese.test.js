@@ -23,6 +23,7 @@ const COLONNES = {
   v_td_fournisseurs_factures: ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'],
   v_td_fournisseurs_fiches: ['fournisseur_id', 'fournisseur'],
   v_td_chantiers: ['chantier_id', 'chantier', 'client', 'statut', 'statut_fr', 'archive', 'budget_ht', 'budget_renseigne', 'accepte_ht', 'en_attente_ht', 'reste_ht', 'pct_budget_consomme', 'niveau'],
+  v_factures_avancement: ['facture_id', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht'],
   v_bl_factures_avancement: ['facture_id', 'reste', 'morceaux', 'montants', 'total_ht', 'fait_ht'],
   v_contacts_fournisseur: ['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le'],
   v_negociations: [...COLONNES_NEGOCIATIONS],
@@ -78,10 +79,12 @@ describe('tableau de bord et dépenses (A1, A2)', () => {
   });
   test('22 A1 : « bons de livraison » vient de la vue de la colonne « BL » (mêmes choix par ligne), comme le rond de l’écran', async () => {
     const d = donnees();
-    d.v_bl_factures_avancement = [{ facture_id: id(3401), morceaux: 2, reste: 0, montants: 2, total_ht: 100, fait_ht: 100 }, { facture_id: id(3402), morceaux: 2, reste: 1, montants: 2, total_ht: 40, fait_ht: 10 }];
+    d.v_bl_factures_avancement = [{ facture_id: id(3401), morceaux: 2, reste: 0, montants: 2, total_ht: 100, fait_ht: 100 }, { facture_id: id(3402), morceaux: 2, reste: 2, montants: 2, total_ht: 900, fait_ht: null }];
+    d.v_factures_avancement = [{ facture_id: id(3401), chantiers_reste: 0, chantiers_montants: 1, chantiers_total_ht: 100, chantiers_fait_ht: 100 }, { facture_id: id(3402), chantiers_reste: 1, chantiers_montants: 1, chantiers_total_ht: 900, chantiers_fait_ht: 0 }];
     const b = monter({ d });
     const r = await b.appeler('tableau_de_bord_achats');
-    assert.deepEqual(r.donnees.rangees.bonsDeLivraison, { etat: 'ok', partPct: 50, mesurees: 2, restantes: { nb: 1, montantHt: 30 } });
+    // En % des euros, comme l’écran : 100 € finis sur 1 000 € = 10 %.
+    for (const nom of ['chantiers', 'bonsDeLivraison']) assert.deepEqual(r.donnees.rangees[nom], { etat: 'ok', partPct: 10, mesurees: 2, restantes: { nb: 1, montantHt: 900 } }, nom);
     assert.ok(b.b.tablesLues().includes('v_bl_factures_avancement'));
   });
   test('A1 : module éteint = case absente et vue pas lue ; vue principale absente = « pas encore installé »', async () => {
