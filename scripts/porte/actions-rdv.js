@@ -330,6 +330,8 @@ export const ACTIONS_RDV = Object.freeze({
       if (m.etatEnvoi === 'envoye') { await appliquerSuites(ctx, m, maintenantMs); return { messageId: d.messageId, statut: 'ok', deja: true }; } // rejeu : on refait les suites (idempotentes) au cas où un plantage les aurait interrompues
       if (m.etatEnvoi === 'bloque' && d.statut !== 'ok') return { messageId: d.messageId, statut: 'echec', deja: true }; // un SMS bloqué (STOP) ne redevient jamais « echec » par un échec rejoué
       if (m.etatEnvoi === 'abandonne' && d.statut !== 'ok') return { messageId: d.messageId, statut: 'echec', deja: true };
+      // Un « echec » rejoué (réponse perdue après l'écriture) ne compte pas un essai de plus : un nouvel essai d'envoi repasse toujours par « reserve ».
+      if (m.etatEnvoi === 'echec' && d.statut !== 'ok') return { messageId: d.messageId, statut: 'echec', deja: true };
       // Un « ok » qui arrive APRÈS l'abandon (réponse lente : le SMS est bien parti) remet le SMS à « envoyé » et applique les suites.
       if (d.statut === 'ok') {
         const r = await donnees.majDoc(ch, { etatEnvoi: 'envoye', envoyeLe: new Date(maintenantMs), reserveJusqua: null, ...(d.idFournisseur ? { idFournisseur: d.idFournisseur } : {}) }, { lastUpdateTime: m.updateTime });
@@ -339,7 +341,13 @@ export const ACTIONS_RDV = Object.freeze({
       }
       const essais = (m.essais ?? 0) + 1;
       const abandon = essais >= ESSAIS_MAX;
-      await donnees.majDoc(ch, { etatEnvoi: abandon ? 'abandonne' : 'echec', essais, reserveJusqua: null, ...(abandon ? { envoyeLe: new Date(maintenantMs) } : { reessaiApres: new Date(maintenantMs + REESSAI_APRES_ECHEC_MS) }), ...(d.message ? { erreur: d.message } : {}) });
+      const r = await donnees.majDoc(ch, { etatEnvoi: abandon ? 'abandonne' : 'echec', essais, reserveJusqua: null, ...(abandon ? { envoyeLe: new Date(maintenantMs) } : { reessaiApres: new Date(maintenantMs + REESSAI_APRES_ECHEC_MS) }), ...(d.message ? { erreur: d.message } : {}) }, { lastUpdateTime: m.updateTime });
+      if (PRECONDITION(r)) { // écrit entre-temps : un « envoyé » ou un « bloque » n'est jamais écrasé
+        const etat = (await donnees.lireDoc(ch))?.etatEnvoi;
+        if (etat === 'envoye') return { messageId: d.messageId, statut: 'ok', deja: true };
+        if (['echec', 'abandonne', 'bloque'].includes(etat)) return { messageId: d.messageId, statut: 'echec', deja: true };
+        throw new ErreurAction('conflit', 'Le message a changé : réessaie.', 409);
+      }
       return { messageId: d.messageId, statut: 'echec', essais, abandonne: abandon, deja: false };
     },
   },
