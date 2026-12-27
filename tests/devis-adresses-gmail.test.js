@@ -82,7 +82,7 @@ describe('1 5 câblage du composant', () => {
     // Le composant est monté dans le socle (27/12/2026, brique « e-mail ») : à l'ancien endroit reste un renvoi d'une ligne, et les mêmes règles valent pour les deux endroits.
     const t = sansCommentaires(lire('js/os/saisie-adresses.js'));
     const imports = [...t.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-    assert.deepEqual(imports.sort(), ['./saisie-adresses-logique.js', './ui.js']);
+    assert.deepEqual(imports.sort(), ['./outils-ecran.js', './saisie-adresses-logique.js', './ui.js']);
     assert.deepEqual([...sansCommentaires(lire('js/modules/devis/saisie-adresses.js')).matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../../os/saisie-adresses.js']);
     assert.deepEqual([...sansCommentaires(lire('js/modules/devis/saisie-adresses-logique.js')).matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../../os/saisie-adresses-logique.js']);
     assert.deepEqual([...sansCommentaires(lire('js/os/saisie-adresses-logique.js')).matchAll(/from '([^']+)'/g)], [], 'la logique reste pure : aucun import');

@@ -3,6 +3,7 @@
 // UN SEUL composant pour la fenêtre « Préparer l'e-mail » et les blocs de l'éditeur des devis (04/11/2026), et pour la brique « e-mail » du socle (js/os/email-brique.js, 27/12/2026).
 // Il n'écrit rien lui-même : `lire` / `ecrire` donnent la liste, `refus` donne les règles de l'appelant. Monté ici depuis js/modules/devis/ (où reste un renvoi d'une ligne).
 import { h, icone } from './ui.js';
+import { chargerFeuille } from './outils-ecran.js';
 import { ajouterPlusieurs, filtrerSuggestions } from './saisie-adresses-logique.js';
 
 const LIGNES = {
@@ -12,13 +13,8 @@ const LIGNES = {
 let compteur = 0;
 
 /** La feuille des puces et de la brique « e-mail », posée au premier affichage (index.html ne change pas). Le module Devis la pose aussi à son montage : jamais de doublon. */
-export function ajouterFeuilleEmail() {
-  if (document.querySelector('link[data-feuille-email]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../css/email.css', import.meta.url).href;
-  l.dataset.feuilleEmail = '1';
-  document.head.append(l);
+export function poserFeuilleEmail() {
+  chargerFeuille('email', { repere: 'feuille-email' });
 }
 
 /**
@@ -31,7 +27,7 @@ export function ajouterFeuilleEmail() {
  *  - messageFixe() : { texte, id, erreur } affiché sous « À » quand la liste est vide (l'adresse du client est déjà en copie), ou null
  */
 export function saisieAdresses({ lire, ecrire, surChangement = () => {}, refus, plafond, suggestions = () => [], suffixe = '', apresDessin = () => {}, messageFixe = () => null }) {
-  ajouterFeuilleEmail();
+  poserFeuilleEmail();
   const uid = `adr-${++compteur}`;
   let copieOuverte = false;
   let inactif = false;

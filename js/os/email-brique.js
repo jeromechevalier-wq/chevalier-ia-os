@@ -5,7 +5,7 @@
 // Le résultat reste écrit DANS la brique (comme la fenêtre des devis), pas dans un message du bas de page : après un échec, la personne doit le lire à côté de son texte gardé.
 // Compte lecteur : c'est l'appelant qui ne monte pas la brique.
 import { h, icone, toast, dialogue, confirmer } from './ui.js';
-import { saisieAdresses, ajouterFeuilleEmail } from './saisie-adresses.js';
+import { saisieAdresses, poserFeuilleEmail } from './saisie-adresses.js';
 import * as L from './email-logique.js';
 
 const T = L.T;
@@ -45,7 +45,7 @@ function enBase64(fichier) {
  *  - aideAdresse : la ligne grise sous « À » vide (défaut : « Tape l’adresse du destinataire. ») ; lienBrancher : { href } pour un titulaire quand la boîte n'est pas branchée ; fermer() : le bouton « Fermer » d'après l'envoi
  */
 export function creerBriqueEmail(o = {}) {
-  ajouterFeuilleEmail();
+  poserFeuilleEmail();
   const uid = `email-${++compteur}`;
   const depart0 = lireDepart();
   const etat = { a: depart0.a, cc: depart0.cc, objet: depart0.objet, message: depart0.message, copieAMoi: o.copieAMoi !== false, proposees: lireProposees([]), ajoutees: [] };

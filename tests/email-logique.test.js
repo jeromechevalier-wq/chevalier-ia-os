@@ -365,13 +365,19 @@ describe('13 la saisie d’adresses est montée dans le socle, l’écran des de
   });
   test('13 la feuille est posée par la saisie d’adresses ET par le module Devis au montage : pas de premier affichage sans style, pas de doublon', () => {
     const saisie = lire('js/os/saisie-adresses.js');
-    assert.match(saisie, /ajouterFeuilleEmail\(\)/);
-    assert.match(saisie, /link\[data-feuille-email\]/);
-    assert.match(saisie, /new URL\('\.\.\/\.\.\/css\/email\.css', import\.meta\.url\)/);
+    assert.match(saisie, /poserFeuilleEmail\(\)/);
+    // Les deux passent par la brique commune `chargerFeuille` (test anti-copie), avec le même repère : jamais de doublon.
+    const pose = /chargerFeuille\('email', \{ repere: 'feuille-email' \}\)/;
+    assert.match(saisie, pose);
+    assert.match(saisie, /import \{ chargerFeuille \} from '\.\/outils-ecran\.js'/);
     const devis = lire('js/modules/devis/index.js');
+    // Le module Devis garde son chargeur à lui (il démarre avec l'appli : aucun fichier de plus au démarrage), avec le même repère.
     assert.match(devis, /link\[data-feuille-email\]/);
     assert.match(devis, /new URL\('\.\.\/\.\.\/\.\.\/css\/email\.css', import\.meta\.url\)/);
-    assert.match(lire('js/os/email-brique.js'), /import \{ saisieAdresses, ajouterFeuilleEmail \} from '\.\/saisie-adresses\.js'/);
+    const outils = lire('js/os/outils-ecran.js');
+    assert.match(outils, /link\[data-\$\{repere\}\]/);
+    assert.match(outils, /new URL\(`\.\.\/\.\.\/css\/\$\{nom\}\.css`, import\.meta\.url\)/);
+    assert.match(lire('js/os/email-brique.js'), /import \{ saisieAdresses, poserFeuilleEmail \} from '\.\/saisie-adresses\.js'/);
   });
   test('13 les fichiers de l’ancien endroit existent toujours (rien n’est supprimé)', () => {
     for (const f of ['js/modules/devis/saisie-adresses.js', 'js/modules/devis/saisie-adresses-logique.js', 'js/os/saisie-adresses.js', 'js/os/saisie-adresses-logique.js', 'css/email.css']) assert.ok(existsSync(join(racine, f)), f);

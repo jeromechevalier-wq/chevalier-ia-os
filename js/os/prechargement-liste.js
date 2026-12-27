@@ -672,6 +672,8 @@ export const PRECHARGEMENT = {
     'js/modules/projets/donnees.js',
     'js/modules/projets/logique.js',
     'js/os/apres-creation.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
     'js/os/saisie-adresses-logique.js',
     'js/os/saisie-adresses.js',
   ] },
