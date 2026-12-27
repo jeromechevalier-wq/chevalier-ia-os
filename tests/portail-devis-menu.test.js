@@ -69,6 +69,10 @@ describe('statistiquesDevis', () => {
     assert.deepEqual([s.parStatut.accepte, s.parStatut.refuse], [1, 1]);
     assert.deepEqual(mois(s, '2026-10'), { mois: '2026-10', signes: 1, envoyes: 2, devis: 2, caSigneHt: 100 });
   });
+  test('S1b 23 signés sur 40 sortis : 57,5 %, arrondi à 58 % (et non 57)', () => {
+    const s = stat([...Array.from({ length: 23 }, (_, i) => devis(`a${i}`, 'accepte')), ...Array.from({ length: 17 }, (_, i) => devis(`r${i}`, 'refuse'))]);
+    assert.equal(s.tauxTransformation, 58);
+  });
   test('S2 un devis archivé compte ; brouillon, refusé, remplacé, envoyé et finalisé n\'entrent jamais dans le CA ; sans affaire inclus', () => {
     const s = stat([devis('a', 'accepte', { archive: true }), devis('b', 'accepte', { affaireId: 'aff1' }), devis('c', 'accepte', { affaireId: null }),
       devis('br', 'brouillon'), devis('r', 'refuse'), devis('re', 'remplace'), devis('e', 'envoye'), devis('f', 'en_attente_envoi')]);

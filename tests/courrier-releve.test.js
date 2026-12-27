@@ -205,6 +205,19 @@ describe('Courrier PR 5 : relève', () => {
     assert.equal(c.brut, source);
   });
 
+  test('un e-mail écrit seulement en HTML : les lettres accentuées écrites en code sont rendues en clair', async () => {
+    const html = '<p>Re&ccedil;u &Eacute;chu &eacute;t&#233; l&#x2019;ao&ucirc;t&nbsp;: 100&#160;&euro; &laquo;&nbsp;pay&eacute;&nbsp;&raquo; c&oelig;ur &yuml;</p><p>Dupont &amp;eacute; &amp; fils &inconnu; &#1114112; &lt;b&gt;</p>';
+    const c = await traduire(Buffer.from(['From: a@exemple.test', 'Subject: x', 'Content-Type: text/html; charset=utf-8', '', html].join('\r\n')), { uid: 1, uidvalidity: 1 });
+    assert.equal(c.corps.replace(/\s*\n\s*/g, '\n'), 'Reçu Échu été l’août : 100 € « payé » cœur ÿ\nDupont &eacute; & fils &inconnu; &#1114112; <b>');
+  });
+
+  test('une date d\'en-tête illisible reste vide : le même e-mail relu plus tard garde la même clé (jamais déposé deux fois)', async () => {
+    const lire = (date) => traduire(mail([`Date: ${date}`]), { uid: 1, uidvalidity: 1 });
+    assert.equal((await lire('date inventée illisible')).dateCourriel ?? null, null);
+    const lisible = await traduire(Buffer.from(['From: a@exemple.test', 'Subject: x', 'Date: Tue, 8 Dec 2026', '\t10:00:00 +0100 (CET)', '', 'c'].join('\r\n')), { uid: 1, uidvalidity: 1 });
+    assert.equal(lisible.dateCourriel.toISOString(), '2026-12-08T09:00:00.000Z');
+  });
+
   test('5.7 bis deux e-mails illisibles différents ont deux clés ; un e-mail lisible garde sa clé d\'avant', async () => {
     const a = await traduire(Buffer.from('\u0000\u0001 n\'importe quoi'), { uid: 1, uidvalidity: 1 });
     assert.equal(a.illisible, true);

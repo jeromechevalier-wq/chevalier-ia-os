@@ -2134,7 +2134,7 @@ export function valeurObjectif(objectif, { donnees = {}, saisies = [], mois }) {
 export function progression(valeur, cible) {
   const c = Number(cible) || 0;
   if (c <= 0) return valeur > 0 ? 100 : 0;
-  return Math.round((Number(valeur) / c) * 100);
+  return Math.round((Number(valeur) * 100) / c);
 }
 
 /** Objectifs qui viennent de franchir 100 % (sous puis au dessus) entre deux relevés. */

@@ -1,4 +1,5 @@
 // lancer-tout.js n'affiche pas la sortie d'une série verte : les tests passés au 2e essai (« flaky ») doivent quand même être listés.
+// De même, des séries en échec il ne montre que les 400 dernières lignes : les tests rouges de chaque étape ratée sont nommés à la fin (LT-4, LT-5).
 // Le vrai lanceur et le vrai Playwright tournent sur une copie jetable ; seul `firebase emulators:exec` est remplacé (il exécute juste la commande). Aucun navigateur.
 import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +23,34 @@ symlinkSync(join(TESTS, 'node_modules/@playwright/test/cli.js'), join(modules, '
 writeFileSync(join(modules, '.bin/firebase'), '#!/bin/sh\nfor derniere; do :; done\nexec sh -c "$derniere"\n');
 chmodSync(join(modules, '.bin/firebase'), 0o755);
 writeFileSync(join(racine, 'firebase.json'), '{}');
-writeFileSync(join(copie, 'package.json'), JSON.stringify({ type: 'module', scripts: { preparer: 'node -e 0' } }));
+// Étapes du palier rapide pour LT-4 : « logique » sort en TAP (GitHub, Node 22), « statique » en format spec (Mac, Node 24), « porte » tombe sans nommer de test.
+// `bavarde` remplit plus de 400 lignes après les échecs, comme sur GitHub : le nom doit rester visible.
+writeFileSync(join(copie, 'package.json'), JSON.stringify({ type: 'module', scripts: {
+  preparer: 'node -e 0',
+  // Le lanceur lit ces trois lignes avant de choisir le palier.
+  ...Object.fromEntries(['storage', 'outil-client', 'automatisations'].map((n) => [`test:${n}`, 'firebase emulators:exec --only firestore "node -e 0"'])),
+  'test:regles': 'node -e 0',
+  'test:logique': 'node --test --test-reporter=tap logique.mjs',
+  'test:statique': 'node --test --test-reporter=spec statique.mjs',
+  'test:fonctions': 'npm run preparer && node bavarde.mjs',
+  'test:porte': 'node porte.mjs',
+} }));
+writeFileSync(join(copie, 'series.json'), '{}');
+writeFileSync(join(copie, 'logique.mjs'), `import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+describe('famille rouge', () => {
+  test('TAP rouge #1 dans la famille', () => assert.equal('not ok 9 - faux nom', ''));
+  test('voisin vert', () => {});
+});
+test('TAP rouge seul', () => assert.fail('boum'));
+test('TAP pas encore fait', { todo: true }, () => assert.fail('todo'));
+`);
+writeFileSync(join(copie, 'statique.mjs'), `import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+describe('famille spec', () => { test('SPEC rouge', () => assert.fail('boum')); test('SPEC vert', () => {}); });
+`);
+writeFileSync(join(copie, 'bavarde.mjs'), "for (let i = 0; i < 500; i++) console.log('ligne ' + i);");
+writeFileSync(join(copie, 'porte.mjs'), "console.error('panne sans nom de test'); process.exit(1);");
 writeFileSync(join(copie, 'playwright.config.js'), "export default { testDir: './e2e', retries: 1, workers: 1, reporter: 'list' };\n");
 const spec = (nom, corps) => writeFileSync(join(copie, 'e2e', `${nom}.spec.js`), `import { test, expect } from '@playwright/test';\n${corps}\n`);
 spec('vert', "test('vert du premier coup', () => {});");
@@ -31,10 +59,15 @@ spec('rouge', "test('toujours rouge', () => { expect(1).toBe(2); });");
 
 /** Lance la copie du lanceur ; les ports ne servent pas, on prend juste un décalage dont aucun n'est pris. */
 function lancer(...specs) {
+  return lancerAvec(['--e2e', ...specs]);
+}
+function lancerAvec(args) {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT; // sinon un « node --test » lancé depuis un test ne joue rien
   for (let d = 39; d > 30; d--) {
     // FORCE_COLOR : la liste doit être lue même dans une sortie en couleurs. TMPDIR : ne pas toucher aux dossiers d'une vraie suite.
-    const r = spawnSync(process.execPath, ['lancer-tout.js', '--e2e', ...specs], {
-      cwd: copie, encoding: 'utf8', timeout: 90_000, env: { ...process.env, TESTS_DECALAGE: String(d), TMPDIR: racine, FORCE_COLOR: '1' },
+    const r = spawnSync(process.execPath, ['lancer-tout.js', ...args], {
+      cwd: copie, encoding: 'utf8', timeout: 90_000, env: { ...env, TESTS_DECALAGE: String(d), TMPDIR: racine, FORCE_COLOR: '1' },
     });
     if (r.status !== 2) return r;
   }
@@ -63,5 +96,22 @@ describe('lancer-tout.js : liste des tests passés après reprise', () => {
     const [, nombre, liste] = r.stdout.match(TITRE) ?? assert.fail(r.stdout);
     assert.equal(nombre, '1');
     assert.doesNotMatch(liste, /rouge/);
+  });
+  test('LT-4 étapes en échec : la fin du journal nomme chaque test rouge, étape par étape', () => {
+    const r = lancerAvec(['--rapide']);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /\(échec : logique, statique, porte\)/);
+    const bilan = r.stdout.split('Tests en échec, étape par étape')[1] ?? assert.fail(r.stdout.slice(-3000));
+    const [, logique, statique, porte] = bilan.match(/noyau › logique :\n([\s\S]*?) {2}noyau › statique :\n([\s\S]*?) {2}noyau › porte :\n([\s\S]*)/) ?? assert.fail(bilan);
+    assert.match(logique, /^ {4}famille rouge › TAP rouge #1 dans la famille \(logique\.mjs:\d+:\d+\)\n {4}TAP rouge seul \(logique\.mjs:\d+:\d+\)\n$/);
+    assert.match(statique, /^ {4}SPEC rouge \(statique\.mjs:\d+:\d+\)\n$/);
+    assert.match(porte, /aucun nom de test trouvé[\s\S]*panne sans nom de test/);
+    assert.match(porte, /✖ ÉCHEC/);
+  });
+  test('LT-5 parcours navigateur rouge : nommé à la fin, sans le test repris', () => {
+    const r = lancer('e2e/rouge', 'e2e/reprise');
+    const bilan = r.stdout.split('Tests en échec, étape par étape')[1] ?? assert.fail(r.stdout);
+    assert.match(bilan, /e2e › e2e :\n {4}.*rouge\.spec\.js:\d+:\d+ › toujours rouge\n/);
+    assert.doesNotMatch(bilan.split('⚠')[0], /passe au deuxième essai/);
   });
 });

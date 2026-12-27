@@ -5,7 +5,7 @@
 // achatsfactures/pile, tableau et reglages : pages retirées, leurs adresses ouvrent la liste.
 import { oublierComparaison, oublierComparaisons } from './doublon-gestes-logique.js';
 import { noterOrdre, oublierOrdre } from './suite-factures.js';
-import { naviguer, remplacerAdresse, requeteCourante, decoderSur } from '../../os/router.js';
+import { naviguer, remplacerAdresse, requeteCourante, decoder } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 export { ouvrirAjoutFacture } from './ajout-facture.js'; // « + Nouveau › Facture » du menu (index.js)
 export { ouvrirAjoutBon } from './ajout-bon.js'; // « + Nouveau › Bon de livraison » du menu (index.js, 233)
@@ -113,14 +113,14 @@ export function afficher(conteneur, segs, ctx = {}) {
   // Facture ouverte dans l'onglet d'un CHANTIER (rang 2) : achatsfactures/chantier/<id>/<facture>. La fiche du chantier est montée par le module Chantiers ; ici seulement le sous-onglet de la facture.
   const dansChantier = segs[0] === 'chantier' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   // `achatsfactures/chantier/<id>` sans facture (adresse tapée, signet) : la fiche du chantier, montée par le module Chantiers.
-  if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decoderSur(segs[1])), { remplacer: true }); return quitter; }
+  if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decoder(segs[1])), { remplacer: true }); return quitter; }
   // Page à vues : `liste` et `liste/<vue>` ; `dev` et `dev/<vue>` (anciens signets) y mènent aussi.
   // Facture ouverte dans l'onglet d'un ARTICLE (rang 3) : achatsfactures/article/<id>/<facture> ; `achatsfactures/article/<id>` sans facture : la fiche de l'article, montée par le module Articles.
   const dansArticle = segs[0] === 'article' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticle(segs[1]), { remplacer: true }); return quitter; }
   // Facture ouverte dans l'onglet d'un article jamais rapproché : achatsfactures/article-seul/<article du fournisseur>/<facture> ; sans facture : sa fiche.
   const dansArticleSeul = segs[0] === 'article-seul' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
-  if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decoderSur(segs[1])), { remplacer: true }); return quitter; }
+  if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decoder(segs[1])), { remplacer: true }); return quitter; }
   const historique = segs[0] === 'historique' && segs.length === 1;   // H2 (18/12/2026) : l'écran « Historique » des Achats
   const vuesPage = segs[0] === 'dev' || segs[0] === 'liste';
   if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
@@ -141,7 +141,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   if (dansArticle) {
     // Ouverte à froid, l'onglet du haut s'appelle « Article » : la facture lue ne dit pas le nom de l'article interne, on le lit (articles_reference) et on nomme l'onglet si son titre est encore provisoire.
     if (poste?.nommer && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) {
-      void lireNomArticle(decoderSur(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
+      void lireNomArticle(decoder(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
     }
     montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
     conteneur.scrollTop = 0;
@@ -179,7 +179,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     conteneur.scrollTop = 0;
     return quitter;
   }
-  const id = decoderSur(segs[1]);
+  const id = decoder(segs[1]);
   // Une facture ouverte seule dans son onglet (clic sur une ligne sans fournisseur reconnu) : ni flèche de retour ni « N sur M » (ils mèneraient hors de l'onglet) ; la tête dit pourquoi.
   montee = poste?.type === TYPE_POSTE_FACTURE
     ? rendreExaminer(conteneur, id, { sansRetour: true, titreTete: titreFactureSeule, memoirePdf: memoirePdfDuPoste(poste) })

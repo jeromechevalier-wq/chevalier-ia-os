@@ -110,7 +110,10 @@ const verifierMessages = (erreurs) => {
   if (Object.keys(erreurs || {}).length) refuser('saisie_invalide', Object.values(erreurs).join(' '), { erreurs });
 };
 /** Un jour AAAA-MM-JJ qui existe vraiment (le 31 février est refusé, comme à l'écran). */
-const jourExistant = (jour) => typeof jour === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(jour) && new Date(`${jour}T00:00:00Z`).toISOString().slice(0, 10) === jour;
+const jourExistant = (jour) => { // un mois 13 ou un jour 32 donne une date illisible (toISOString lève) : refus, comme pour le 31 février
+  const d = typeof jour === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(jour) ? new Date(`${jour}T00:00:00Z`) : null;
+  return d !== null && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === jour;
+};
 const jourValide = (jour) => /^\d{4}-\d{2}-\d{2}$/.test(jour) && !Number.isNaN(Date.parse(`${jour}T12:00:00Z`));
 const texte = (v) => L.nettoyerEspaces(v);
 
