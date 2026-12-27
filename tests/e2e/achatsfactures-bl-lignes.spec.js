@@ -314,7 +314,9 @@ test('3.4 et 3.10 posé par la règle (227) : ✨ et « automatique » sous la c
   await ouvrir(page, (x) => ({ ...sansNumero(x, { 12: { etat: null, lien_id: LIEN, mode_ia: 'auto' } }), auto: true, choix: { 12: { choix: 'pas_de_bl', numero: null, ordre: 5, par: 'regle' } } }));
   await ouvrirEtape(page);
   await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toHaveAttribute('data-style', 'auto');
-  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toContainText('✨ Aucun BL');
+  // Étoile « trois signes » (27/12/2026) : plus de « ✨ » devant le texte de la case ; l'état « posé seul » se lit par `data-style="auto"` (ligne au-dessus) et le mot « automatique » dessous.
+  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).toContainText('Aucun BL');
+  await expect(ligne(page, 12).locator('[data-role="case-bl"]')).not.toContainText('✨');
   await expect(ligne(page, 12).locator('[data-role="bl-automatique"]')).toHaveText('automatique');
   await expect(ligne(page, 12).locator('[data-role="auto-pas-encore"]')).toHaveCount(0);
   await ligne(page, 12).scrollIntoViewIfNeeded();
