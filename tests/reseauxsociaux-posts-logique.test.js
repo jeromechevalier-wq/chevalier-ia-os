@@ -422,7 +422,8 @@ describe('E9 E10 écran : texte de Buffer, messages, interface', () => {
   });
 
   test('E10 la feuille de style de l’écran est ajoutée au premier affichage, sans toucher à index.html ni à index.js du module', () => {
-    assert.match(code, /css\/reseauxsociaux-posts\.css/);
+    // PR 1C des gabarits : la feuille passe par la brique `chargerFeuille` (son adresse css/<nom>.css est prouvée par tests/outils-ecran.test.js).
+    assert.match(code, /chargerFeuille\('reseauxsociaux-posts', \{ repere: 'reseauxsociaux', valeur: 'reseauxsociaux-posts' \}\)/);
     assert.doesNotMatch(lire('index.html'), /reseauxsociaux-posts/);
   });
 });

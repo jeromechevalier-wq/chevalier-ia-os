@@ -7,18 +7,9 @@ import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreTableau } from './ecran.js';
 import { reglagesExportMaintenance } from './export.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 const ECRANS = ['general', 'technique', 'finance', 'stocks', 'historique'];
-
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-tableaudebord]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/tableaudebord.css', import.meta.url).href;
-  l.dataset.tableaudebord = '1';
-  document.head.append(l);
-}
 
 /** Réglages du module : seulement « Sauvegarde » (aucun autre réglage pour l'instant). */
 export function reglages(page) {
@@ -45,7 +36,7 @@ export function afficher(conteneur, segs) {
     montee.quitter.aller?.(ecran);
     return quitter;
   }
-  ajouterFeuille();
+  chargerFeuille('tableaudebord');
   quitter();
   vider(conteneur);
   montee = { quitter: rendreTableau(conteneur, ecran) };

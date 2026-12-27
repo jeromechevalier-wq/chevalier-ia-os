@@ -13,6 +13,7 @@ import { surChangementPastilles } from './pastilles-externes.js';
 import { barreFiltres } from './filtres.js';
 import { enteteListe, basculeVues, groupeChoixEtTri } from './barre-liste.js';
 import { dialogueActivite } from './activites.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 // État conservé pendant la session.
 let criteres = L.criteresComplets('affaires', {});
@@ -277,7 +278,7 @@ export function rendreAffaires(conteneur) {
   function rendre() {
     remplir(zoneBascule, bascule());
     choixTri.maj(T.optionsMenu('affaires', tri.critere), tri.critere, tri.sens);
-    if (!D.estPret()) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (vue === 'kanban') rendreKanban();
     else rendreListe(vue === 'archives');
   }

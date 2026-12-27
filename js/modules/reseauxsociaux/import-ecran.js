@@ -12,19 +12,13 @@ import { jourParis } from '../crm/logique.js';
 import * as D from './donnees.js';
 import * as I from './import-logique.js';
 import { ongletsReseauxSociaux, chargement } from './commun.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 /** Rien à mémoriser entre deux affichages : l'écran repart toujours de la première étape. */
 export function oublierFiltresImport() {}
 
 // Feuille de style propre à l'écran (le module charge déjà reseauxsociaux.css), ajoutée au premier affichage.
-function ajouterFeuille(nom) {
-  if (document.querySelector(`link[data-reseauxsociaux="${nom}"]`)) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
-  l.dataset.reseauxsociaux = nom;
-  document.head.append(l);
-}
+const chargerFeuilleRs = (nom) => chargerFeuille(nom, { repere: 'reseauxsociaux', valeur: nom });
 
 const phraseGrise = (texte, role = 'phrase-grise') => h('p', { class: 'aide', dataset: { role } }, texte);
 const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
@@ -77,7 +71,7 @@ function carteHistorique() {
 }
 
 export function rendreImport(conteneur) {
-  ajouterFeuille('reseauxsociaux-import');
+  chargerFeuilleRs('reseauxsociaux-import');
   // État du parcours : étape en cours, résultat de la vérification de la boîte, import en cours ou terminé.
   const s = { etape: 'verifier', boite: { etat: 'repos', lien: null, recuLe: null, message: '' }, import: { etat: 'repos', phase: '', message: '', fin: null }, survol: false };
   let actions = null; // import-actions.js, chargé à la demande

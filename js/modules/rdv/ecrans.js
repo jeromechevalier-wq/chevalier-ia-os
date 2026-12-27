@@ -7,6 +7,7 @@
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { reglages as reglagesRdv } from './reglages.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 const VUES = {
   liste: (id) => (id ? import('./fiche.js').then((m) => ({ rendre: (c) => m.rendreFiche(c, id) })) : import('./liste.js').then((m) => ({ rendre: (c) => m.rendreListeRdv(c) }))),
@@ -14,18 +15,10 @@ const VUES = {
   nouveau: () => import('./creation.js').then((m) => ({ rendre: m.rendreCreation })),
 };
 
-function ajouterFeuille() {
-  if (document.querySelector('link[data-rdv]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/rdv.css', import.meta.url).href;
-  l.dataset.rdv = '1';
-  document.head.append(l);
-}
 
 /** Réglages du module (page Réglages de la coque) : relances, rappel, plage, alertes, nom, rôles, modèles, sauvegarde. */
 export function reglages(page) {
-  ajouterFeuille();
+  chargerFeuille('rdv');
   return reglagesRdv(page);
 }
 
@@ -50,7 +43,7 @@ export function afficher(conteneur, segs) {
   }
   const cle = `${vue}/${id || ''}`;
   if (montee && cleMontee === cle && conteneur.firstChild) return quitter;
-  ajouterFeuille();
+  chargerFeuille('rdv');
   quitter();
   vider(conteneur);
   const monJeton = jeton;
