@@ -127,6 +127,8 @@ begin
        and r.relname not in ('crmsql_affaires', 'visites', 'visites_elements')
        -- 219 (exception nommée) : les demandes de création de chantier (ajout seul, noms et montants) n'ont PAS de journal automatique.
        and r.relname not in ('creations_tiers', 'creations_tiers_evenements')
+       -- 231 (exception nommée) : les e-mails envoyés depuis l'appli (ajout seul, adresses des destinataires) n'ont PAS de journal automatique : le journal est lu par n8n.
+       and r.relname not in ('courriels_envois', 'courriels_envois_issues')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -159,6 +161,10 @@ begin
     if r.relname in ('creations_tiers', 'creations_tiers_evenements')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 219) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('courriels_envois', 'courriels_envois_issues')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 231) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
   end loop;
 
@@ -212,6 +218,8 @@ begin
      and not (c.relname in ('ouvriers_taux', 'heures_saisies') and p.polname = 'heures_lecture_reservee' and not p.polpermissive)
      -- Exception NOMMÉE (214) : les visites, restrictive « visites_voies » (le test 51 la vérifie aussi).
      and not (c.relname in ('crmsql_affaires', 'visites', 'visites_elements') and p.polname = 'visites_voies' and not p.polpermissive)
+     -- Exception NOMMÉE (231) : les e-mails envoyés depuis l'appli, restrictive « courriels_ecran_seulement » (le test 51 la lit mot pour mot).
+     and not (c.relname in ('courriels_envois', 'courriels_envois_issues') and p.polname = 'courriels_ecran_seulement' and not p.polpermissive)
      -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
      and not (not p.polpermissive and p.polcmd = 'r' and (c.relname, p.polname) in (('factures_scans', 'factures_scans_defaits'), ('factures_meme_confirmes', 'factures_meme_confirmes_defaits'), ('lignes_facture_lues', 'lignes_facture_lues_defaites')));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
@@ -234,6 +242,12 @@ begin
    where to_regclass('public.' || x) is not null
      and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || x) and p.polname = 'visites_voies' and not p.polpermissive);
   if v_liste is not null then raise exception 'C2 : règle visites_voies absente : %', v_liste; end if;
+
+  -- 231 : les deux tables des e-mails envoyés ont leur règle restrictive.
+  select string_agg(x, ', ') into v_liste from unnest(array['courriels_envois', 'courriels_envois_issues']) x
+   where to_regclass('public.' || x) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || x) and p.polname = 'courriels_ecran_seulement' and not p.polpermissive);
+  if v_liste is not null then raise exception 'C2 : règle courriels_ecran_seulement absente : %', v_liste; end if;
 
   -- 211 : les onze tables du module Échéances ont leur règle restrictive.
   select string_agg(t, ', ') into v_liste from unnest(array['echeances_familles', 'echeances_documents', 'echeances_fiches', 'echeances_fichiers', 'echeances_objets',
@@ -339,6 +353,8 @@ begin
     and not (c.relname = 'marques_traitee_ia' and a.attname = 'lot_id')
      -- 107 : ecarts_acquittements.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible ; le déclencheur ba_ecarts_acquittements_garde vérifie qu'elle existe (test 107).
      and not (c.relname = 'ecarts_acquittements' and a.attname = 'ecart_id')
+     -- 231 : même exception que lot_id de 074 : courriels_envois.demande_id est le numéro de demande tiré au hasard par la fenêtre d'envoi (anti double envoi) ; il ne désigne aucune table.
+     and not (c.relname = 'courriels_envois' and a.attname = 'demande_id')
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

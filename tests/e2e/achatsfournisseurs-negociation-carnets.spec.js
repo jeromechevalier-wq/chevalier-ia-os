@@ -43,7 +43,9 @@ const carnets = (decisions = {}, plus = {}) => ({
   annuels: {}, chemins: { 'fc-e0': 'x/e0.pdf', 'fc-e1': 'x/e1.pdf', 'fc-e2': 'x/e2.pdf', 'fc-e3': 'x/e3.pdf', 'fc-e4': 'x/e4.pdf' }, ...plus,
 });
 const role = (page, nom) => cadre(page).locator(`[data-role="${nom}"]`);
-const contacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(role(page, 'texte-contact')).toBeVisible(); };
+/** 27/12/2026 : « Tous les contacts » et « Pour toi seulement » sont repliés à l'ouverture de la fenêtre. */
+const deplier = async (page) => { const fermes = page.locator('.nf-dialogue details.nf-repli:not([open]) > summary'); for (let reste = await fermes.count(); reste > 0; reste -= 1) await fermes.first().click(); };
+const contacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(role(page, 'texte-contact')).toBeVisible(); await deplier(page); };
 const ouvrir = async (page, { donnees = jeuCarnets(), c = carnets(), mode = {}, modes = {}, message = true } = {}) => {
   await page.setViewportSize({ width: 1000, height: 1500 });
   await poserFauxCarnets(page, c, mode);

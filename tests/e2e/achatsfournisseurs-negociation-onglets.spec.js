@@ -68,7 +68,9 @@ const deuxContactes = () => {
   j.journal.push({ ...j.journal[0], id: 'jc-bet', decision_id: 'd-bet', article_fournisseur_id: 'art-h0', ecrit_le: `${jour(-1)}T09:00:00Z` });
   return j;
 };
-const contacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(page.locator('[data-role="encart-contact"]')).toBeVisible(); };
+/** 27/12/2026 : « Tous les contacts » et « Pour toi seulement » sont repliés à l'ouverture de la fenêtre. */
+const deplier = async (page) => { const fermes = page.locator('.nf-dialogue details.nf-repli:not([open]) > summary'); for (let reste = await fermes.count(); reste > 0; reste -= 1) await fermes.first().click(); };
+const contacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(page.locator('[data-role="encart-contact"]')).toBeAttached(); await deplier(page); };
 const fen = (page) => page.locator('[data-role="encart-contact"]');
 
 test('N2-1 à N2-4 quatre onglets avec leur nombre, plus de ronds ni de bandeau, l’onglet et le bouton jaune de la chose à faire', async ({ page }) => {
@@ -159,7 +161,7 @@ test('N2-9 a à e, fenêtre « Contacter » : contacts (ajouter, modifier, rendr
   await expect(contact('Contact Comptoir')).toBeVisible();
   expect(await page.evaluate(() => window.__actions.map((x) => x.action))).toEqual(expect.arrayContaining(['ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']));
   // c : « Pour toi seulement », le message, la date et le prix de référence
-  await expect(fen(page).locator('[data-role="pour-toi"]')).toContainText('Pour toi seulement');
+  await expect(fen(page).locator('[data-role="repli-pour-toi"] > summary')).toHaveText('Pour toi seulement, jamais envoyé'); // 27/12/2026 : le titre est celui du bloc replié
   await expect(fen(page).locator('[data-role="texte-contact"]')).toHaveValue(/Ciment 35 kg/);
   await expect(fen(page).locator('input[data-champ="date-reference"][data-decision="d-cim"]')).toBeVisible();
   await expect(fen(page).locator('input[data-champ="prix-reference"][data-decision="d-cim"]')).toBeVisible();
