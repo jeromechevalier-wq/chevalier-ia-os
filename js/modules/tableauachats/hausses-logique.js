@@ -162,8 +162,11 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
 export const textePastille = (p) => `${p.libelle} · ${p.qui}${p.quand ? ` le ${p.quand}` : ''}`;
 
 /** Corps de l'action `decider_hausse` : l'article, le choix, et ce que la personne a VU (date et prix du dernier achat, lus dans la base). Jamais d'identité. */
-export const corpsDecision = (hausse, decision) => ({
+/** La négociation que l'écran MONTRE (celle de la carte, sinon la décision « À négocier » lue) : envoyée avec « Accepter », le serveur refuse s'il y en a une autre. */
+export const negociationVue = (hausse, neg = null) => neg?.decision_id ?? (hausse?.decision === 'a_negocier' ? hausse.decision_id ?? null : null);
+export const corpsDecision = (hausse, decision, neg = null) => ({
   article_fournisseur_id: hausse.article_fournisseur_id, decision, date_prix_dernier: hausse.date_dernier, prix_dernier: prixEnvoye(hausse.prix_dernier),
+  ...(decision === 'acceptee' && negociationVue(hausse, neg) ? { negociation_vue: negociationVue(hausse, neg) } : {}),
 });
 
 /** L'état de l'article après une décision réussie (sans relire la base) : décision en cours, plus « à décider ». */

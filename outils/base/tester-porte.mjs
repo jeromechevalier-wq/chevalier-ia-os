@@ -1312,6 +1312,18 @@ try {
     ng = { decision, resultat: r.json.resultat_id };
     await propre();
   });
+  await verifier('NG-P2b accepter une hausse sans avoir vu la négociation ouverte → 409 negociation_ouverte (verrou et lecture sous le rôle porte) ; avec negociation_vue, la fonction de la base répond ; rien n’est écrit', async () => {
+    const avant = admin('select count(*) from public.decisions_hausses where archive_le is null');
+    const corps = { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 };
+    const r = await appel('POST', '/action/decider_hausse', NAV('lea'), corps);
+    assert.deepEqual([r.statut, r.json.code], [409, 'negociation_ouverte'], JSON.stringify(r.json));
+    const lot = await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [{ article_fournisseur_id: a1.art, date_prix_dernier: '2026-11-20', prix_dernier: 1 }] });
+    assert.deepEqual([lot.statut, lot.json.code, lot.json.details], [409, 'negociation_ouverte', { article_fournisseur_id: a1.art }], JSON.stringify(lot.json));
+    const vu = await appel('POST', '/action/decider_hausse', NAV('lea'), { ...corps, negociation_vue: ng.decision });
+    assert.ok(['pas_en_hausse', 'aucun_achat', 'prix_change'].includes(vu.json.code), JSON.stringify(vu.json));
+    assert.equal(admin('select count(*) from public.decisions_hausses where archive_le is null'), avant, 'rien n’est écrit');
+    await propre();
+  });
   await verifier('NG-P3 n8n : /action/noter_resultat_decision 403 personne_obligatoire avant la base, /rpc 403, rien n’est écrit', async () => {
     const avant = admin('select count(*) from public.resultats_decisions');
     const n = await appel('POST', '/action/noter_resultat_decision', N, { decision_id: ng.decision, resultat: 'obtenu', prix_obtenu: 90 });
