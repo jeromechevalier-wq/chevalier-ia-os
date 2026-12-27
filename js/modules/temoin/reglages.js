@@ -2,7 +2,7 @@
 import { h, icone, toast } from '../../os/ui.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { messageRefus } from '../../os/formats-communs.js';
-import { telechargerBlob } from '../achatscommun/telecharger-csv.js';
+import { telechargerBlob } from '../../os/telecharger-csv.js';
 import { donnees } from './donnees.js';
 import { NOM_FICHIER, rassemblerFiches } from './export.js';
 

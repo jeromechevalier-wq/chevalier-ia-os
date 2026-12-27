@@ -41,7 +41,7 @@ const COPIES = {
   'achats-chantiers-logique.js': 'js/modules/achatscommun/chantiers-logique.js', 'achats-favoris.js': 'js/modules/achatscommun/favoris.js',
   'achats-fiche-logique.js': 'js/modules/achatschantiers/fiche-logique.js', 'achats-lettres.js': 'js/modules/achatscommun/lettres.js',
   'achats-contact-lu.js': 'js/modules/achatsfactures/contact-lu.js', 'achats-controles.js': 'js/modules/achatsfactures/controles.js',
-  'achats-cout-hausses-mots.js': 'js/modules/achatscommun/cout-hausses-mots.js', 'achats-csv.js': 'js/modules/achatscommun/csv.js',
+  'achats-cout-hausses-mots.js': 'js/modules/achatscommun/cout-hausses-mots.js', 'achats-csv.js': 'js/os/csv.js',
   'achats-decision.js': 'js/modules/achatsfactures/decision.js', 'achats-ecarts.js': 'js/modules/achatscommun/ecarts.js',
   'achats-enjeu-mots.js': 'js/modules/achatscommun/enjeu-mots.js', 'achats-etat-adresse.js': 'js/os/etat-adresse.js', 'achats-etat-ia.js': 'js/modules/achatsfactures/etat-ia.js',
   'achats-formats-prix.js': 'js/modules/achatscommun/formats-prix.js', 'achats-historique-facture.js': 'js/modules/achatsfactures/historique-facture-logique.js',
