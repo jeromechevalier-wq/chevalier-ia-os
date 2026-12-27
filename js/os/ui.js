@@ -820,12 +820,15 @@ export function champIntelligent({
     const i = avant === undefined ? -1 : donnees.findIndex((d) => cle(d) === avant);
     if (i >= 0) activer(i);
   }
+  const creationsEnCours = new Set();   // textes en train d'être créés : une seconde Entrée ou un second clic ne crée pas une deuxième fiche
   async function choisir(k) {
     const d = donnees[k];
     if (!d) return;
     let el = d;
     if (d.creer !== undefined) {
-      el = await surCreation(d.creer);
+      if (creationsEnCours.has(d.creer)) return;
+      creationsEnCours.add(d.creer);
+      try { el = await surCreation(d.creer); } finally { creationsEnCours.delete(d.creer); }
       if (!el) return;
     }
     if (multiple) {
