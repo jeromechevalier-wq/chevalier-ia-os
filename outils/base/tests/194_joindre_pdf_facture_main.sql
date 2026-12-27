@@ -443,7 +443,7 @@ do $$ begin
   perform pg_temp.egal((select count(*)::int from public.factures_pdf_joints), 0, 'R13-B7 : un autre espace ne voit rien');
 end $$;
 
--- ------------------------------------------------------------------ 222 (1.14) : « Pas de BL » sur la facture entière d'une saisie à la main n'empêche pas la pose des lignes du PDF
+-- ------------------------------------------------------------------ 222 (1.14) : « Aucun BL » sur la facture entière d'une saisie à la main n'empêche pas la pose des lignes du PDF
 do $$
 declare m uuid; v_scan uuid; s text := pg_temp.siren('7190001');
 begin

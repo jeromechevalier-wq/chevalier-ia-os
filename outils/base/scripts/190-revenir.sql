@@ -1,10 +1,11 @@
 -- 190 : RETOUR ARRIÈRE (pas une migration ; joué par le test 190). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), avec
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : les liens retenus et leurs verdicts restent en base, fermés.
 --   affecter_facture redevient celle de 100, mot pour mot : les choix passent, plus rien ne s'apprend. L'écran retrouve l'étape sans suggestion de catégorie, la carte des Réglages disparaît.
---   ORDRE : APRÈS 197-revenir ; AVANT 178-revenir, 177-revenir et 100-revenir. Un rejeu de 007 redonne les vues à `porte` : rejouer ce script. Pour tout remettre : migrations/190_memoire_categories.sql.
+--   ORDRE : APRÈS 197-revenir et 225-revenir ; AVANT 178-revenir, 177-revenir et 100-revenir. Un rejeu de 007 redonne les vues à `porte` : rejouer ce script. Pour tout remettre : migrations/190_memoire_categories.sql.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regprocedure('public.valider_categories_auto(integer)') is not null then raise exception '190-revenir : jouer d''abord 197-revenir (la migration 197 est installée)'; end if;
+  if to_regprocedure('public.retenir_pas_de_bl(uuid, uuid, text)') is not null then raise exception '190-revenir : jouer d''abord 225-revenir (la migration 225 est installée)'; end if;
   if to_regclass('public.carnet_categories') is null then raise exception '190-revenir : la migration 190 n''est pas installée'; end if;
 end $$;
 revoke all on public.carnet_categories, public.carnet_categories_verdicts, public.v_categories_facture, public.v_carnet_categories from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
