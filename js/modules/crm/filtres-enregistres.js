@@ -77,8 +77,9 @@ export function choixFiltreEnregistre({ liste, lireCriteres, appliquer, complete
 
   async function supprimer(f) {
     const avant = D.etat.filtres;
+    // La liste est relue au moment d'écrire : un filtre arrivé pendant la confirmation n'est pas effacé.
     await retirerAvecAnnulation({ titre: 'Supprimer le filtre', message: F.messageSuppression(f.nom), libelleOk: 'Supprimer le filtre', danger: true,
-      faire: () => D.enregistrerFiltres(F.supprimerFiltre(avant, f.id)), defaire: () => D.enregistrerFiltres(F.remettreALaPlace(D.etat.filtres, f, avant.findIndex((x) => x.id === f.id))), messageFait: 'Filtre supprimé', messageErreur: 'Suppression impossible. Réessaie.' });
+      faire: () => D.enregistrerFiltres(F.supprimerFiltre(D.etat.filtres, f.id)), defaire: () => D.enregistrerFiltres(F.remettreALaPlace(D.etat.filtres, f, avant.findIndex((x) => x.id === f.id))), messageFait: 'Filtre supprimé', messageErreur: 'Suppression impossible. Réessaie.' });
     maj();
   }
 
