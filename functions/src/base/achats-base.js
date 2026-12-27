@@ -77,6 +77,10 @@ export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore inst
 /** 136 (AF5a) : base sans la migration des noms de chantiers lus. */
 export const MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES = 'Les noms de chantiers lus ne sont pas encore installés dans la base de cette maison.';
 export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
+/** 234 : l'agence d'un contact demandée à une base qui n'a pas encore la migration (le contact s'ajoute et se modifie toujours sans agence). */
+export const MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE = 'L’agence d’un contact n’est pas encore installée dans la base de cette maison : enregistre le contact sans agence.';
+/** 234 : la fonction qui ajoute un contact AVEC son agence ; c'est aussi le repère de la migration (présente dans le catalogue = la base connaît l'agence d'un contact). */
+export const FONCTION_CONTACT_AVEC_AGENCE = 'ajouter_contact_fournisseur_agence';
 /** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
 export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
 /** 118 (NG1) : la base de cette maison n'a pas encore « accepter plusieurs hausses d'un coup ». */
@@ -1013,14 +1017,21 @@ const DEFINITIONS = Object.freeze({
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
   // La base range les valeurs, refuse les doublons et tient le principal ; chaque fonction rend l'identifiant du contact. Base sans 078 : « pas encore installés ».
+  // 234 (E5a, 27/12/2026) : `etablissement_id` (facultatif) = l'agence du contact, une agence du même fournisseur (la base contrôle, suit une fusion, refuse une agence désactivée).
+  // À l'ajout : avec une agence, la fonction au nom neuf de 234 (elle ajoute par la fonction de 078 puis pose l'agence, dans la même transaction) ; sans agence, la fonction de 078,
+  // comme avant. À la modification : une clé de plus dans `champs` (un identifiant ; null ou '' retire l'agence). Base sans 234 et agence demandée : « pas encore installée »
+  // (`agenceContact`, refus AVANT la fonction : l'agence n'est jamais ignorée en silence) ; sans agence, rien ne change sur une base sans 234.
   ajouter_contact_fournisseur: Object.freeze({
     fonction: 'ajouter_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
-    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?' }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?', etablissement_id: 'uuid?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_nom: d.nom ?? null, p_telephone: d.telephone ?? null, p_email: d.email ?? null, p_principal: d.principal === true }),
+    avecEnPlus: Object.freeze({ fonction: FONCTION_CONTACT_AVEC_AGENCE, cle: 'etablissement_id', arg: 'p_etablissement_id' }),
+    agenceContact: (d) => typeof d.etablissement_id === 'string',
   }),
   modifier_contact_fournisseur: Object.freeze({
     fonction: 'modifier_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', champs: 'champs_contact' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    agenceContact: (d) => objetSimple(d.champs) && Object.hasOwn(d.champs, 'etablissement_id'),
   }),
   retirer_contact_fournisseur: Object.freeze({
     fonction: 'retirer_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
@@ -1072,11 +1083,17 @@ export const NOTE_MAX = 20_000;
  *  211 : `sous_traitant` est un booléen aussi. La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' || k === 'sous_traitant' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
-/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 4 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null) et principal (true
- *  seulement : on désigne un autre principal, on ne retire pas le principal). La base refait le contrôle (formats, doublons). */
-const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal']);
-const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 4
-  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && (k === 'principal' ? x === true : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 5 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null), principal (true
+ *  seulement : on désigne un autre principal, on ne retire pas le principal) et, 234, etablissement_id (l'identifiant d'une agence ; null ou '' : l'agence est retirée).
+ *  La base refait le contrôle (formats, doublons, agence du même fournisseur). */
+const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal', 'etablissement_id']);
+const champContactPermis = (k, x) => {
+  if (k === 'principal') return x === true;
+  if (k === 'etablissement_id') return x === null || x === '' || (typeof x === 'string' && UUID.test(x));
+  return x === null || (typeof x === 'string' && x.length <= 300);
+};
+const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= CHAMPS_CONTACT.length
+  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && champContactPermis(k, x));
 /** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
 const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
 /** 110 (spec 13, 16/12/2026) : la demande touche-t-elle « ce que vend le fournisseur » ? Un geste de personne : refusé à n8n avant la base (le reste de modifier_fournisseur,
@@ -1258,8 +1275,12 @@ export const MESSAGES_CONTACTS = Object.freeze({
   trop_de_contacts: [409, 'Ce fournisseur a déjà 10 contacts : retire-en un avant d’en ajouter un autre.'],
   contact_en_double: [409, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.'],
   contact_introuvable: [404, 'Ce contact n’existe pas (ou plus) : recharge la page.'],
-  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail et « principal » d’un contact se modifient.'],
+  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail, l’agence et « principal » d’un contact se modifient.'],
   champs_invalides: [400, 'Le nom, le téléphone et l’e-mail d’un contact sont des textes.'],
+  // 234 : l'agence d'un contact.
+  agence_introuvable: [404, 'Cette agence n’existe pas (ou plus) : recharge la page.'],
+  agence_autre_fournisseur: [409, 'Cette agence n’est pas une agence de ce fournisseur.'],
+  agence_desactivee: [409, 'Cette agence est désactivée : choisis-en une autre.'],
   contact_retire: [409, 'Ce contact a été retiré : remets-le d’abord.'],
   principal_obligatoire: [409, 'Il faut un contact principal : choisis un autre contact comme principal.'],
   contact_par_bouton: [409, 'Un contact se saisit sur la fiche du fournisseur.'],
@@ -2216,6 +2237,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           if ((await cx.interroger(def.repere))?.rows?.[0]?.ok !== true) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           reperesVus.add(`${config.instance}/${config.base}/${def.fonction}`);
         }
+        // 234 : l'agence d'un contact demandée à une base qui a les contacts (078) mais pas 234 (repère : sa fonction au nom neuf, vue dans le catalogue) : « pas encore
+        // installée », avant toute écriture. Base sans 078 : la phrase des contacts, plus bas, comme avant.
+        if (def.agenceContact?.(d) && cat.fonctions.has(def.fonction) && !cat.fonctions.has(FONCTION_CONTACT_AVEC_AGENCE)) throw new RefusComptage(503, 'pas_installe', MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE);
         // 149 (code postal) et 177 (agence proposée) : une version de la fonction avec un argument de plus, choisie seulement si la demande le porte ET si la base l'a (sinon l'ancienne, sans lui).
         const plus = def.avecEnPlus && typeof d[def.avecEnPlus.cle] === 'string' && d[def.avecEnPlus.cle].trim() ? d[def.avecEnPlus.cle] : null;
         const r = plus && cat.fonctions.has(def.avecEnPlus.fonction)
