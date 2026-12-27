@@ -146,7 +146,7 @@ export async function demanderSuppressionProjet(p) {
     }],
   });
   if (!r) return false;
-  await D.supprimerProjet(p.id);
+  try { await D.supprimerProjet(p.id); } catch (e) { console.warn(e); toast('Suppression impossible', { type: 'erreur' }); return false; }
   toast('Projet supprimé');
   if (location.hash.includes(p.id)) naviguer('projets/projets');
   return true;

@@ -1592,3 +1592,8 @@ describe('13 numéro dans plusieurs rendez-vous : bandeau distinct', () => {
     assert.match(L.TEXTE_NUMEROS_EN_DOUBLE, /plusieurs rendez-vous ouverts/);
   });
 });
+
+test('lienTel : « +33 (0)6 … » compose le bon numéro', () => {
+  assert.equal(L.lienTel('+33 (0)6 12 34 56 78'), 'tel:+33612345678');
+  assert.equal(L.lienTel('0033(0)6 12 34 56 78'), 'tel:+33612345678');
+});

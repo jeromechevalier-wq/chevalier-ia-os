@@ -99,7 +99,7 @@ export async function demanderSuppressionAffaire(a) {
     }],
   });
   if (!r) return false;
-  await D.supprimerAffaire(a.id);
+  try { await D.supprimerAffaire(a.id); } catch (e) { console.warn(e); toast('Suppression impossible', { type: 'erreur' }); return false; }
   toast('Affaire supprimée');
   if (location.hash.includes(a.id)) naviguer('crm/affaires');
   return true;

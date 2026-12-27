@@ -81,7 +81,9 @@ async function fenetreSmsManuel(rdv, type, { titre, bouton2 = null } = {}) {
   const compteur = compteurSms(champ.value);
   champ.addEventListener('input', () => compteur.maj(champ.value));
   const erreur = h('p', { class: 'erreur', role: 'alert' });
-  const phrase = h('p', { class: 'aide', dataset: { role: 'envoi-non-branche' } }, MESSAGE_ENVOI_NON_BRANCHE);
+  // Archivé sans être annulé : le serveur refuse tout SMS écrit à la main (rdv-envoi.js) ; « Envoyer » reste grisé et la raison est dite avec ses mots.
+  const refus = rdv.archive && !rdv.annule ? 'Ce rendez-vous est archivé.' : '';
+  const phrase = h('p', { class: 'aide', dataset: { role: 'envoi-non-branche' } }, refus || MESSAGE_ENVOI_NON_BRANCHE);
   const boutons = [{ libelle: 'Fermer', valeur: false }];
   if (bouton2) boutons.push(bouton2);
   boutons.push({
@@ -103,7 +105,7 @@ async function fenetreSmsManuel(rdv, type, { titre, bouton2 = null } = {}) {
     boutons,
     auMontage: ({ boutons: elements }) => {
       const envoyer = elements.at(-1);
-      const maj = () => { const ok = D.envoiBranche() === true; envoyer.disabled = !ok; phrase.hidden = ok; };
+      const maj = () => { const ok = !refus && D.envoiBranche() === true; envoyer.disabled = !ok; phrase.hidden = ok; };
       arret = D.surChangement(maj);
       maj();
     },
@@ -412,7 +414,7 @@ export function rendreFiche(conteneur, id) {
     // Une phrase toujours visible sous le bouton jaune : ce qui partira par SMS si on confirme (jamais de surprise).
     const phraseConfirmer = ouvert && !nonEnvoye && choix.length ? R.phraseAvantConfirmer({ rdv: r, participants: parts, parametres: D.parametres(), numeros: choix, maintenant: options.maintenant, desinscrits: D.desinscrits() }) : '';
     if (modifiable) boutons.push(h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'autres-creneaux', onclick: () => proposerAutresCreneaux(r) }, 'Proposer d’autres créneaux'));
-    if (confirme) boutons.push(h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'prevenir-pluie', onclick: () => fenetreSmsManuel(r, 'pluie', { titre: 'Prévenir de la pluie' }) }, 'Prévenir de la pluie'));
+    if (confirme && !r.archive) boutons.push(h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'prevenir-pluie', onclick: () => fenetreSmsManuel(r, 'pluie', { titre: 'Prévenir de la pluie' }) }, 'Prévenir de la pluie'));
     if (!r.annule) boutons.push(h('button', { type: 'button', class: 'bouton rdv-bouton-danger', 'data-action': 'annuler-rdv', onclick: () => annuler(r) }, 'Annuler le rendez-vous'));
 
     remplir(zone,
