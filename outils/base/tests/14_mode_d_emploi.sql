@@ -623,6 +623,24 @@ begin
   perform set_config('app.par_ou', v_par, false);
 end $$;
 set role :"role_214";
+-- gabarit:debut mode-emploi
+-- gabarit:verrou-debut
+-- Module témoin : sa table n'est installée dans aucune base, ce bloc ne fait donc rien ici. Un module né du gabarit le recopie et sa table y reçoit une ligne.
+-- gabarit:verrou-fin
+select current_user as role_temoin \gset
+set role porte;
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  if to_regprocedure('public.temoin_ajouter(text, date, numeric)') is null then return; end if;
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.temoin_ajouter('Ligne du mode d''emploi', date '2026-12-27', 100);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+set role :"role_temoin";
+-- gabarit:mode-emploi
 select current_user as role_208 \gset
 set role porte;
 -- 208 : un taux et une case d'heures, écrits par leurs fonctions (le cadenas refuse tout insert direct), sur un salarié inventé ; voie « écran », puis la voie et la personne d'avant.

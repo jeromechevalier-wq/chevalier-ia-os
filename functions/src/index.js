@@ -12,7 +12,9 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_TRESORERIE } from './mcp/outils/tresorerie.js';
 import { OUTILS_ECHEANCES } from './mcp/outils/echeances.js';
+// gabarit:debut import-outils
 import { OUTILS_TEMOIN } from './mcp/outils/temoin.js';
+// gabarit:import-outils
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
 import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, comptesPrevisionnel, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
@@ -43,7 +45,9 @@ import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerServiceEcheances } from './base/echeances-base.js';
+// gabarit:debut import-service
 import { creerServiceTemoin } from './base/temoin-base.js';
+// gabarit:import-service
 import { creerGestesEcheances } from './base/echeances-assistant.js';
 import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
@@ -167,7 +171,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, visites: () => assistantVisites, outilsVisites: OUTILS_VISITES, echeances: () => gestesEcheances, outilsEcheances: OUTILS_ECHEANCES, temoin: () => serviceTemoinPorte, outilsTemoin: OUTILS_TEMOIN, enEssaiGabarit: () => enModeEssai(), lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  avecSecondeAdresse(creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: () => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, visites: () => assistantVisites, outilsVisites: OUTILS_VISITES, echeances: () => gestesEcheances, outilsEcheances: OUTILS_ECHEANCES, modulesNeufs, enEssaiGabarit: () => enModeEssai(), lienDepot: true }), porteAssistant), // « /assistant » à part, tout autre chemin : 404. `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -738,16 +742,35 @@ const serviceEcheancesPorte = creerServiceEcheances({
   },
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
+// gabarit:debut service
+// gabarit:verrou-debut
 // Module témoin (gabarit 2C, 27/12/2026) : les portes `temoin_*` du module d'exemple. Refusées partout sauf sur l'émulateur d'un codeur (enModeEssai) ; sa table n'est installée dans aucune base.
+// gabarit:verrou-sinon
+// // Module « Fiches témoin » : les portes `temoin_*`, servies par la porte commune de la base (écran) et appelées par ses outils d’assistant.
+// gabarit:verrou-fin
 const serviceTemoinPorte = creerServiceTemoin({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   lireReglageModules: () => lireReglageMaisonEcran(donnees),
   comptesTitulaires: comptesJeromeSeul,
+  // gabarit:verrou-debut
   enEssai: () => enModeEssai(),
+  // gabarit:verrou-fin
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
+// gabarit:service
+/**
+ * Les modules nés du gabarit : leur service (porte commune de la base) et leurs outils d'assistant, UNE ligne par module (le générateur scripts/nouveau-module.mjs l'ajoute).
+ * Fonction (et non constante) : l'assistant est construit plus haut que les services.
+ */
+function modulesNeufs() {
+  return [
+    // gabarit:debut liste
+    { id: 'temoin', outils: OUTILS_TEMOIN, service: serviceTemoinPorte },
+    // gabarit:liste
+  ];
+}
 // CHAQUE NUIT à 1 h 23 (Europe/Paris : hors du trou du changement d'heure). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
 export const rentabiliteCopieNuit = onSchedule(
   { region: 'europe-west9', schedule: '23 1 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
@@ -773,7 +796,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceTemoinPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, ...modulesNeufs().map((m) => m.service), serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

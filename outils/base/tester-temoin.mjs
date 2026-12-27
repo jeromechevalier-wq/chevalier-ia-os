@@ -1,6 +1,11 @@
 #!/usr/bin/env node
+// gabarit:verrou-debut
 // Module témoin (gabarit 2C) : installe toutes les migrations PUIS outils/base/gabarit/temoin.sql sur un PostgreSQL 17 JETABLE ; joue temoin-test.sql, les règles communes
 // de la base (dont « espace_id partout »), puis les VRAIES actions `temoin_*` du serveur (functions/src/base/temoin-base.js), puis le retour arrière et la remise.
+// gabarit:verrou-sinon
+// // Module « Fiches témoin » : installe toutes les migrations (la sienne comprise) sur un PostgreSQL 17 JETABLE ; joue son test, les règles communes de la base, les vraies actions
+// // `temoin_*` du serveur et ses deux outils d’assistant, puis le retour arrière et la remise.
+// gabarit:verrou-fin
 // Lancé à part :   node outils/base/tester-temoin.mjs
 // Prérequis : Postgres.app (PostgreSQL 17) ou PG_BIN ; `npm ci` dans functions/ et scripts/preparer-fonctions.js joué. Refuse PGHOST / DATABASE_URL ; données inventées.
 import assert from 'node:assert/strict';
@@ -40,16 +45,20 @@ try {
     if (x.status) throw new Error(`${path.basename(fichier)} : ${x.stderr}`);
   };
   const sql = (base, texte) => { const x = psql(base, ['-A', '-t', '-c', texte]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
-  const gabarit = path.join(RACINE_DEPOT, 'outils/base/gabarit');
   sql('postgres', 'create database plan');
   const dossier = path.join(RACINE_DEPOT, 'outils/base/migrations');
+  // Les trois fichiers du module : sa migration numérotée, son test et son retour arrière ; sinon (jamais installé) les fichiers d'outils/base/gabarit/.
+  const migration = fs.readdirSync(dossier).find((f) => /^\d+_temoin\.sql$/.test(f));
+  const [BASE, TEST, REVENIR] = migration
+    ? [path.join(dossier, migration), path.join(RACINE_DEPOT, 'outils/base/tests', migration), path.join(RACINE_DEPOT, 'outils/base/scripts', `${migration.split('_')[0]}-revenir.sql`)]
+    : ['temoin.sql', 'temoin-test.sql', 'temoin-revenir.sql'].map((f) => path.join(RACINE_DEPOT, 'outils/base/gabarit', f));
   for (const f of fs.readdirSync(dossier).filter((x) => x.endsWith('.sql')).sort()) jouer('plan', path.join(dossier, f));
-  jouer('plan', path.join(gabarit, 'temoin.sql'), true);
-  jouer('plan', path.join(gabarit, 'temoin.sql'), true); // rejouable
+  jouer('plan', BASE, true);
+  jouer('plan', BASE, true); // rejouable
   // La base modèle reste vide de données : chaque essai part d'une copie neuve.
   const copie = (nom) => { sql('postgres', `create database ${nom} template plan`); return nom; };
 
-  await verifier('temoin-test.sql : gestes, verrous, voies, espaces, pas de suppression', () => jouer(copie('essai'), path.join(gabarit, 'temoin-test.sql')));
+  await verifier('temoin-test.sql : gestes, verrous, voies, espaces, pas de suppression', () => jouer(copie('essai'), TEST));
   // « espace_id partout » est tenu par 01 (colonne obligatoire, sécurité forcée, unicités par espace) sur TOUTES les tables, témoin compris. Le test 51 entier rejoue 050 par tester.js : pas ici.
   const communs = ['01_structure', '02_isolement_espaces', '04_pas_de_suppression_et_journal', '06_unicite_par_espace', '10_listes_fermees', '11_surveillant'];
   for (const [i, nom] of communs.entries()) {
@@ -103,7 +112,7 @@ try {
   await verifier('les deux outils de l\'assistant, sur la vraie base : rien sans « confirme », puis écrit (voie Claude) et relu', async () => {
     const { OUTILS_TEMOIN } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/mcp/outils/temoin.js')));
     const [lister, ajouter] = OUTILS_TEMOIN;
-    const contexte = (args) => ({ acteur: 'claude-ai-essai', email: QUI, profil: 'ecriture', args, temoin: () => porte });
+    const contexte = (args) => ({ acteur: 'claude-ai-essai', email: QUI, profil: 'ecriture', args, moduleNeuf: () => porte });
     const avant = compter();
     assert.equal((await ajouter.executer(contexte(saisie))).previsualisation, true);
     assert.equal(compter(), avant);
@@ -115,10 +124,10 @@ try {
 
   await verifier('retour arrière puis remise : rejouables, aucune ligne perdue', () => {
     const avant = sql(service, 'select count(*) from public.temoin_fiches');
-    for (const f of ['temoin-revenir.sql', 'temoin-revenir.sql']) jouer(service, path.join(gabarit, f), true);
+    for (const f of [REVENIR, REVENIR]) jouer(service, f, true);
     assert.equal(sql(service, "select has_table_privilege('porte', 'public.temoin_fiches', 'select')"), 'f');
     assert.equal(sql(service, 'select count(*) from public.temoin_fiches'), avant);
-    jouer(service, path.join(gabarit, 'temoin.sql'), true);
+    jouer(service, BASE, true);
     assert.equal(sql(service, "select has_table_privilege('porte', 'public.temoin_fiches', 'select')"), 't');
     assert.equal(sql(service, 'select count(*) from public.temoin_fiches'), avant);
   });
