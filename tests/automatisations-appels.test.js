@@ -217,7 +217,7 @@ describe('H. Copie horaire et bouton « Rafraîchir »', () => {
     const lent = {
       ...vrai,
       async executionsDuWorkflow(workflowId, options) {
-        if (workflowId === 'wfA1') heure += 4 * MIN; // le premier client prend 4 minutes
+        if (workflowId === 'wfA1' && heure === T0) heure += 4 * MIN; // le premier client prend 4 minutes (sa liste est lue deux fois)
         if (workflowId === 'wfB1') pendant = await rafraichir({ db, n8n: n8n(), auth: id(BOB), maintenant: heure });
         return vrai.executionsDuWorkflow(workflowId, options);
       },
