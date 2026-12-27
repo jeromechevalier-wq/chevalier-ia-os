@@ -111,7 +111,14 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
     // ---- Détails
     const prop = (libelle, champ, extra = {}) => champPropriete({ libelle, valeur: p[champ] ?? '', surEnregistrer: (v) => D.majPersonne(p.id, { [champ]: v }), ...extra });
     const opposition = h('div', { class: 'prop' }, h('span', { class: 'prop-libelle' }, 'Prospection'),
-      h('div', { class: 'prop-valeur' }, h('label', { class: 'case' }, h('input', { type: 'checkbox', checked: !!p.oppositionProspection, dataset: { role: 'opposition' }, onchange: (e) => D.marquerOppositionPersonne(p.id, e.target.checked) }), 'Opposition à la prospection')));
+      h('div', { class: 'prop-valeur' }, h('label', { class: 'case' }, h('input', { type: 'checkbox', checked: !!p.oppositionProspection, dataset: { role: 'opposition' }, onchange: async (e) => {
+        const boite = e.target;
+        try { await D.marquerOppositionPersonne(p.id, boite.checked); } catch (err) {
+          console.warn(err);
+          boite.checked = !boite.checked; // la case montre ce qui est enregistré
+          toast('Opposition non enregistrée : vérifie ta connexion, puis réessaie.', { type: 'erreur' });
+        }
+      } }), 'Opposition à la prospection')));
     const details = sectionRepliable({
       id: 'personne-details', titre: 'Détails',
       contenu: h('div', { class: 'proprietes' },
