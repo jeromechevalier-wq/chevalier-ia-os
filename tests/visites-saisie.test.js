@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { routeSaisie, dimensionsReduites, aContinuer, demandeEnvoi, estPasParti, compteRendu, COTE_PHOTO_MAX } from '../js/modules/visites/saisie-logique.js';
+import { estCoupure, cleContexte, idDeCle, instantane, routeSaisie, dimensionsReduites, aContinuer, demandeEnvoi, estPasParti, compteRendu, COTE_PHOTO_MAX } from '../js/modules/visites/saisie-logique.js';
 import { texteEntendu, ajouterDicte, messageDictee } from '../js/os/dictee.js';
 import { SQL_VISITES } from '../functions/src/base/visites-base.js';
 
@@ -95,4 +95,26 @@ test('VS-10 l’icône de l’écran d’accueil ouvre la saisie ; celle de l’
 test('VS-11 la liste des clients rend la ville', () => {
   assert.match(SQL_VISITES.lister_clients, /^select genre, id, nom, ville from /);
   assert.equal(SQL_VISITES.lister_clients.match(/f\.nom, f\.ville/g).length, 2);
+});
+
+test('VS-12 seule une coupure arrête la file ; une erreur sans code alors que le réseau est là ne bloque pas la suite', () => {
+  assert.equal(estCoupure(new Error('internal'), false), true);
+  assert.equal(estCoupure({ details: { code: 'base' } }, true), true);
+  for (const code of ['functions/unavailable', 'functions/deadline-exceeded']) assert.equal(estCoupure({ code }, true), true, code);
+  for (const code of ['functions/internal', 'functions/permission-denied', 'functions/unauthenticated']) assert.equal(estCoupure({ code }, true), false, code);
+});
+
+test('VS-13 les visites gardées : jamais de clé commune sans e-mail, jamais celles d’un autre compte', () => {
+  assert.equal(cleContexte('', uid(1)), null);
+  const autre = cleContexte('a@exemple.test.uk', uid(1));
+  assert.equal(idDeCle(cleContexte('a@exemple.test', uid(1)), 'a@exemple.test'), uid(1));
+  assert.equal(idDeCle(autre, 'a@exemple.test'), null);
+  assert.equal(idDeCle(autre, ''), null);
+});
+
+test('VS-14 chaque envoi emporte de quoi partir même si le reste a disparu', () => {
+  const c = { visite_id: uid(1), client_genre: 'personne', client_id: uid(2), client_nom: 'Famille Exemple', demande_id: uid(3), adresse: null, numero: 1, jour: '2026-12-27', texte: 'brouillon', neuve: true };
+  assert.deepEqual(instantane(c), { visite_id: uid(1), client_genre: 'personne', client_id: uid(2), client_nom: 'Famille Exemple', demande_id: uid(3), adresse: null, numero: 1, jour: '2026-12-27' });
+  const lignes = aContinuer({ contextes: [], attente: [{ visite_id: uid(1), contexte: instantane(c) }, { visite_id: uid(9) }, { visite_id: uid(9) }], jour: '2026-12-28' });
+  assert.deepEqual(lignes.map((l) => [l.visite_id, l.pasParti, l.orphelin === true]), [[uid(1), true, false], [uid(9), true, true]]);
 });

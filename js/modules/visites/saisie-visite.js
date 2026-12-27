@@ -5,7 +5,8 @@ import { creerChampSaisie } from '../../os/champ-saisie.js';
 import { donnees } from './donnees.js';
 import { heureFr, lienCarte } from './logique.js';
 import { compteRendu, dimensionsReduites, estPasParti, PHOTO_MAX_OCTETS, TEXTE_MAX } from './saisie-logique.js';
-import { enAttente, mettreEnAttente, abandonner, faireSuivre, surEnvoi, lireContexte, ecrireContexte, oublierContexte } from './saisie-donnees.js';
+import { enAttente, mettreEnAttente, faireSuivre, surEnvoi, lireContexte, ecrireContexte, oublierContexte, stockageRefuse } from './saisie-donnees.js';
+import { avisNonGarde, abandonnerApresAccord } from './saisie-commun.js';
 
 export const POSITION_BLOQUEE = 'La position est bloquée : autorise-la dans les réglages.';
 export const POSITION_INTROUVABLE = 'Position introuvable ici : réessaie dehors.';
@@ -71,7 +72,7 @@ export function rendreCompteRendu({ visiteId, email, charpente, contexte: garde,
   function ajouter(element) {
     if (!contexte) return;
     garderContexte({ commencee: contexte.commencee ?? new Date().toISOString() });
-    const envoi = mettreEnAttente(email, visiteId, element);
+    const envoi = mettreEnAttente(email, contexte, element);
     attente.push(envoi);
     if (envoi.genre === 'photo') images.set(envoi.element_id, `data:image/jpeg;base64,${envoi.photo}`);
     dessiner();
@@ -111,7 +112,11 @@ export function rendreCompteRendu({ visiteId, email, charpente, contexte: garde,
     e.pasParti
       ? [h('span', { class: 'vis-s-rouge' }, e.refus ? `pas parti : ${e.refus}` : 'pas parti'),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => { void faireSuivre(email); } }, 'Réessayer'),
-        e.refus ? h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: async () => { await abandonner(e.element_id); attente = attente.filter((a) => a.element_id !== e.element_id); dessiner(); } }, 'Abandonner') : null]
+        e.refus || e.abandonnable ? h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: async () => {
+          if (!await abandonnerApresAccord([e])) return;
+          attente = attente.filter((a) => a.element_id !== e.element_id);
+          dessiner();
+        } }, 'Abandonner') : null]
       : h('span', {}, 'envoi…'));
 
   function casePhoto(e) {
@@ -181,11 +186,15 @@ export function rendreCompteRendu({ visiteId, email, charpente, contexte: garde,
     surSaisie: (texte) => { if (contexte && texte !== contexte.texte) garderContexte({ texte }); },
     surEnvoi: (texte) => ajouter({ genre: 'texte', texte }),
   });
-  const bas = h('div', { class: 'vis-s-bas' }, h('div', { class: 'vis-s-colonne' }, champ.element, appareil, galerie));
+  const avis = avisNonGarde();
+  const direStockage = () => { avis.hidden = !stockageRefuse(email, visiteId); };
+  const bas = h('div', { class: 'vis-s-bas' }, h('div', { class: 'vis-s-colonne' }, avis, champ.element, appareil, galerie));
   if (contexte) section.append(bas);
 
   const desabonner = surEnvoi(({ type, envoi, reponse }) => {
     if (!vivant || envoi.visite_id !== visiteId) return;
+    direStockage();
+    if (type === 'non-garde') return;
     if (type === 'parti') {
       attente = attente.filter((a) => a.element_id !== envoi.element_id);
       if (!ranges.some((r) => r.element_id === envoi.element_id)) ranges.push(envoi);
@@ -199,6 +208,8 @@ export function rendreCompteRendu({ visiteId, email, charpente, contexte: garde,
     lectureRatee = null;
     remplir(erreurLecture, chargement());
     attente = await enAttente(email, visiteId);
+    contexte ??= attente.find((a) => a.contexte)?.contexte ?? null; // le reste de l'appareil a été effacé : la copie emportée par l'envoi
+    direStockage();
     for (const a of attente) { if (a.genre === 'photo') images.set(a.element_id, `data:image/jpeg;base64,${a.photo}`); }
     let introuvable = contexte?.neuve === true; // commencée ici et rien n'est encore arrivé : inutile de la demander à la base
     if (!introuvable) try {
@@ -206,12 +217,12 @@ export function rendreCompteRendu({ visiteId, email, charpente, contexte: garde,
       ranges = r.elements;
       const v = r.visite;
       contexte = { texte: '', ...lireContexte(email, visiteId), visite_id: visiteId, client_genre: v.client_genre, client_id: v.client_id, client_nom: v.client_nom, demande_id: v.demande_id, adresse: v.adresse, numero: v.numero, jour: v.jour, neuve: false };
-      if (!bas.isConnected && vivant) section.append(bas);
     } catch (e) {
       if (e?.details?.code === 'visite_introuvable' && contexte) introuvable = true; // pas encore partie
       else lectureRatee = e;
     }
     if (!vivant) return;
+    if (contexte && !bas.isConnected) section.append(bas);
     lue = true;
     entete();
     if (lectureRatee) remplir(erreurLecture, carteErreur(estPasParti(lectureRatee) ? null : lectureRatee, contexte ? 'Pas de réseau : ce qui est déjà rangé n’est pas affiché.' : 'Cette visite n’a pas pu être lue.', () => { void charger(); }));

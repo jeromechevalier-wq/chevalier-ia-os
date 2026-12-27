@@ -52,3 +52,5 @@ button.vis-s-carte { cursor: pointer; }
 .vis-s-dialogue .champ { width: 100%; box-sizing: border-box; }
 .vis-s-adresse { display: flex; gap: 8px; }
 .vis-s-adresse .bouton[aria-pressed='true'] { border-color: var(--retard); color: var(--retard); }
+.vis-s-non-garde { margin: 0 0 var(--esp-4); }
+.vis-s-non-garde[hidden] { display: none; }

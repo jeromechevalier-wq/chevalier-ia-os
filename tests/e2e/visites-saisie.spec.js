@@ -226,3 +226,86 @@ test('VS-30 première fois sur un téléphone : le bandeau propose « Nouvelle v
   await expect(ecran(page, 'accueil')).toBeVisible();
   await expect(page.locator('.bandeau-ordinateur')).toBeHidden();
 });
+
+const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues' } };
+const VISITE = () => ({ route: `visites/saisie/visite/${uid(1)}`, visites: [visite(1)], elements: [] });
+const ranger = async (page, texte) => { await champ(page).fill(texte); await page.getByRole('button', { name: 'Ranger le texte' }).click(); };
+const cles = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('chevalier-os.visites.saisie.')));
+
+test('VS-31 l’appareil refuse de garder un envoi : un message le dit, rien ne disparaît', ATTENDUES, async ({ page }) => {
+  await page.addInitScript(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('plein', 'QuotaExceededError'); }; });
+  const { etat } = await ouvrir(page, VISITE());
+  etat.panne.envoyer = true;
+  await expect(page.locator('[data-role="non-garde"]')).toBeHidden();
+  await ranger(page, 'à ne pas perdre');
+  await expect(page.locator('[data-role="non-garde"]')).toContainText('refuse d’enregistrer');
+  await expect(page.locator('.vis-s-texte')).toHaveText(['à ne pas perdre']);
+  await capturer(page, '7-appareil-refuse');
+});
+
+test('VS-32 l’appareil refuse de garder le texte à moitié tapé : un message le dit', async ({ page }) => {
+  await page.addInitScript(() => {
+    const ecrire = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k.startsWith('chevalier-os.visites.')) throw new DOMException('plein', 'QuotaExceededError'); ecrire.call(this, k, v); };
+  });
+  await ouvrir(page, VISITE());
+  await champ(page).fill('brouillon');
+  await expect(page.locator('[data-role="non-garde"]')).toBeVisible();
+});
+
+test('VS-33 une erreur sans code ne bloque pas la file : les suivants partent, l’élément peut être abandonné', ATTENDUES, async ({ page, context }) => {
+  const { etat } = await ouvrir(page, VISITE());
+  // Vraie coupure : on attend, sans proposer d'abandonner.
+  etat.panne.envoyer = true;
+  await context.setOffline(true);
+  await ranger(page, 'celui qui coince');
+  await expect(page.locator('[data-role="pas-parti"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Abandonner' })).toHaveCount(0);
+  delete etat.panne.envoyer;
+  etat.panneEnvoi = (c) => c.texte === 'celui qui coince';
+  await context.setOffline(false);
+  await ranger(page, 'le suivant');
+  await expect.poll(() => etat.elements.map((e) => e.texte)).toEqual(['le suivant']);
+  await capturer(page, '8-abandonner');
+  await page.getByRole('button', { name: 'Abandonner' }).click();
+  await expect(page.getByRole('dialog')).toContainText('ne sera jamais envoyé');
+  await page.getByRole('dialog').getByRole('button', { name: 'Abandonner' }).click();
+  await expect(page.locator('[data-role="pas-parti"]')).toHaveCount(0);
+  await expect(page.locator('.vis-s-texte')).toHaveText(['le suivant']);
+});
+
+test('VS-34 le contexte a disparu : l’envoi part quand même ; sans aucun client connu, il reste visible', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, VISITE());
+  etat.panne.envoyer = true;
+  await ranger(page, 'orphelin');
+  await expect(page.locator('[data-role="pas-parti"]')).toBeVisible();
+  await page.evaluate(() => { localStorage.clear(); location.hash = '#/visites/saisie'; });
+  await page.evaluate(() => new Promise((ok, ko) => {
+    const r = indexedDB.open('chevalier-os.visites', 1);
+    r.onsuccess = () => {
+      const t = r.result.transaction('envois', 'readwrite');
+      const lus = t.objectStore('envois').getAll();
+      lus.onsuccess = () => t.objectStore('envois').put({ element_id: '00000000-0000-4000-8000-000000000999', visite_id: '00000000-0000-4000-8000-000000000998', compte: lus.result[0].compte, genre: 'texte', texte: 'sans client', cree: 1 });
+      t.oncomplete = ok;
+      t.onerror = ko;
+    };
+  }));
+  delete etat.panne.envoyer;
+  await page.reload();
+  await expect.poll(() => etat.elements.map((e) => e.texte)).toEqual(['orphelin']);
+  // La page se met à jour quand l'envoi part.
+  await expect(page.locator('[data-role="a-continuer"]')).not.toContainText('pas parti');
+  const perdu = page.locator('[data-role="orphelin"]');
+  await expect(perdu).toContainText('sans client');
+  await capturer(page, '9-orphelin');
+  await perdu.getByRole('button', { name: 'Abandonner' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Abandonner' }).click();
+  await expect(perdu).toHaveCount(0);
+});
+
+test('VS-35 une fois tout parti, le nom du client ne reste pas dans l’appareil', async ({ page }) => {
+  const { etat } = await ouvrir(page, VISITE());
+  await ranger(page, 'parti');
+  await expect.poll(() => etat.elements.length).toBe(1);
+  await expect.poll(() => cles(page)).toEqual([]);
+});

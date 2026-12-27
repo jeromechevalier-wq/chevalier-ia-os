@@ -1189,6 +1189,7 @@ export const PRECHARGEMENT = {
     'js/modules/visites/logique.js',
     'js/modules/visites/page-etroite.js',
     'js/modules/visites/reglages.js',
+    'js/modules/visites/saisie-commun.js',
     'js/modules/visites/saisie-donnees.js',
     'js/modules/visites/saisie-logique.js',
     'js/modules/visites/saisie-visite.js',

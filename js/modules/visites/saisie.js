@@ -7,7 +7,8 @@ import { creerDictee, ajouterDicte } from '../../os/dictee.js';
 import { donnees, messageRefus } from './donnees.js';
 import { dateFr, heureFr, contenuTexte } from './logique.js';
 import { routeSaisie, aContinuer, estPasParti } from './saisie-logique.js';
-import { creerClient, lireContexte, ecrireContexte, listerContextes, enAttente, faireSuivre } from './saisie-donnees.js';
+import { creerClient, lireContexte, ecrireContexte, oublierContexte, listerContextes, enAttente, faireSuivre, surEnvoi, stockageRefuse } from './saisie-donnees.js';
+import { avisNonGarde, abandonnerApresAccord } from './saisie-commun.js';
 import { entrerPageEtroite } from './page-etroite.js';
 import { rendreCompteRendu } from './saisie-visite.js';
 
@@ -43,9 +44,11 @@ export function rendreSaisie(segs, { compte }) {
   function accueil(n) {
     const { section, corps } = charpente('accueil', { titre: 'Visites' });
     const liste = h('div', { class: 'vis-s-pile', dataset: { role: 'a-continuer' } });
-    remplir(corps,
+    const avis = avisNonGarde();
+    const perdus = h('div', { class: 'vis-s-pile' });
+    remplir(corps, avis,
       h('button', { type: 'button', class: 'bouton bouton-principal vis-s-grand', onclick: () => aller('client') }, icone('plus', { taille: 22 }), 'Nouvelle visite'),
-      liste);
+      perdus, liste);
     section.append(h('p', { class: 'vis-s-pied' }, 'Liste, corrections et PDF : sur l’ordinateur.'));
 
     async function lire() {
@@ -55,7 +58,12 @@ export function rendreSaisie(segs, { compte }) {
       let erreur = null;
       try { visites = await donnees.lister({ du: jour, au: jour }); } catch (e) { erreur = e; }
       const attente = await enAttente(email);
-      const lignes = aContinuer({ visites, contextes: listerContextes(email), attente, email, jour });
+      avis.hidden = !stockageRefuse(email);
+      // Les visites d'un autre jour sans rien à envoyer ni à relire sont effacées de l'appareil.
+      const enCours = new Set(attente.map((a) => a.visite_id));
+      for (const c of listerContextes(email)) if (c.jour !== jour && !c.texte?.trim() && !enCours.has(c.visite_id)) oublierContexte(email, c.visite_id);
+      const toutes = aContinuer({ visites, contextes: listerContextes(email), attente, email, jour });
+      const lignes = toutes.filter((l) => !l.orphelin);
       // L'heure du premier élément : lue visite par visite (celles du jour, en petit nombre).
       const heures = await Promise.all(lignes.map(async (l) => {
         if (l.neuve) return heureFr(l.commencee);
@@ -63,6 +71,13 @@ export function rendreSaisie(segs, { compte }) {
         try { return heureFr((await donnees.visite(l.visite_id)).elements[0]?.le); } catch { return ''; }
       }));
       if (n !== tour) return;
+      remplir(perdus, toutes.filter((l) => l.orphelin).map((l) => {
+        const envois = attente.filter((a) => a.visite_id === l.visite_id);
+        return h('div', { class: 'vis-s-carte', dataset: { role: 'orphelin' } },
+          h('strong', {}, 'Pas parti : le client de cet envoi n’est plus connu'),
+          envois.map((e) => h('span', {}, e.genre === 'texte' ? e.texte : e.genre === 'photo' ? 'Une photo' : 'Une position')),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: async () => { if (await abandonnerApresAccord(envois)) void lire(); } }, 'Abandonner'));
+      }));
       remplir(liste,
         lignes.length ? h('p', { class: 'vis-s-etiquette' }, 'À continuer (aujourd’hui)') : null,
         lignes.map((l, i) => h('button', { type: 'button', class: 'vis-s-carte vis-s-ligne', onclick: () => aller(`visite/${l.visite_id}`) },
@@ -72,6 +87,10 @@ export function rendreSaisie(segs, { compte }) {
           icone('chevron-right', { taille: 20 }))),
         erreur ? carteErreur(erreur, 'Pas de réseau : les visites du jour ne sont pas affichées.', () => { void lire(); }) : null);
     }
+    // Un envoi qui part pendant qu'on est ici : la page est relue (une seule fois pour une rafale).
+    let relecture = null;
+    const desabonner = surEnvoi(({ type }) => { if (type !== 'parti') return; clearTimeout(relecture); relecture = setTimeout(() => { if (n === tour) void lire(); }, 400); });
+    quitterEcran = () => { clearTimeout(relecture); desabonner(); };
     void lire().then(() => faireSuivre(email));
   }
 
@@ -235,6 +254,12 @@ export function rendreSaisie(segs, { compte }) {
     return true;
   }
 
+  // Sans adresse e-mail, rien ne pourrait être rangé à part pour ce compte : la saisie ne démarre pas.
+  if (!email) {
+    const { corps } = charpente('accueil', { titre: 'Visites' });
+    remplir(corps, h('p', { role: 'alert' }, 'Ce compte n’a pas d’adresse e-mail : la saisie des visites n’est pas possible.'));
+    return { regler: (s) => Boolean(routeSaisie(s)), arreter: sortir };
+  }
   const reseau = () => { void faireSuivre(email); };
   window.addEventListener('online', reseau);
   regler(segs);

@@ -72,6 +72,7 @@ export async function poserFauxVisites(page, options = {}) {
     const ok = (d) => route.fulfill({ status: 200, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, ...d } }) });
     const refus = (status, http, message, code) => route.fulfill({ status: http, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ error: { status, message, ...(code ? { details: { code } } : {}) } }) });
     if (etat.retard[c.action]) await new Promise((r) => { setTimeout(r, etat.retard[c.action]); });
+    if (c.action === 'envoyer' && etat.panneEnvoi?.(c)) return refus('INTERNAL', 500, 'INTERNAL');
     const panne = etat.panne[c.action];
     if (panne) return panne === true ? refus('INTERNAL', 500, 'panne') : refus(panne.status ?? 'FAILED_PRECONDITION', 400, panne.message, panne.code);
     const trouve = () => etat.visites.find((v) => v.visite_id === c.visite_id);
