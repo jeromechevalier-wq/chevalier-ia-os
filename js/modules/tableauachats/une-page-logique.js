@@ -183,7 +183,8 @@ const centimes = (v) => { const n = nombre(v); return n === null ? null : Math.r
  * Case « Factures rangées » (les factures non rejetées du dernier mois complet).
  *  - chantier : part des factures MESURABLES (qui ont un montant à ranger) entièrement rangées sur un chantier (ou un autre endroit : stock, aucun chantier) ;
  *    `avancement` : rangées de v_factures_avancement, ou null (vue absente ou en panne : `etat` = 'indisponible').
- *  - bons : part des factures QUI CITENT un bon de livraison dont tous les bons cités sont reliés ; `bons` : rangées de v_bl_facture, ou null ('indisponible').
+ *  - bons : LA COLONNE « BL » de la liste des factures fait foi (mêmes choix par ligne) : part des factures mesurables dont chaque ligne a son bon relié ou « Aucun BL » ;
+ *    `bons` : rangées de v_bl_factures_avancement, ou null ('indisponible'). Une facture archivée n'a pas de nombre, comme dans la colonne.
  *  - compte : part des factures dont TOUT le compte est choisi par une personne (une proposition ne compte pas, comme le rond « Comptes » d'une facture) ; `comptes` : rangées de
  *    v_comptes_montants, null ('indisponible'), ou `false` / absent ('eteint' : l'espace n'a pas les comptes, la ligne ne se montre pas).
  * Chaque taux : { etat: 'ok' | 'vide' (aucune facture mesurable) | 'indisponible', pct, mesurees, restantes: { nb, montant } }.
@@ -191,7 +192,6 @@ const centimes = (v) => { const n = nombre(v); return n === null ? null : Math.r
 export function calculerRangement(factures, mois, { avancement = null, bons = null, comptes = false } = {}) {
   const duMois = facturesComptees(factures).filter((f) => f.mois === mois);
   const ids = new Set(duMois.map((f) => String(f.facture_id)));
-  const montantDe = new Map(duMois.map((f) => [String(f.facture_id), nombre(f.montant_ht) ?? 0]));
   const taux = (mesurees, restantes) => (mesurees === 0 ? { etat: 'vide', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } }
     : { etat: 'ok', pct: Math.floor(((mesurees - restantes.nb) * 100) / mesurees), mesurees, restantes });
   let chantier = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
@@ -206,18 +206,19 @@ export function calculerRangement(factures, mois, { avancement = null, bons = nu
     }
     chantier = taux(mesurees, { nb, montant: reste / 100 });
   }
-  let bl = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0, bons: 0 } };
+  let bl = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
   if (Array.isArray(bons)) {
-    let mesurees = 0, nb = 0, montant = 0, manquants = 0;
-    for (const b of bons) {
-      const id = String(b.facture_id);
-      const cites = Number(b.cites) || 0;
-      if (!ids.has(id) || cites <= 0) continue;
+    const archivees = new Set(duMois.filter((f) => f.archivee_le).map((f) => String(f.facture_id)));
+    let mesurees = 0, nb = 0, reste = 0;
+    for (const s of bons) {
+      const id = String(s.facture_id);
+      if (!ids.has(id) || archivees.has(id)) continue;
+      const total = centimes(s.total_ht) ?? 0;
+      if (!(Number(s.montants) > 0) || !(total > 0)) continue; // « – » dans la colonne : ni au numérateur ni au dénominateur
       mesurees += 1;
-      const recus = Number(b.recus) || 0;
-      if (recus < cites) { nb += 1; manquants += cites - recus; montant += montantDe.get(id) ?? 0; }
+      if (Number(s.reste) > 0) { nb += 1; reste += Math.max(0, total - (centimes(s.fait_ht) ?? 0)); }
     }
-    bl = taux(mesurees, { nb, montant, bons: manquants });
+    bl = taux(mesurees, { nb, montant: reste / 100 });
   }
   let compte = { etat: comptes === null ? 'indisponible' : 'eteint', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
   if (Array.isArray(comptes)) {

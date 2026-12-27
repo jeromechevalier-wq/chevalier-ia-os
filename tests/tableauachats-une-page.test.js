@@ -148,11 +148,13 @@ test('5 factures rangées : chantier et bons calculés sur le mois, « indisponi
     { facture_id: d, chantiers_reste: 1, chantiers_montants: 1, chantiers_total_ht: 400, chantiers_fait_ht: 0 }, // rejetée
     { facture_id: e, chantiers_reste: 1, chantiers_montants: 1, chantiers_total_ht: 500, chantiers_fait_ht: 0 }, // autre mois
   ];
-  const bons = [{ facture_id: a, cites: 2, recus: 2 }, { facture_id: b, cites: 3, recus: 1 }, { facture_id: c, cites: 0, recus: 0 }, { facture_id: e, cites: 1, recus: 0 }];
+  // Rangées de v_bl_factures_avancement (la colonne « BL » de la liste) : un morceau par ligne de facture, avec le choix fait sur CHAQUE ligne.
+  const bl = (facture_id, morceaux, reste, total_ht, fait_ht, montants = morceaux) => ({ facture_id, morceaux, reste, montants, total_ht, fait_ht });
+  const bons = [bl(a, 2, 0, 100, 100), bl(b, 3, 2, 200, 60), bl(c, 1, 1, null, null, 0), bl(e, 1, 1, 500, 0)];
   const r = L.calculerRangement(factures, '2026-11-01', { avancement, bons });
   assert.equal(r.nbFactures, 3);
   assert.deepEqual(r.chantier, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 150 } });
-  assert.deepEqual(r.bons, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 200, bons: 2 } });
+  assert.deepEqual(r.bons, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 140 } });
   assert.equal(r.compte.etat, 'eteint');
   const sans = L.calculerRangement(factures, '2026-11-01', {});
   assert.equal(sans.chantier.etat, 'indisponible');
@@ -160,6 +162,20 @@ test('5 factures rangées : chantier et bons calculés sur le mois, « indisponi
   assert.equal(sans.bons.etat, 'indisponible');
   assert.equal(sans.bons.pct, null);
   assert.equal(L.calculerRangement(factures, '2026-11-01', { avancement: [], bons: [] }).chantier.etat, 'vide');
+});
+
+test('22 le rond « bons » suit la colonne « BL » de la liste : mêmes factures, mêmes choix par ligne, même « fait » ou « pas fait »', async () => {
+  const { poserAvancement } = await import('../js/modules/achatsfactures/logique.js');
+  const factures = [f('2026-11-01', 100), f('2026-11-01', 200), f('2026-11-01', 300), f('2026-11-01', 400), { ...f('2026-11-01', 999), archivee_le: '2026-11-20' }];
+  const rangee = (i, morceaux, reste, total_ht, fait_ht, montants = morceaux) => ({ facture_id: factures[i].facture_id, morceaux, reste, montants, total_ht, fait_ht });
+  // 0 : toutes les lignes « Aucun BL » (aucun bon cité : l'ancien rond l'ignorait) ; 1 : une ligne sur deux à choisir (aucun bon cité non plus : la colonne dit 50 %) ;
+  // 2 : sans montant (« – » dans la colonne) ; 3 : des bons tous reliés ; 4 : archivée (« – » dans la colonne).
+  const bons = [rangee(0, 2, 0, 100, 100), rangee(1, 2, 1, 200, 100), rangee(2, 1, 1, null, null, 0), rangee(3, 2, 0, 400, 400), rangee(4, 1, 1, 999, 0)];
+  const colonne = poserAvancement(factures.map((x) => ({ id: x.facture_id, archivee_le: x.archivee_le })), [], { bl: bons }).map((x) => x.avancement.bl.pct);
+  assert.deepEqual(colonne, [100, 50, null, 100, null]);
+  const r = L.calculerRangement(factures, '2026-11-01', { avancement: [], bons });
+  const mesurees = colonne.filter((p) => p !== null);
+  assert.deepEqual(r.bons, { etat: 'ok', pct: Math.floor((mesurees.filter((p) => p === 100).length * 100) / mesurees.length), mesurees: mesurees.length, restantes: { nb: mesurees.filter((p) => p < 100).length, montant: 100 } });
 });
 
 test('6 hausses : le coût net lu dans les carnets depuis le 1er janvier de l’année d’avant, « dont cette année », articles non calculés, à décider, négociations en cours', () => {

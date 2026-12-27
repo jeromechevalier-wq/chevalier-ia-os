@@ -78,7 +78,10 @@ function jeu() {
       { facture_id: charlie.facture_id, ligne_id: null, montant_ht: 400, etat_compte: 'propose', position: null, chantier_id: null },
       { facture_id: avoir.facture_id, ligne_id: null, montant_ht: -100, etat_compte: 'valide', position: null, chantier_id: null },
     ],
-    v_bl_facture: [{ facture_id: alpha.facture_id, cites: 2, recus: 2 }, { facture_id: bravo.facture_id, cites: 2, recus: 1 }, { facture_id: charlie.facture_id, cites: 0, recus: 0 }],
+    v_bl_factures_avancement: [ // la colonne « BL » de la liste : un morceau par ligne
+      { facture_id: alpha.facture_id, morceaux: 2, reste: 0, montants: 2, total_ht: 2300, fait_ht: 2300 },
+      { facture_id: bravo.facture_id, morceaux: 2, reste: 1, montants: 2, total_ht: 500, fait_ht: 100 },
+    ],
     v_carnets_hausses_fournisseurs: [{ fournisseur_id: 'fa', date_depart: DEPART, total_euros: 720, pourcentage: 4, nb_articles_sans_calcul: 3 }, { fournisseur_id: 'fb', date_depart: DEPART, total_euros: 520, pourcentage: 3, nb_articles_sans_calcul: 1 }],
     v_carnets_hausses_mois: [{ fournisseur_id: 'fa', date_depart: DEPART, mois: `${ANNEE - 1}-06-01`, total_euros: 600 }, { fournisseur_id: 'fa', date_depart: DEPART, mois: `${ANNEE}-01-01`, total_euros: 120 },
       { fournisseur_id: 'fb', date_depart: DEPART, mois: `${ANNEE - 1}-03-01`, total_euros: 230 }, { fournisseur_id: 'fb', date_depart: DEPART, mois: `${ANNEE}-01-01`, total_euros: 290 }],
@@ -193,7 +196,7 @@ test('P6 P7 hausses : le coût net depuis le 1er janvier de l’année d’avant
   await expect(texteDe(page, 'hausses')).toContainText('2 négociations en cours, la plus ancienne depuis 12 jours');
   // Factures rangées du mois : chantier 1 sur 3 mesurables (33 %), bons 1 sur 2 (50 %) ; compte 3 sur 4 (75 %).
   await expect(texteDe(page, 'rangees')).toContainText('2 factures à ranger sur un chantier : 800 €');
-  await expect(texteDe(page, 'rangees')).toContainText('1 bon à relier (1 facture) : 500 €');
+  await expect(texteDe(page, 'rangees')).toContainText('1 facture avec des bons de livraison à relier : 400 €');
   await expect(texteDe(page, 'rangees')).toContainText('1 facture sans compte choisi : 400 €');
   // P14 (relecture) : les pourcentages sont le chiffre de la case, en gros (nettement plus gros que le nom) ; les trois taux ont la même forme, donc les mêmes bords.
   const taux = laCase(page, 'rangees').locator('[data-role="tdb-taux"]');
@@ -265,7 +268,7 @@ test('P4 P5 chaque case se creuse au clic (détail en barres), on remonte par le
 });
 
 test('P7 un chiffre qui ne se lit pas n’est jamais inventé : carnets absents, avancement et bons absents : « – » avec la raison, les autres cases restent', async ({ page }, info) => {
-  await poserBase(page, { absentes: ['v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_factures_avancement', 'v_bl_facture'], pannes: ['v_negociations', 'v_hausses_a_traiter'] });
+  await poserBase(page, { absentes: ['v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_factures_avancement', 'v_bl_factures_avancement'], pannes: ['v_negociations', 'v_hausses_a_traiter'] });
   await ouvrir(page);
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-chiffre"]')).toHaveText('–');
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-vide"]')).toHaveText('Le coût des hausses n\'est pas encore installé dans la base de cette maison.');

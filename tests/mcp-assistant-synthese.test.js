@@ -19,10 +19,11 @@ const IBAN = 'FR7630006000011234567890189';
 const CH = id(8001);
 const COLONNES = {
   factures: ['fournisseur_siren', 'iban_normalise'],
-  v_td_factures: ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'decide_par'],
+  v_td_factures: ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'decide_par', 'archivee_le'],
   v_td_fournisseurs_factures: ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'],
   v_td_fournisseurs_fiches: ['fournisseur_id', 'fournisseur'],
   v_td_chantiers: ['chantier_id', 'chantier', 'client', 'statut', 'statut_fr', 'archive', 'budget_ht', 'budget_renseigne', 'accepte_ht', 'en_attente_ht', 'reste_ht', 'pct_budget_consomme', 'niveau'],
+  v_bl_factures_avancement: ['facture_id', 'reste', 'morceaux', 'montants', 'total_ht', 'fait_ht'],
   v_contacts_fournisseur: ['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le'],
   v_negociations: [...COLONNES_NEGOCIATIONS],
   v_discussions: ['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le'],
@@ -74,6 +75,14 @@ describe('tableau de bord et dépenses (A1, A2)', () => {
     assert.equal(r.donnees.comptes, undefined);
     assert.ok(lectureSeule(m.b));
     sansFuite(r);
+  });
+  test('22 A1 : « bons de livraison » vient de la vue de la colonne « BL » (mêmes choix par ligne), comme le rond de l’écran', async () => {
+    const d = donnees();
+    d.v_bl_factures_avancement = [{ facture_id: id(3401), morceaux: 2, reste: 0, montants: 2, total_ht: 100, fait_ht: 100 }, { facture_id: id(3402), morceaux: 2, reste: 1, montants: 2, total_ht: 40, fait_ht: 10 }];
+    const b = monter({ d });
+    const r = await b.appeler('tableau_de_bord_achats');
+    assert.deepEqual(r.donnees.rangees.bonsDeLivraison, { etat: 'ok', partPct: 50, mesurees: 2, restantes: { nb: 1, montantHt: 30 } });
+    assert.ok(b.b.tablesLues().includes('v_bl_factures_avancement'));
   });
   test('A1 : module éteint = case absente et vue pas lue ; vue principale absente = « pas encore installé »', async () => {
     const m = monter();

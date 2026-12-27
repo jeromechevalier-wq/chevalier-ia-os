@@ -284,7 +284,7 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
       c.etat === 'indisponible' ? `Chantier : ${RAISON_RANGEMENT}` : c.etat === 'vide' ? `Chantier : aucune facture à ranger en ${mois}`
         : c.restantes.nb === 0 ? 'Chantier : toutes les factures sont rangées' : `${entier(c.restantes.nb)} ${s(c.restantes.nb, 'facture à ranger', 'factures à ranger')} sur un chantier : ${euros(c.restantes.montant)}`,
       b.etat === 'indisponible' ? `Bon de livraison : ${RAISON_RANGEMENT}` : b.etat === 'vide' ? `Bon de livraison : aucune facture de ${mois} ne cite un bon`
-        : b.restantes.nb === 0 ? 'Bon de livraison : tous les bons cités sont reliés' : `${entier(b.restantes.bons)} ${s(b.restantes.bons, 'bon à relier', 'bons à relier')} (${entier(b.restantes.nb)} ${s(b.restantes.nb, 'facture', 'factures')}) : ${euros(b.restantes.montant)}`,
+        : b.restantes.nb === 0 ? 'Bon de livraison : tout est relié' : `${entier(b.restantes.nb)} ${s(b.restantes.nb, 'facture', 'factures')} avec des bons de livraison à relier : ${euros(b.restantes.montant)}`,
       k.etat === 'eteint' ? null : k.etat === 'indisponible' ? `Compte : ${RAISON_RANGEMENT}` : k.etat === 'vide' ? `Compte : aucune facture à ranger en ${mois}`
         : k.restantes.nb === 0 ? 'Compte : toutes les factures ont leur compte' : `${entier(k.restantes.nb)} ${s(k.restantes.nb, 'facture', 'factures')} sans compte choisi : ${euros(k.restantes.montant)}`,
     ].filter(Boolean);
@@ -299,7 +299,7 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
       !ok && raison ? h('small', { class: 'tdb-taux-raison', dataset: { role: 'tdb-taux-raison' } }, raison) : null);
   }
   const raisonChantier = (t, mois) => (t.etat === 'indisponible' ? RAISON_RANGEMENT : t.etat === 'vide' ? `aucune facture à ranger en ${mois}` : null);
-  const raisonBons = (t, mois) => (t.etat === 'indisponible' ? RAISON_RANGEMENT : t.etat === 'vide' ? `aucune facture de ${mois} ne cite un bon` : null);
+  const raisonBons = (t, mois) => (t.etat === 'indisponible' ? RAISON_RANGEMENT : t.etat === 'vide' ? `aucune facture à relier en ${mois}` : null);
   const RAISON_COMPTE = 'Pas disponible pour l’instant : les comptes des factures n’ont pas pu être lus. Actualise la page.';
   /** Les trois taux, alignés de la même façon : chantier, bon de livraison, et « Compte » (absent si l'espace n'a pas les comptes ; lecture en panne : « – » et ⓘ). */
   const blocsTaux = (r, noms) => h('div', { class: 'tdb-taux-liste' },
@@ -405,7 +405,7 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
     const ch = r.chantier, b = r.bons, k = r.compte;
     const lignes = [
       ch.etat === 'ok' && ch.restantes.nb > 0 ? { nom: 'À ranger sur un chantier', morceaux: [{ valeur: ch.restantes.montant, sorte: 'plein' }], texte: `${entier(ch.restantes.nb)} ${s(ch.restantes.nb, 'facture', 'factures')} · ${euros(ch.restantes.montant)}`, adresse: adresseFactures({ chantiersFaits: 'a_faire', ...periode }) } : null,
-      b.etat === 'ok' && b.restantes.nb > 0 ? { nom: 'Bon de livraison à relier', morceaux: [{ valeur: b.restantes.montant, sorte: 'plein' }], texte: `${entier(b.restantes.bons)} ${s(b.restantes.bons, 'bon', 'bons')} · ${euros(b.restantes.montant)}`, adresse: adresseFactures(periode), titreLien: `Ouvrir les factures de ${nomMois(r.mois)}` } : null,
+      b.etat === 'ok' && b.restantes.nb > 0 ? { nom: 'Bon de livraison à relier', morceaux: [{ valeur: b.restantes.montant, sorte: 'plein' }], texte: `${entier(b.restantes.nb)} ${s(b.restantes.nb, 'facture', 'factures')} · ${euros(b.restantes.montant)}`, adresse: adresseFactures(periode), titreLien: `Ouvrir les factures de ${nomMois(r.mois)}` } : null,
       k.etat === 'ok' && k.restantes.nb > 0 ? { nom: 'Compte à choisir', morceaux: [{ valeur: k.restantes.montant, sorte: 'plein' }], texte: `${entier(k.restantes.nb)} ${s(k.restantes.nb, 'facture', 'factures')} · ${euros(k.restantes.montant)}`, adresse: adresseFactures(periode), titreLien: `Ouvrir les factures de ${nomMois(r.mois)}` } : null,
     ].filter(Boolean).sort((x, y) => y.morceaux[0].valeur - x.morceaux[0].valeur);
     return [
