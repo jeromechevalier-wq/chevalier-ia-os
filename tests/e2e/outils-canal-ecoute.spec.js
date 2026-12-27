@@ -14,6 +14,7 @@ test('le premier canal d’écoute refusé (400) : le SDK le rouvre, la page mar
   expect(refus).toBe(1);
 });
 
+// Vérifie le motif étroit ERREUR_ECOUTE_OUVERTURE seul. Le contrôle complet excepte aussi Write et les lectures suivantes d'une session (SID) : voir tests/console-emulateur.test.js.
 test('les autres erreurs 400 restent signalées', () => {
   const erreur = (chemin) => `Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:8080/google.firestore.v1.Firestore/${chemin})`;
   const ouverture = 'VER=8&database=projects%2Fx%2Fdatabases%2F(default)&RID=rpc&SID=abc&AID=0&CI=0&TYPE=xmlhttp';

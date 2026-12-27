@@ -613,7 +613,11 @@ test('M21 téléphone (375 px) : tous les champs et boutons sont utilisables san
   const accept = await page.locator('[data-role="fichier-logo"]').getAttribute('accept');
   expect(accept).toBe('image/png,image/jpeg,image/webp');
   expect(await page.locator('[data-role="fichier-logo"]').getAttribute('capture'), 'pas de « capture » : la photothèque, pas seulement l\'appareil photo').toBeNull();
-  const [selecteur] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Choisir un logo' }).click()]);
+  const choix = page.waitForEvent('filechooser');
+  // waitForEvent demande au navigateur d'intercepter la fenêtre de fichiers sans attendre sa réponse : sur une machine chargée, le clic peut arriver avant. Cet aller-retour l'attend.
+  await page.evaluate(() => 0);
+  await page.getByRole('button', { name: 'Choisir un logo' }).click();
+  const selecteur = await choix;
   expect(selecteur.isMultiple()).toBe(false);
   await capturer(page, 'M21');
   await ouvrir(page, 'reglages/membres');
