@@ -48,6 +48,11 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
     const champNom = champ('Nom du document', etat.nom, (v) => { etat.nom = v; }, { placeholder: 'Nom du document', max: 200 });
     const champNote = champ('Note (facultative)', etat.note, (v) => { etat.note = v; }, { placeholder: 'Note (ex. envoyé au client)', max: L.LONGUEUR_MAX_NOTE });
     const valider = async () => {
+      if (etat.enCours) return; // une deuxième « Entrée » pendant la copie ne doit pas copier ni ajouter deux fois
+      etat.enCours = true;
+      try { await ajouterLeDocument(); } finally { etat.enCours = false; }
+    };
+    const ajouterLeDocument = async () => {
       let urlChoisie = etat.urlDocument;
       // Case cochée (par défaut, quand elle est proposée) : on copie le fichier dans le dossier de travail (l'original reste où il est) et le lien enregistré pointe vers la COPIE.
       const dossier = idDossierDrive(courant().urlDossier);
