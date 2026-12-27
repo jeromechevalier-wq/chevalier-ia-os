@@ -4,8 +4,7 @@
 // AUCUNE migration, aucune vue nouvelle, aucune écriture (132 : v_hausses_passage, le prix d'avant le dernier changement de prix, est lue avec v_hausses_etat). La règle d'état n'est pas ici (etat-articles.js), seulement la lecture.
 // Contrat : { hausses: [] | null, negociations: [] | null }. Vue absente (base sans 043, 048 ou 052) = [] (jamais null : sinon un espace sans la migration afficherait « – ⓘ » partout). Lecture
 // tronquée ou en panne = null. Une reconnexion à faire remonte (comme les autres lectures de la fiche) ; tout le reste est attrapé : cette fonction ne lève jamais d'autre erreur.
-import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse, lireAvant, joindreAvant } from './hausses-etat-lecture.js';
-import { lireAVerifier, marquerHausses } from './a-verifier.js';
+import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse, lireAvant, joindreAvant, lireAVerifier, marquerHausses } from './hausses-etat-lecture.js';
 import { lireNegociations, vueAbsente } from './negociations-donnees.js';
 import { lireDiscussionsArticles } from './a-negocier-donnees.js';
 import { lignesEcran } from './negociations-lignes.js';

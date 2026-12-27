@@ -29,7 +29,9 @@ language sql immutable as $f$
                   !~* '^\s*(annul(e|ation)|erreur\s+((de|sur)\s+)?(tarifs?|prix|facturation)(?![a-z0-9])|regularisation|regul\.)', true)
 $f$;
 comment on function public.ligne_est_un_prix(text) is 'Une ligne de facture donne-t-elle un prix d''achat ? Non si son libellé commence par une éco-contribution, une annulation, une erreur de tarif ou une régularisation.';
-grant execute on function public.ligne_est_un_prix(text) to public;
+-- Droits : ceux qui lisent les prix, personne d'autre (les robots du courrier et de la lecture n'ont que leur socle, tests 55 et 60).
+revoke all on function public.ligne_est_un_prix(text) from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
+grant execute on function public.ligne_est_un_prix(text) to porte, robot_reflets, indicateurs;
 
 -- ------------------------------------------------------------------ 2. Tous les lecteurs de prix (textes de 045, 137, 164, 155 et 066, avec la seule condition « 229 »)
 create or replace view public.v_td_prix_lignes WITH (security_invoker='true') AS
@@ -299,9 +301,9 @@ with ouvertes as materialized (
     left join lateral (select a.id
                          from public.articles_fournisseur a
                         where a.fournisseur_id = fs.id
-                          and ((public.normaliser_reference(l.reference_fournisseur) is not null
-                                and a.reference_normalisee = public.normaliser_reference(l.reference_fournisseur))
-                               or (public.normaliser_reference(l.reference_fournisseur) is null and a.reference_normalisee is null
+                          and ((public.reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee) is not null
+                                and a.reference_normalisee = public.reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee))
+                               or (public.reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee) is null and a.reference_normalisee is null
                                    and a.designation_normalisee = l.designation_normalisee and a.unite_normalisee = l.unite_normalisee))
                         order by a.id
                         limit 1) ab on l.article_fournisseur_id is null

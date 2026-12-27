@@ -4,7 +4,7 @@
 create or replace function public.carnets_achats_article(p_article_fournisseur_id uuid) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
-set plan_cache_mode = force_custom_plan as $$
+set plan_cache_mode = force_generic_plan as $$
 declare v_espace text := public.espace_courant(); v_factures uuid[]; v_lignes uuid[]; v_achats jsonb;
 begin
   select coalesce(array_agg(distinct ll.facture_id), '{}'), coalesce(array_agg(ll.id), '{}') into v_factures, v_lignes
@@ -39,7 +39,7 @@ end $$;
 create or replace function public.negociation_achats_article(p_article_fournisseur_id uuid, p_facture_id uuid default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
-set plan_cache_mode = force_custom_plan as $$
+set plan_cache_mode = force_generic_plan as $$
 declare v_espace text := public.espace_courant(); v_achats jsonb := public.carnets_achats_article(p_article_fournisseur_id); v_choisies uuid[]; v_factures uuid[]; v_plus jsonb;
 begin
   if p_facture_id is not null and public.statut_de_facture(p_facture_id) = 'refusee'
@@ -266,9 +266,9 @@ with ouvertes as materialized (
     left join lateral (select a.id
                          from public.articles_fournisseur a
                         where a.fournisseur_id = fs.id
-                          and ((public.normaliser_reference(l.reference_fournisseur) is not null
-                                and a.reference_normalisee = public.normaliser_reference(l.reference_fournisseur))
-                               or (public.normaliser_reference(l.reference_fournisseur) is null and a.reference_normalisee is null
+                          and ((public.reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee) is not null
+                                and a.reference_normalisee = public.reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee))
+                               or (public.reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee) is null and a.reference_normalisee is null
                                    and a.designation_normalisee = l.designation_normalisee and a.unite_normalisee = l.unite_normalisee))
                         order by a.id
                         limit 1) ab on l.article_fournisseur_id is null

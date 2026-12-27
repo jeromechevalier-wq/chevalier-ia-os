@@ -122,6 +122,23 @@ begin
   perform public.valider_rapprochement(pg_temp.id('espace-p/CAM-B'), v_g, 1, v_qui);
 end $$;
 
+-- Un second espace, avec sa propre hausse « à vérifier » (PV-8 : isolement).
+do $$
+declare v_j date := (select j from jour); v_qui text := 'q@exemple.test';
+begin
+  perform pg_temp.entrer('espace-q', v_qui);
+  perform pg_temp.chantier('espace-q');
+  perform pg_temp.four('espace-q', 'GAMMA', 'Fournisseur GAMMA', '5220003');
+  perform pg_temp.achat('espace-q', 'GAMMA', 'Q-1', v_j - 100, jsonb_build_array(pg_temp.ligne('LOC', 'Echafaudage roulant', 1, 50)));
+  perform pg_temp.achat('espace-q', 'GAMMA', 'Q-2', v_j - 10, jsonb_build_array(pg_temp.ligne('LOC', 'Nettoyage final', 1, 900)));
+  perform pg_temp.art('espace-q', 'GAMMA', 'LOC');
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 1::bigint, 'PV-8 : l''espace q voit sa hausse');
+  perform pg_temp.egal((select article_fournisseur_id from public.v_hausses_a_verifier), pg_temp.id('espace-q/LOC'), 'PV-8 : et seulement la sienne');
+  perform pg_temp.entrer('espace-p', 'p@exemple.test');
+  perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier where article_fournisseur_id = pg_temp.id('espace-q/LOC')), 0::bigint, 'PV-8 : l''espace p ne la voit pas');
+  perform pg_temp.egal((select count(*) from public.v_td_prix_lignes where article_fournisseur_id = pg_temp.id('espace-q/LOC')), 0::bigint, 'PV-8 : ni ses prix');
+end $$;
+
 do $$
 declare v_chv uuid := pg_temp.id('espace-p/CHV'); v_eco uuid := pg_temp.id('espace-p/ECO'); v_cam uuid := pg_temp.id('espace-p/CAM'); v_vrai uuid := pg_temp.id('espace-p/VRAI');
   r record;
@@ -181,3 +198,41 @@ do $$ begin
   perform pg_temp.egal((select count(*) from public.v_hausses_a_verifier), 1::bigint, 'rejeu : identique');
   perform pg_temp.egal((select count(*) from regexp_matches(pg_get_viewdef('public.v_hausses_surcout_lignes'::regclass), 'v_hausses_a_verifier', 'g')), 1::bigint, 'rejeu : enveloppée une seule fois');
 end $$;
+
+-- ------------------------------------------------------------------ PV-9 : ce que les migrations d'avant avaient réglé reste, avec 229 ET après son retour arrière
+-- (073 : la référence « utile » dans les deux vues qui retrouvent l'article ; 165 : le plan des deux lectures ; droits : les robots du courrier et de la lecture restent à leur socle).
+reset role;
+create or replace function pg_temp.reglages(p_quand text) returns void language plpgsql as $$
+declare v text; f text; r text;
+begin
+  foreach v in array array['v_lignes_prix_reference', 'v_avoirs_envisageables'] loop
+    perform pg_temp.egal((select count(*) from regexp_matches(pg_get_viewdef(('public.' || v)::regclass), 'reference_utile\(', 'g')) >= 3, true, p_quand || ' : reference_utile dans ' || v);
+    perform pg_temp.egal(strpos(pg_get_viewdef(('public.' || v)::regclass), 'normaliser_reference(l.reference_fournisseur)'), 0, p_quand || ' : plus de référence brute dans ' || v);
+  end loop;
+  foreach f in array array['public.carnets_achats_article(uuid)', 'public.negociation_achats_article(uuid, uuid)'] loop
+    perform pg_temp.egal((select 'plan_cache_mode=force_generic_plan' = any (p.proconfig) from pg_proc p where p.oid = f::regprocedure), true, p_quand || ' : plan de ' || f);
+  end loop;
+  foreach r in array array['robot_courrier', 'robot_lecture'] loop
+    perform pg_temp.egal(has_function_privilege(r, 'public.ligne_est_un_prix(text)', 'execute'), false, p_quand || ' : ' || r || ' n''exécute pas la règle');
+  end loop;
+end $$;
+-- Les définitions de tout ce que 229 redéfinit (texte, réglages, droits).
+create or replace function pg_temp.schema() returns text language sql as $$
+  select string_agg(x.d, E'\n' order by x.d) from (
+    select c.relname || ' ' || pg_get_viewdef(c.oid) || coalesce(c.reloptions::text, '') || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(c.relacl) a), '') as d
+      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+    union all
+    select pg_get_functiondef(p.oid) || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '')
+      from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f') x
+$$;
+select pg_temp.reglages('PV-9 avec 229');
+create temp table s229 as select pg_temp.schema() as d;
+select pg_temp.entrer('', '');
+\ir ../scripts/229-revenir.sql
+select pg_temp.reglages('PV-9 après retour');
+create temp table sretour as select pg_temp.schema() as d;
+\ir ../migrations/229_prix_vrais_achats.sql
+do $$ begin perform pg_temp.egal(pg_temp.schema() = (select d from s229), true, 'PV-9 : 229 rejouée après le retour redonne le même schéma'); end $$;
+\ir ../scripts/229-revenir.sql
+do $$ begin perform pg_temp.egal(pg_temp.schema() = (select d from sretour), true, 'PV-9 : le retour arrière redonne le même schéma à chaque fois'); end $$;
+\ir ../migrations/229_prix_vrais_achats.sql

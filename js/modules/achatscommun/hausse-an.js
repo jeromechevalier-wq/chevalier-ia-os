@@ -7,8 +7,7 @@ import { negociationDe } from './negociations-lignes.js';
 import { periodeAchats } from './periode.js';
 import { lireTout, lireParLots, TAILLE_LOT, STATUTS_EN_COURS } from './statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
-import { TEXTES_A_VERIFIER, lireAVerifier } from './a-verifier.js';
-import { VUE_HAUSSES, VUE_HAUSSES_PASSAGE } from './hausses-etat-lecture.js';
+import { VUE_HAUSSES, VUE_HAUSSES_PASSAGE, TEXTES_A_VERIFIER, lireAVerifier } from './hausses-etat-lecture.js';
 import { sansContactsAnnules } from './negociations.js';
 import { PHRASE_ESTIMATION, expliquerEnjeu } from './enjeu-mots.js';
 
