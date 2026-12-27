@@ -2306,6 +2306,16 @@ export function retirerCritere(liste, criteres, cle, valeur) {
   return c;
 }
 
+// ---------------------------------------------------------------- « Annuler » après un retrait
+
+/** Remet `retire` à la place `index` dans la liste d'AUJOURD'HUI : ce qui a été ajouté ou changé depuis le retrait n'est pas perdu. Déjà là : liste inchangée. */
+export function remettreDansListe(liste, retire, index, cle = (x) => x?.id ?? x) {
+  if (liste.some((x) => cle(x) === cle(retire))) return liste;
+  const nouvelle = [...liste];
+  nouvelle.splice(Math.min(Math.max(index, 0), nouvelle.length), 0, retire);
+  return nouvelle;
+}
+
 // ---------------------------------------------------------------- tri des listes
 
 export function trier(lignes, cle, sens = 'asc') {

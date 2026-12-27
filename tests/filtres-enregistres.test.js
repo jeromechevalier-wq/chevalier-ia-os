@@ -113,3 +113,11 @@ describe('A39b filtres enregistrés', () => {
     assert.match(lire('js/modules/crm/donnees.js'), /majParametre\('filtres', \{ items, version: 2 \}\)/);
   });
 });
+
+test('SL-6 « Annuler » remet l’élément retiré à sa place dans la liste d’aujourd’hui, sans perdre les ajouts ni créer de doublon', () => {
+  const aujourdhui = [{ id: 'b' }, { id: 'neuf' }];
+  assert.deepEqual(L.remettreDansListe(aujourdhui, { id: 'a' }, 0).map((x) => x.id), ['a', 'b', 'neuf']);
+  assert.deepEqual(L.remettreDansListe(aujourdhui, { id: 'z' }, 9).map((x) => x.id), ['b', 'neuf', 'z']);
+  assert.equal(L.remettreDansListe(aujourdhui, { id: 'b' }, 0), aujourdhui);
+  assert.deepEqual(L.remettreDansListe(['Bois'], 'Métal', 0), ['Métal', 'Bois']);
+});

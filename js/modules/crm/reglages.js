@@ -174,7 +174,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
       h('div', { class: 'groupe-boutons' },
         boutonIcone('trash-2', `Retirer ${valeur}`, () => retirerAvecAnnulation({
           titre: 'Retirer de la liste', message: `"${valeur}" ne sera plus proposé. Les fiches existantes gardent leur valeur.`,
-          faire: () => D.enregistrerListes({ [cle]: liste.filter((x) => x !== valeur) }), defaire: () => D.enregistrerListes({ [cle]: liste }), messageFait: `« ${valeur} » retiré` }))));
+          faire: () => D.enregistrerListes({ [cle]: liste.filter((x) => x !== valeur) }), defaire: () => D.enregistrerListes({ [cle]: L.remettreDansListe(D.etat[cle], valeur, i) }), messageFait: `« ${valeur} » retiré` }))));
   }
 
   function ligneSousDossier(nom, i, liste) {
@@ -191,7 +191,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
         boutonIcone('arrow-down', 'Descendre', () => deplacer(i + 1), i === liste.length - 1),
         boutonIcone('trash-2', `Retirer ${nom}`, () => retirerAvecAnnulation({
           titre: 'Retirer ce sous-dossier ?', message: `« ${nom} » ne sera plus créé dans les prochains dossiers. Les dossiers déjà créés ne changent pas.`,
-          faire: () => enregistrerSousDossiers(liste.filter((_, j) => j !== i)), defaire: () => enregistrerSousDossiers(liste), messageFait: `« ${nom} » retiré` }))));
+          faire: () => enregistrerSousDossiers(liste.filter((_, j) => j !== i)), defaire: () => enregistrerSousDossiers(L.remettreDansListe(D.etat.reglages.sousDossiersDrive || [], nom, i)), messageFait: `« ${nom} » retiré` }))));
   }
 
   function ligneEtiquette(e, i, liste) {
@@ -207,7 +207,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
       h('div', { class: 'groupe-boutons' },
         boutonIcone('trash-2', `Retirer ${e.nom}`, () => retirerAvecAnnulation({
           titre: 'Retirer l’étiquette', message: `« ${e.nom} » sera retirée de la liste. Les fiches qui l’utilisent n’affichent plus cette étiquette.`,
-          faire: () => D.enregistrerEtiquettes(liste.filter((x) => x.id !== e.id)), defaire: () => D.enregistrerEtiquettes(liste), messageFait: `« ${e.nom} » retirée` }))));
+          faire: () => D.enregistrerEtiquettes(liste.filter((x) => x.id !== e.id)), defaire: () => D.enregistrerEtiquettes(L.remettreDansListe(D.etat.etiquettes, e, i)), messageFait: `« ${e.nom} » retirée` }))));
   }
 
   function ligneFiltre(f) {
@@ -225,7 +225,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'supprimer-filtre' }, onclick: () => {
           const avant = D.etat.filtres;
           return retirerAvecAnnulation({ titre: 'Supprimer le filtre', message: F.messageSuppression(f.nom), libelleOk: 'Supprimer le filtre', danger: true,
-            faire: () => D.enregistrerFiltres(avant.filter((x) => x.id !== f.id)), defaire: () => D.enregistrerFiltres(avant), messageFait: 'Filtre supprimé' });
+            faire: () => D.enregistrerFiltres(avant.filter((x) => x.id !== f.id)), defaire: () => D.enregistrerFiltres(L.remettreDansListe(D.etat.filtres, f, avant.findIndex((x) => x.id === f.id))), messageFait: 'Filtre supprimé' });
         } }, icone('trash-2', { taille: 14 }), 'Supprimer')));
   }
 

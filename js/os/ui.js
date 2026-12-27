@@ -533,7 +533,8 @@ export async function demanderTexte(titre, { libelle = '', valeur = '', libelleO
       { libelle: libelleOk, valeur: () => champ.value.trim(), style: 'principal' },
     ],
     auMontage: ({ boutons }) => {
-      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') boutons.at(-1).click(); });
+      // preventDefault : sinon la même frappe « Entrée » activait le bouton qui retrouve le focus, et la fenêtre se rouvrait.
+      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); boutons.at(-1).click(); } });
     },
   });
   return r ? r : null;
@@ -558,6 +559,9 @@ export function estTelephone() {
 
 // ---------------------------------------------------------------- menu contextuel ("⋯")
 
+// Retire le menu ouvert ET ses écoutes : retiré seul de la page, il continuait à capter Tab et Échap (touche Tab morte après un second clic sur son bouton).
+let detacherMenu = null;
+
 /**
  * Petit menu flottant sous un élément (ou au-dessus avec `{ placement: 'haut' }`, pour un bouton placé en bas de l'écran).
  * `alignement` : bord du bouton sur lequel le menu s'aligne, 'droite' (défaut) ou 'gauche' (« + Nouveau », en haut à gauche).
@@ -569,13 +573,17 @@ export function estTelephone() {
  * Clavier : flèches et Tab passent d'une entrée à l'autre, Entrée choisit. Renvoie la fonction de fermeture.
  */
 export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignement = 'droite' } = {}) {
+  detacherMenu?.();
   document.querySelector('.menu-pop')?.remove();
   const menu = h('div', { class: 'menu-pop', role: 'menu', id, dataset: { placement } });
-  const fermer = () => {
+  const detacher = () => {
     menu.remove();
     document.removeEventListener('pointerdown', surClicExterieur, true);
     document.removeEventListener('keydown', surTouche, true);
     ancre.setAttribute?.('aria-expanded', 'false');
+  };
+  const fermer = () => {
+    detacher();
     ancre.focus?.();
   };
   function surClicExterieur(e) { if (!menu.contains(e.target) && !ancre.contains(e.target)) fermer(); }
@@ -599,6 +607,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignem
     }, it.icone ? icone(it.icone, { taille: 16 }) : null, it.libelle, it.nombre !== undefined && it.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(it.nombre)) : null));
   }
   document.body.append(menu);
+  detacherMenu = detacher;
   const r = ancre.getBoundingClientRect();
   const l = menu.offsetWidth;
   if (placement === 'haut') {
@@ -905,7 +914,8 @@ export function iconeInfo(texte, nom = '', { roleTexte = null, garderLignes = fa
   bouton.addEventListener('mouseleave', () => { if (document.activeElement !== bouton) fermer(); });
   bouton.addEventListener('focus', ouvrir);
   bouton.addEventListener('blur', fermer);
-  bouton.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); fermer(); } });
+  // Échap n'est gardé que s'il ferme la bulle : bulle déjà fermée, il ferme la fenêtre autour.
+  bouton.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bouton.classList.contains('ouvert')) { e.stopPropagation(); fermer(); } });
   bouton.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (bouton.classList.contains('ouvert') && document.activeElement !== bouton) fermer(); else ouvrir(); });
   return bouton;
 }
