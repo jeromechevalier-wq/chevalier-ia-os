@@ -53,15 +53,19 @@ export const exportVide = (t, fichier) => !fichier && !(t?.cases?.length || t?.c
 /** « UEsDB… » (base64) → octets. */
 export const octetsDeBase64 = (contenu) => Uint8Array.from(atob(contenu), (c) => c.charCodeAt(0));
 
-/** Fabrique le zip : { nom, octets } ou null s'il n'y a rien à exporter. `donnees` se remplace dans les tests. */
+/** Dit quand le classeur n'a pas pu être lu (panne, pas « aucun fichier ») : le zip est alors incomplet. */
+export const MESSAGE_SANS_EXCEL = 'Sauvegarde téléchargée sans le fichier Excel : il n’a pas pu être lu. Réessaie.';
+
+/** Fabrique le zip : { nom, octets, message? } ou null s'il n'y a rien à exporter. `donnees` se remplace dans les tests. */
 export async function fabriquerExport({ donnees, jour }) {
   const t = await donnees.exporter();
   let f = null;
-  try { f = await donnees.telecharger(); } catch { f = null; }   // le fichier Excel manque ou ne se lit pas : le zip part quand même, avec les CSV seuls
+  let echec = null;
+  try { f = await donnees.telecharger(); } catch (e) { echec = e; }   // le fichier Excel ne se lit pas : le zip part quand même, avec les CSV seuls, et le dit
   const fichier = f?.contenu ? f : null;
-  if (exportVide(t, fichier)) return null;
+  if (exportVide(t, fichier)) { if (echec) throw echec; return null; }
   const fichiers = fichiersCsvExport(t);
   if (fichier) fichiers.push({ nom: String(fichier.nom || 'previsionnel.xlsx').replace(/[\\/]/g, '_'), contenu: octetsDeBase64(fichier.contenu) });
-  return { nom: nomZipExport(jour), octets: creerZip(fichiers) };
+  return { nom: nomZipExport(jour), octets: creerZip(fichiers), ...(echec ? { message: MESSAGE_SANS_EXCEL } : {}) };
 }
 

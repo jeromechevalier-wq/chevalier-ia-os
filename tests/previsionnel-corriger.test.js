@@ -265,6 +265,14 @@ describe('7.8 export', () => {
     assert.equal(exportVide({ cases: [], changements: [] }, { contenu: 'QQ==' }), false);
     assert.equal(await fabriquerExport({ donnees: { exporter: async () => ({}), telecharger: async () => ({ aucun_fichier: true }) }, jour: '2026-12-12' }), null);
   });
+  test('7.8 export : fichier Excel illisible = le zip part avec les CSV et le dit ; rien d\'autre à donner = une erreur, jamais « aucune donnée »', async () => {
+    const telecharger = async () => { throw new Error('panne de lecture du fichier'); };
+    const zip = await fabriquerExport({ donnees: { exporter: async () => ({ mois: [{ annee: 2026, mois: 1, etat: 'ouvert' }] }), telecharger }, jour: '2026-12-12' });
+    assert.match(zip.message ?? '', /sans le fichier Excel/);
+    await assert.rejects(fabriquerExport({ donnees: { exporter: async () => ({}), telecharger }, jour: '2026-12-12' }), /panne de lecture/);
+    const { donnees } = await monter();
+    assert.equal((await fabriquerExport({ donnees, jour: '2026-12-12' })).message, undefined, 'zip complet : aucun message');
+  });
   test('7.8 export : un refus du serveur se dit en français (jamais « Reconnecte-toi » pour un droit refusé)', () => {
     assert.equal(messageGeste(Object.assign(new Error('x'), { codeServeur: 'previsionnel_droit_refuse', code: 'reconnexion' })), 'Cet écran est réservé aux personnes autorisées.');
     assert.equal(nomCase('Salarié 3', 3), 'Salarié 3 · mars');
