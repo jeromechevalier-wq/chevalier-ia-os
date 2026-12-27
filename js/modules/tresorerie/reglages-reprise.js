@@ -44,6 +44,7 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
   fichier.addEventListener('change', async () => {
     dire(null); lot = null; bouton.disabled = true;
     const f = fichier.files?.[0];
+    fichier.value = '';   // le champ ne retient rien : rechoisir le même fichier, corrigé, le relit
     if (!f) { etat.textContent = T.aucunFichier; return; }
     if (f.size > OCTETS_FICHIER_MAX) { etat.textContent = T.aucunFichier; dire(T.fichierTropGros); return; }
     const lu = lireFichierReprise(await lireTexte(f));
