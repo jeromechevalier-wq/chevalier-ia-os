@@ -10,14 +10,15 @@
 -- VITESSE (base jetable, 27/12/2026, 60 % des bons « à valider ») : 1 000 bons = 0,09 s ; 10 000 bons = 0,6 s, quel que soit le nombre de lignes demandées (le rapprochement est calculé
 --   en entier à chaque lecture). L'écran appelle donc la FONCTION, une seule fois : lue page par page (1 000 lignes), la vue referait ce calcul à chaque page (11 fois pour 10 000 bons).
 --
--- MIGRATIONS DEMANDÉES (refus clair sinon) : 179 (rapprochement), 206 (bons supprimés) et 233 (bon saisi à la main). APRÈS UN REJEU DE 007 (droits) : REJOUER 235.
+-- MIGRATIONS DEMANDÉES (refus clair sinon) : 179 (rapprochement), 206 (bons supprimés), 221 (nom du chantier en vigueur) et 233 (bon saisi à la main). APRÈS UN REJEU DE 007 (droits) : REJOUER 235.
 -- Retour arrière : scripts/235-revenir.sql (retire la fonction et la vue ; aucune ligne touchée). Absent chez les clients de la plateforme (pas de base de données). Prouvée par le test 235_bl_liste.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
 do $$ begin
-  if to_regclass('public.v_bl_rapprochement') is null or to_regclass('public.v_achats_supprimes') is null or to_regclass('public.achats_bl_saisies_main') is null then
-    raise exception '235 demande les migrations 179 (rapprochement des bons), 206 (suppression avec trace) et 233 (bon saisi à la main)';
+  if to_regclass('public.v_bl_rapprochement') is null or to_regclass('public.v_achats_supprimes') is null or to_regclass('public.achats_bl_saisies_main') is null
+     or to_regclass('public.v_chantiers_en_vigueur') is null then
+    raise exception '235 demande les migrations 179 (rapprochement des bons), 206 (suppression avec trace), 221 (nom du chantier en vigueur) et 233 (bon saisi à la main)';
   end if;
 end $$;
 
@@ -44,7 +45,7 @@ select r.bl_recu_id, r.recu_le, r.numero, r.date_bon, r.numero_origine, r.etat a
   left join lateral (select x.id from public.fournisseurs x where s.id is null and r.siren is not null and x.siren = r.siren order by x.id limit 1) fl on true
   left join public.fournisseurs fo on fo.id = coalesce(s.fournisseur_id, fl.id)
   left join public.etablissements_fournisseur e on e.id = s.etablissement_id
-  left join public.chantiers c on c.id = s.chantier_id
+  left join public.v_chantiers_en_vigueur c on c.id = s.chantier_id   -- 221 : le nom EN VIGUEUR (celui du logiciel de chantier pour un chantier relié)
   left join rap p on p.bl_recu_id = r.bl_recu_id
   left join public.factures f on f.id = p.facture_id;
 comment on view public.v_bl_liste is

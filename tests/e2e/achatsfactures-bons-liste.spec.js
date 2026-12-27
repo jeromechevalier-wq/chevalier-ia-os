@@ -153,7 +153,7 @@ test('B10 un clic sur un bon qui a une facture ouvre cette facture ; un bon sans
 
 test('B11 cas vide : une phrase qui dit d’où viennent les bons, sans barre de liste', async ({ page }) => {
   await ouvrir(page, { bons: [] });
-  await expect(page.locator('[data-role="bons-zone"] [data-etat="vide"]')).toHaveText(/Aucun bon de livraison pour l’instant\. Ils arrivent par le Courrier/);
+  await expect(page.locator('[data-role="bons-zone"] [data-etat="vide"]')).toHaveText(/Aucun bon de livraison pour l’instant\. Les bons reçus se rangent ici tout seuls/);
   await expect(page.locator('.page-bons input[type="search"]')).toBeHidden();
   await expect(compte(page)).toHaveText('');
   await capturer(page, 'B11-vide');

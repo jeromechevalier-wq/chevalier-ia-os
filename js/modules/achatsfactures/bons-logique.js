@@ -1,7 +1,8 @@
 // Liste « Bons de livraison » (235) : LOGIQUE PURE (aucun écran, aucun réseau). La base dit tout (fonction bl_liste) : le fournisseur, le numéro, la date, l'agence, le chantier et le
 // montant d'un bon, et sa facture (« liee », « a_valider », « pas_arrivee »). L'écran ne recalcule rien : il range, filtre et trie ce qu'il a lu.
 import { dateFr } from '../achatscommun/dates.js';
-import { euros, normaliser } from './logique.js';
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
+import { euros } from './logique.js';
 
 /** Les colonnes que l'écran lit dans chaque rangée (verrou : toutes existent dans la vue de la migration 235). */
 export const COLONNES_BONS = Object.freeze(['bl_recu_id', 'recu_le', 'numero', 'date_bon', 'a_fichier', 'saisi_main', 'fournisseur_id', 'fournisseur', 'agence', 'chantier_id', 'chantier',
@@ -30,7 +31,7 @@ export const TEXTES_BONS = Object.freeze({
   chargement: 'Chargement des bons de livraison…',
   erreur: 'Les bons de livraison n’ont pas pu être lus.',
   pasInstalle: 'Cet écran n’est pas encore installé ici.',
-  vide: 'Aucun bon de livraison pour l’instant. Ils arrivent par le Courrier, ou tu en saisis un avec « + Nouveau », à gauche.',
+  vide: 'Aucun bon de livraison pour l’instant. Les bons reçus se rangent ici tout seuls ; tu peux aussi en saisir un avec « + Nouveau », à gauche.',
   videLecteur: 'Aucun bon de livraison pour l’instant.',
   aucunResultat: 'Aucun bon de livraison ne correspond.',
   aValider: 'à valider',
@@ -94,13 +95,11 @@ export const montantBon = (r) => (r.ht === null ? '' : euros(r.ht));
 /** Ce que dit la colonne « Facture » : le numéro de la facture liée, « à valider », ou « pas encore arrivée ». */
 export const texteFacture = (r) => (r.etat === 'liee' ? (r.factureNumero || 'Facture liée') : r.etat === 'a_valider' ? TEXTES_BONS.aValider : TEXTES_BONS.pasArrivee);
 
-const contient = (cherche, ...champs) => { const c = normaliser(cherche); return !c || champs.some((x) => normaliser(x).includes(c)); };
-
 export function filtrer(rangees, { recherche = '', etats = [], fournisseur = '', chantier = '', du = '', au = '' } = {}) {
-  return rangees.filter((r) => contient(recherche, r.numero, r.fournisseur, r.chantier, r.agence, r.factureNumero)
+  return rangees.filter((r) => correspondSaisie(recherche, [exact(r.numero), r.fournisseur, r.chantier, r.agence, exact(r.factureNumero)])
     && (!etats.length || etats.includes(r.etat))
-    && contient(fournisseur, r.fournisseur)
-    && contient(chantier, r.chantier)
+    && correspondSaisie(fournisseur, [r.fournisseur], { phrase: true })
+    && correspondSaisie(chantier, [r.chantier], { phrase: true })
     && (!du || (r.date !== '' && r.date >= du))
     && (!au || (r.date !== '' && r.date <= au)));
 }
