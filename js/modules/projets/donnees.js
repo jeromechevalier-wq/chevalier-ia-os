@@ -20,6 +20,8 @@ let initialisationModeles = false;
 const abonnes = new Set();
 
 export const estPret = () => etat.pret && etat.tachesPretes && etat.modelesPrets;
+/** Faux tant que le module Projets n'est pas démarré : ses données n'arriveront alors jamais, il ne faut pas les attendre. */
+export const estDemarre = () => desabonnements.length > 0;
 export const ctx = CRM.ctx;
 // Même chemin de base que le CRM (un seul espace de données par session) : racine pour Jérôme, clients/<client> chez un client.
 const chemin = CRM.chemin;
