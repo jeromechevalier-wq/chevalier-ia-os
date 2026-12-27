@@ -152,6 +152,24 @@ test('9.3 retirer : confirmation « Retirer la règle n° … ? » ; Annuler ne 
   expect(await appelsVers(page, '/action/courrier_retirer_regle')).toEqual([{ regle_id: REGLES()[1].regle_id }]);
 });
 
+test('9.3 deux « Retirer » rapprochés : la lecture en retard du premier ne réaffiche pas la règle retirée ensuite', async ({ page }) => {
+  await ouvrir(page);
+  const retirer = async (numero) => {
+    await page.locator(`button[data-action="retirer"][data-regle="${numero}"]`).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Retirer', exact: true }).click();
+  };
+  const numeros = () => regles(page).evaluateAll((els) => els.map((e) => Number(e.dataset.numero)));
+  const [premier, second, reste] = await numeros();
+  await page.evaluate(() => { window.__retenirRegles = true; });
+  await retirer(premier);
+  await page.waitForFunction(() => window.__lacherRegles); // la relecture est partie, sa réponse se fait attendre
+  await retirer(second);
+  await expect.poll(numeros).toEqual([reste]);
+  await page.evaluate(() => window.__lacherRegles()); // la première lecture (avec la seconde règle encore là) arrive enfin
+  await page.waitForTimeout(300);
+  expect(await numeros()).toEqual([reste]);
+});
+
 test('9.4 bilan « 90 pièces », « 13 pièces · 1 corrigée » ; une règle sans pièce triée montre « – » + ⓘ avec son texte ; aucun pourcentage', async ({ page }) => {
   await ouvrir(page);
   await expect(regles(page).nth(0).locator('[data-role="bilan"]')).toHaveText('90 pièces');
