@@ -244,18 +244,18 @@ export function construirePlan({ archive, proprietaire, personnes, activites = [
   const dejaVues = new Set(activites.map((a) => a.cleImport).filter(Boolean));
   const ecritures = [];
   const rattachees = new Set();
-  const completees = new Set(); // personnes dont on a rempli l'adresse de profil (une seule fois)
+  let connues = personnes; // copie tenue à jour : une adresse posée par cet import empêche un homonyme de rejoindre la même fiche
   const creeesParProfil = new Map(); // cleUrl -> id d'une personne créée dans CET import
   for (const conv of retenues) {
     const cle = cleImport(conv.id, conv.nbMessages);
     if (dejaVues.has(cle)) { resultat.ignoreesDejaVues++; continue; }
     let personneId = null;
-    const m = apparier(conv.autre, personnes);
+    const m = apparier(conv.autre, connues);
     if (m.genre === 'ambigue') { resultat.ignoreesAmbigues++; continue; }
     if (m.genre === 'existante') {
       personneId = m.personne.id;
-      if (conv.autre.url && !String(m.personne.linkedin ?? '').trim() && !completees.has(personneId)) {
-        completees.add(personneId);
+      if (conv.autre.url && !String(m.personne.linkedin ?? '').trim()) {
+        connues = connues.map((x) => (x.id === personneId ? { ...x, linkedin: conv.autre.url } : x));
         ecritures.push(...L.planMajPersonne(personneId, { linkedin: conv.autre.url }).ecritures);
       }
       rattachees.add(personneId);

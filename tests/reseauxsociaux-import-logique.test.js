@@ -91,6 +91,17 @@ test('G2 appariement par adresse de profil (forme différente) ; par nom sans ad
   assert.equal(p3.resultat.personnesRattachees, 0);
 });
 
+test('G2 deux homonymes dans la MÊME archive, une seule fiche sans adresse : le second ne rejoint pas la fiche qui vient de recevoir l’adresse du premier', async () => {
+  const conv = (id, adresse) => ({ id, participants: new Map([['moi', { nom: 'Moi', url: '' }], ['camille double', { nom: 'Camille Double', url: adresse }]]), ecrits: new Map([['moi', 1], ['camille double', 1]]), nbMessages: 2, dernierLe: MAINTENANT, dernierPar: 'moi', spam: false });
+  const archive = { messagesLus: 4, connexions: [], profil: 'Moi', conversations: new Map([['c1', conv('c1', 'https://www.linkedin.com/in/camille-un')], ['c2', conv('c2', 'https://www.linkedin.com/in/camille-deux')]]) };
+  const fiche = { id: 'p-camille', nom: 'Camille Double', linkedin: '' };
+  const p = I.construirePlan({ archive, proprietaire: 'moi', personnes: [fiche], etiquetteId: null, fichier: 'export.zip', octets: 1, empreinte: 'h' }, contexte());
+  const creees = parCollection(p, 'crm_personnes').filter((e) => e.type === 'creer');
+  assert.equal(creees.length, 1, 'le second homonyme a sa propre fiche');
+  assert.deepEqual(parCollection(p, 'crm_activites').map((a) => a.donnees.personneId), ['p-camille', creees[0].id]);
+  assert.equal(fiche.linkedin, '', 'la fiche donnée par l’appelant n’est pas modifiée');
+});
+
 test('G3 deux candidats pour le même nom : aucune écriture, ignoreesAmbigues = 1', async () => {
   const messages = messagesFictifs().filter((m) => m.conv === 'conv-alice');
   const archive = I.lireArchive({ messagesCsv: csvMessages(messages), profilCsv: csvProfil() });
