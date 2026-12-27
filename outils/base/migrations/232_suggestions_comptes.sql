@@ -630,7 +630,8 @@ begin
   perform public.suggestions_comptes_exiger_personne(p_qui);
   select * into v_p from public.suggestions_comptes_passes p where p.id = p_passe_id and p.espace_id = public.espace_courant() for update;
   if not found then raise exception 'Cette passe n''existe pas' using errcode = 'P0001', detail = 'passe_inconnue'; end if;
-  if v_p.etat = 'retiree' then return 0; end if;
+  -- Seule une passe À L'ESSAI range des réponses « article » : en service (ou retirée), rien ne s'ajoute, sinon une proposition arriverait à l'écran sans avoir été essayée.
+  if v_p.etat <> 'essai' then return 0; end if;
   perform set_config('app.suggestions_comptes_porte', 'passe', true);
   insert into public.suggestions_comptes_reponses (passe_id, niveau, fournisseur_id, cle, designation, compte_id, surete, modele, issue, nb_designations)
   select p_passe_id, 'article', g.fournisseur_id, g.cle, g.designation,

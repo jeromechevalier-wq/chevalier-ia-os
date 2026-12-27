@@ -520,6 +520,13 @@ select pg_temp.egal(pg_temp.passe_robot_comptes() || ' ' || (select string_agg(c
   'T8 : le robot des comptes pose le lien automatique (une ligne de R2, une ligne de R1), jamais la suggestion');
 select pg_temp.egal((select string_agg(c."position"::text, ',' order by c."position") from public.v_comptes_facture c where c.facture_id = pg_temp.id('R1') and c.origine = 'automatique'), '3', 'T8 : sur R1, seule la ligne au lien automatique est posée');
 
+-- B12 (relecture) : une passe EN SERVICE ne range plus rien. Une facture arrive avec un code neuf qui porte une désignation déjà répondue : « conclure » aurait pu lui ranger une réponse sans essai.
+select pg_temp.fa('NV', 'A', array['M-k1'], array['77']);
+select pg_temp.noter('articles_ranges', (select count(*)::text from public.suggestions_comptes_reponses r where r.niveau = 'article'));
+select pg_temp.egal((select p.etat from public.suggestions_comptes_passes p where p.id = pg_temp.id('PASSE')) || ' ' || public.suggestions_comptes_conclure(pg_temp.id('PASSE'), 'alice@exemple.test')
+  || ' ' || ((select count(*)::text from public.suggestions_comptes_reponses r where r.niveau = 'article') = pg_temp.note('articles_ranges')) || ' ' || pg_temp.art('c:77') || ' ' || pg_temp.co('NV', 1),
+  'en_service 0 true absente herite', 'B12 : « conclure » sur une passe en service ne range rien : aucune proposition sans essai');
+
 -- ------------------------------------------------------------------ T11 : rejeux. 232 deux fois ; 186 puis 232 ; retour arrière puis 232.
 select pg_temp.noter('t11', pg_temp.instantane());
 reset role;
