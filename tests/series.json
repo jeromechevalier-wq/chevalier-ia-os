@@ -106,6 +106,7 @@
     "suggestions-articles-porte.test.js",
     "suggestions-articles-lots.test.js",
     "suggestions-articles-consigne.test.js",
+    "suggestions-comptes-porte.test.js",
     "articles-nature.test.js",
     "regles-ia-mcp.test.js",
     "regles-ia-etat.test.js",

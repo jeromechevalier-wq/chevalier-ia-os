@@ -5,7 +5,7 @@ export const COMPTES = [C(1, '601000', 'Achats de matières'), C(2, '606300', 'P
   C(6, '615000', 'Entretien et réparations', false), C(7, '609999', 'Ancien compte', false, true)];
 export const [MATIERES, PETIT, LOCATIONS, TRANSPORTS, ENERGIE] = COMPTES.map((c) => c.id);
 
-/** `depart` : { comptes, facture: { categorie, habituel, raison, lien (celui du fournisseur, 186 : { compte_id, mode_ia, validations_de_suite }), retenable (faux : fournisseur non reconnu, ou base avec 181 seule) }, lignes: { <position> : { categorie, habituel, raison, lien: { compte_id, mode_ia, validations_de_suite } } }, panne, refus } */
+/** `depart` : { comptes, facture: { categorie, habituel, raison, lien (celui du fournisseur, 186 : { compte_id, mode_ia, validations_de_suite }), retenable (faux : fournisseur non reconnu, ou base avec 181 seule) }, lignes: { <position> : { categorie, habituel, raison, suggere (232 : le compte suggéré par la passe en service), lien: { compte_id, mode_ia, validations_de_suite } } }, panne, refus } */
 export function poserFauxComptes(depart) {
   const e = { choix: {}, liens: {}, ordre: 0, ...depart };
   e.regle = depart.facture?.lien ? { id: 'lien-facture', validations_de_suite: 0, mode_ia: 'manuel', ...depart.facture.lien } : null;
@@ -27,7 +27,8 @@ export function poserFauxComptes(depart) {
         ...(lien ? { lien_id: lien.id, lien_compte_id: lien.compte_id, mode_ia: lien.mode_ia, validations_de_suite: lien.validations_de_suite } : {}) };
       if (c?.reponse === 'compte') return { ...base, etat: 'valide', compte_id: c.compte, confirme: true };
       if (c?.reponse === 'a_choisir') return { ...base, etat: 'a_choisir', raison: 'aucun' };
-      const propose = c?.reponse === 'comme_au_dessus' ? null : lien && lien.mode_ia !== 'sans_ia' ? [lien.compte_id, 'carnet'] : !lien && !regle && D.habituel ? [D.habituel, 'habituel'] : null;
+      const propose = c?.reponse === 'comme_au_dessus' ? null : lien && lien.mode_ia !== 'sans_ia' ? [lien.compte_id, 'carnet'] : !lien && !regle && D.habituel ? [D.habituel, 'habituel']
+        : !lien && !regle && !cf && D.suggere ? [D.suggere, 'suggestion'] : null;   // 232 : dernière source ; jamais sous une réponse pour toute la facture
       if (propose && propose[0] !== f.compte_id) return { ...base, etat: 'propose', compte_id: propose[0], source: propose[1] };
       if (D.raison && !regle && c?.reponse !== 'comme_au_dessus') return { ...base, etat: 'a_choisir', raison: D.raison };
       return { ...base, etat: 'herite', compte_id: f.compte_id, confirme: f.confirme };

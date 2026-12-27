@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { liensDesCategories, categoriesParEndroit, MOTS_HABITUDE } from '../js/modules/achatsfactures/categories-logique.js';
+import { liensDesCategories, categoriesParEndroit, MOTS_HABITUDE, categorieDeduite } from '../js/modules/achatsfactures/categories-logique.js';
 import { creerDonneesCategories, COLONNES_CATEGORIES_FACTURE, COLONNES_CATEGORIES_RETENUES } from '../js/modules/achatsfactures/categories-donnees.js';
 import { creerEtoilesLiens, doitDemander } from '../js/modules/regles/etoile-lien.js';
 import { MOTS_LIEN_CATEGORIE_ARTICLE, TEXTES_LIEN_IA } from '../js/modules/regles/textes.js';
@@ -27,6 +27,27 @@ describe('MC-1 les liens donnés à l’étoile', () => {
     assert.equal(MOTS_LIEN_CATEGORIE_ARTICLE.question('x', 3), 'Validé 3 fois de suite pour cet article. Toujours automatiquement ?');
     assert.equal(MOTS_HABITUDE.sousLaLigne('Matériaux', 'Fournitures'), 'D’habitude : Matériaux. Sans clic, la ligne reste en Fournitures.');
     assert.equal(MOTS_HABITUDE.sousLaLigne('Matériaux', null), 'D’habitude : Matériaux. Sans clic, la ligne reste à choisir.');
+  });
+  test('232 la catégorie déduite du compte (proposée sans lien) dit « suggéré » ; une habitude (un lien) garde « d’habitude » ; base sans 232 : jamais « suggéré »', () => {
+    assert.equal(MOTS_HABITUDE.marqueListeSuggere, '(suggéré)');
+    assert.equal(MOTS_HABITUDE.sousLaLigneSuggere('Matériaux', 'Fournitures'), 'Suggéré : Matériaux. Sans clic, la ligne reste en Fournitures.');
+    assert.equal(MOTS_HABITUDE.sousLaLigneSuggere('Matériaux', null), 'Suggéré : Matériaux. Sans clic, la ligne reste à choisir.');
+    const rangees = [
+      { endroit: 'facture', ligne_id: null, bon_numero: null, etat: 'a_choisir', categorie: null },
+      { endroit: 'bon:1', ligne_id: null, bon_numero: '1', etat: 'propose', categorie: 'materiaux' },   // toutes ses lignes : la même catégorie déduite
+      { endroit: 'bon:2', ligne_id: null, bon_numero: '2', etat: 'propose', categorie: 'outils' },      // une habitude
+      { endroit: 'bon:3', ligne_id: null, bon_numero: '3', etat: 'valide', categorie: 'engins' },
+      L(1, { bon_numero: '1', etat: 'a_choisir', raison: 'au_dessus' }), L(2, { bon_numero: '1', etat: 'a_choisir', raison: 'au_dessus' }),
+      L(3, { bon_numero: '2', etat: 'a_choisir', raison: 'au_dessus', lien_id: 'x', lien_categorie: 'outils' }),
+      L(4, { bon_numero: '3', etat: 'propose', categorie: 'materiaux' }),                                  // déduite : pas de lien
+      L(5, { bon_numero: '3', etat: 'propose', categorie: 'outils', lien_id: 'y', lien_categorie: 'outils' }),
+      L(6, { bon_numero: '3', etat: 'herite', categorie: 'engins' }),
+    ];
+    assert.deepEqual(['facture', 'bon:1', 'bon:2', 'bon:3', 'ligne:l1', 'ligne:l4', 'ligne:l5', 'ligne:l6', 'ligne:inconnue'].map((e) => categorieDeduite(rangees, e)),
+      [false, true, false, false, false, true, false, false, false]);
+    assert.equal(categorieDeduite([{ endroit: 'facture', ligne_id: null, etat: 'propose', categorie: 'materiaux' }, L(1, { etat: 'a_choisir' })], 'facture'), true);
+    assert.equal(categorieDeduite([{ endroit: 'facture', ligne_id: null, etat: 'propose', categorie: 'materiaux' }, L(1, { etat: 'a_choisir', lien_id: 'x', lien_categorie: 'materiaux' })], 'facture'), false);
+    assert.equal(categorieDeduite(null, 'facture'), false);
   });
   test('un réglage choisi avant le premier choix : le lien qui naît le prend, avec le mode vu', async () => {
     const regles = [];

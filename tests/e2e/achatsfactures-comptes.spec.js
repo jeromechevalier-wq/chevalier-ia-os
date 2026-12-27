@@ -296,3 +296,44 @@ test('CF-E9 fournisseur non reconnu, ou base avec 181 seule : étoile grise sans
   await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi');
   await expect(etape(page).locator('[data-role="erreur-compte"]')).toHaveCount(0);
 });
+
+// 232 : un compte SUGGÉRÉ par la passe en service (source « suggestion ») : une proposition comme les autres, jamais enregistrée sans clic.
+test('PC-E3 une ligne dont le compte vient de la suggestion : proposée, « suggéré » ; la coche l’enregistre (« choisi par toi ») et rien d’autre', async ({ page }) => {
+  await ouvrir(page, { facture: { categorie: null, habituel: null, raison: 'aucun' }, lignes: { 2: { suggere: PETIT }, 5: { suggere: LOCATIONS } } });
+  await entrer(page);
+  await expect(facture(page)).toHaveAttribute('data-etat', 'a_choisir');
+  await expect(ligne(page, 2)).toHaveAttribute('data-etat', 'propose');
+  await expect(laCase(ligne(page, 2))).toContainText('606300 · Petit équipement');
+  await expect(ligne(page, 2)).toContainText('suggéré');
+  await expect(ligne(page, 5)).toContainText('suggéré');
+  await expect(ligne(page, 1)).not.toContainText('suggéré');
+  await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
+  expect(await envois(page)).toEqual([]);
+  await laCase(ligne(page, 2)).click();
+  expect((await menu(page).getByRole('option').allTextContents())[0]).toBe('606300 · Petit équipement (suggéré)');
+  await page.keyboard.press('Escape');
+  await capturer(page, 'PC-E3-compte-suggere', etape(page));
+  await ligne(page, 2).locator('.coche-valider').click();
+  await expect(ligne(page, 2)).toHaveAttribute('data-etat', 'valide');
+  await expect(ligne(page, 2)).toContainText('choisi par toi');
+  expect(await envois(page)).toEqual([{ facture_id: 'af1', niveau: 'ligne', ligne_id: 'af1-l2', reponse: 'compte', compte_id: PETIT, ordre_vu: null }]);
+  await expect(ligne(page, 5)).toHaveAttribute('data-etat', 'propose'); // l'autre suggestion attend son clic
+  await expect(etape(page).locator('.etape-case-rouge, .rouge')).toHaveCount(0);
+});
+
+test('PC-E4 « Valider les propositions » avec une suggestion sur une ligne : la facture d’abord, puis CHAQUE ligne affichée en proposition, la suggestion comprise (elle est validée avec son compte)', async ({ page }) => {
+  await ouvrir(page, { facture: { categorie: 'materiaux', habituel: MATIERES, retenable: false }, lignes: { 8: { categorie: 'locations', suggere: LOCATIONS } } });
+  await entrer(page);
+  await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'propose');
+  await expect(ligne(page, 8)).toContainText('suggéré');
+  await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
+  await etape(page).locator('[data-action="valider-comptes"]').click();
+  await expect(facture(page)).toContainText('choisi par toi');
+  expect(await envois(page)).toEqual([
+    { facture_id: 'af1', niveau: 'facture', ligne_id: null, reponse: 'compte', compte_id: MATIERES, ordre_vu: null },
+    { facture_id: 'af1', niveau: 'ligne', ligne_id: 'af1-l8', reponse: 'compte', compte_id: LOCATIONS, ordre_vu: null }]);
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'valide');
+  await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
+  await expect(rond(page)).toContainText('100 % ✓');
+});

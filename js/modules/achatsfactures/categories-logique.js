@@ -6,7 +6,22 @@ export const MOTS_HABITUDE = Object.freeze({
   /** Sous la case d'une ligne : son habitude, et ce qui vaut tant que personne ne clique (`sansClic` : la catégorie du bon ou de la facture, null si rien n'est choisi au-dessus). */
   sousLaLigne: (habitude, sansClic) => `D’habitude : ${habitude}. Sans clic, la ligne reste ${sansClic ? `en ${sansClic}` : 'à choisir'}.`,
   etoileAilleurs: 'L’étoile se règle sur la ligne de l’article.',
+  // 232 : la catégorie DÉDUITE du compte de l'article (aucun lien d'article ne la porte) : « suggéré », le mot de l'étape « Comptes ». Rien d'autre ne change.
+  marqueListeSuggere: '(suggéré)',
+  sousLaLigneSuggere: (categorie, sansClic) => `Suggéré : ${categorie}. Sans clic, la ligne reste ${sansClic ? `en ${sansClic}` : 'à choisir'}.`,
 });
+
+/**
+ * 232 : la catégorie proposée à cet endroit est-elle DÉDUITE (du compte de l'article), et non une habitude ? Une ligne : proposée sans lien (`lien_id` vide). Un bon ou toute la facture :
+ * proposée, et aucune ligne en dessous n'a un lien vers cette catégorie. Base sans 232 : une proposition a toujours un lien, donc jamais « déduite ».
+ */
+export function categorieDeduite(rangees, endroit) {
+  if (!Array.isArray(rangees)) return false;
+  const r = rangees.find((x) => x.endroit === endroit);
+  if (!r || r.etat !== 'propose') return false;
+  if (r.ligne_id) return !r.lien_id;
+  return !rangees.some((x) => x.ligne_id && x.lien_id && x.lien_categorie === r.categorie && (r.endroit === 'facture' || x.bon_numero === r.bon_numero));
+}
 
 /** Les rangées de la vue, par endroit (`facture`, `bon:<numéro>`, `ligne:<id>`) ; null : base sans 190. */
 export const categoriesParEndroit = (rangees) => (Array.isArray(rangees) ? new Map(rangees.map((r) => [r.endroit, r])) : null);

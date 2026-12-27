@@ -33,6 +33,7 @@ import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE } from './relecture-code-lot.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
+import { creerServiceSuggestionsComptes, ACTION_SUGGESTIONS_COMPTES } from './suggestions-comptes.js';
 import { creerLecturesArticles, lireParIds, lireTout } from './assistant-articles.js';
 import { VUE_CARNETS, VUE_CARNETS_FOURNISSEURS, VUE_CARNETS_MOIS, VUE_CARNETS_NEGOCIATIONS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, LECTURE_CARNETS_ANNUELS,
   VUE_ENJEUX, COLONNES_ENJEUX, COLONNES_ENJEU_NEGOCIATION, enjeuParArticle,
@@ -674,6 +675,14 @@ export function creerAssistantAchats({
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
   const suggestions = creerServiceSuggestions({
     lireConfiguration, ouvrirConnexion, maintenant, lirePlafond: lirePlafondSuggestions,
+    lireSecret: typeof lireSecret === 'function' ? lireSecret : async () => '',
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+  });
+
+  /** La passe qui propose les COMPTES (migration 232, base/suggestions-comptes.js) : par l'assistant seulement (pas d'écran). Lancer, continuer, arrêter, mettre en service, retirer et
+   *  l'échantillon : le propriétaire, par son identité (COMPTES_BASE), contrôlée par le service à chaque appel. Sans lecteur de secret : jamais lancée (« l'IA n'est pas réglée »). */
+  const suggestionsComptesService = creerServiceSuggestionsComptes({
+    lireConfiguration, ouvrirConnexion, maintenant, lirePlafond: lirePlafondSuggestions, comptesProprietaire: COMPTES_BASE,
     lireSecret: typeof lireSecret === 'function' ? lireSecret : async () => '',
     journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
   });
@@ -2948,7 +2957,23 @@ export function creerAssistantAchats({
     }
   }
 
-  return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+  /** `lire_suggestions_comptes_achat` (compter, etat) et `piloter_suggestions_comptes_achat` (lancer, continuer, arreter, mettre_en_service, retirer) : la porte `suggestions_comptes`.
+   *  Traduit SANS JUGER : le service juge (l'identité du propriétaire d'abord). Ce que la base rend est une donnée. */
+  async function suggestionsComptes({ email, voie = 'assistant', profil, reserver, etape, passeId, echantillon, confirmation }) {
+    const e = await controler(email, etape === 'compter' || etape === 'etat' ? 'lire' : 'ecrire');
+    try {
+      const r = await suggestionsComptesService.executer({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, {
+        action: ACTION_SUGGESTIONS_COMPTES, etape, ...(passeId === undefined ? {} : { passe_id: passeId }), ...(echantillon === undefined ? {} : { echantillon }),
+        ...(confirmation === undefined ? {} : { confirmation }),
+      });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  return { suggestionsComptes, essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
     choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
