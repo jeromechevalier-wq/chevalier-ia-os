@@ -497,13 +497,13 @@ try {
     voisineIntacte('après 058 rejouée');
   });
 
-  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les trois manquantes sont créées', () => {
+  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les quatre manquantes sont créées', () => {
     const ligne = (role) => sql('postgres', `select coalesce(string_agg(admin_option::text || inherit_option::text || set_option::text, ','), 'absent') from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = '${role}' and c.rolname = '${COMPTE}'`);
     // L'état mesuré sur l'instance partagée : porte et robot_reflets avec inherit true, set true ; ni robot_courrier ni robot_lecture ; robot_lecture vers robot_reflets sans héritage ni set.
     for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) sql('postgres', `revoke ${role} from ${COMPTE}`);
     for (const role of ['porte', 'robot_reflets']) sql('postgres', `grant ${role} to ${COMPTE} with inherit true, set true`);
     sql('postgres', 'revoke robot_reflets from robot_lecture; grant robot_reflets to robot_lecture with inherit false, set false');
-    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent', 'absent']);
+    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent', 'absent', 'absent']);
     const lectureRobot = () => sql('postgres', "select inherit_option::text || set_option::text from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'robot_reflets' and c.rolname = 'robot_lecture'");
     const avant = appartenances();
     const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
@@ -512,7 +512,7 @@ try {
     const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.deepEqual(['porte', 'robot_reflets'].map(ligne), ['falsetruetrue', 'falsetruetrue'], 'les options préexistantes sont inchangées (inherit reste true)');
-    assert.deepEqual(['robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage'].map(ligne), ['falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue'], 'les trois manquantes sont créées : inherit false, set true');
+    assert.deepEqual(['robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage'].map(ligne), ['falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue'], 'les quatre manquantes sont créées : inherit false, set true');
     assert.equal(lectureRobot(), 'falsefalse', 'robot_lecture vers robot_reflets : inchangé');
     voisineIntacte('après l\'état réel');
     // Un rejeu ne change plus rien.
