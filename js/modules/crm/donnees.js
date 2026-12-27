@@ -639,7 +639,10 @@ export async function noterExportContacts() {
 }
 
 /** Lit toutes les collections du CRM (sauvegarde complète) : { nom: [documents avec id] }. `avertissements` : voir collectionsParNoms. */
-export async function toutesLesCollections({ avertissements } = {}) { return collectionsParNoms(COLLECTIONS_CRM, { avertissements }); }
+export async function toutesLesCollections({ avertissements } = {}) {
+  // Les relevés hebdomadaires des posts ne sont pas une table déclarée du module (écrits par le serveur seul) : Buffer ne les redonne pas, ils partent quand même.
+  return collectionsParNoms([...COLLECTIONS_CRM, 'reseauxsociaux_mesures'], { avertissements });
+}
 
 /**
  * Lit les collections nommées (chemin de l'espace compris) : { nom: [documents avec id] }. Sert aux exports par module.
