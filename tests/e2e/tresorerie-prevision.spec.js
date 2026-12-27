@@ -247,6 +247,14 @@ test('T-PR6.9 un compte non autorisé (403 tresorerie_droit_refuse) lit sa phras
   await expect(zone(page).locator('[data-role="erreur-saisie"]')).toHaveText('Cet écran est réservé aux personnes autorisées.');
 });
 
+test('T-PR6.9b la saisie est refermée pendant l\'enregistrement, puis il est refusé : le refus est quand même dit', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000), delaiEcriture: 1500, refusSaisie: { statut: 400, code: 'montant_invalide', message: 'Le solde doit être un nombre.' } });
+  await zone(page).locator('[data-role="saisie-solde"]').fill('900');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await zone(page).locator('[data-role="fermer-saisie"]').click();
+  await expect(page.locator('.toast', { hasText: 'Rien n’a été enregistré. Le solde doit être un nombre.' })).toBeVisible();
+});
+
 // ————— T-PR6.10 sans solde saisi —————
 test('T-PR6.10 aucun solde saisi : les cases qui en dépendent disent « – ⓘ Tape le solde lu à la banque. », à payer et à recevoir restent calculés, et à la place du graphique : la même phrase', async ({ page }) => {
   await ouvrir(page, { lignes: LIGNES(), saisie: null });

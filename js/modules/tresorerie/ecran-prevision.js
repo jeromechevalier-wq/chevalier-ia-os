@@ -108,6 +108,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       enCours = false;
       if (!vivant) return;
       erreurSaisie = messageEcriture(e);
+      if (!saisieOuverte) toast(erreurSaisie, { type: 'erreur' });   // saisie refermée pendant l'envoi : sa phrase d'erreur n'a plus de place où s'écrire
       dessiner();   // la saisie reste dans les cases : rien n'est perdu
       return;
     }
