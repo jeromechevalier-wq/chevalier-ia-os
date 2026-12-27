@@ -8,6 +8,7 @@ import { aujourdhuiParis } from '../crm/logique.js';
 import * as D from './donnees.js';
 import { formaterMontant } from './document.js';
 import { PERIODES, PERIODE_DEFAUT, statistiquesDevis, libelleMois } from './statistiques.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 export const VIDE = 'Pas encore de devis sur cette période.';
 export const NOTE_TESTS = 'Les devis de test ne sont pas comptés.'; // une seule phrase, toujours affichée (10/11/2026)
@@ -34,7 +35,7 @@ export function rendreStatistiques(conteneur) {
     avis.textContent = erreur ? ERREUR_STATISTIQUES : '';
     if (!D.estPretDevis()) {
       remplir(compteur, '');
-      remplir(zone, erreur ? '' : h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' })));
+      remplir(zone, erreur ? '' : chargement({ forme: 'page' }));
       return;
     }
     const s = statistiquesDevis(D.etat.devis, { aujourdhui: aujourdhuiParis(), periode });

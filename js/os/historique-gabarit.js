@@ -9,6 +9,7 @@ import { listeACases, enListeDeroulante } from './liste-a-cases.js';
 import { barreListe, enteteListe, boutonFiltres } from '../modules/crm/barre-liste.js';
 import { menuPeriodes, calculerPeriode, jourTexte, PERSONNALISE } from './periodes.js';
 import * as G from './historique-gabarit-logique.js';
+import { chargerFeuille } from './outils-ecran.js';
 
 /** Textes du gabarit (un module peut en remplacer par `textes`). */
 export const TEXTES_HISTORIQUE = Object.freeze({
@@ -31,14 +32,7 @@ export const TEXTES_HISTORIQUE = Object.freeze({
 export const TAILLE_PAGE_HISTORIQUE = 100;
 
 /** La feuille du gabarit, chargée au premier affichage (comme feuille-excel.js) : index.html ne change pas. */
-export function ajouterFeuilleHistorique() {
-  if (document.querySelector('link[data-feuille-historique]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../css/historique-gabarit.css', import.meta.url).href;
-  l.dataset.feuilleHistorique = 'historique';
-  document.head.append(l);
-}
+export const ajouterFeuilleHistorique = () => chargerFeuille('historique-gabarit', { repere: 'feuille-historique', valeur: 'historique' });
 
 const neud = (x) => (x instanceof Node ? x : document.createTextNode(String(x ?? '')));
 /** Des morceaux (texte ou nœud) séparés par « · ». */

@@ -6,16 +6,7 @@ import { vider, h, icone } from '../../os/ui.js';
 import { naviguer, lien } from '../../os/router.js';
 import { rendreInfos } from './ecran.js';
 import { maisonNeutre } from '../../os/identite-maison.js';
-
-// Feuille de style propre au module, ajoutée au premier affichage.
-function ajouterFeuille() {
-  if (document.querySelector('link[data-mcp]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/mcp.css', import.meta.url).href;
-  l.dataset.mcp = '1';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 let montee = null;
 
@@ -30,7 +21,7 @@ export function afficher(conteneur, segs) {
     return quitter;
   }
   if (montee && conteneur.firstChild) return quitter;
-  ajouterFeuille();
+  chargerFeuille('mcp');
   quitter();
   vider(conteneur);
   montee = { quitter: rendreInfos(conteneur) };

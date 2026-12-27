@@ -168,6 +168,8 @@ export const PRECHARGEMENT = {
     'js/os/case-fiche/logique.js',
     'js/os/case-fiche/textes.js',
     'js/os/crmsql-appel.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
     'js/os/zip.js',
   ] },
   achatsfactures: { modules: [
@@ -384,10 +386,12 @@ export const PRECHARGEMENT = {
     'js/os/case-fiche/textes.js',
     'js/os/crmsql-appel.js',
     'js/os/etat-adresse.js',
+    'js/os/formats-communs.js',
     'js/os/historique-gabarit-logique.js',
     'js/os/historique-gabarit.js',
     'js/os/libheif-chargement.js',
     'js/os/onglets.js',
+    'js/os/outils-ecran.js',
     'js/os/zip.js',
   ] },
   achatsfournisseurs: { modules: [
@@ -540,9 +544,11 @@ export const PRECHARGEMENT = {
     'js/modules/projets/factures.js',
     'js/modules/projets/projets.js',
     'js/modules/projets/taches.js',
+    'js/os/formats-communs.js',
     'js/os/google-config.js',
     'js/os/google-drive.js',
     'js/os/google-picker.js',
+    'js/os/outils-ecran.js',
   ] },
   automatisations: { modules: [
     'js/modules/automatisations/donnees.js',
@@ -555,7 +561,9 @@ export const PRECHARGEMENT = {
     'js/modules/automatisations/ecran.js',
     'js/modules/automatisations/ecrans.js',
     'js/modules/automatisations/export.js',
+    'js/os/formats-communs.js',
     'js/os/onglets.js',
+    'js/os/outils-ecran.js',
   ] },
   console: { modules: [
     'js/modules/console/conformite-statuts.js',
@@ -569,7 +577,9 @@ export const PRECHARGEMENT = {
     'js/modules/console/ecrans.js',
     'js/modules/console/export.js',
     'js/modules/console/schema.js',
+    'js/os/formats-communs.js',
     'js/os/onglets.js',
+    'js/os/outils-ecran.js',
   ] },
   courrier: { modules: [
     'js/modules/achatscommun/courriel-commun.js',
@@ -596,6 +606,8 @@ export const PRECHARGEMENT = {
     'js/modules/courrier/logique-reglages.js',
     'js/modules/courrier/reglages.js',
     'js/modules/courrier/visionneuse.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   devis: { modules: [
     'js/modules/devis/articles.js',
@@ -673,6 +685,8 @@ export const PRECHARGEMENT = {
     'js/modules/projets/donnees.js',
     'js/modules/projets/logique.js',
     'js/os/apres-creation.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   devisbase: { modules: [
     'js/modules/devisbase/index.js',
@@ -700,6 +714,8 @@ export const PRECHARGEMENT = {
     'js/modules/devisbase/types-base.js',
     'js/os/apres-creation.js',
     'js/os/favoris.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
     'js/os/unites-libelles.js',
   ] },
   echeances: { modules: [
@@ -758,6 +774,8 @@ export const PRECHARGEMENT = {
   ], ecrans: [
     'js/modules/mcp/ecran.js',
     'js/modules/mcp/ecrans.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   pilotage: { modules: [
     'js/modules/pilotage/deploiement.js',
@@ -776,7 +794,9 @@ export const PRECHARGEMENT = {
     'js/modules/pilotage/habillage.js',
     'js/modules/pilotage/logique.js',
     'js/modules/pilotage/reperes.js',
+    'js/os/formats-communs.js',
     'js/os/onglets.js',
+    'js/os/outils-ecran.js',
   ] },
   previsionnel: { modules: [
     'js/modules/previsionnel/etat.js',
@@ -805,6 +825,8 @@ export const PRECHARGEMENT = {
     'js/modules/previsionnel/questions-vue.js',
     'js/modules/previsionnel/telecharger.js',
     'js/os/feuille-excel.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
     'js/os/zip.js',
   ] },
   projets: { modules: [
@@ -829,9 +851,11 @@ export const PRECHARGEMENT = {
     'js/modules/projets/paiements.js',
     'js/modules/projets/projets.js',
     'js/modules/projets/taches.js',
+    'js/os/formats-communs.js',
     'js/os/google-config.js',
     'js/os/google-drive.js',
     'js/os/google-picker.js',
+    'js/os/outils-ecran.js',
   ] },
   rdv: { modules: [
     'js/modules/rdv/donnees.js',
@@ -844,6 +868,8 @@ export const PRECHARGEMENT = {
     'js/modules/rdv/export.js',
     'js/modules/rdv/mise-en-route.js',
     'js/modules/rdv/reglages.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   rentabilite: { modules: [
     'js/modules/achatscommun/compte-lecteur.js',
@@ -916,6 +942,8 @@ export const PRECHARGEMENT = {
   ], ecrans: [
     'js/modules/reseauxsociaux/ecrans.js',
     'js/modules/reseauxsociaux/export.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   tableauachats: { modules: [
     'js/modules/achatscommun/a-decider.js',
@@ -1026,6 +1054,8 @@ export const PRECHARGEMENT = {
     'js/modules/tableaudebord/ecrans.js',
     'js/modules/tableaudebord/export.js',
     'js/modules/tableaudebord/logique.js',
+    'js/os/formats-communs.js',
+    'js/os/outils-ecran.js',
   ] },
   temoin: { modules: [
     'js/modules/temoin/deploiement.js',
@@ -1100,8 +1130,10 @@ export const PRECHARGEMENT = {
     'js/os/crmsql-appel.js',
     'js/os/etat-adresse.js',
     'js/os/feuille-excel.js',
+    'js/os/formats-communs.js',
     'js/os/historique-gabarit-logique.js',
     'js/os/historique-gabarit.js',
+    'js/os/outils-ecran.js',
   ] },
   veille: { modules: [
     'js/modules/veille/donnees.js',
@@ -1112,7 +1144,9 @@ export const PRECHARGEMENT = {
     'js/modules/veille/export.js',
     'js/modules/veille/lien.js',
     'js/modules/veille/logique.js',
+    'js/os/formats-communs.js',
     'js/os/onglets.js',
+    'js/os/outils-ecran.js',
   ] },
   visites: { modules: [
     'js/modules/visites/index.js',

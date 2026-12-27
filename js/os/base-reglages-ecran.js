@@ -11,6 +11,7 @@ import {
 } from './base-reglages.js';
 import { chargerConnexion, enregistrerConnexion, accorderAcces } from './base-reglages-donnees.js';
 import { testerAvec } from './acces-base.js';
+import { chargement } from './outils-ecran.js';
 
 const DEPS_PAR_DEFAUT = { charger: chargerConnexion, enregistrer: enregistrerConnexion, testerConnexion: testerAvec, accorder: accorderAcces };
 
@@ -34,7 +35,7 @@ export function sectionConnexionBase(ctx, etat, deps = {}) {
     zone);
 
   const lancer = async () => {
-    remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…')));
+    remplir(zone, chargement());
     let brut;
     try {
       brut = await d.charger();

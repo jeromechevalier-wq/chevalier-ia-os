@@ -7,6 +7,7 @@
 import { h, icone, remplir, toast } from './ui.js';
 import { BORNES_IDENTITE_LEGALE, MESSAGES_IDENTITE_LEGALE, identiteLegaleVide, verifierIdentiteLegale } from './identite-legale.js';
 import { lireIdentiteLegale, enregistrerIdentiteLegale } from './identite-legale-donnees.js';
+import { chargement } from './outils-ecran.js';
 
 const AIDE_PRIVEE = 'Le nom officiel, le SIREN et l’adresse de ton entreprise. Seuls les comptes de cet espace les voient. Chaque changement est noté dans le journal.';
 
@@ -84,7 +85,7 @@ export function carteIdentiteLegale(ctx, etat, { lire = lireIdentiteLegale, enre
   const modifiable = ctx?.editeur !== false;
   const zone = h('div', { class: 'identite-legale-zone' });
   const charger = async () => {
-    remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…')));
+    remplir(zone, chargement());
     let valeurs;
     try {
       valeurs = await lire();
