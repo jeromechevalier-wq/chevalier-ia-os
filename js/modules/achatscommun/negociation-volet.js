@@ -1,6 +1,6 @@
 // Module Achats (commun) : le volet à droite « fiche de l'article » de l'écran des négociations (N2, spec §9) : la liste reste visible ; croix, Échap ou clic à côté le ferment, le focus revient
 // à ce qui l'a ouvert. `retenirFocus` sert aussi au cadre et aux fenêtres qui se redessinent sur place.
-import { h, icone } from '../../os/ui.js';
+import { h, icone, fermerAvecLaSession } from '../../os/ui.js';
 
 /** Le champ qui a le focus dans `racine` (note, prix, contact…) le garde, avec sa sélection, quand `racine` se redessine : rend la fonction qui le remet. */
 export function retenirFocus(racine) {
@@ -32,6 +32,7 @@ export function ouvrirVolet({ surFermeture = () => {} } = {}) {
   function fermer({ rendreFocus = true } = {}) {
     if (ferme) return;
     ferme = true;
+    oublierFenetre();
     document.removeEventListener('keydown', surTouche, true);
     document.removeEventListener('pointerdown', surClic, true);
     window.removeEventListener('hashchange', surAdresse);
@@ -39,6 +40,7 @@ export function ouvrirVolet({ surFermeture = () => {} } = {}) {
     surFermeture();
     if (rendreFocus && ancre?.isConnected) ancre.focus?.({ preventScroll: true });
   }
+  const oublierFenetre = fermerAvecLaSession(() => fermer({ rendreFocus: false }));
   document.addEventListener('keydown', surTouche, true);
   document.addEventListener('pointerdown', surClic, true);
   window.addEventListener('hashchange', surAdresse);

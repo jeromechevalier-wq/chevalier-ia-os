@@ -52,6 +52,30 @@
     }
   } catch (e) {}
 </script>
+<script>
+  // Un fichier du démarrage n'est pas arrivé (réseau coupé au mauvais moment) : le module ne démarre pas du tout. Jamais une page vide : le même message
+  // et « Réessayer » que pour un module (js/os/montage.js, blocEchecMontage). Écrit ici, sans import : c'est justement un fichier qui manque.
+  // L'erreur d'une balise ne remonte pas : on l'écoute à la descente. La balise de js/main.js reste telle quelle (scripts/prechargement.js la cherche mot pour mot).
+  addEventListener('error', function (e) {
+    if (!(e.target instanceof HTMLScriptElement) || !/\/js\/main\.js$/.test(e.target.src)) return;
+    var montrer = function () {
+      var bloc = document.createElement('div');
+      bloc.className = 'chargement-panne';
+      bloc.setAttribute('role', 'alert');
+      bloc.dataset.role = 'echec-montage';
+      var texte = document.createElement('p');
+      texte.textContent = 'Impossible de charger cette partie de l’application.';
+      var bouton = document.createElement('button');
+      bouton.type = 'button';
+      bouton.className = 'bouton';
+      bouton.textContent = 'Réessayer';
+      bouton.onclick = function () { location.reload(); };
+      bloc.append(texte, bouton);
+      document.getElementById('app').replaceChildren(bloc);
+    };
+    if (document.getElementById('app')) montrer(); else document.addEventListener('DOMContentLoaded', montrer);
+  }, true);
+</script>
 <!-- SDK Firebase : même version et mêmes trois fichiers que js/os/firebase.js (tests/prechargement.test.js le vérifie). Un autre site : la connexion se prépare dès l'ouverture de la page. -->
 <link rel="preconnect" href="https://www.gstatic.com/firebasejs/12.19.0/" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">
