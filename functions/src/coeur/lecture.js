@@ -172,6 +172,8 @@ export async function listerActivites(donnees, { affaireId, personneId, organisa
 }
 
 export async function listerDocuments(donnees, { affaireId, projetId }) {
+  // Les deux à la fois donnaient une liste de liens vide, sans rien dire (chaque filtre excluait l'autre source).
+  if (affaireId && projetId) throw new Error('Donner affaireId ou projetId (un seul des deux).');
   // Sans filtre : affaires puis projets ; avec un filtre : seulement la source demandée.
   const affaires = projetId ? [] : affaireId ? [await donnees.document(C.affaires, affaireId)].filter(Boolean) : await donnees.liste(C.affaires);
   const projets = affaireId ? [] : projetId ? [await donnees.document(C.projets, projetId)].filter(Boolean) : await donnees.liste(C.projets);

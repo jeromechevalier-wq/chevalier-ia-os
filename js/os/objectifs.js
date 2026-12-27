@@ -1,6 +1,6 @@
 // Objectifs communs de l'OS : calculés (fournis par les modules) et manuels (saisis chaque mois).
 import {
-  collection, doc, onSnapshot, getDocs, setDoc, updateDoc, runTransaction, serverTimestamp, increment,
+  collection, doc, onSnapshot, getDocs, setDoc, updateDoc, runTransaction, serverTimestamp, increment, writeBatch,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { db } from './firebase.js';
 import { h, icone, vider, remplir, toast, iconeInfo } from './ui.js';
@@ -189,6 +189,14 @@ export async function majObjectif(id, patch) {
   await updateDoc(doc(db, nomEcriture('definitions'), id), patch);
 }
 
+/** Échange les places de deux objectifs en une seule écriture : jamais l'une sans l'autre (réseau lent ou coupé, appli fermée entre les deux). */
+async function echangerPlaces(places) {
+  if (repli.definitions) throw new Error('Copie des objectifs pas encore faite');
+  const lot = writeBatch(db);
+  for (const [id, ordre] of places) lot.update(doc(db, nomEcriture('definitions'), id), { ordre });
+  await lot.commit();
+}
+
 /** Ajoute un objectif calculé choisi dans la liste des indicateurs proposés (nouveaux contacts, chiffre d'affaires signé, passages à une étape…). */
 export async function ajouterObjectifCalcule({ calcul, etapeId = null, cible, couleur = '#b98ee0' }) {
   const c = calculateurs[calcul];
@@ -241,8 +249,11 @@ function verifierFranchissements() {
 
 const valeursAffichees = new Map();
 
+const refusSaisie = () => toast('Enregistrement impossible', { type: 'erreur' });
+
 /** Grille des objectifs du mois ; renvoie une fonction de mise à jour. */
-export function rendreObjectifs(conteneur, { mois, modifiable = true }) {
+// `moisDuClic` : le mois où comptent « +1 » et « +10 », demandé AU MOMENT du clic (l'écran a pu rester ouvert pendant minuit).
+export function rendreObjectifs(conteneur, { mois, moisDuClic = () => mois, modifiable = true }) {
   vider(conteneur);
   const grille = h('div', { class: 'grille-objectifs' });
   conteneur.append(grille);
@@ -256,14 +267,14 @@ export function rendreObjectifs(conteneur, { mois, modifiable = true }) {
       ? h('input', {
         type: 'number', min: '0', step: '1', class: 'champ champ-saisie', 'aria-label': `Saisie directe : ${o.libelle}`,
         onchange: async (e) => {
-          await definirSaisie(o.id, mois, e.target.value).catch(() => toast('Enregistrement impossible', { type: 'erreur' }));
+          await definirSaisie(o.id, mois, e.target.value).catch(refusSaisie);
         },
       })
       : null;
     const actions = o.type === 'manuel' && modifiable
       ? h('div', { class: 'objectif-actions' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 1 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, mois, 1) }, '+1'),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 10 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, mois, 10) }, '+10'),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 1 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, moisDuClic(), 1).catch(refusSaisie) }, '+1'),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 10 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, moisDuClic(), 10).catch(refusSaisie) }, '+10'),
         saisie)
       : null;
     const el = h('article', { class: 'objectif', dataset: { objectif: o.id } },
@@ -330,10 +341,17 @@ export function rendreReglagesObjectifs(conteneur) {
       class: 'ligne-ajout',
       onsubmit: async (e) => {
         e.preventDefault();
-        if (!libelle.value.trim()) { libelle.focus(); return; }
-        await ajouterObjectifManuel({ libelle: libelle.value.trim(), cible: cible.value, unite: unite.value.trim() });
-        libelle.value = '';
-        toast('Objectif manuel ajouté');
+        const nom = libelle.value.trim();
+        if (!nom) { libelle.focus(); return; }
+        libelle.value = ''; // vidé AVANT la réponse du serveur : un second « Entrée » n'ajoute pas un deuxième objectif
+        try {
+          await ajouterObjectifManuel({ libelle: nom, cible: cible.value, unite: unite.value.trim() });
+          toast('Objectif manuel ajouté');
+        } catch (err) {
+          console.warn('Ajout d’un objectif', err.code);
+          if (!libelle.value) libelle.value = nom;
+          toast('Ajout impossible', { type: 'erreur' });
+        }
       },
     }, libelle, cible, unite, h('button', { type: 'submit', class: 'bouton bouton-secondaire' }, icone('plus', { taille: 16 }), 'Ajouter un objectif manuel'));
   })();
@@ -383,11 +401,10 @@ export function rendreReglagesObjectifs(conteneur) {
       onchange: (e) => modifier(o.id, { couleur: e.target.value }) });
     const actif = h('input', { type: 'checkbox', checked: o.actif !== false, 'aria-label': `Afficher : ${regles.libelle(o)}`,
       onchange: (e) => modifier(o.id, { actif: e.target.checked }) });
-    const echanger = async (j) => {
+    const echanger = (j) => {
       const autre = liste[j];
       if (!autre) return;
-      await modifier(o.id, { ordre: autre.ordre ?? j });
-      await modifier(autre.id, { ordre: o.ordre ?? index });
+      echangerPlaces([[o.id, autre.ordre ?? j], [autre.id, o.ordre ?? index]]).catch((e) => { console.warn(e); toast('Modification impossible', { type: 'erreur' }); });
     };
     // L'explication est repliée derrière l'icône « i » (survol, clavier, toucher) : la ligne reste basse. Le texte garde data-role="explication" (dans la bulle).
     const texteExplication = c?.explication
