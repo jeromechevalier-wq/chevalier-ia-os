@@ -1,7 +1,7 @@
 // « Ouvrir le PDF » et « Télécharger le PDF » d'un devis, depuis l'éditeur (menu « … »), la liste et l'onglet Devis d'une affaire : on ne quitte jamais l'écran (plus de page « PDF », décision du 27/10/2026).
 // Le lien est un lien signé de 5 minutes demandé à `devisPdfLien` (donnees.js) à chaque clic. Les règles (quel état, quels messages) sont dans pdf.js (pur, testé) ; rien n'est écrit par le navigateur.
 // Un PDF en cours de fabrication : on le dit et on l'ouvre dès qu'il est prêt ; un PDF à refaire : on relance le serveur puis on l'ouvre. Navigateur qui bloque la fenêtre : bannière avec un vrai lien.
-import { h, icone, toast } from '../../os/ui.js';
+import { h, icone, toast, fermerAvecLaSession } from '../../os/ui.js';
 import * as D from './donnees.js';
 import { etatPdfDevis, DELAI_EN_COURS_MS, MESSAGE_PDF_INTROUVABLE, MESSAGE_PDF_EN_COURS, MESSAGE_PDF_PAS_DE_BROUILLON, MESSAGE_PDF_PRET_LIEN } from './pdf.js';
 import { afficherAttentePdf } from './pdf-attente.js';
@@ -15,13 +15,14 @@ const DUREE_BANNIERE_MS = 60_000;
 function afficherLienPdf(url) {
   document.querySelector('[data-zone="pdf-lien-pret"]')?.remove();
   let minuteur = null;
-  const fermer = () => { clearTimeout(minuteur); banniere.remove(); };
+  const fermer = () => { oublierFenetre(); clearTimeout(minuteur); banniere.remove(); };
   const banniere = h('div', { class: 'pdf-attente pdf-lien-pret', role: 'status', 'aria-live': 'polite', dataset: { zone: 'pdf-lien-pret' } },
     icone('file-text', { taille: 20 }),
     h('span', { class: 'pdf-attente-textes' }, h('span', {}, MESSAGE_PDF_PRET_LIEN)),
     h('a', { class: 'bouton bouton-secondaire', href: url, target: '_blank', rel: 'noopener noreferrer', dataset: { action: 'ouvrir-pdf-lien' }, onclick: () => setTimeout(fermer, 0) }, icone('external-link', { taille: 16 }), 'Ouvrir le PDF'),
     h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Fermer', dataset: { action: 'fermer-pdf-lien' }, onclick: fermer }, icone('x', { taille: 16 })));
   document.body.append(banniere);
+  const oublierFenetre = fermerAvecLaSession(fermer);
   minuteur = setTimeout(fermer, DUREE_BANNIERE_MS);
 }
 

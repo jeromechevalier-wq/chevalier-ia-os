@@ -1,7 +1,7 @@
 // Menus de l'éditeur de devis : une petite fenêtre flottante (sur téléphone : une feuille collée en bas de l'écran) qui contient des entrées, des sous-menus
 // qui se déplient sur place, des cases à cocher et des champs. Aucune règle métier ici : l'écran passe ce qu'il faut afficher et reçoit les clics.
 // Une entrée pas encore prête est GRISÉE avec « bientôt disponible » (règle de docs/consignes-ui.md), jamais cachée.
-import { h, icone } from '../../os/ui.js';
+import { h, icone, fermerAvecLaSession } from '../../os/ui.js';
 
 export const BIENTOT = 'bientôt disponible';
 const LARGEUR_TELEPHONE = 700;
@@ -23,6 +23,7 @@ export function ouvrirFenetreMenu(ancre, construire, { classe = '', nom = 'Menu'
   const oublier = () => {
     if (ferme) return false;
     ferme = true;
+    oublierFenetre();
     menu.remove();
     document.removeEventListener('pointerdown', surClicExterieur, true);
     document.removeEventListener('keydown', surTouche, true);
@@ -30,6 +31,7 @@ export function ouvrirFenetreMenu(ancre, construire, { classe = '', nom = 'Menu'
     return true;
   };
   oublierLeDernier = oublier;
+  const oublierFenetre = fermerAvecLaSession(oublier);
   const fermer = () => { if (oublier() && ancre.isConnected) ancre.focus?.(); };
   // `!menu.isConnected` : le menu a été retiré par un autre menu (celui d'os/ui.js) ; il ne doit plus rien capter.
   function surClicExterieur(e) { if (!menu.isConnected) { oublier(); return; } if (!menu.contains(e.target) && !ancre.contains(e.target)) fermer(); }

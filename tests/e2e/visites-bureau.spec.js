@@ -538,6 +538,23 @@ test('VB-11 retrait réussi : le texte pas encore enregistré est gardé', ATTEN
   await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
 });
 
+test('VB-11 compte rendu impossible à relire après un geste : le texte pas enregistré revient avec « Réessayer »', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { corriger_texte: true, retirer_element: true } });
+  await texte(page).fill('Mon texte tapé');
+  const photo = page.locator(`.vis-photo[data-id="${uid(905)}"]`);
+  await photo.hover();
+  await photo.locator('[data-action="retirer-photo"]').click();
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
+  etat.panne.lire_visite = true; // le réseau coupe : le retrait échoue, la relecture aussi
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  etat.panne = { corriger_texte: true };
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.locator('.vis-photo img')).toHaveCount(5);
+  await expect(texte(page)).toHaveValue('Mon texte tapé');
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
+});
+
 test('VB-19 localisation illisible : la ligne sans lien ; seule, le compte rendu n’est pas dit vide', async ({ page }) => {
   await ouvrir(page, { route: `visites/visite/${uid(1)}`, elements: [{ element_id: uid(906), genre: 'localisation', texte: null, latitude: null, longitude: null, le: null, auteur: JEROME }] });
   const lieu = page.locator('[data-role="localisation"]');

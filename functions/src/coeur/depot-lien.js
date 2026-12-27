@@ -89,7 +89,7 @@ async function reclamerLien(donnees, jeton, maintenant) {
   return maintenant > avant.valideJusqua ? null : avant;
 }
 
-/** Remet un lien réclamé quand le fichier n'a pas pu être enregistré (même échéance : le délai ne se prolonge pas). */
+/** Remet un lien réclamé quand l'envoi n'a pas abouti (même échéance : le délai ne se prolonge pas). */
 async function restituerLien(donnees, jeton, avant) {
   try { await donnees.appliquer([{ type: 'set', collection: C.codes, id: idDe(jeton), donnees: avant }]); } catch { /* au pire l'utilisateur redemande un lien */ }
 }
@@ -318,7 +318,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
       journal({ action: 'depot_lien', statut: 'ok', taille: r.taille });
       return json(res, 200, { ok: true, id: r.id, nom: r.nom, taille: r.taille, [lien.cibleType === 'affaire' ? 'affaireId' : 'projetId']: lien.cibleId });
     } catch (e) {
-      await restituerLien(base, jeton, lien); // le fichier n'est pas rangé : le lien resservira jusqu'à son échéance
+      await restituerLien(base, jeton, lien); // erreur : le lien resservira jusqu'à son échéance. Cas rare (la base n'a pas pu dire si la fiche est écrite, documents.js) : le fichier l'est peut-être déjà, un nouvel envoi le rangerait deux fois
       if (e instanceof DOC.ErreurDocument) {
         journal({ action: 'depot_lien', statut: 'refus', code: e.code });
         return json(res, e.code === 'introuvable' ? 404 : e.code === 'refuse' || e.code === 'demande_invalide' ? 422 : 503, { ok: false, erreur: e.message });

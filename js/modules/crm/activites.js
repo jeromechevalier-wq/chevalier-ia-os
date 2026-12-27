@@ -168,20 +168,27 @@ export async function dialogueDecalage(a, { enregistrerPatch = (patch) => D.majA
   });
 }
 
+export const SAISIE_TITRE_FINIE = 'saisie-titre-finie';
+/** Vrai tant qu'on écrit le texte d'une activité dans `zone`. */
+export const titreEnSaisie = (zone) => !!zone.querySelector('[data-titre-en-saisie]');
+
 /** Titre cliquable : un clic le transforme en champ ; Entrée ou clic ailleurs enregistre, Échap annule. */
 function titreModifiable(a) {
   const el = h('strong', { class: 'activite-titre-modifiable', tabindex: '0', role: 'button', title: 'Cliquer pour modifier le texte' }, a.titre);
   function editer() {
-    const champ = h('input', { class: 'champ', type: 'text', 'aria-label': 'Modifier le texte de l’activité', value: a.titre });
+    // `data-titre-en-saisie` : tant qu'il est là, les listes ne sont pas redessinées (retirer le champ enregistrerait un texte à moitié tapé).
+    const champ = h('input', { class: 'champ', type: 'text', 'aria-label': 'Modifier le texte de l’activité', value: a.titre, 'data-titre-en-saisie': '' });
     let fini = false;
     const terminer = async (enregistrer) => {
       if (fini) return;
       fini = true;
       const texte = L.nettoyerEspaces(champ.value);
+      delete champ.dataset.titreEnSaisie;
       if (enregistrer && texte && texte !== a.titre) {
-        try { await D.majActivite(a.id, { titre: texte }); return; } catch (e) { console.warn(e); toast('Modification impossible', { type: 'erreur' }); }
+        try { await D.majActivite(a.id, { titre: texte }); el.textContent = texte; } catch (e) { console.warn(e); toast('Modification impossible', { type: 'erreur' }); }
       }
       champ.replaceWith(el);
+      el.dispatchEvent(new CustomEvent(SAISIE_TITRE_FINIE, { bubbles: true })); // le redessin mis de côté pendant la frappe se fait maintenant
     };
     champ.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); terminer(true); } else if (e.key === 'Escape') terminer(false);
@@ -430,13 +437,25 @@ export function panneauActivite({ lien, liensCreation, avecActivites = true, aff
   const notesDeployees = new Set(); // notes du fil dépliées (« Développer »), gardées d'un redessin à l'autre
   let epingleeEnEdition = null; // identifiant de la note épinglée en cours de modification (on ne redessine pas dessous)
   let pointsClesEnAttente = false;
+  zonePointsCles.addEventListener(SAISIE_TITRE_FINIE, () => rendreAFaire());
+  /** Le bloc « À faire » suit les données même pendant qu'on modifie une note épinglée, mais pas pendant qu'on écrit le texte d'une activité. */
+  function rendreAFaire() {
+    if (titreEnSaisie(zonePointsCles)) return;
+    const aujourdhui = D.ctx().aujourdhui;
+    const liste = L.pointsClesFiche(D.activitesDe(lien), aujourdhui);
+    // Le bloc est toujours là, même vide : la colonne ne se décale pas.
+    remplir(zonePointsCles,
+      h('div', { class: 'points-cles-tete' }, h('h3', { class: 'sous-titre' }, 'À faire')),
+      liste.length
+        ? h('ul', { class: 'liste-activites' }, liste.map((a) => ligneActivite(a, aujourdhui)))
+        : h('p', { class: 'aide' }, 'Aucune activité à faire.'));
+  }
   function rendrePointsCles() {
+    rendreAFaire();
     if (epingleeEnEdition) return;
     // Pas de nouveau rendu pendant qu'on écrit dans la note de départ vide (I5) : sinon le texte en cours serait perdu ; il est fait en quittant le champ.
     if (document.activeElement?.classList?.contains('champ-note-depart') && zoneNotesEpinglees.contains(document.activeElement)) { pointsClesEnAttente = true; return; }
     pointsClesEnAttente = false;
-    const aujourdhui = D.ctx().aujourdhui;
-    const liste = L.pointsClesFiche(D.activitesDe(lien), aujourdhui);
     const epinglees = L.notesEpinglees(notesDeLaFiche(), lien);
     remplir(zoneNotesEpinglees, epinglees.length ? [
       h('div', { class: 'points-cles-tete' },
@@ -445,12 +464,6 @@ export function panneauActivite({ lien, liensCreation, avecActivites = true, aff
           onclick: () => { toutDeploye = !toutDeploye; rendrePointsCles(); } }, toutDeploye ? 'Réduire tout' : 'Développer tout') : null),
       h('ul', { class: 'liste-notes-epinglees' }, epinglees.map((n) => (L.estNoteVide(n) ? ligneNoteDeDepart(n) : ligneNoteEpinglee(n))))] : null);
     zoneNotesEpinglees.hidden = !epinglees.length;
-    // Le bloc « À faire » est toujours là, même vide : la colonne ne se décale pas.
-    remplir(zonePointsCles,
-      h('div', { class: 'points-cles-tete' }, h('h3', { class: 'sous-titre' }, 'À faire')),
-      liste.length
-        ? h('ul', { class: 'liste-activites' }, liste.map((a) => ligneActivite(a, aujourdhui)))
-        : h('p', { class: 'aide' }, 'Aucune activité à faire.'));
   }
 
   /** Note épinglée : carte jaune de la section « Notes épinglées » ; le texte est coupé à 3 lignes tant qu'on n'a pas cliqué « Développer tout ». */
@@ -519,6 +532,7 @@ export function panneauActivite({ lien, liensCreation, avecActivites = true, aff
     filtresHistorique.majCompte(typesHistorique.length);
     const actifs = L.TYPES_FILTRE_HISTORIQUE.filter((f) => typesHistorique.includes(f.id));
     const avaitFocus = document.activeElement === filtresHistorique.element; // le redessin détache le bouton : on lui rend le focus (clavier)
+    const enModification = [...zoneHistorique.querySelectorAll('.fil-note')].filter((li) => li.querySelector('textarea'));
     remplir(zoneHistorique,
       h('div', { class: 'points-cles-tete' }, h('h3', { class: 'sous-titre' }, 'Historique'), filtresHistorique.element),
       actifs.length ? h('div', { class: 'pastilles-actives' },
@@ -528,6 +542,8 @@ export function panneauActivite({ lien, liensCreation, avecActivites = true, aff
       entrees.length
         ? h('ol', { class: 'fil' }, entrees.map(ligneHistorique))
         : h('p', { class: 'aide' }, actifs.length ? 'Rien à afficher avec ces filtres. Décoche un filtre.' : 'Rien à afficher pour le moment.'));
+    // Une note en cours de modification reprend sa place avec le texte tapé (on a pu cliquer ailleurs avant l'arrivée des données).
+    for (const li of enModification) [...zoneHistorique.querySelectorAll('.fil-note')].find((x) => x.dataset.note === li.dataset.note)?.replaceWith(li);
     if (avaitFocus) filtresHistorique.element.focus();
   }
 
@@ -564,7 +580,8 @@ export function panneauActivite({ lien, liensCreation, avecActivites = true, aff
           h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'data-action': 'supprimer-note', onclick: () => retirerAvecAnnulation({
             titre: 'Supprimer cette note ?', message: '', libelleOk: 'Supprimer', danger: true,
             faire: () => D.supprimerNote(n.id), defaire: () => D.restaurerNote(n), messageFait: 'Note supprimée' }) }, icone('trash-2', { taille: 14 }), 'Supprimer'))));
-    function modifier() { modifierNoteSurPlace(n, carte.querySelector('.fil-texte'), rendreHistorique); }
+    // Fini (enregistré ou annulé) : le champ est retiré avant le redessin, sinon la carte serait gardée telle quelle.
+    function modifier() { modifierNoteSurPlace(n, carte.querySelector('.fil-texte'), () => { carte.querySelector('textarea')?.remove(); rendreHistorique(); }); }
     return carte;
   }
 

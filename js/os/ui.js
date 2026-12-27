@@ -386,6 +386,26 @@ export function vider(el) {
   return el;
 }
 
+// ---------------------------------------------------------------- fin de session
+
+// Les fenêtres sont posées sur <body>, hors de l'écran : redessiner la page de connexion ne les retire pas. Chacune donne ici de quoi la fermer.
+const aFermerAvecLaSession = new Set();
+
+/** `fermer` sera appelé si la session se ferme pendant que la fenêtre est là. Rend la fonction qui l'oublie (fenêtre refermée autrement). */
+export function fermerAvecLaSession(fermer) {
+  aFermerAvecLaSession.add(fermer);
+  return () => aFermerAvecLaSession.delete(fermer);
+}
+
+/** Session fermée (ici ou dans un autre onglet) : fenêtres, menus et messages se ferment. Une fenêtre qui attend une réponse reçoit « abandon ». */
+export function fermerFenetresDeSession() {
+  relacherLesBoutonsOccupes();
+  for (const fermer of [...aFermerAvecLaSession].reverse()) fermer(); // la dernière ouverte d'abord
+  detacherMenu?.();
+  document.querySelectorAll('#toasts > .toast').forEach((t) => t.remove());
+  if (zoneErreurOccupe) zoneErreurOccupe.textContent = '';
+}
+
 // ---------------------------------------------------------------- toasts
 
 /** lien : { libelle, href } ajoute un lien cliquable dans le message (ex. "Ouvrir la fiche"). */
@@ -400,7 +420,9 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
   const vivants = () => [...zone.querySelectorAll('.toast:not(.sortie)')];
   const protege = (el) => el.classList.contains('toast-erreur') || !!el.querySelector('[data-action="toast-action"]');
   const texte = (el) => el.querySelector('span')?.textContent;
-  vivants().filter((el) => texte(el) === message && el.classList.contains('toast-erreur') === (type === 'erreur') && !el.querySelector('[data-action="toast-action"]') === !action).forEach((el) => el.remove());
+  // Deux « Annuler » au même texte (« Retiré » deux fois) défont deux gestes différents : aucun ne remplace l'autre.
+  const porteUnRetour = (el) => el.querySelector('[data-action="toast-action"]')?.textContent === 'Annuler';
+  vivants().filter((el) => !porteUnRetour(el) && texte(el) === message && el.classList.contains('toast-erreur') === (type === 'erreur') && !el.querySelector('[data-action="toast-action"]') === !action).forEach((el) => el.remove());
   while (vivants().length >= 2) { const ancien = vivants().find((el) => !protege(el)); if (!ancien) break; ancien.remove(); }
   const t = h('div', { class: `toast toast-${type}${lien ? ' avec-lien' : ''}` }, icone(type === 'erreur' ? 'triangle-alert' : 'circle-check', { taille: 16 }), h('span', {}, message),
     lien ? h('a', { class: 'toast-lien', href: lien.href }, lien.libelle) : null,
@@ -501,6 +523,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       if (ferme) return;
       if (!force && peutFermer?.() === false) return;
       ferme = true;
+      oublierFenetre();
       document.removeEventListener('keydown', surTouche);
       voile.remove();
       ouvreur?.setAttribute('aria-expanded', 'false');
@@ -508,6 +531,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       fenetreRefermee();
       resoudre(valeur);
     }
+    const oublierFenetre = fermerAvecLaSession(() => fermer(null, true)); // même si `peutFermer` refuse : la session n'existe plus
     auMontage?.({ boite, boutons: elementsBoutons, fermer });
     requestAnimationFrame(() => {
       const cible = boite.querySelector('[autofocus], input, select, textarea') || elementsBoutons.at(-1);

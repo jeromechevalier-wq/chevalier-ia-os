@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { creerGestionnaireDepot, emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS } from '../functions/src/coeur/depot-lien.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
+import { deposerDocument, ecritureEcran } from '../functions/src/coeur/documents.js';
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'latin1');
 const arrets = [];
@@ -183,5 +184,54 @@ describe('Lien d’envoi temporaire (depotdocument)', () => {
     const jeton = await s.lien();
     assert.equal(s.collections.mcp_codes.filter((d) => d.genre === 'depot').length, 1, 'les deux liens périmés sont partis');
     assert.equal((await s.envoyer(jeton, 'x.pdf', PDF)).statut, 200);
+  });
+});
+
+describe('Dépôt d’un document : la base a écrit la fiche mais sa réponse se perd', () => {
+  /** La base écrit la fiche puis répond par une erreur (coupure au retour). `relecture: false` : elle ne sait plus non plus dire si la fiche existe. `ecrit: false` : rien n'est écrit. */
+  async function deposerAvecCoupure({ ecrit = true, relecture = true, autreChemin = false } = {}) {
+    const collections = structuredClone(base);
+    const memoire = creerAccesMemoire(collections);
+    let coupee = false;
+    const donnees = {
+      ...memoire,
+      document: async (nom, id) => { if (coupee && !relecture && nom === 'documents_stockes') throw new Error('UNAVAILABLE'); if (coupee && autreChemin && nom === 'documents_stockes') return { id, chemin: 'documents/affaire/a1/un-autre.pdf' }; return memoire.document(nom, id); },
+      appliquer: async (ecritures, options) => {
+        const fiche = ecritures.some((e) => e.collection === 'documents_stockes');
+        if (!fiche || coupee) return memoire.appliquer(ecritures, options);
+        coupee = true;
+        if (ecrit) await memoire.appliquer(ecritures, options);
+        throw new Error('DEADLINE_EXCEEDED');
+      },
+    };
+    const objets = new Map();
+    const stockage = { deposer: async (chemin, octets) => { objets.set(chemin, octets); }, supprimer: async (c) => { objets.delete(c); } };
+    const ctx = { acteur: 'personne@exemple.fr', via: 'ecran', maintenant: MAINTENANT };
+    const resultat = await deposerDocument({ donnees, stockage, ctx, ecrire: ecritureEcran({ donnees, ctx, outil: 'documentDeposer' }), cibleType: 'affaire', cibleId: 'a1', nom: 'devis.pdf', octets: PDF })
+      .then((r) => ({ r }), (e) => ({ e }));
+    return { ...resultat, fiches: collections.documents_stockes ?? [], objets };
+  }
+
+  test('la fiche est là : le fichier est gardé et le dépôt est dit réussi (pas de second envoi)', async () => {
+    const s = await deposerAvecCoupure();
+    assert.equal(s.fiches.length, 1);
+    assert.equal(s.objets.has(s.fiches[0].chemin), true, 'la fiche ne doit jamais rester sans son fichier');
+    assert.equal(s.r?.id, s.fiches[0].id);
+  });
+  test('la fiche relue à cet identifiant désigne un autre fichier : ce n’est pas la nôtre, erreur rendue et notre fichier retiré', async () => {
+    const s = await deposerAvecCoupure({ ecrit: false, autreChemin: true });
+    assert.ok(s.e);
+    assert.equal(s.objets.size, 0);
+  });
+  test('on ne sait pas si la fiche est là : le fichier est gardé et l’erreur est rendue', async () => {
+    const s = await deposerAvecCoupure({ relecture: false });
+    assert.equal(s.objets.has(s.fiches[0].chemin), true);
+    assert.ok(s.e);
+  });
+  test('la fiche n’est pas écrite : le fichier est retiré et l’erreur est rendue', async () => {
+    const s = await deposerAvecCoupure({ ecrit: false });
+    assert.equal(s.fiches.length, 0);
+    assert.equal(s.objets.size, 0);
+    assert.ok(s.e);
   });
 });

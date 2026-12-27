@@ -182,11 +182,17 @@ export const cheminPhoto = (espace, visiteId, elementId, extension) => `visites/
 const isoHeure = (v) => (v instanceof Date ? v.toISOString() : (v ?? null));
 
 const PORTES = Object.freeze({
-  lister_clients: async (cx, a) => ({ clients: (await cx.interroger(SQL_VISITES.lister_clients, [a.texte, a.limite, a.client_id])).rows }),
+  // Une fiche de plus est lue pour dire que la liste est coupée.
+  lister_clients: async (cx, a) => {
+    const lignes = (await cx.interroger(SQL_VISITES.lister_clients, [a.texte, a.limite + 1, a.client_id])).rows;
+    return { clients: lignes.slice(0, a.limite), ...(lignes.length > a.limite ? { tronque: true } : {}) };
+  },
   lister_demandes: async (cx, a) => ({ demandes: (await cx.interroger(SQL_VISITES.lister_demandes, [a.client_genre, a.client_id])).rows }),
   lister_visites: async (cx, a) => {
     const lignes = (await cx.interroger(SQL_VISITES.lister_visites, [a.texte, a.jour_debut, a.jour_fin, a.limite, a.decalage])).rows;
-    return { visites: lignes.map(({ total, ...v }) => v), total: lignes[0]?.total ?? 0 };
+    // Page après la dernière : aucune ligne ne porte le total, il est relu sur la première.
+    const premiere = lignes.length || !a.decalage ? lignes : (await cx.interroger(SQL_VISITES.lister_visites, [a.texte, a.jour_debut, a.jour_fin, 1, 0])).rows;
+    return { visites: lignes.map(({ total, ...v }) => v), total: premiere[0]?.total ?? 0 };
   },
   lire_visite: async (cx, a) => {
     const visite = (await cx.interroger(SQL_VISITES.visite, [a.visite_id])).rows[0];

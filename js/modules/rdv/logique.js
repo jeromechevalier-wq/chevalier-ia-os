@@ -32,6 +32,7 @@ export const TARIFS_AU_DEFAUT = '1er novembre 2026';
 
 const HEURE_MS = 3600 * 1000;
 const MINUTE_MS = 60 * 1000;
+const ECART_PASSAGES_MS = 15 * MINUTE_MS; // le serveur passe toutes les 15 minutes
 const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 const JOURS_LONGS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -849,6 +850,8 @@ export function smsDus({ rdv, participants = [], parametres, messages = [], main
     if (def.typeMessage !== 'alerte' && desinscrits.includes(def.numero)) return; // « STOP » reçu : plus aucun SMS vers ce numéro (les alertes vont à la professionnelle)
     const dueLe = def.horsPlage === false ? def.instant : prochaineOuverture(def.instant, p.plage);
     if (dueLe > nowMs) return;
+    // Un SMS en retard (panne, crédit épuisé, nouvel essai) ne part pas la nuit : hors de la plage, seul le premier passage du serveur après son heure l'envoie encore.
+    if (def.horsPlage !== false && nowMs - dueLe >= ECART_PASSAGES_MS && prochaineOuverture(nowMs, p.plage) !== nowMs) return;
     if (Number.isFinite(def.avant) && (dueLe >= def.avant || nowMs >= def.avant)) return;
     const sms = def.texte !== undefined ? preparerSms(def.texte) : construireSms(def.modele, def.valeurs, p);
     if (!sms.texte.trim()) return; // un modèle qui ne donne aucun texte (ex. `{lien}` seul, sans adresse) n'envoie rien

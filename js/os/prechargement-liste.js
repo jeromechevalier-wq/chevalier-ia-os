@@ -308,6 +308,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/bl-etape.js',
     'js/modules/achatsfactures/bl-habitudes-reglages.js',
     'js/modules/achatsfactures/bl-logique.js',
+    'js/modules/achatsfactures/bons-liste.js',
+    'js/modules/achatsfactures/bons-logique.js',
     'js/modules/achatsfactures/categories-donnees.js',
     'js/modules/achatsfactures/categories-logique.js',
     'js/modules/achatsfactures/categories-reglages.js',
