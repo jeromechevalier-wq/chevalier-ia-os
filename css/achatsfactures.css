@@ -217,6 +217,8 @@ html body .examiner-bloc table.tableau-lignes tr.rang-bandeau-prix > td { paddin
 .saisie-grille { align-items: start; }
 .saisie-grille > [data-bloc='agence'] { grid-column: 1; }
 .saisie-grille > [data-bloc='ttc'] { grid-column: 1; }
+/* 233 : le bon de livraison (même fenêtre) : la date commence sa rangée, sous l'agence. */
+.saisie-grille[data-piece='bon'] > [data-bloc='date'] { grid-column: 1; }
 .saisie-grille > [hidden] { display: none; }
 .saisie-facultatif { color: var(--texte2); font-weight: var(--poids-normal); }
 .saisie-alerte { margin: 0; color: var(--attention); font-size: var(--fs-petit); }

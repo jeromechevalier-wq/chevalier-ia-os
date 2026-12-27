@@ -83,6 +83,18 @@ export function corpsSaisie(v) {
   };
 }
 
+/**
+ * Ce qui fait de la fenêtre de saisie à la main (saisie-main.js) celle d'UNE FACTURE. Le bon de livraison a le sien (saisie-bon-logique.js) : même fenêtre, mêmes cases, rien de recopié.
+ * `ordre` : les cases, dans l'ordre de la grille ; `numero` : la case « numéro » existe ; `ttcObligatoire` ; `htAvecChantier` : un chantier rend le HT obligatoire ;
+ * `examiner(v)` rend { erreurs, htManquant, complet } ; `corps(v)` : le corps de l'appel ; `enregistrer(donnees, corps)` : l'écriture.
+ */
+export const GABARIT_FACTURE = Object.freeze({
+  piece: 'facture', titre: 'Ajouter une facture fournisseur', libelleDate: 'Date de la facture', phraseDate: PHRASES_SERVEUR.date_obligatoire,
+  numero: false, libelleNumero: null, ttcObligatoire: true, htAvecChantier: true,
+  ordre: Object.freeze(['fournisseur', 'date', 'agence', 'ttc', 'ht', 'chantier']),
+  examiner: examinerSaisie, corps: corpsSaisie, enregistrer: (donnees, corps) => donnees.saisirFactureMain(corps),
+});
+
 export const MESSAGE_ENREGISTREE = 'Facture enregistrée.';
 export const MESSAGE_COMPTE = 'Facture enregistrée : elle compte dès maintenant.';
 export const MESSAGE_COMPTE_CHANTIER = 'Facture enregistrée : elle compte dès maintenant dans son chantier.';

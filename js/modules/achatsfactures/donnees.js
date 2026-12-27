@@ -111,6 +111,9 @@ export const sonderSaisieQuiCompte = (client) => client.appeler('facture_meme_a_
 export function creerDonnees({ client, actions }) {
   /** Saisie à la main sans PDF : la porte unique `saisir_facture_main`. */
   const saisirFactureMain = (corps) => valeur(actions).appelerActionMetier('saisir_facture_main', corps);
+  /** 233 : un bon de livraison saisi à la main (porte `saisir_bon_main`) ; « Annuler » juste après = le supprimer, avec sa trace (206). */
+  const saisirBonMain = (corps) => valeur(actions).appelerActionMetier('saisir_bon_main', corps);
+  const annulerBonMain = (id) => valeur(actions).appelerActionMetier('supprimer_bl', { bl_recu_id: id, raison: 'Saisie annulée' });
   /**
    * Toutes les factures, avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
    * Renvoie { liste, complete, analysesLues, message, fichesLues, agences }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
@@ -276,7 +279,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { saisirFactureMain, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
+  return { saisirFactureMain, saisirBonMain, annulerBonMain, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
