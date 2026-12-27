@@ -109,12 +109,37 @@ test('B8 le compte sous le titre et le bouton de suite ; cas vide', () => {
   assert.deepEqual(B.trier(B.filtrer([], B.CRITERES_VIDES), B.TRI_PAR_DEFAUT), []);
 });
 
-test('B9 couleur seulement s’il y a à faire : une seule pastille, orange, pour « à valider » ; ni vert ni rouge dans l’écran', () => {
+test('B9 couleur seulement s’il y a à faire : une seule pastille orange pour « à valider », une seule rouge pour « Rejeté » (242) ; jamais de vert', () => {
   const liste = lire('js/modules/achatsfactures/bons-liste.js');
   assert.equal(liste.match(/badge-attention/g).length, 1);
-  assert.equal(/badge-succes|badge-retard|--succes|--retard|--erreur/.test(liste), false);
+  assert.equal(liste.match(/badge-retard/g).length, 1, 'le seul rouge : l’étiquette « Rejeté » (spec bons en double)');
+  assert.match(liste, /badge-retard', dataset: \{ role: 'rejete' \}/);
+  assert.equal(/badge-succes|--succes|--retard|--erreur/.test(liste), false);
   const css = lire('css/achatsfactures.css');
   const bloc = css.slice(css.indexOf('Écran « Bons de livraison »'));
   assert.equal(/#[0-9a-f]{3,8}\b|rgb\(/i.test(bloc), false, 'aucune couleur écrite en dur');
   assert.equal(/--succes|--retard|--erreur/.test(bloc), false);
+});
+
+// Bons en double, lot D2 (spec « bons en double », critères 3, 5 et 10).
+const DOUBLONS = [{ bl_recu_id: 'b1', doublon: 'a_verifier', rejete: false }, { bl_recu_id: 'b3', doublon: null, rejete: true }];
+
+test('D2-3 D2-5 la liste ajoute « en double » et « rejeté » à la rangée ; sans la réponse, rien ne change ; un rejeté n’est plus dit en double', () => {
+  const tous = [bon('b1'), SAISI, A_VALIDER].map(B.rangee);
+  assert.deepEqual(B.avecDoublons(tous, DOUBLONS).map((r) => [r.id, r.doublon, r.rejete]), [['b1', true, false], ['b2', false, false], ['b3', false, true]]);
+  assert.deepEqual(B.avecDoublons(tous, []).map((r) => [r.doublon, r.rejete]), [[false, false], [false, false], [false, false]]);
+  assert.equal(B.avecDoublons(tous, [{ bl_recu_id: 'b1', doublon: 'a_verifier', rejete: true }])[0].doublon, false);
+  assert.equal(B.TEXTES_BONS.doublon('10000123'), 'Doublon possible : n° 10000123 aussi sur un autre bon');
+});
+
+test('D2-8 une porte : bl_liste_doublons, rejeter_bl, annuler_rejet_bl à l’écran seulement, jamais à n8n ni à l’assistant ; table et vues jamais lues en direct ; colonnes de la migration 242', async () => {
+  assert.match(lire('js/modules/achatsfactures/donnees.js'), /export const FONCTION_BONS_DOUBLONS = 'bl_liste_doublons';/);
+  const { RPC_NAVIGATEUR, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } = await import('../functions/src/base/porte-base.js');
+  assert.deepEqual([RPC_NAVIGATEUR.includes('bl_liste_doublons'), RPC_PERMISES_N8N.includes('bl_liste_doublons')], [true, false]);
+  for (const f of ['bl_liste_doublons', 'rejeter_bl', 'annuler_rejet_bl']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
+  for (const t of ['achats_bl_rejets', 'v_bl_rejets_courants', 'v_bl_doublons', 'v_bl_liste_doublons']) assert.deepEqual([LECTURES_NAVIGATEUR.includes(t), LECTURES_ASSISTANT.includes(t), LECTURES_INTERDITES_N8N.includes(t)], [false, false, true], t);
+  const sql = lire('outils/base/migrations/242_bons_en_double.sql');
+  const vue = sql.slice(sql.indexOf('create or replace view public.v_bl_liste_doublons'), sql.indexOf('create or replace function public.bl_liste_doublons'));
+  for (const c of B.COLONNES_BONS_DOUBLONS) assert.match(vue, new RegExp(`\\b${c}\\b`), c);
+  assert.equal(/public\.v_bl_liste\b(?!_)/.test(sql.replace(/--.*/g, '').replace(/to_regclass\('public\.v_bl_liste'\)/, '')), false, 'la 242 ne touche pas la vue de la liste (235)');
 });

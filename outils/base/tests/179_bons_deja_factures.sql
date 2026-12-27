@@ -8,6 +8,7 @@
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 \ir aides_bl.inc
+\ir ../scripts/242-revenir.sql   -- ce test vérifie le rapprochement d'avant 242 (bons en double : test 242_bons_en_double.sql)
 create or replace function pg_temp.deja(p_f text) returns text language sql as $$
   select coalesce(string_agg(v.bon_numero || '>' || v.autre_facture_numero, ',' order by v.bon_numero), '-') from public.v_bons_deja_factures v where v.facture_id = pg_temp.id(p_f) $$;
 create or replace function pg_temp.acq179(p_f text, p_controle text, p_raison text) returns jsonb language sql as $$

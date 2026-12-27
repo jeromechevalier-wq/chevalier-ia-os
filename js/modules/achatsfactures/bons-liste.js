@@ -1,5 +1,6 @@
 // L'écran « Bons de livraison » (achatsfactures/bons, 235) : tous les bons visibles, scannés ou saisis à la main, avec leur facture. Barre commune (recherche, Filtres, Trier par),
 // rien de recopié : crm/barre-liste.js, os/filtres-colonnes.js, os/liste-a-cases.js. Une seule lecture (donnees.js, `lireBons` : la fonction bl_liste de la base, toute la liste en un appel). Couleur seulement s'il y a à faire : « à valider » en orange.
+// 242 : une colonne « Détail des contrôles » dit « Doublon possible » (orange) ; un bon rejeté est grisé avec « Rejeté » (rouge). Base sans 242 : la liste d'avant, sans cette colonne.
 // Un clic ouvre la facture du bon quand il en a une (liée ou à valider). Les trois cas : chargement, cas vide, cas d'erreur (lecture en panne, accès à renouveler, base sans la migration).
 import { h, icone, remplir, dialogue, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
@@ -16,7 +17,7 @@ import { surBonAjoute } from './ajout-bon.js';
 import { creerDonnees } from './donnees.js';
 import {
   CRITERES_VIDES, ETATS_FACTURE, LIGNES_PAR_TRANCHE, TEXTES_BONS, TRIS,
-  dateBon, filtrer, libelleCompte, libelleEtats, libellePeriode, lireTri, listeAbsente, montantBon, nombreFiltres, rangee, texteFacture, trier,
+  avecDoublons, dateBon, filtrer, libelleCompte, libelleEtats, libellePeriode, lireTri, listeAbsente, montantBon, nombreFiltres, rangee, texteFacture, trier,
 } from './bons-logique.js';
 
 const PREF_TRI = 'tri.bons-de-livraison';
@@ -47,6 +48,7 @@ export function rendreListeBons(conteneur) {
   let etat = 'chargement'; // chargement | acces | erreur | pas-installe | ok
   let etatAcces = 'chargement';
   let rangees = [];
+  let doublons = 'absent'; // 242 : 'lus' | 'absent' (base sans 242) | 'erreur' (la liste reste, on le dit)
   let numeroLecture = 0;
   let tri = lireTri(lirePreference(PREF_TRI, ''));
   let criteres = criteresVides();
@@ -77,6 +79,7 @@ export function rendreListeBons(conteneur) {
     etatAcces = acces;
     if (acces !== 'connecte') { finir('acces'); return; }
     let r;
+    const lectureDoublons = donnees.lireBonsDoublons().then((lignes) => ({ etat: 'lus', lignes }), (e) => ({ etat: listeAbsente(e) ? 'absent' : 'erreur', lignes: [] }));
     try { r = await donnees.lireBons(); } catch (e) {
       if (perimee()) return;
       if (listeAbsente(e)) { finir('pas-installe'); return; }
@@ -85,8 +88,10 @@ export function rendreListeBons(conteneur) {
       finir('erreur');
       return;
     }
+    const d = await lectureDoublons;
     if (perimee()) return;
-    rangees = r.map(rangee);
+    doublons = d.etat;
+    rangees = avecDoublons(r.map(rangee), d.lignes);
     finir('ok');
   }
 
@@ -101,24 +106,28 @@ export function rendreListeBons(conteneur) {
   }
 
   function ligne(r) {
-    const ouvrable = r.factureId !== null;
+    const ouvrable = r.factureId !== null && !r.rejete;
     const ouvrir = (e) => {
       if (e.type === 'click' ? e.target.closest('a, button') : (e.key !== 'Enter' || e.target !== e.currentTarget)) return;
       naviguer(adresseFacture(r.factureId));
     };
     const attributs = ouvrable ? { tabIndex: 0, 'aria-label': TEXTES_BONS.ouvrirFacture(r), onclick: ouvrir, onkeydown: ouvrir } : {};
-    return h('tr', { class: `ligne-liste${ouvrable ? ' ligne-ouvrable' : ''}`, dataset: { bon: r.id, etat: r.etat }, ...attributs },
-      h('td', { dataset: { role: 'fournisseur' } }, r.fournisseur ? h('strong', {}, r.fournisseur) : ouManque(null, r.manque.fournisseur, 'Fournisseur')),
+    return h('tr', { class: `ligne-liste${ouvrable ? ' ligne-ouvrable' : ''}${r.rejete ? ' bon-rejete' : ''}`, dataset: { bon: r.id, etat: r.etat, ...(r.rejete ? { rejete: 'oui' } : {}) }, ...attributs },
+      h('td', { dataset: { role: 'fournisseur' } }, r.fournisseur ? h('strong', {}, r.fournisseur) : ouManque(null, r.manque.fournisseur, 'Fournisseur'),
+        r.rejete ? [' ', h('span', { class: 'badge badge-retard', dataset: { role: 'rejete' } }, TEXTES_BONS.rejete)] : null),
       h('td', { dataset: { role: 'numero' } }, ouManque(r.numero, r.manque.numero, 'Numéro du bon')),
       h('td', { dataset: { role: 'date' } }, ouManque(dateBon(r), r.manque.date, 'Date')),
       h('td', { dataset: { role: 'agence' } }, ouManque(r.agence, r.manque.agence, 'Agence')),
       h('td', { dataset: { role: 'chantier' } }, ouManque(r.chantier, r.manque.chantier, 'Chantier')),
       h('td', { class: 'montant', dataset: { role: 'montant-ht' } }, ouManque(montantBon(r), r.manque.ht, 'Montant HT')),
-      h('td', { dataset: { role: 'facture' } }, caseFacture(r)));
+      h('td', { dataset: { role: 'facture' } }, r.rejete ? '–' : caseFacture(r)),
+      doublons === 'lus' ? h('td', { class: 'bons-detail', dataset: { role: 'detail' } }, r.doublon
+        ? [h('span', { class: 'bons-alerte' }, icone('triangle-alert', { taille: 14 })), ' ', h('strong', {}, TEXTES_BONS.aVerifier), ` · ${TEXTES_BONS.doublon(r.numero)}`]
+        : '–') : null);
   }
 
   function tableau(affiches) {
-    const colonnes = [['Fournisseur'], ['Numéro du bon'], ['Date'], ['Agence'], ['Chantier'], ['Montant HT', true], ['Facture']];
+    const colonnes = [['Fournisseur'], ['Numéro du bon'], ['Date'], ['Agence'], ['Chantier'], ['Montant HT', true], ['Facture'], ...(doublons === 'lus' ? [[TEXTES_BONS.detail]] : [])];
     const reste = affiches.length - montrees;
     return [h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-bons', dataset: { role: 'bons' } },
       h('thead', {}, h('tr', {}, colonnes.map(([mot, m]) => h('th', { scope: 'col', class: m ? 'montant' : '' }, mot)))),
@@ -155,6 +164,7 @@ export function rendreListeBons(conteneur) {
     compte.textContent = libelleCompte(affiches.length, rangees.length);
     dessinerPastilles();
     remplir(zone,
+      doublons === 'erreur' ? h('p', { class: 'aide', dataset: { role: 'doublons-non-lus' } }, TEXTES_BONS.doublonsNonLus) : null,
       affiches.length ? tableau(affiches) : etatVide(TEXTES_BONS.aucunResultat, { etat: 'aucun-resultat' }));
   }
 

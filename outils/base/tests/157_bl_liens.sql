@@ -6,6 +6,7 @@ set lock_timeout = '20s';
 set statement_timeout = '180s';
 
 \ir aides_bl.inc
+\ir ../scripts/242-revenir.sql   -- ce test vérifie le rapprochement d'avant 242 (bons en double : test 242_bons_en_double.sql)
 
 -- ------------------------------------------------------------------ Mise en place : espace-a, un fournisseur (avec SIREN), le même nom sans ce SIREN plus bas
 select public.preparer_espace('espace-a');
