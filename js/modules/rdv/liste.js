@@ -9,6 +9,7 @@ import * as CRM from '../crm/donnees.js';
 import * as L from '../crm/logique.js';
 import * as D from './donnees.js';
 import * as R from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 let criteres = R.criteresVides();
 let tri = T.lireTriMemorise('rdv', lirePreference);
@@ -166,7 +167,7 @@ export function rendreListeRdv(conteneur, { archives: surArchives = false } = {}
     remplir(zoneBascule, bascule());
     majFiltres();
     choixTri.maj(T.optionsMenu('rdv', tri.critere), tri.critere, tri.sens);
-    if (!(D.estPret() && CRM.estPret())) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!(D.estPret() && CRM.estPret())) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (vue === 'kanban') rendreKanban(); else rendreTableau(vue === 'archives');
   }
 

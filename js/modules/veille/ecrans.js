@@ -6,16 +6,7 @@ import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreContenus, rendreSources } from './ecran.js';
 import { reglagesExportVeille } from './export.js';
-
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-veille]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/veille.css', import.meta.url).href;
-  l.dataset.veille = '1';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 /** Réglages du module : une seule section, « Sauvegarde » (export des données). */
 export function reglages(page) {
@@ -38,7 +29,7 @@ export function afficher(conteneur, segs) {
     return quitter;
   }
   if (montee && ecranMonte === ecran && conteneur.firstChild) return quitter;
-  ajouterFeuille();
+  chargerFeuille('veille');
   quitter();
   vider(conteneur);
   montee = { quitter: (ecran === 'contenus' ? rendreContenus : rendreSources)(conteneur) };

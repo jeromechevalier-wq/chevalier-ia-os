@@ -7,16 +7,7 @@ import { naviguer } from '../../os/router.js';
 import { rendreHistorique } from './ecran.js';
 import { rendreAValider } from './a-valider.js';
 import { reglagesExportAutomatisations } from './export.js';
-
-// Feuille de style propre au module, ajoutée au premier affichage (index.html du CRM reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-automatisations]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/automatisations.css', import.meta.url).href;
-  l.dataset.automatisations = '1';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 /** Réglages du module : seulement « Sauvegarde » (aucun autre réglage pour l'instant). */
 export function reglages(page) {
@@ -37,7 +28,7 @@ export function afficher(conteneur, segs) {
     return quitter;
   }
   if (montee && montee.ecran === ecran && conteneur.firstChild) return quitter;
-  ajouterFeuille();
+  chargerFeuille('automatisations');
   quitter();
   vider(conteneur);
   montee = { ecran, quitter: (ecran === 'a-valider' ? rendreAValider : rendreHistorique)(conteneur) };

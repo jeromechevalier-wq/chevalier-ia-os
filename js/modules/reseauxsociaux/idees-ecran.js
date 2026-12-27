@@ -13,21 +13,12 @@ import * as P from './posts-logique.js';
 import * as I from './idees-logique.js';
 import { enregistrerIdee, changerEtatIdee } from './idees-actions.js';
 import { ongletsReseauxSociaux, chargement, pastillePilier, pastilleFormat, pastilleService, COULEUR_GRISE, champTexte, champListe, lienExterne } from './commun.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Choix gardés jusqu'au rechargement de la page (remis à zéro à la déconnexion : `oublierFiltresIdees`).
 let criteres = I.criteresIdees();
 let contrainte = null;
 let creneauDemande = null; // libellé du créneau de l'écran Aujourd'hui pour lequel on imagine un post (rappelé au-dessus de la contrainte)
-
-// Feuille de style commune aux deux écrans, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-reseauxsociaux="reseauxsociaux-idees"]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/reseauxsociaux-idees.css', import.meta.url).href;
-  l.dataset.reseauxsociaux = 'reseauxsociaux-idees';
-  document.head.append(l);
-}
 
 export function oublierFiltresIdees() {
   criteres = I.criteresIdees();
@@ -216,14 +207,14 @@ function carteContrainte(c, { relancer, creer, creneau = null }) {
 
 /** « + Nouveau › Idée » (25/12/2026) : la fenêtre « Nouvelle idée », là où l'on est. */
 export async function creerIdeeDepuisLeMenu() {
-  ajouterFeuille();
+  chargerFeuille('reseauxsociaux-idees', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-idees' });
   if (await ouvrirIdee()) (await import('../../os/apres-creation.js')).direAjout('Idée ajoutée', 'reseauxsociaux/idees');
 }
 
 // ---------------------------------------------------------------- écran
 
 export function rendreIdees(conteneur) {
-  ajouterFeuille();
+  chargerFeuille('reseauxsociaux-idees', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-idees' });
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zone = h('div', { class: 'zone-idees' });
   const zoneContrainte = h('div', { class: 'zone-contrainte' });
