@@ -323,22 +323,22 @@ export async function rouvrirAffaire(c, args) {
   const ctx = await contexte(c);
   return appliquerRegle(c, L.planRouvrirAffaire(a, ctx), args, () => ({ id: a.id, statut: L.statutPourEtape(a.etape, ctx.config) }));
 }
-/** Cible d'une pièce jointe : une affaire ou un projet (exactement l'un des deux), mêmes règles pour les deux. */
+/** Cible d'une pièce jointe : une affaire ou un projet (exactement l'un des deux), mêmes règles pour les deux. Comme à l'écran, le fil dit ce qui est joint ou retiré (`avant`). */
 async function cibleDocuments(c, { affaireId, projetId }) {
   if ((affaireId === undefined) === (projetId === undefined)) refuser('saisie_invalide', 'Donner affaireId ou projetId (un seul des deux).');
   if (projetId !== undefined) {
     const p = await lire(c, C.projets, projetId, 'Projet');
-    return { entite: p, libelle: 'ce projet', cle: { projetId: p.id }, plan: (patch) => PL.planMajProjet(p.id, patch) };
+    return { entite: p, libelle: 'ce projet', cle: { projetId: p.id }, plan: async (patch) => PL.planMajProjet(p.id, patch, { avant: p, ctx: await contexte(c) }) };
   }
   const a = await lire(c, C.affaires, affaireId, 'Affaire');
-  return { entite: a, libelle: 'cette affaire', cle: { affaireId: a.id }, plan: (patch) => L.planMajAffaire(a.id, patch) };
+  return { entite: a, libelle: 'cette affaire', cle: { affaireId: a.id }, plan: async (patch) => L.planMajAffaire(a.id, patch, { avant: a, ctx: await contexte(c) }) };
 }
 
 export async function joindreLien(c, args) {
   const cible = await cibleDocuments(c, args);
   const r = L.ajouterDocument(cible.entite, args.libelle, args.url, args.favori === true, args.note);
   verifierMessages(r.erreurs);
-  return sortie(await c.ecrire({ operations: cible.plan(r.patch).ecritures, parametres: args }), { ...cible.cle, documents: r.patch.documents.length });
+  return sortie(await c.ecrire({ operations: (await cible.plan(r.patch)).ecritures, parametres: args }), { ...cible.cle, documents: r.patch.documents.length });
 }
 
 export async function retirerDocument(c, args) {
@@ -348,7 +348,7 @@ export async function retirerDocument(c, args) {
   if (args.index === undefined && args.url === undefined) refuser('saisie_invalide', 'Donner index ou url du document à retirer (lister_documents).');
   if (!Number.isInteger(index) || index < 0 || index >= documents.length) refuser('introuvable', `Document introuvable sur ${cible.libelle} (lister_documents donne l’index).`);
   if (args.url !== undefined && documents[index].url !== args.url) refuser('saisie_invalide', 'L’url ne correspond pas au document à cet index (la liste a peut-être changé : relire lister_documents).');
-  return sortie(await c.ecrire({ operations: cible.plan(L.supprimerDocument(cible.entite, index)).ecritures, parametres: args }), { ...cible.cle, documents: documents.length - 1 });
+  return sortie(await c.ecrire({ operations: (await cible.plan(L.supprimerDocument(cible.entite, index))).ecritures, parametres: args }), { ...cible.cle, documents: documents.length - 1 });
 }
 
 // ---------------------------------------------------------------- projets (2.1) et factures (2.2)
