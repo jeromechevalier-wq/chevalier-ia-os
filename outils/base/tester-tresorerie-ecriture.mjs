@@ -549,7 +549,7 @@ try {
     assert.match(x.nom, /sauvegarde complète/);
   });
   await verifier('TM.14c le tableau, la fenêtre : un mouvement du nouveau modèle apparaît avec son nom, son sens et son signe (les vues de T1, lues telles quelles)', async () => {
-    const t = await A('tresorerie_lire_tableau', { mois: jourParis.slice(0, 7) });
+    const t = await A('tresorerie_lire_tableau', { mois: plus(5).slice(0, 7) });   // le mois de l'échéance (plus(5)) : en fin de mois, ce n'est plus le mois en cours
     const f = t.lignes.filter((x) => x.nom === 'Fiche B' && x.sens === 'client');
     assert.ok(f.some((x) => x.montant === 100000), JSON.stringify(f.map((x) => [x.nom, x.sens, x.montant])));   // un encaissement : signe +
   });
