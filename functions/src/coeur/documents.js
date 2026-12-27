@@ -92,11 +92,11 @@ export async function deposerDocument({ donnees, stockage, espace = '', ctx, ecr
     );
     return { id, nom: nomFinal, taille: octets.length, typeMime: controle.typeMime, operationId: r?.operationId ?? null };
   } catch (e) {
-    // La réponse de la base peut se perdre APRÈS l'écriture : le fichier n'est retiré que si la fiche n'existe pas. Fiche là : le dépôt est fait (le redemander le rangerait deux fois).
+    // La réponse de la base peut se perdre APRÈS l'écriture : le fichier n'est retiré que si notre fiche n'existe pas. Fiche là, avec NOTRE chemin : le dépôt est fait (le redemander le rangerait deux fois).
     let fiche;
     try { fiche = await donnees.document(C.documentsStockes, id); } catch { throw e; } // on ne sait pas : le fichier reste (au pire sans fiche, jamais une fiche sans fichier)
-    if (fiche) return { id, nom: nomFinal, taille: octets.length, typeMime: controle.typeMime, operationId: e?.details?.operationId ?? null };
-    await stockage.supprimer?.(chemin).catch(() => {}); // la fiche n'existe pas : on ne laisse pas un fichier sans fiche
+    if (fiche?.chemin === chemin) return { id, nom: nomFinal, taille: octets.length, typeMime: controle.typeMime, operationId: e?.details?.operationId ?? null };
+    await stockage.supprimer?.(chemin).catch(() => {}); // notre fiche n'existe pas : on ne laisse pas un fichier sans fiche
     throw e;
   }
 }
