@@ -58,6 +58,7 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
   }
 
   function construire(p) {
+    const actuelle = () => D.personne(p.id) || p; // la fiche n'est pas redessinée pendant une saisie : on relit avant d'écrire
     const org = D.organisation(p.organisationId);
     const affaires = L.affairesDeLaPersonne(D.etat.affaires, p.id);
     const enCours = affaires.filter((a) => L.estAffaireActive(a));
@@ -94,8 +95,8 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
       id: 'personne-resume', titre: 'Résumé',
       contenu: h('div', { class: 'pile resume' },
         etiquettes ? h('div', { class: 'resume-ligne' }, etiquettes.element) : null,
-        champContacts({ libelle: 'Email', genre: 'email', valeurs: p.emails || [], surEnregistrer: (liste) => D.majPersonne(p.id, L.patchEmails(liste)) }).element,
-        champContacts({ libelle: 'Téléphone', genre: 'tel', valeurs: p.telephones || [], surEnregistrer: (liste) => D.majPersonne(p.id, L.patchTelephones(liste)) }).element,
+        champContacts({ libelle: 'Email', genre: 'email', valeurs: p.emails || [], surEnregistrer: (liste) => D.majPersonne(p.id, L.patchEmails(liste)), lireActuelles: () => actuelle().emails || [] }).element,
+        champContacts({ libelle: 'Téléphone', genre: 'tel', valeurs: p.telephones || [], surEnregistrer: (liste) => D.majPersonne(p.id, L.patchTelephones(liste)), lireActuelles: () => actuelle().telephones || [] }).element,
         champAdresses({ valeurs: L.adressesDe(p), surEnregistrer: (patch) => D.majPersonne(p.id, patch), lireActuelles: () => L.adressesDe(D.personne(p.id) || p) }).element,
         org
           ? h('div', { class: 'contact-ligne' }, icone('building-2', { taille: 15 }), lienOrganisation(org))
@@ -114,8 +115,8 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
     const details = sectionRepliable({
       id: 'personne-details', titre: 'Détails',
       contenu: h('div', { class: 'proprietes' },
-        champPropriete({ libelle: 'Prénom', valeur: p.prenom || '', surEnregistrer: (v) => D.majPersonne(p.id, L.patchNomDetaille(v, p.nomFamille)) }).element,
-        champPropriete({ libelle: 'Nom de famille', valeur: p.nomFamille || '', surEnregistrer: (v) => D.majPersonne(p.id, L.patchNomDetaille(p.prenom, v)) }).element,
+        champPropriete({ libelle: 'Prénom', valeur: p.prenom || '', surEnregistrer: (v) => D.majPersonne(p.id, L.patchNomDetaille(v, actuelle().nomFamille)) }).element,
+        champPropriete({ libelle: 'Nom de famille', valeur: p.nomFamille || '', surEnregistrer: (v) => D.majPersonne(p.id, L.patchNomDetaille(actuelle().prenom, v)) }).element,
         prop('Ville', 'ville', { type: 'intelligent', fournir: fournisseurVilles() }).element,
         prop('LinkedIn', 'linkedin', { type: 'url', lienVers: (v) => L.lienWebSur(L.normaliserLienWeb(v)), surEnregistrer: (v) => D.majPersonne(p.id, { linkedin: L.lienWebOuErreur(v) }) }).element,
         prop('Site web', 'siteWeb', { type: 'url', lienVers: (v) => L.lienWebSur(L.normaliserLienWeb(v)), surEnregistrer: (v) => D.majPersonne(p.id, { siteWeb: L.lienWebOuErreur(v) }) }).element,
