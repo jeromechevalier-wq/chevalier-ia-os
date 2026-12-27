@@ -141,14 +141,14 @@ function lancer(s) {
     { cwd: dossierSerie, env: { ...env, ...s.envPlus, TMPDIR: tmp, TESTS_RANG: String(rang), TESTS_DECALAGE: String(d) } });
   enfant.stdout.pipe(sortie, { end: false });
   enfant.stderr.pipe(sortie, { end: false });
-  return new Promise((ok) => enfant.on('close', (code) => {
-    sortie.end();
+  // end() ne fait que demander la fin : on relit le journal à la fermeture du fichier, sinon (machine chargée) il est incomplet et une série verte passe pour rouge.
+  return new Promise((ok) => enfant.on('close', (code) => sortie.end().on('close', () => {
     const texte = readFileSync(journal, 'utf8');
     const etapes = [...texte.matchAll(/@@ETAPE (\S+) (\d+) s code=(\d+)/g)].map((m) => ({ nom: m[1], secondes: Number(m[2]), code: Number(m[3]) }));
     const echecs = etapes.filter((e) => e.code !== 0).map((e) => e.nom);
     const ok_ = code === 0 && echecs.length === 0 && etapes.length === s.etapes.length;
     ok({ nom: s.nom, ok: ok_, code, duree: Date.now() - debut, etapes, echecs, journal, texte });
-  }));
+  })));
 }
 
 const sansCouleurs = (texte) => texte.replace(/\x1b\[[0-9;]*m/g, '');

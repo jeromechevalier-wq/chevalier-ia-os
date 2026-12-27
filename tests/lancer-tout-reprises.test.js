@@ -23,6 +23,14 @@ symlinkSync(join(TESTS, 'node_modules/@playwright/test/cli.js'), join(modules, '
 writeFileSync(join(modules, '.bin/firebase'), '#!/bin/sh\nfor derniere; do :; done\nexec sh -c "$derniere"\n');
 chmodSync(join(modules, '.bin/firebase'), 0o755);
 writeFileSync(join(racine, 'firebase.json'), '{}');
+// LT-6 : disque lent simulé, seulement pour le lanceur (chaque écriture dans un flux vers fichier arrive 300 ms plus tard).
+const DISQUE_LENT = join(racine, 'disque-lent.cjs');
+writeFileSync(DISQUE_LENT, `const fs = require('node:fs');
+if (process.argv[1]?.endsWith('lancer-tout.js')) for (const n of ['write', 'writev']) {
+  const vrai = fs[n];
+  fs[n] = (...a) => setTimeout(() => vrai(...a), 300);
+}
+`);
 // Étapes du palier rapide pour LT-4 : « logique » sort en TAP (GitHub, Node 22), « statique » en format spec (Mac, Node 24), « porte » tombe sans nommer de test.
 // `bavarde` remplit plus de 400 lignes après les échecs, comme sur GitHub : le nom doit rester visible.
 writeFileSync(join(copie, 'package.json'), JSON.stringify({ type: 'module', scripts: {
@@ -61,8 +69,8 @@ spec('rouge', "test('toujours rouge', () => { expect(1).toBe(2); });");
 function lancer(...specs) {
   return lancerAvec(['--e2e', ...specs]);
 }
-function lancerAvec(args) {
-  const env = { ...process.env };
+function lancerAvec(args, plus = {}) {
+  const env = { ...process.env, ...plus };
   delete env.NODE_TEST_CONTEXT; // sinon un « node --test » lancé depuis un test ne joue rien
   for (let d = 39; d > 30; d--) {
     // FORCE_COLOR : la liste doit être lue même dans une sortie en couleurs. TMPDIR : ne pas toucher aux dossiers d'une vraie suite.
@@ -113,5 +121,10 @@ describe('lancer-tout.js : liste des tests passés après reprise', () => {
     const bilan = r.stdout.split('Tests en échec, étape par étape')[1] ?? assert.fail(r.stdout);
     assert.match(bilan, /e2e › e2e :\n {4}.*rouge\.spec\.js:\d+:\d+ › toujours rouge\n/);
     assert.doesNotMatch(bilan.split('⚠')[0], /passe au deuxième essai/);
+  });
+  test('LT-6 écriture lente du journal : série verte reste verte, le test repris reste listé', () => {
+    const r = lancerAvec(['--e2e', 'e2e/vert', 'e2e/reprise'], { NODE_OPTIONS: `--require ${JSON.stringify(DISQUE_LENT)}` });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout.match(TITRE)?.[2] ?? assert.fail(r.stdout), /passe au deuxième essai/);
   });
 });
