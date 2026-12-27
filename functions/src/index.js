@@ -30,6 +30,7 @@ import { creerServiceLectureBl, ligneDeJournalLectureBl } from './base/lecture-b
 import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceCarnetsPassage, ligneDeJournalCarnets } from './base/carnets-passage.js';
+import { creerServiceControleRepartition, ligneDeJournalRepartition } from './base/repartition-controle.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
 import { creerServiceReglesCases } from './base/regles-ia-cases.js';
@@ -572,9 +573,16 @@ const serviceCarnetsPassage = creerServiceCarnetsPassage({
   lireModulesActifs: lireModulesActifsCourrier,
   journal: (e) => process.stdout.write(`${ligneDeJournalCarnets(e)}\n`),
 });
+// Dans la même fonction, APRÈS les carnets (donc même alerte « un robot a échoué ») : le contrôle de la répartition des factures entre chantiers, en lecture seule, qui ne corrige rien.
+const serviceControleRepartition = creerServiceControleRepartition({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  journal: (e) => process.stdout.write(`${ligneDeJournalRepartition(e)}\n`),
+});
 export const achatsCarnetsPassage = onSchedule(
-  { region: 'europe-west9', schedule: '40 0 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
-  async () => { await serviceCarnetsPassage.passage(); },
+  { region: 'europe-west9', schedule: '40 0 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 720, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await serviceCarnetsPassage.passage(); await serviceControleRepartition.controle(); },
 );
 // Contrôle de la copie de nuit (PR 8) : TROIS FOIS PAR JOUR (8 h 30, 14 h 30, 20 h 30), lecture seule : une ligne de journal en ERREUR si aucune copie n'a réussi depuis plus de 36 heures. Sans base, sans la migration 085 ou
 // sans aucune copie tentée : finit sans erreur, en une requête. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
