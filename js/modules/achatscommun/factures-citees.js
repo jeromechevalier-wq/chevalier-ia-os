@@ -10,6 +10,7 @@ export const TEXTES_FACTURES_CITEES = Object.freeze({
   illisible: 'Pas disponible pour l’instant : les fichiers des factures n’ont pas pu être lus.',
   recherche: 'Recherche du fichier…',
   echec: 'Le fichier n’a pas pu être téléchargé.',
+  echecOuverture: 'Le fichier n’a pas pu être ouvert.',
   reessayer: 'Réessayer',
 });
 

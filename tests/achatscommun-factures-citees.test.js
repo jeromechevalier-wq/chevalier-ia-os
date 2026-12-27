@@ -60,3 +60,10 @@ test('4A-7 bis le fichier est demandé dans le même dossier et pour la même du
   assert.equal(await g.lireFichierFacture('x/a.pdf'), 'contenu');
   assert.deepEqual(appels, [['factures', 'x/a.pdf', 600]]);
 });
+
+test('« voir » une facture : une adresse signée (rien n’est lu ni enregistré), même dossier et même durée', async () => {
+  const appels = [];
+  const g = creerGestesNegociation({ client: { lienPdf: async (...x) => { appels.push(x); return 'https://base.test/x'; } } });
+  assert.equal(await g.lienFichierFacture('x/a.pdf'), 'https://base.test/x');
+  assert.deepEqual(appels, [['factures', 'x/a.pdf', 600]]);
+});

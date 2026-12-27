@@ -85,6 +85,8 @@ export function creerGestesNegociation({ client, actions } = {}) {
     // 22/12/2026 : « Factures citées dans ce message » : où sont les fichiers (une lecture groupée), puis le contenu d'UN fichier, au clic seulement.
     lireFichiersFactures: (ids) => lireFichiersFactures(ids, valeur(client)),
     lireFichierFacture: async (chemin) => (await clientDe(valeur(client))).lireFichier(DOSSIER_FACTURES, chemin, SECONDES_LIEN_FACTURE),
+    // « voir » : l'adresse signée, ouverte dans un nouvel onglet (la base sert les PDF et les images « en ligne », le reste en pièce jointe)
+    lienFichierFacture: async (chemin) => (await clientDe(valeur(client))).lienPdf(DOSSIER_FACTURES, chemin, SECONDES_LIEN_FACTURE),
     lireNomEntreprise: () => lireNomEntreprise(),
     // N1 : les contacts du fournisseur
     ajouterContact: (corps) => porte('ajouter_contact_fournisseur', corps, valeur(actions)),

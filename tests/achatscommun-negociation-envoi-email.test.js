@@ -85,15 +85,17 @@ test('34 « Garder » : l’agence seulement quand TOUTES les factures citées s
 
 test('30 (écran) les pièces proposées : une par facture citée ; sans fichier : dite, jamais envoyée ; chemin pas encore lu : pas encore proposée ; taille inconnue', async () => {
   const telecharges = [];
+  const vus = [];
   const chemins = new Map([['f1', 'x/f1.pdf'], ['f2', null]]);
   const pieces = piecesDesFactures([{ factureId: 'f1', numero: 'FA-1' }, { factureId: 'f2', numero: 'FA-2' }, { factureId: 'f3', numero: 'FA-3' }, { factureId: null, numero: 'FA-4' }], {
-    chemins: (id) => (chemins.has(id) ? chemins.get(id) : undefined), nom: (f) => `Facture ${f.numero}`, telecharger: (f, chemin) => { telecharges.push([f.factureId, chemin]); } });
+    chemins: (id) => (chemins.has(id) ? chemins.get(id) : undefined), nom: (f) => `Facture ${f.numero}`, telecharger: (f, chemin) => { telecharges.push([f.factureId, chemin]); }, voir: (f, chemin) => { vus.push([f.factureId, chemin]); } });
   assert.deepEqual(pieces.map((p) => [p.id, p.nom, p.taille, p.sansFichier]), [['f1', 'Facture FA-1', null, false], ['f2', 'Facture FA-2', null, true], ['sans-2', 'Facture FA-4', null, true]]);
   assert.equal(typeof pieces[1].voir, 'undefined');
   pieces[0].voir(); pieces[0].telecharger();
-  assert.deepEqual(telecharges, [['f1', 'x/f1.pdf'], ['f1', 'x/f1.pdf']]);
+  assert.deepEqual(vus, [['f1', 'x/f1.pdf']]); // « voir » ouvre
+  assert.deepEqual(telecharges, [['f1', 'x/f1.pdf']]); // « ↓ télécharger » enregistre
   assert.doesNotMatch(JSON.stringify(pieces), /x\/f1\.pdf/, 'le chemin ne sort jamais de l’écran : la demande ne porte que l’identifiant');
-  assert.deepEqual(piecesDesFactures(null, { chemins: () => null, nom: () => '', telecharger: () => {} }), []);
+  assert.deepEqual(piecesDesFactures(null, { chemins: () => null, nom: () => '', voir: () => {}, telecharger: () => {} }), []);
 });
 
 test('32 le fil d’un article : « (e-mail envoyé à …) » quand le contact vient d’un envoi, « (message copié) » sinon', () => {
