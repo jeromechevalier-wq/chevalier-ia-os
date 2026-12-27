@@ -314,12 +314,13 @@ async function initialiserParametres(existants) {
   if ((!manquants.length && !reglagesIncomplets) || initialisation) return;
   initialisation = true;
   // Déconnexion ou changement de compte en cours de route : arreter() vide le chemin de base, chemin() viserait alors la racine (refusée chez un client).
-  // Le dossier est donc figé au départ, et tout s'arrête dès que la séance est close (rien n'est écrit après).
+  // Les documents sont donc désignés au départ, avant toute attente, et tout s'arrête dès que la séance est close (rien n'est écrit après).
   const maSeance = seance;
-  const dossier = chemin('crm_parametres');
+  const refs = new Map(manquants.map((id) => [id, doc(db, chemin('crm_parametres'), id)]));
+  const refReglages = doc(db, chemin('crm_parametres'), 'reglages');
   for (const id of manquants) {
     if (maSeance !== seance) return;
-    const ref = doc(db, dossier, id);
+    const ref = refs.get(id);
     await runTransaction(db, async (t) => {
       const s = await t.get(ref);
       if (maSeance !== seance) throw new Error('Séance close'); // pas de validation après la déconnexion
@@ -330,7 +331,7 @@ async function initialiserParametres(existants) {
   if (reglagesIncomplets) {
     const manque = Object.fromEntries(Object.entries({ ...Object.fromEntries(L.CLES_OPTIONS.map((k) => [k, depart.reglages[k]])), prenomCelebration: depart.reglages.prenomCelebration, imageCelebration: depart.reglages.imageCelebration })
       .filter(([k]) => existants.reglages[k] === undefined));
-    if (Object.keys(manque).length) await setDoc(doc(db, dossier, 'reglages'), manque, { merge: true }).catch((e) => console.warn('Initialisation des options', e.code));
+    if (Object.keys(manque).length) await setDoc(refReglages, manque, { merge: true }).catch((e) => console.warn('Initialisation des options', e.code));
   }
 }
 
