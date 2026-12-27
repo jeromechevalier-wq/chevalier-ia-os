@@ -508,6 +508,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
   'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */, 'achats_bl_saisies_main' /* 233 */,
   'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
+  'courriels_envois', 'courriels_envois_issues', 'v_courriels_envois', // 231 : les e-mails envoyés depuis l'écran (adresses des destinataires), jamais n8n
 ]);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);

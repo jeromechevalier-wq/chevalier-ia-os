@@ -40,5 +40,8 @@ export const SCHEMA_ARTICLES = Object.freeze([
 export const TRIS_ADRESSE = Object.freeze(criteresDeTri().map((c) => c.id));
 export const TRIS_ECRAN_ARTICLES = Object.freeze(CRITERES_TRI_ARTICLES.map((c) => c.id));
 
+/** La liste standard écrite en toutes lettres : sert quand l'adresse nue voudrait dire autre chose (le départ « Poids € » se poserait au rechargement). */
+export const REQUETE_STANDARD = `tri=${TRI_ADRESSE_DEFAUT.critere}&sens=${TRI_ADRESSE_DEFAUT.sens}`;
+
 /** La requête (sans « ? ») qui décrit des valeurs plates (celles du schéma) : '' quand tout est standard. */
 export const requeteDeValeurs = (valeurs) => etatVersRequete(valeurs, SCHEMA_ARTICLES);
