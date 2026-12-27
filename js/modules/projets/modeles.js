@@ -138,7 +138,7 @@ export function rendreFicheModele(conteneur, id) {
           ...P.phasesActives(cfg()).map((ph) => ({ libelle: `Déplacer vers : ${ph.libelle}`, icone: 'arrow-right-left', desactive: ph.id === t.phase, action: () => ou(() => D.majTacheModele(m.id, t.id, { phase: ph.id }), 'Déplacement impossible') })),
           { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => retirerAvecAnnulation({
             titre: 'Supprimer ce livrable type ?', message: t.titre, libelleOk: 'Supprimer', danger: true, messageErreur: 'Suppression impossible',
-            faire: () => D.supprimerTacheModele(m.id, t.id), defaire: () => D.restaurerTachesModele(m.id, m.taches || []), messageFait: 'Livrable type supprimé' }) },
+            faire: () => D.supprimerTacheModele(m.id, t.id), defaire: () => D.restaurerTacheModele(m.id, t, (m.taches || []).findIndex((x) => x.id === t.id)), messageFait: 'Livrable type supprimé' }) },
         ]) }, icone('ellipsis', { taille: 16 }));
       return h('li', { class: 'activite tache', dataset: { tacheModele: t.id } },
         h('span', { class: 'activite-type' }, icone('circle', { taille: 14 })),

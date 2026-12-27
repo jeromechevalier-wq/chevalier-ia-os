@@ -128,11 +128,11 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
   // ------------------------------------------------------------ la liste
   /** Retirer un lien : confirmation, puis « Retiré · Annuler » pendant 8 secondes (le fichier lui-même n'est jamais touché). */
   function retirerLien(lien) {
-    const avant = courant();
+    let avant = courant();
     return retirerAvecAnnulation({
       titre: 'Retirer ce lien ?', message: `« ${lien.libelle} » sera retiré de la liste. Le fichier ou le site, lui, n’est pas touché.`,
-      faire: () => enregistrer(L.retirerLien(avant, lien)),
-      defaire: () => enregistrer({ documents: avant.documents || [], urlGithub: avant.urlGithub || '' }),
+      faire: () => { avant = courant(); return enregistrer(L.retirerLien(avant, lien)); },
+      defaire: () => enregistrer(L.remettreLien(courant(), lien, avant)),
       messageFait: `« ${lien.libelle} » retiré`,
     });
   }

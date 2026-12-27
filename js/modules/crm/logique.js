@@ -806,7 +806,8 @@ export function lienEmail(email) {
 
 /** Lien `tel:` : seuls les chiffres et le + sont gardés ; null s'il n'en reste aucun. */
 export function lienTel(tel) {
-  const t = String(tel ?? '').replace(/[^\d+]/g, '');
+  // « +33 (0)6 … » : après un indicatif, le 0 entre parenthèses ne se compose pas.
+  const t = String(tel ?? '').replace(/^(\s*(?:\+|00)[\d\s.-]*)\(0\)/, '$1').replace(/[^\d+]/g, '');
   return t ? `tel:${t}` : null;
 }
 
@@ -1476,6 +1477,20 @@ export function liensEtDocuments(entite) {
 /** Retire une ligne de la liste (document, ou ancienne adresse GitHub) : { patch }. */
 export function retirerLien(entite, lien) {
   return lien.index === -1 ? { urlGithub: '' } : supprimerDocument(entite, lien.index);
+}
+
+/** « Annuler » un retrait : remet `element` à sa place dans la liste d'AUJOURD'HUI (ce qui a changé entre-temps est gardé) ; sans effet s'il y est déjà. */
+export function remettreDansListe(liste, element, position, meme = (x) => x.id === element.id) {
+  const suite = [...(liste || [])];
+  if (element && !suite.some(meme)) suite.splice(position < 0 ? suite.length : position, 0, element);
+  return suite;
+}
+
+/** « Annuler » après `retirerLien` : `avant` est la fiche juste avant le retrait, `entite` la fiche d'aujourd'hui : { patch }. */
+export function remettreLien(entite, lien, avant) {
+  if (lien.index === -1) return { urlGithub: nettoyerEspaces(entite.urlGithub) || avant.urlGithub || '' };
+  const retire = (avant.documents || [])[lien.index];
+  return { documents: remettreDansListe(entite.documents, retire, lien.index, (d) => d.url === retire.url) };
 }
 
 /**

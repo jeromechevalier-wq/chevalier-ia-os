@@ -110,7 +110,7 @@ export async function demanderSuppressionAffaire(a) {
 export async function ouvrirCreationAffaire({ personneId = null, organisationId = null } = {}) {
   const personneInitiale = personneId ? D.personne(personneId) : null;
   const orgInitiale = organisationId || personneInitiale?.organisationId || null;
-  const titreDefaut = () => L.titreParDefaut({ organisation: D.organisation(orga.choix()?.id || orgInitiale), personne: D.personne(pers.choix()?.id || personneId) });
+  const titreDefaut = () => L.titreParDefaut({ organisation: D.organisation(orga.choix()?.id), personne: D.personne(pers.choix()?.id) }); // ce qui est à l'écran : une croix retire vraiment
   let titreModifie = false;
   const champTitre = h('input', { class: 'champ', type: 'text', id: 'creation-affaire-titre', autocomplete: 'off', 'aria-label': 'Titre', placeholder: 'Titre', autofocus: true,
     oninput: () => { titreModifie = true; } });
