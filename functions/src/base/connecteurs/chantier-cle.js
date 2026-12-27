@@ -218,9 +218,8 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
       }
       return liste('lignes_heures')(corps);
     });
-    // « Aucune ligne » (le message, ou une liste vide) : dit à part, la partie commune décide si elle y croit.
+    // « Aucune ligne » (le message) : dit à part, la partie commune décide si elle y croit.
     if (!Array.isArray(lues)) return { lignes: [], du, au, aucune: lues };
-    if (!lues.length) return { lignes: [], du, au, aucune: { appel: 'get-lignes-heures', params, message: '', ...recu } };
     const lignes = [];
     for (const l of lues) {
       const illisible = () => new ErreurAppel('reponse_illisible', { appel: 'get-lignes-heures', params });
@@ -236,6 +235,8 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
         jour, chantier_ref: texte(l.chantier_id), personne_ref: texte(l.ouvrier_id), personne_nom: texte(l.ouvrier), tache_ref: texte(l.tache_id), heures, cout_ht: cout,
       });
     }
+    // Aucune ligne UTILE (liste vide, ou seulement des jours de marge) : même traitement que les achats.
+    if (!lignes.length) return { lignes, du, au, aucune: { appel: 'get-lignes-heures', params, message: '', ...recu } };
     return { lignes, du, au };
   }
 

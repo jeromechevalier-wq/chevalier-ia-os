@@ -160,7 +160,13 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
     if (echange === null) return 'injoignable';
     const nettoyer = creerNettoyeur(reglage);
     const ligne = Object.fromEntries(Object.entries(la[0]).map(([k, v]) => [k, typeof v === 'string' ? nettoyer(v) : v]));
-    await robot(config, async (cx) => cx.interroger(SQL_RANGER, [echange, 'chantiers', null, JSON.stringify(await chantiersPourBase(cx, [ligne])), false]));
+    try {
+      await robot(config, async (cx) => cx.interroger(SQL_RANGER, [echange, 'chantiers', null, JSON.stringify(await chantiersPourBase(cx, [ligne])), false]));
+    } catch (e) {
+      // Comme la copie : la ligne d'historique est refermée en échec, puis l'erreur suit son chemin.
+      await fermerEchange(config, reglage, echange, transport, e instanceof ErreurConnexionBase || typeof e?.code === 'string' ? 'base' : 'autre');
+      throw e;
+    }
     await fermerEchange(config, reglage, echange, transport, null);
     await ecran(config, qui, false, (cx) => cx.interroger(SQL_ENREGISTRER, [demande.creation_id, la[0].ref, qui]));
     return 'cree';
