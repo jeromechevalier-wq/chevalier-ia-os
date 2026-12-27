@@ -17,7 +17,7 @@ import { sectionTaches } from './taches.js';
 import { sectionFactures } from './factures.js';
 import { cheminModele } from './modeles.js';
 import { anneauProgression } from './composants.js';
-import { pastilleStatutProjet, pastilleImpaye, terminerProjet, changerPhaseProjet, rouvrir, demanderSuppressionProjet } from './projets.js';
+import { pastilleStatutProjet, pastilleImpaye, terminerProjet, changerPhaseProjet, rouvrir, basculerArchiveProjet, demanderSuppressionProjet } from './projets.js';
 const cfg = () => CRM.etat.config;
 const EXPLICATION_STATUT_PROJET = {
   actif: 'Le projet est en cours : il avance de phase en phase.',
@@ -62,7 +62,7 @@ export function rendreFicheProjet(conteneur, id) {
       onclick: (e) => ouvrirMenu(e.currentTarget, [
         ...(termine ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrir(p) }] : []),
         entreeMarquerTest(p, (patch) => D.majProjet(p.id, patch)),
-        { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => D.archiver(p.id, !p.archive) },
+        { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveProjet(p) },
         { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionProjet(p) },
       ]) }, icone('ellipsis', { taille: 20 }));
     const actions = termine
