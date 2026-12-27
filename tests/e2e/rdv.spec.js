@@ -173,7 +173,8 @@ test('3 rôles : de départ, ajout, suppression seulement si aucun participant n
   await expect(section.locator('[data-nom="Maçon"]')).toBeVisible();
   await section.getByRole('button', { name: 'Supprimer le rôle Architecte' }).click();
   await expect(section.locator('[data-nom="Architecte"]')).toHaveCount(0);
-  expect((await lireDocument('rdv_parametres/reglages')).roles).toEqual(['Client', 'Terrassier', 'Géomètre', 'Maçon']);
+  // L'écran se redessine avant que la base ait l'écriture : on attend la valeur au lieu de la lire une fois.
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.roles).toEqual(['Client', 'Terrassier', 'Géomètre', 'Maçon']);
   await capture(page, '3-roles');
 });
 
@@ -231,7 +232,7 @@ test('11 plusieurs numéros d’alerte avec un interrupteur par numéro, et le c
   await capture(page, '11-numeros');
   await section.getByRole('button', { name: 'Supprimer le numéro Collègue' }).click();
   await expect(section.locator('.rdv-numero')).toHaveCount(1);
-  expect((await lireDocument('rdv_parametres/reglages')).numeroAffiche).toBe('');
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.numeroAffiche).toBe(''); // même chose : l'écran précède la base
 });
 
 test('A1 « Ajouter un numéro » : UNE fenêtre avec Nom et Numéro de mobile ; une erreur reste dans la fenêtre, qui reste ouverte et garde ce qui est tapé', async ({ page }) => {
@@ -636,7 +637,7 @@ test('création : connexion coupée avant la lecture des contacts, rien n’est 
     disableNetwork(db).then(() => { if (!fini) arret = lireEnDirect(ref, ...suite); });
     return () => { fini = true; arret?.(); };`);
   await remplirDurand(page);
-  await page.waitForFunction(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.personnes); // le « rien » du cache est arrivé
+  await expect.poll(() => page.evaluate(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.personnes)).toBeTruthy(); // le « rien » du cache est arrivé (expect.poll : waitForFunction n'attend pas une fonction async)
   const bouton = page.getByRole('button', { name: 'Enregistrer sans envoyer' });
   await bouton.click();
   await expect(page.locator('.rdv-erreurs')).toHaveText(MESSAGE_ECHEC, { timeout: 15_000 });
