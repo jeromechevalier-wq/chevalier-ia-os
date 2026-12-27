@@ -1,6 +1,22 @@
--- Retour arrière de 228 : remet les textes de 052 (v_negociations), 226 (bons_de_facture), 222 (v_bl_facture) et 181 (v_comptes_montants), mot pour mot.
--- Aucune ligne écrite ni effacée ; droits gardés ; rejouable.
-do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('lock_timeout', '5s', true); end $$;
+-- 230 : suite de 226, MÊMES RÉSULTATS, plus vite (26/12/2026). Trois vues et une fonction refaites (« create or replace ») : aucune table, colonne,
+-- index, droit ni donnée. PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 052, 181, 222 et 226 (avec ou sans 221).
+--   1. v_negociations (052 mot pour mot, plus deux « where exists ») : sans aucune négociation, le surcoût n'est plus calculé du tout ;
+--   2. bons_de_facture (226) : une seule requête au lieu de deux (rien ne peut changer entre la lecture de l'analyse et celle des lignes) ;
+--   3. v_bl_facture (222) : les factures et leurs bons sont empilés puis regroupés, au lieu d'une jointure refaite facture par facture ;
+--   4. v_comptes_montants (181) : chaque facture va chercher ses montants par son index, au lieu d'être comparée à toutes les autres.
+-- Preuve : tests/230_*.sql (anciens et nouveaux textes comparés ligne à ligne). Retour arrière : scripts/230-revenir.sql. Rejouable.
+-- Rejouer 052, 181, 222 ou 226 seule remet la version lente : tout rejeu va jusqu'à la DERNIÈRE migration.
+-- Application sur la vraie base : compte propriétaire des tables, une transaction (lock_timeout=5s), sauvegarde avant, répétition à blanc.
+
+do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+
+do $$ begin
+  if to_regclass('public.v_negociations') is null or to_regclass('public.v_comptes_montants') is null or to_regclass('public.v_bl_factures_avancement') is null
+     or to_regprocedure('public.bons_de_facture(uuid)') is null then
+    raise exception '230 demande les migrations 052, 181 et 222';
+  end if;
+  perform set_config('lock_timeout', '5s', true);
+end $$;
 
 -- ------------------------------------------------------------------ 1. Les négociations
 create or replace view public.v_negociations with (security_invoker = true) as
@@ -18,8 +34,10 @@ with jour as (
    where r.archive_le is null
 ), cartes as materialized (
   select c.article_fournisseur_id, c.quantite_periode, c.montant_periode, c.surcout_an from public.v_hausses_cartes c
+   where exists (select 1 from d)   -- 230 : aucune négociation, rien à calculer
 ), calcul as materialized (
   select s.article_fournisseur_id, s.mois_couverts, s.surcout_an_moyen, s.ecart_unitaire_moyen from public.v_hausses_calcul_surcout s
+   where exists (select 1 from d)   -- 230
 ), mois as (
   -- Les mois couverts de l'espace : UN nombre (le même sur toutes les lignes de 047) ; vide si aucun article n'a de surcoût.
   select max(k.mois_couverts) as mois_couverts from calcul k
@@ -84,40 +102,51 @@ returns table(numero text, premiere_ligne integer, derniere_ligne integer, rang 
 language plpgsql
 set search_path = public, pg_temp as $$
 #variable_conflict use_column
-declare v jsonb;
 begin
-  select s0.extraction into v
-    from (select 1) un
-    left join lateral (select d0.decision, d0.decide_le from public.factures_decisions d0 where d0.facture_id = p_facture_id order by d0.rang desc limit 1) d on true
-   cross join lateral (select x.extraction from public.factures_scans x
-                        where x.facture_id = p_facture_id
-                        order by (d.decision not in ('accepter', 'refuser') or d.decision is null or x.copie_le <= d.decide_le) desc, x.rang desc
-                        limit 1) s0;
-  -- sans aucun bon dans l'analyse, inutile de relire les lignes de la facture : la réponse est vide
-  if jsonb_typeof(v -> 'bons') is distinct from 'array' or v -> 'bons' = '[]'::jsonb then return; end if;
+  -- 230 : UNE SEULE requête (l'analyse du scan et les lignes de la facture lues au même instant). Sans aucun bon dans l'analyse, les lignes ne sont pas lues.
   return query
   select b.numero, b.premiere_ligne, b.derniere_ligne, b.rang
-    from public.bons_de_extraction(v,
+    from (select s0.extraction
+            from (select 1) un
+            left join lateral (select d0.decision, d0.decide_le from public.factures_decisions d0 where d0.facture_id = p_facture_id order by d0.rang desc limit 1) d on true
+           cross join lateral (select x.extraction from public.factures_scans x
+                                where x.facture_id = p_facture_id
+                                order by (d.decision not in ('accepter', 'refuser') or d.decision is null or x.copie_le <= d.decide_le) desc, x.rang desc
+                                limit 1) s0
+          offset 0) s
+   cross join lateral public.bons_de_extraction(s.extraction,
      (select coalesce(jsonb_agg(jsonb_build_object('position', l."position", 'valeur_lue_montant_ht', l.valeur_lue_montant_ht, 'ajoutee_a_la_main', l.ajoutee_a_la_main)
                                 order by l."position"), '[]'::jsonb)
-        from public.lignes_facture_detail l where l.facture_id = p_facture_id)) b;
+        from public.lignes_facture_detail l where l.facture_id = p_facture_id)) b
+   where jsonb_typeof(s.extraction -> 'bons') = 'array' and s.extraction -> 'bons' <> '[]'::jsonb;
 end $$;
 
 -- ------------------------------------------------------------------ 3. Le compte des bons de livraison
 create or replace view public.v_bl_facture with (security_invoker = true) as
-select f.id as facture_id, coalesce(e.cites, 0) as cites, coalesce(e.recus, 0) as recus, coalesce(e.a_valider, 0) as a_valider,
-       case when e.cites > 0 then round(100.0 * e.recus / e.cites, 1) end as pct,
-       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Pas de BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, coalesce(e.deja_ailleurs, 0) as deja_ailleurs
-  from public.factures f
-  left join (select v.facture_id, (count(*) filter (where v.bon_cite))::integer as cites, (count(*) filter (where v.bon_cite and v.sens = 'lie'))::integer as recus,
-                    (count(*) filter (where v.sens = 'propose'))::integer as a_valider, (count(*) filter (where v.sens = 'lie' and v.alerte is not null))::integer as deja_ailleurs
-               from public.v_bl_rapprochement v where v.facture_id is not null group by v.facture_id) e on e.facture_id = f.id
- cross join lateral (select case when coalesce(e.cites, 0) > 0 then null
-                                 when jsonb_typeof(f.extraction -> 'bons') = 'array' and f.extraction -> 'bons' <> '[]'::jsonb
-                                   then case when exists (select 1 from public.bons_de_facture(f.id)) then 'tous_sans_bl' else 'bons_non_surs' end
-                                 else 'aucun_bl_cite' end as raison) y
- where f.statut <> 'refusee' and f.archivee_le is null
-   and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id);
+select g.facture_id, g.cites, g.recus, g.a_valider,
+       case when g.cites > 0 then round(100.0 * g.recus / g.cites, 1) end as pct,
+       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Pas de BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, g.deja_ailleurs
+  from (
+    -- Les factures montrées et leurs bons EMPILÉS puis regroupés (plus de jointure : PostgreSQL recomptait tous les bons pour CHAQUE facture).
+    -- Un filtre sur facture_id descend encore dans les deux branches. NE PAS réécrire en « left join ».
+    select u.facture_id, (count(*) filter (where u.bon_cite))::integer as cites, (count(*) filter (where u.bon_cite and u.sens = 'lie'))::integer as recus,
+           (count(*) filter (where u.sens = 'propose'))::integer as a_valider, (count(*) filter (where u.sens = 'lie' and u.alerte is not null))::integer as deja_ailleurs,
+           bool_or(u.a_des_bons) as a_des_bons
+      from (
+        select f.id as facture_id, true as la_facture, jsonb_typeof(f.extraction -> 'bons') = 'array' and f.extraction -> 'bons' <> '[]'::jsonb as a_des_bons,
+               null::boolean as bon_cite, null::text as sens, null::text as alerte
+          from public.factures f
+         where f.statut <> 'refusee' and f.archivee_le is null
+           and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id)
+        union all
+        select v.facture_id, false, null, v.bon_cite, v.sens, v.alerte from public.v_bl_rapprochement v where v.facture_id is not null
+      ) u
+     group by u.facture_id
+    having bool_or(u.la_facture)
+  ) g
+ cross join lateral (select case when g.cites > 0 then null
+                                 when g.a_des_bons then case when exists (select 1 from public.bons_de_facture(g.facture_id)) then 'tous_sans_bl' else 'bons_non_surs' end
+                                 else 'aucun_bl_cite' end as raison) y;
 
 -- ------------------------------------------------------------------ 4. Les montants par compte
 -- Après 221, les vues lisent les chantiers par v_chantiers_en_vigueur (le nom du logiciel de chantier) : la même source qu'en place est gardée.
@@ -127,16 +156,21 @@ begin
   execute format($sql$
 create or replace view public.v_comptes_montants with (security_invoker = true) as
 select i.espace_id, i.id as facture_id, f.numero, f.date_facture, date_trunc('month', f.date_facture)::date as mois, f.type_document, f.fournisseur, f.statut,
-       a.rangee, a.ligne_id, a."position", a.ou, a.chantier_id, ch.nom as chantier_nom, a.categorie,
-       c.compte_id, k.numero as compte_numero, k.libelle as compte_libelle, case when c.compte_id is null then 'a_choisir' when c.confirme then 'valide' else 'propose' end as etat_compte,
-       case when f.type_document = 'avoir' then -1 else 1 end * a.part_montant_ht as montant_ht,
+       x.rangee, x.ligne_id, x."position", x.ou, x.chantier_id, ch.nom as chantier_nom, x.categorie,
+       x.compte_id, k.numero as compte_numero, k.libelle as compte_libelle, case when x.compte_id is null then 'a_choisir' when x.confirme then 'valide' else 'propose' end as etat_compte,
+       case when f.type_document = 'avoir' then -1 else 1 end * x.part_montant_ht as montant_ht,
        exists (select 1 from public.v_factures_test t where t.facture_id = i.id) as test
   from public.factures_identite i
-  join public.factures f on f.id = i.id
-  join public.v_affectation_lignes a on a.facture_id = i.id
-  join lateral (select c0.* from public.comptes_de_facture(i.id) c0) c on c.ligne_id is not distinct from a.ligne_id
-  left join public.comptes_comptables k on k.id = c.compte_id
-  left join %s ch on ch.id = a.chantier_id
+  -- « lateral … offset 0 » : la facture, puis ses montants et ses comptes, sont lus UNE facture à la fois par leur index (les jointures d'avant comparaient
+  -- chaque facture à toutes les autres). NE PAS « simplifier » en « join ».
+ cross join lateral (select f0.numero, f0.date_facture, f0.type_document, f0.fournisseur, f0.statut from public.factures f0 where f0.id = i.id offset 0) f
+ cross join lateral (
+   select a.rangee, a.ligne_id, a."position", a.ou, a.chantier_id, a.categorie, a.part_montant_ht, c.compte_id, c.confirme
+     from (select a0.rangee, a0.ligne_id, a0."position", a0.ou, a0.chantier_id, a0.categorie, a0.part_montant_ht from public.v_affectation_lignes a0 where a0.facture_id = i.id offset 0) a
+     join public.comptes_de_facture(i.id) c on c.ligne_id is not distinct from a.ligne_id
+   offset 0) x
+  left join public.comptes_comptables k on k.id = x.compte_id
+  left join %s ch on ch.id = x.chantier_id
  where i.archive_le is null and f.statut <> 'refusee'
 $sql$, v_chantiers);
 end $vue$;
