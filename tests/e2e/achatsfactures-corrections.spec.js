@@ -996,7 +996,12 @@ const EXTRACTION_LF = (avecPrixCatalogue = true) => ({ lignes_lues: [100, 100, 1
 const ouvrirLf = (page, options = {}) => ouvrir(page, { lignes: LIGNES_LF(), natures: NATURES_LF(), ...options, a1: { extraction: { ...EXTRACTION_LF(options.deuxPrix !== false) }, ...(options.a1 ?? {}) } });
 /** La couleur que donne une variable du thème, lue sur une case témoin (clair ou sombre, selon le thème en cours). */
 const couleurTheme = (page, variable) => page.evaluate((v) => { const e = document.createElement('span'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, variable);
-const styleDe = (loc, props) => loc.evaluate((e, ps) => Object.fromEntries(ps.map((p) => [p, getComputedStyle(e)[p]])), props);
+// La fiche se redessine juste après son premier affichage : une case trouvée puis retirée de la page a des styles VIDES. On ne lit que sur une case encore à l'écran, sinon on la reprend.
+const styleDe = async (loc, props) => {
+  let lu = null;
+  await expect.poll(async () => (lu = await loc.evaluate((e, ps) => (e.isConnected ? Object.fromEntries(ps.map((p) => [p, getComputedStyle(e)[p]])) : null), props)) !== null).toBe(true);
+  return lu;
+};
 /** Captures de la recette LF-d : 900 px de large, la barre latérale rognée (le panneau de la facture est à droite), hors du dépôt (seulement si CAPTURES_LFD est donné). */
 async function capturerLfd(page, nom, cible, hauteur = 760) {
   if (!process.env.CAPTURES_LFD) return;

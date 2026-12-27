@@ -277,6 +277,11 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     const eg = service({ base: base({ donnees: g }) });
     const rg = await eg.s.listerArticlesAchat({ email: EMAIL, limite: 1 });
     assert.deepEqual([rg.incomplet, rg.raisonIncomplet], [true, RAISONS_ARTICLES.trop_long]);
+    // la lecture de la liste ignore les filtres : la raison ne conseille pas d'en préciser un (il redonnerait la même liste coupée)
+    const rf = await eg.s.listerArticlesAchat({ email: EMAIL, limite: 1, texte: 'Article 10000' });
+    assert.deepEqual([rf.incomplet, rf.total, rf.raisonIncomplet], [true, 0, rg.raisonIncomplet], 'l’article existe, au-delà de la borne : le filtre ne le retrouve pas');
+    assert.doesNotMatch(rf.raisonIncomplet, /précise un filtre/i);
+    assert.match(rf.raisonIncomplet, /des articles peuvent manquer/);
   });
 
   test('C9b L1 : un morceau d’articles dont les lignes dépassent la borne : null et raison pour SES articles seulement ; les autres gardent leur prix', async () => {

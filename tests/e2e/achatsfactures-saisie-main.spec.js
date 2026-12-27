@@ -97,6 +97,8 @@ test('SM-C3 le cadre est un bouton : il a le focus à l’ouverture et « Envoye
   await creer(page, 'Facture');
   await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeFocused();
   const choix = page.waitForEvent('filechooser');
+  // waitForEvent demande au navigateur d'intercepter la fenêtre de fichiers sans attendre sa réponse : sur une machine chargée, « Entrée » peut arriver avant. Cet aller-retour l'attend.
+  await page.evaluate(() => 0);
   await page.keyboard.press('Enter');
   await choix;
   await expect(fenetre(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
