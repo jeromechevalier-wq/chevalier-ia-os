@@ -4,7 +4,7 @@
 // Les règles sont dans onglet-affaire-logique.js (pur, testé).
 // Le fournisseur est appelé à chaque redessin de la fiche : il garde UN élément par affaire et ne change que son contenu, et seulement si quelque chose a changé.
 import { h, icone, remplir, toast } from '../../os/ui.js';
-import { lien as lienRoute, naviguer } from '../../os/router.js';
+import { lien as lienRoute, routeCourante } from '../../os/router.js';
 import { ligneAjouter } from '../crm/composants.js';
 import * as CRM from '../crm/donnees.js';
 import * as D from './donnees.js';
@@ -15,7 +15,7 @@ import { indicateurPdf, actionsPdfPret } from './pdf-indicateur.js';
 import { etatPdfDevis } from './pdf.js';
 import { clientsDeAffaire } from './editeur-ecran.js';
 import { valeursDeCreation } from './editeur-logique.js';
-import { ERREUR_ECRITURE, supprimerBrouillon } from './actions-devis.js';
+import { ERREUR_ECRITURE, supprimerBrouillon, ouvrirDevisCree } from './actions-devis.js';
 import * as P from './onglet-affaire-logique.js';
 
 const elements = new Map(); // affaireId -> { racine, maj, signature }
@@ -33,10 +33,11 @@ export async function ajouterDevis(affaireId) {
   const affaire = CRM.affaire(affaireId);
   if (!affaire) return;
   enCreation.add(affaireId);
+  const depart = routeCourante();
   try {
     const r = await D.creerBrouillon(valeursDeCreation(affaire, clientsDeAffaire(affaire)[0] ?? null));
     if (!r.id) throw new Error(Object.values(r.erreurs)[0] || ERREUR_ECRITURE);
-    naviguer(`devis/editeur/${r.id}`);
+    ouvrirDevisCree(r.id, depart, 'Devis créé');
   } catch (e) {
     console.warn(e?.code ?? '', e?.message ?? '');
     toast(ERREUR_ECRITURE, { type: 'erreur', duree: 8000 });
