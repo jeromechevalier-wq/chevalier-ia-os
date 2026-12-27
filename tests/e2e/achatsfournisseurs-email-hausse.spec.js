@@ -371,10 +371,17 @@ test('37 rien de perdu avec la brique : « Copier » et son « Annuler », « Co
   await fen(page).locator('[data-action="recalculer-texte"]').click();
   await expect(message).toHaveValue(origine);
   await expect(fen(page).locator('[data-role="texte-retouche"]')).toBeHidden();
-  // Voir une facture : le fichier se télécharge, comme « ↓ télécharger ».
-  const attente = page.waitForEvent('download');
+  // Voir une facture : le PDF s'ouvre dans un nouvel onglet (lien signé), rien n'est téléchargé. Le navigateur de test télécharge tout PDF : l'onglet est donc un faux, qui note son adresse.
+  await page.evaluate(() => {
+    window.__onglets = [];
+    window.open = (url, cible) => { const onglet = { url, cible, opener: window, location: { href: url }, close() {} }; window.__onglets.push(onglet); return onglet; };
+  });
+  let telechargements = 0;
+  page.on('download', () => { telechargements += 1; });
   await brique(page).locator('[data-action="voir-piece-email"]').first().click();
-  expect((await attente).suggestedFilename()).toBe('2026-05-05-FA-2026-0488.pdf');
+  await expect.poll(() => page.evaluate(() => window.__onglets.map((o) => o.location.href))).toEqual([expect.stringContaining('/storage/v1/object/sign/factures/x/h0.pdf?token=')]);
+  expect(await page.evaluate(() => window.__onglets.map((o) => [o.cible, o.opener]))).toEqual([['_blank', null]]);
+  expect(telechargements).toBe(0);
   // « Copier pour moi », dans « Pour toi seulement ».
   await deplier(page, 'pour-toi');
   await fen(page).locator('[data-action="copier-pour-moi"]').click();
@@ -409,4 +416,43 @@ test('37 rien de perdu avec la brique : « Copier » et son « Annuler », « Co
   // « Noter sa réponse » : la fenêtre de la note s'ouvre toujours.
   await ligne.locator('[data-action="noter-ligne"]').click();
   await expect(page.locator('.nf-dialogue')).toContainText('Sa réponse');
+});
+
+/** Ouvre la fenêtre, clique « Envoyer » et laisse l'envoi « en cours » jusqu'à `window.__lacher()`. */
+async function envoiRetenu(page) {
+  await ouvrir(page);
+  await page.evaluate(() => { window.__courriel.porte = new Promise((r) => { window.__lacher = r; }); });
+  await brique(page).locator('[data-action="envoyer-email"]').click();
+  await expect(brique(page).locator('[data-zone="en-cours-email"]')).toBeVisible();
+}
+
+test('4.7 pendant « Envoi en cours… », rien ne ferme la fenêtre : ni la croix, ni « Fermer », ni Échap, ni un clic à côté ; après l’envoi elle se ferme', async ({ page }) => {
+  await envoiRetenu(page);
+  const croix = fen(page).locator('.dialogue-tete .bouton-icone');
+  const pied = fen(page).locator('.dialogue-pied .bouton');
+  await expect(croix).toBeDisabled();
+  await expect(pied).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(5, 5);
+  await expect(fen(page)).toBeVisible();
+  await page.evaluate(() => window.__lacher());
+  await expect(brique(page)).toHaveAttribute('data-etat', 'envoye');
+  await expect(croix).toBeEnabled();
+  await pied.click();
+  await expect(fen(page)).toHaveCount(0);
+});
+
+test('4.7 les cases des articles sont désactivées dès le clic sur « Envoyer », avant la réponse, et le restent après', async ({ page }) => {
+  await envoiRetenu(page);
+  const cases = fen(page).locator('[data-role="case-article"]');
+  await expect(cases.first()).toBeDisabled();
+  await page.evaluate(() => window.__lacher());
+  await expect(brique(page)).toHaveAttribute('data-etat', 'envoye');
+  await expect(cases.first()).toBeDisabled();
+});
+
+test('17.2 « À » vide : la ligne grise dit « Tape l’adresse du fournisseur. »', async ({ page }) => {
+  await ouvrir(page);
+  await brique(page).locator('[data-zone="destinataires-email"] .puce-adresse button').click();
+  await expect(brique(page).locator('[data-zone="aide-adresse-email"]')).toHaveText('Tape l’adresse du fournisseur.');
 });

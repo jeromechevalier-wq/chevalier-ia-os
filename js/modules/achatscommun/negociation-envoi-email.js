@@ -10,6 +10,7 @@ export const MAX_ARTICLES_ENVOI = 50;
 
 export const TEXTES_ENVOI = Object.freeze({
   objet: 'Hausse de prix',
+  aideAdresse: 'Tape l’adresse du fournisseur.',
   cocher: 'Coche au moins un article.',
   remettre: 'Remettre à « À contacter »',
   remettreTitre: 'Remettre à « À contacter » ?',
@@ -92,16 +93,16 @@ export function cibleEnvoi(fournisseurId, decisionIds) {
 
 /**
  * Les pièces proposées à la brique : une par facture citée. `chemins(id)` rend le chemin du fichier, null (pas de fichier) ou undefined (pas encore lu : la pièce n'est pas encore proposée).
- * `nom(f, chemin)` : le nom montré ; `telecharger(f, chemin)` : le geste « voir » / « ↓ télécharger ». La taille n'est pas connue de l'écran (null) : le serveur recompte le poids.
+ * `nom(f, chemin)` : le nom montré ; `voir(f, chemin)` : ouvre le PDF ; `telecharger(f, chemin)` : « ↓ télécharger » (fenêtre sans envoi). La taille n'est pas connue de l'écran (null) : le serveur recompte le poids.
  */
-export function piecesDesFactures(factures, { chemins, nom, telecharger }) {
+export function piecesDesFactures(factures, { chemins, nom, voir, telecharger }) {
   const pieces = [];
   for (const f of factures ?? []) {
     const chemin = f?.factureId ? chemins(f.factureId) : null;
     if (chemin === undefined) continue;
     const base = { id: f.factureId ?? `sans-${pieces.length}`, nom: nom(f, chemin), taille: null };
     if (!chemin) pieces.push({ ...base, sansFichier: true });
-    else pieces.push({ ...base, sansFichier: false, voir: () => telecharger(f, chemin), telecharger: () => telecharger(f, chemin) });
+    else pieces.push({ ...base, sansFichier: false, voir: () => voir(f, chemin), telecharger: () => telecharger(f, chemin) });
   }
   return pieces;
 }

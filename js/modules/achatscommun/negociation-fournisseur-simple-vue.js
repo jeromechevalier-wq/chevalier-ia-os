@@ -241,17 +241,30 @@ export function creerCorpsSimple(ctx) {
     const n = cochesDe(o).length;
     return n === 0 ? TEXTES_ENVOI.cocher : n > MAX_ARTICLES_ENVOI ? TEXTES_ENVOI.tropDArticles : rendu?.r?.journal?.appelDisponible !== true ? TEXTES_SIMPLE.pasDisponible : raisonCopierEteint(o, rendu?.r);
   }
+  /** L'envoi de la brique est-il en cours ? Tant qu'il l'est, rien ne ferme la fenêtre « Contacter ». */
+  const envoiEnCours = () => Boolean(ui.message?.brique?.brique.occupe());
+  /** Les cases des articles ne bougent ni pendant une copie ou un envoi, ni après un e-mail parti. */
+  const casesFigees = (o) => ui.envoi.copie || Boolean(ui.envoye) || Boolean(o.brique?.brique.occupe() || o.brique?.brique.resultat());
+  /** Appelé par la brique dès le clic sur « Envoyer », puis à la fin : les cases, la croix et « Fermer » suivent sans redessiner la fenêtre. */
+  function figerPendantEnvoi(o) {
+    const f = ui.fenetres.contacter;
+    if (!f || ui.message !== o) return;
+    for (const c of f.zone.querySelectorAll('[data-role="case-article"]')) c.disabled = casesFigees(o);
+    for (const b of f.boutonsFermer) b.disabled = envoiEnCours();
+  }
   /** La brique e-mail de CETTE ouverture de la fenêtre : créée une fois, puis reposée à chaque dessin (ses champs gardent ce que la personne a tapé). */
   function creerBrique(o) {
     const contacts = () => contactsOrdonnes(modeleContacts(rendu?.r?.contacts).contacts);
     const options = {
       usage: USAGE_HAUSSE,
+      aideAdresse: TEXTES_ENVOI.aideAdresse,
+      surOccupe: () => figerPendantEnvoi(o),
       get cible() { return cibleEnvoi(fournisseurId, cochesDe(o).map((a) => a.id)); }, // lue au moment de l'envoi : les cases cochées à cet instant
       depart: () => { const m = messageDesCoches(o); return { a: destinataireDeDepart(contacts()), objet: objetHausse(m.total), message: o.retouche ? o.texte : m.texte }; },
       suggestions: () => suggestionsAdresses(contacts()),
       piecesProposees: () => (o.fichiers ? piecesDesFactures(facturesDesArticles(cochesDe(o)), {
         chemins: (id) => { const connue = cheminConnu(id); if (connue) return connue.chemin ?? null; if (o.fichiers.etat === 'lecture') return undefined; return o.fichiers.chemins.get(id) ?? null; },
-        nom: (f) => libelleFacture(f), telecharger: (f, chemin) => telechargerFacture(o, f, chemin),
+        nom: (f) => libelleFacture(f), voir: (f, chemin) => voirFacture(chemin), telecharger: (f, chemin) => telechargerFacture(o, f, chemin),
       }) : []),
       empechement: () => empechementEnvoi(o),
       copier: async (valeurs) => {
@@ -568,6 +581,14 @@ export function creerCorpsSimple(ctx) {
     o.telechargements.delete(f.factureId);
     if (vivant() && ui.message === o) majFactures();
   }
+  /** « voir » : le PDF s'ouvre dans un nouvel onglet, comme une pièce du Courrier. L'onglet est ouvert AU CLIC, puis rempli : sinon le navigateur le bloque. */
+  async function voirFacture(chemin) {
+    const onglet = window.open('', '_blank');
+    try {
+      const adresse = await gestes.lienFichierFacture(chemin);
+      if (onglet) { onglet.opener = null; onglet.location.href = adresse; } else window.open(adresse, '_blank', 'noopener');
+    } catch (e) { onglet?.close(); toast(e?.message || TEXTES_FACTURES_CITEES.echecOuverture, { type: 'erreur' }); }
+  }
   const cheminConnu = (id) => rendu?.r?.carnets?.factures?.get(String(id));
   /** Ce qui est à droite d'une facture : « ↓ télécharger », ou « – ⓘ » et sa raison. */
   function fichierDeFacture(o, f) {
@@ -632,7 +653,7 @@ export function creerCorpsSimple(ctx) {
     const { notes } = messageDesCoches(o);
     const avoirsEcran = modeleAvoirsDe(o.articles);
     const cases = h('ul', { class: 'nf-encart-articles nf-encart-coches', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => {
-      const c = h('input', { type: 'checkbox', disabled: ui.envoi.copie || Boolean(ui.envoye), dataset: { role: 'case-article' } }); // après un e-mail parti, la fenêtre montre ce qui est parti : les cases ne bougent plus
+      const c = h('input', { type: 'checkbox', disabled: casesFigees(o), dataset: { role: 'case-article' } }); // après un e-mail parti, la fenêtre montre ce qui est parti : les cases ne bougent plus
       c.checked = o.coches.has(a.id);
       c.addEventListener('change', () => {
         if (c.checked) o.coches.add(a.id); else o.coches.delete(a.id);
@@ -981,10 +1002,13 @@ export function creerCorpsSimple(ctx) {
     if (ui.fenetres[cle]) return;
     ui.volet?.v.fermer({ rendreFocus: false });
     const zone = h('div', { class: 'nf-fenetre' });
-    const f = { zone, fermer: () => {}, rafraichir: () => { const garde = retenirFocus(zone); zone.replaceChildren(...[contenu()].flat().filter(Boolean)); garde(); } };
+    const retenue = () => cle === 'contacter' && envoiEnCours(); // pendant l'envoi : ni « Fermer », ni la croix, ni Échap, ni un clic à côté
+    const f = { zone, boutonsFermer: [], fermer: () => {}, rafraichir: () => { const garde = retenirFocus(zone); zone.replaceChildren(...[contenu()].flat().filter(Boolean)); garde(); } };
     ui.fenetres[cle] = f;
-    void dialogue({ titre, classe: 'nf-dialogue', contenu: zone, boutons: [{ libelle: 'Fermer', valeur: null, style: 'secondaire' }],
-      auMontage: ({ fermer }) => { f.fermer = () => fermer(null); f.rafraichir(); } }).then(() => { if (ui.fenetres[cle] === f) delete ui.fenetres[cle]; });
+    void dialogue({ titre, classe: 'nf-dialogue', contenu: zone, boutons: [{ libelle: 'Fermer', valeur: null, style: 'secondaire', avantFermeture: () => !retenue() }],
+      peutFermer: () => !retenue(),
+      // `f.fermer` (écran quitté, « Fermer » de la brique) ferme toujours : seuls les gestes sur la fenêtre sont retenus
+      auMontage: ({ boite, boutons, fermer }) => { f.boutonsFermer = [boite.querySelector('.dialogue-tete .bouton-icone'), ...boutons]; f.fermer = () => fermer(null, true); f.rafraichir(); } }).then(() => { if (ui.fenetres[cle] === f) delete ui.fenetres[cle]; });
   }
   /** `ids` : les décisions cochées à l'ouverture (null : tous les articles en cours). */
   function ouvrirContacter(ids = null) {

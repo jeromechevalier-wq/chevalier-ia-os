@@ -165,6 +165,7 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
           // E5 : l'envoi simulé. Aucun e-mail ne part : le contact est noté comme le ferait le serveur (même transaction que l'issue), et l'envoi est gardé pour `courriel_suivi`.
           if (nom === 'courriel_envoyer') {
             const c = window.__courriel ?? {};
+            if (c.porte) await c.porte; // l'envoi reste « en cours » tant que le test ne le lâche pas
             if (c.refus) return rep(c.refus.statut ?? 409, { code: c.refus.code, message: 'refus simulé' });
             const metier = c.metier ?? 'fait';
             const parti = maintenantIso();
