@@ -48,6 +48,7 @@ test('2 refusé : la fenêtre reste, puis se ferme de nouveau avec Échap', asyn
 });
 
 test('3 en panne (l’enregistrement lève) : la fenêtre n’est pas bloquée', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // la panne voulue remonte en erreur de page, parfois après la fin du test
   await poser(page);
   await enregistrer(page);
   await page.evaluate(() => window.__echouer());
