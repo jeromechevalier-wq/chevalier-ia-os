@@ -60,6 +60,8 @@ test('M1 Réglages : la liste « Mot du métier » propose les cinq mots et « A
   await enregistrer(page).click();
   await expect.poll(async () => (await lireDocument('devis_parametres/reglages'))?.motOuvrage).toBe('prestation');
   expect((await lireDocument('devis_parametres/reglages')).motOuvrageAutre).toEqual({});
+  // La base a la valeur avant que l'écran ait reçu la réponse : il se redessine à ce moment-là et effacerait une saisie faite trop tôt (bouton alors grisé).
+  await expect(page.getByText('Réglages des devis enregistrés')).toBeVisible();
   await page.locator('#devis-dureeValiditeJours').fill('45');
   await enregistrer(page).click();
   await expect.poll(async () => (await lireDocument('devis_parametres/reglages'))?.dureeValiditeJours).toBe(45);
