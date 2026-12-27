@@ -440,6 +440,8 @@ function garderLeFocus(e, boite) {
  * boutons : [{ libelle, valeur, style: 'principal' | 'danger' | 'discret', desactive, avantFermeture }]
  * Renvoie une promesse résolue avec la valeur du bouton (null si fermée).
  * peutFermer : (facultatif) fonction qui rend false pour REFUSER la fermeture par la croix, Échap ou le clic sur le voile (travail en cours) ; les boutons ne sont pas concernés.
+ * Tant que l'`avantFermeture` d'un bouton travaille, la croix, Échap et le voile ne ferment rien, sans que l'appelant ait à le demander : sinon l'écran croit à un abandon
+ * alors que l'écriture a lieu. Un appelant qui écrit SANS passer par le bouton (« Entrée ») doit, lui, le dire avec `peutFermer`.
  */
 export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: true, style: 'principal' }], classe = '', auMontage, peutFermer } = {}) {
   return new Promise((resoudre) => {
@@ -455,9 +457,10 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
     const boite = h('div', { class: `dialogue ${classe}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitre },
       h('div', { class: 'dialogue-tete' },
         h('h2', { id: idTitre }, titre || ''),
-        h('button', { class: 'bouton-icone', type: 'button', 'aria-label': 'Fermer', onclick: () => fermer(null) }, icone('x'))),
+        h('button', { class: 'bouton-icone', type: 'button', 'aria-label': 'Fermer', onclick: () => abandonner() }, icone('x'))),
       h('div', { class: 'dialogue-corps' }, contenu || ''),
       pied);
+    let boutonsAuTravail = 0;
     const elementsBoutons = boutons.map((b) => {
       const btn = h('button', {
         type: 'button',
@@ -466,7 +469,9 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
         dataset: { valeur: String(b.valeur) },
         onclick: async () => {
           if (b.avantFermeture) {
-            const ok = await b.avantFermeture();
+            let ok;
+            boutonsAuTravail += 1;
+            try { ok = await b.avantFermeture(); } finally { boutonsAuTravail -= 1; }
             if (ok === false) return;
           }
           fermer(typeof b.valeur === 'function' ? b.valeur() : b.valeur, true);
@@ -483,12 +488,14 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       if ((e.key !== 'Escape' && e.key !== 'Tab') || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
       if (e.key === 'Tab') { garderLeFocus(e, boite); return; }
       e.stopPropagation();
-      fermer(null);
+      abandonner();
     }
     document.addEventListener('keydown', surTouche);
     // « Entrée » qui vient de fermer la fenêtre : sans preventDefault, la même frappe activait le bouton qui retrouve le focus, et la fenêtre (ou son menu) se rouvrait.
     boite.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ferme) e.preventDefault(); });
-    voile.addEventListener('mousedown', (e) => { if (e.target === voile) fermer(null); });
+    voile.addEventListener('mousedown', (e) => { if (e.target === voile) abandonner(); });
+    // Croix, Échap, clic à côté. Le `fermer` rendu à `auMontage` (l'appelant sait ce qu'il fait) n'est pas retenu.
+    function abandonner() { if (!boutonsAuTravail) fermer(null); }
     let ferme = false;
     function fermer(valeur, force = false) {
       if (ferme) return;
