@@ -34,14 +34,15 @@ export function rendreModeles(conteneur, { page = true } = {}) {
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
 
   async function nouveau() {
-    const nom = await demanderTexte('Ajouter un modèle', { libelle: 'Nom du modèle' });
-    if (!nom) return;
-    const depart = routeCourante();
-    try {
-      const id = await D.creerModele({ nom });
-      if (routeCourante() === depart) naviguer(`projets/modeles/${id}`);
-      else toast('Modèle créé', { lien: { libelle: 'Ouvrir le modèle', href: lien(`projets/modeles/${id}`) }, duree: 5000 }); // parti ailleurs pendant la création : on n'y est pas ramené
-    } catch (e) { console.warn(e); toast(messageErreur(e, 'Création impossible'), { type: 'erreur' }); }
+    await demanderTexte('Ajouter un modèle', { libelle: 'Nom du modèle', enregistrer: async (nom) => {
+      const depart = routeCourante();
+      try {
+        const id = await D.creerModele({ nom });
+        if (routeCourante() === depart) naviguer(`projets/modeles/${id}`);
+        else toast('Modèle créé', { lien: { libelle: 'Ouvrir le modèle', href: lien(`projets/modeles/${id}`) }, duree: 5000 }); // parti ailleurs pendant la création : on n'y est pas ramené
+        return true;
+      } catch (e) { console.warn(e); toast(messageErreur(e, 'Création impossible'), { type: 'erreur' }); return false; } // le nom tapé reste dans la fenêtre
+    } });
   }
 
   function rendre() {

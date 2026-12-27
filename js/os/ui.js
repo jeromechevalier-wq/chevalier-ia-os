@@ -571,15 +571,18 @@ export function boutonSelonTexte(bouton, champ) {
   return maj;
 }
 
-/** Demande un texte (ex. nom d'un filtre). Renvoie la chaîne ou null. */
-export async function demanderTexte(titre, { libelle = '', valeur = '', libelleOk = 'Enregistrer' } = {}) {
+/**
+ * Demande un texte (ex. nom d'un filtre). Renvoie la chaîne ou null.
+ * `enregistrer(texte)` (facultatif) : appelé avant la fermeture ; s'il rend false (refus), la fenêtre reste ouverte avec la saisie.
+ */
+export async function demanderTexte(titre, { libelle = '', valeur = '', libelleOk = 'Enregistrer', enregistrer } = {}) {
   const champ = h('input', { type: 'text', class: 'champ', value: valeur, 'aria-label': libelle || titre, autofocus: true });
   const r = await dialogue({
     titre,
     contenu: h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, libelle), champ),
     boutons: [
       { libelle: 'Annuler', valeur: null },
-      { libelle: libelleOk, valeur: () => champ.value.trim(), style: 'principal' },
+      { libelle: libelleOk, valeur: () => champ.value.trim(), style: 'principal', avantFermeture: enregistrer && (() => !champ.value.trim() || enregistrer(champ.value.trim())) },
     ],
     auMontage: ({ boutons }) => {
       // preventDefault : sinon la même frappe « Entrée » activait le bouton qui retrouve le focus, et la fenêtre se rouvrait.
