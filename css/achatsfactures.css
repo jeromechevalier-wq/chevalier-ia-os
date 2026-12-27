@@ -424,7 +424,6 @@ button.etape-rond { cursor: pointer; }
 .phrase-comptage { margin: var(--esp-2) 0; }
 .etape-destination .etape-reprise { display: block; }
 /* AF3b-2 (16/12/2026) : ligne par ligne (« … » / « Replier »), parts en retrait, fenêtre de partage, bandeau « Partage retiré · Annuler ». Couleurs du thème seulement. */
-.etape-detail { white-space: nowrap; }
 .etape-diff { font-weight: var(--poids-moyen); }
 .etape-menu-pied { display: flex; flex-direction: column; }
 /* 27/12/2026 : UN seul tableau « Les lignes », le même à toutes les étapes (« la facture doit avoir la même tête partout, comme dans le PDF »). L'étape n'ajoute que sa case : à droite sur la ligne du
@@ -456,8 +455,6 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .rang-etape-contenu > .etape-garde, .rang-etape-contenu > .etape-gris { max-width: 100%; text-align: end; }
 .rang-etape-contenu .etape-part-rang { display: grid; grid-template-columns: auto 7em 7em 240px; column-gap: var(--esp-2); align-items: baseline; color: var(--texte2); font-size: var(--fs-menu); }
 .rang-etape-contenu .etape-part-rang .montant { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.etape-detail-fleche { font-size: var(--fs-micro); }
-[data-gabarit='lignes'] .etape-detail { flex: none; width: 84px; padding-inline: 0; justify-content: center; } /* « Déplier » et « Replier » : la même largeur, rien ne glisse */
 /* Étape « Comptes » dans le gabarit : le compte de la facture au-dessus du tableau, celui d'une ligne sous elle ; à gauche ce qui se lit (catégorie, état), à droite la case. */
 .etape-comptes .compte-carte { padding-inline: var(--esp-2); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-3); }
 .etape-comptes .compte-carte.compte-carte-ligne { width: 100%; padding: 0; border: 0; }
