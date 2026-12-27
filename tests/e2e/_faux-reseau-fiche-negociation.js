@@ -86,10 +86,12 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
       }
       if (nom === 'annuler_contacts_groupes') {
         for (const id of corps.decision_ids) {
-          const i = etat.journal.findIndex((x) => x.decision_id === id && x.type === 'contact' && (!corps.appel_id || x.appel_id === corps.appel_id));
+          const i = etat.journal.findIndex((x) => x.decision_id === id && x.type === 'contact' && !x.annule_par && (!corps.appel_id || x.appel_id === corps.appel_id));
           if (i < 0) continue;
-          etat.journal.splice(i, 1);
-          const reste = etat.journal.some((x) => x.decision_id === id && x.type === 'contact');
+          // E5 : le contact noté par un e-mail parti reste dans le journal, avec sa ligne d'annulation (comme dans la base) : l'historique garde « e-mail envoyé ».
+          if ((etat.envois ?? []).some((e) => e.reference === etat.journal[i].appel_id)) { const c = etat.journal[i]; c.annule_par = true; ecrit({ decision_id: id, article_fournisseur_id: c.article_fournisseur_id, type: 'contact_annule', annule_id: c.id }); }
+          else etat.journal.splice(i, 1);
+          const reste = etat.journal.some((x) => x.decision_id === id && x.type === 'contact' && !x.annule_par);
           const d = disc(id); if (d && !reste) Object.assign(d, { etat: 'a_negocier', contacte_le: null, contacte_par: null });
         }
         return rep(200, { ok: true });
@@ -121,7 +123,7 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
         }
         return rep(200, { ok: true, decision_id: `dec-${++compteur}` });
       }
-      if (nom === 'ajouter_contact_fournisseur') { const c = { id: `c-${++compteur}`, fournisseur_id: corps.fournisseur_id, nom: corps.nom ?? null, telephone: corps.telephone ?? null, email: corps.email ?? null, principal: corps.principal === true || etat.contacts.filter((x) => x.fournisseur_id === corps.fournisseur_id).length === 0, cree_le: maintenantIso() }; if (c.principal) for (const x of etat.contacts) if (x.fournisseur_id === c.fournisseur_id) x.principal = false; etat.contacts.push(c); return rep(200, { ok: true, id: c.id }); }
+      if (nom === 'ajouter_contact_fournisseur') { const c = { id: `c-${++compteur}`, fournisseur_id: corps.fournisseur_id, nom: corps.nom ?? null, telephone: corps.telephone ?? null, email: corps.email ?? null, principal: corps.principal === true || etat.contacts.filter((x) => x.fournisseur_id === corps.fournisseur_id).length === 0, cree_le: maintenantIso(), ...(corps.etablissement_id ? { etablissement_id: corps.etablissement_id } : {}) }; if (c.principal) for (const x of etat.contacts) if (x.fournisseur_id === c.fournisseur_id) x.principal = false; etat.contacts.push(c); return rep(200, { ok: true, id: c.id }); }
       if (nom === 'modifier_contact_fournisseur') { const c = etat.contacts.find((x) => x.id === corps.id); if (c) { if (corps.champs.principal) for (const x of etat.contacts) if (x.fournisseur_id === c.fournisseur_id) x.principal = false; Object.assign(c, corps.champs); } return rep(200, { ok: true }); }
       if (nom === 'retirer_contact_fournisseur') { const c = etat.contacts.find((x) => x.id === corps.id); if (c) { etat.retires = (etat.retires ?? []).concat(c); etat.contacts = etat.contacts.filter((x) => x.id !== corps.id); } return rep(200, { ok: true }); }
       if (nom === 'remettre_contact_fournisseur') { const c = (etat.retires ?? []).find((x) => x.id === corps.id); if (c) etat.contacts.push(c); return rep(200, { ok: true }); }
@@ -150,7 +152,25 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
         if (u.pathname.startsWith('/action/')) { const nom = u.pathname.slice('/action/'.length); const corps = JSON.parse(init.body || '{}'); 
           // Étape 3 : la proposition est une LECTURE (window.__propositions). Sans fausse porte posée (tests/_fausse-proposition.js) : une base pas encore à jour, donc le geste d'avant.
           if (nom === 'suggerer_negociation') { (window.__propositions ??= []).push(corps); const p = await window.__fausseProposition?.(corps); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); }
+          // E5 : l'état de la boîte d'envoi et le suivi des e-mails partis sont des LECTURES (window.__courriel.lectures) ; sans réglage posé par le test : une boîte pas branchée.
+          // `window.__courriel` : { etat (réponse, ou 'panne' | 'absente'), refus: { statut, code } pour `courriel_envoyer`, metier }.
+          if (nom === 'courriel_etat' || nom === 'courriel_suivi') {
+            const c = (window.__courriel ??= {}); (c.lectures ??= []).push({ action: nom, corps });
+            if (nom === 'courriel_suivi') return rep(200, { ok: true, envois: (etat.envois ?? []).filter((e) => (corps.references ?? []).includes(e.reference)) });
+            if (c.etat === 'panne') return rep(500, { message: 'panne simulée' });
+            if (c.etat === 'absente') return rep(404, { code: 'action_inconnue', message: 'Action inconnue.' });
+            return rep(200, c.etat ?? { ok: true, branche: false, de: null, restant_aujourd_hui: null });
+          }
           window.__actions.push({ action: nom, corps });
+          // E5 : l'envoi simulé. Aucun e-mail ne part : le contact est noté comme le ferait le serveur (même transaction que l'issue), et l'envoi est gardé pour `courriel_suivi`.
+          if (nom === 'courriel_envoyer') {
+            const c = window.__courriel ?? {};
+            if (c.refus) return rep(c.refus.statut ?? 409, { code: c.refus.code, message: 'refus simulé' });
+            const metier = c.metier ?? 'fait';
+            const parti = maintenantIso();
+            if (metier === 'fait') { const r = await (await porte('noter_contacts_groupes', { decision_ids: corps.cible.decision_ids })).json(); (etat.envois ??= []).push({ reference: r.appel_id, parti_le: parti, destinataires: corps.a }); }
+            return rep(200, { ok: true, etat: 'parti', parti_le: parti, refusees: [], metier });
+          }
           if (nom === 'ouvrir_negociation' && window.__proposition?.refusOuvrir) return rep(409, window.__proposition.refusOuvrir);
           if (nom === 'ouvrir_negociation') { await porte('decider_hausse', { ...corps, decision: 'a_negocier' }); return rep(200, { ok: true, decision_id: `dec-${corps.article_fournisseur_id}`, deja_ouverte: window.__proposition?.dejaOuverte === true }); }
           if (nom === 'regler_reference_negociation') { const p = window.__reglerReference?.(corps); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); }
@@ -167,10 +187,17 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
           if (window.__mode.telechargement === 'panne') return rep(404, { code: 'introuvable', message: 'Fichier introuvable.' });
           return new Response(new Blob(['%PDF-1.4 essai'], { type: 'application/pdf' }), { status: 200 });
         }
+        // E5 : les agences (`etat.agences` : [{ id, fournisseur_id, nom_agence, ville, actif }], `etat.agencesFactures` : identifiant de facture → agence). Sans elles : une base sans le lien contact → agence.
+        if (vue === 'factures' && (u.searchParams.get('select') ?? '') === 'id,etablissement_id' && etat.agencesFactures) return liste(filtrer(Object.entries(etat.agencesFactures).map(([id, etablissement_id]) => ({ id, etablissement_id })), u, 'id'));
+        if (vue === 'v_contacts_fournisseur_agence') {
+          if (!etat.agences || !etat.contacts) return inconnu();
+          const agence = (id) => etat.agences.find((a) => a.id === id);
+          return liste(filtrer(etat.contacts, u, 'fournisseur_id').sort((a, b) => Number(b.principal) - Number(a.principal)).map((c) => ({ ...c, etablissement_id: c.etablissement_id ?? null, agence_nom: agence(c.etablissement_id)?.nom_agence ?? null, agence_ville: agence(c.etablissement_id)?.ville ?? null, agence_active: agence(c.etablissement_id)?.actif ?? null })));
+        }
         if (vue === 'factures') return liste(factsDe(etat.file));
         if (vue === 'ibans_confirmes') return liste([]);
         if (vue === 'fournisseurs') return liste(etat.fournisseurs);
-        if (vue === 'etablissements_fournisseur') return liste([]);
+        if (vue === 'etablissements_fournisseur') return liste(filtrer(filtrer(etat.agences ?? [], u, 'id'), u, 'fournisseur_id'));
         if (vue === 'factures') return liste([]);
         if (vue === 'ibans_faux') return inconnu();
         if (vue === 'v_hausses_a_traiter') return selon(window.__mode.aDecider) ?? liste((etat.aDecider ?? []).map((id) => ({ article_fournisseur_id: id })));

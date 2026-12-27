@@ -267,6 +267,8 @@
     "courriel-app.test.js",
     "courriel-app-envoi.test.js",
     "courriel-app-reglage.test.js",
+    "courriel-app-hausse.test.js",
+    "achatscommun-negociation-envoi-email.test.js",
     "previsionnel-reperage.test.js",
     "previsionnel-reperage-porte.test.js",
     "achatsfactures-reperes.test.js",

@@ -389,9 +389,8 @@ describe('3 ce que chaque voie peut faire', () => {
       // 208 : ouvertes avant l'écran (L2-B)
       'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes',
       // 222 : ouvertes avant l'écran (rapprochement des BL, PR 2), qui vide cette liste d'attente.
-      'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement',
-      // 234 (E5a) : les contacts avec leur agence, ouverts avant l'écran (fenêtre e-mail, PR E5), qui vide cette liste d'attente.
-      'v_contacts_fournisseur_agence'];
+      'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement'];
+    // 234 (E5a) : `v_contacts_fournisseur_agence` est lue par l'écran depuis la PR E5 (fenêtre « Contacter », negociation-fournisseur-donnees.js) : elle n'attend plus.
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {

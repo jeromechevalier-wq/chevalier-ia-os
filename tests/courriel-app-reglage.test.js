@@ -122,7 +122,7 @@ const reponseHttp = () => ({ statut: null, entetes: {}, corps: undefined, status
 describe('E4 le service : quatre actions, liste fermée, forme de la demande', () => {
   test('le service garde son préfixe `courriel_`, écran seulement ; il sert maintenant QUATRE actions, liste gelée ; aucune ne se fait en essai à blanc', async () => {
     const { service } = monter();
-    assert.deepEqual([service.prefixe, service.ecranSeulement, [...service.actions]], ['courriel_', true, ['courriel_etat', 'courriel_envoyer', 'courriel_regler', 'courriel_debrancher']]);
+    assert.deepEqual([service.prefixe, service.ecranSeulement, [...service.actions]], ['courriel_', true, ['courriel_etat', 'courriel_envoyer', 'courriel_regler', 'courriel_debrancher', 'courriel_suivi']]);
     assert.deepEqual([...ACTIONS_REGLAGE_COURRIEL], ['courriel_regler', 'courriel_debrancher']);
     assert.ok(Object.isFrozen(ACTIONS_COURRIEL_APP) && Object.isFrozen(ACTIONS_REGLAGE_COURRIEL) && Object.isFrozen(CODES_REFUS_REGLAGE) && Object.isFrozen(CHAMPS_REGLAGE) && Object.isFrozen(TYPES_BOITE));
     assert.equal(service.actionsABlanc, undefined);

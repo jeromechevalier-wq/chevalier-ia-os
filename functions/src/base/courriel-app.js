@@ -1,5 +1,5 @@
 // Gabarit « fenêtre e-mail », PR E3 : le SERVICE D'ÉCRAN qui envoie l'e-mail qu'une personne vient d'écrire (bouton « Envoyer »). Préfixe `courriel_`, écran seulement.
-// Quatre actions : `courriel_etat` (la boîte d'envoi de l'espace est-elle branchée ?), `courriel_envoyer`, et, pour les comptes TITULAIRES seulement (PR E4, Réglages > « Boîte d'envoi des e-mails ») :
+// Cinq actions (la cinquième, `courriel_suivi`, E5 : une lecture, voir plus bas) : `courriel_etat` (la boîte d'envoi de l'espace est-elle branchée ?), `courriel_envoyer`, et, pour les comptes TITULAIRES seulement (PR E4, Réglages > « Boîte d'envoi des e-mails ») :
 // `courriel_regler` (teste la connexion, range le secret, envoie un e-mail d'essai à la boîte elle-même) et `courriel_debrancher`. Leurs contrôles sans réseau sont dans courriel-reglage.js.
 // RÈGLES :
 //  - Personne d'autre qu'une personne à l'écran : toute voie autre que `navigateur` (assistant, n8n, robots) est refusée ICI, avant la base ; rien n'est branché dans le serveur de l'assistant ;
@@ -25,10 +25,11 @@ import { lireReglageEnvoi, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-cour
 import { lireFichierFacture } from './reserve-factures.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { USAGES_COURRIEL, RefusUsage, usageValide } from './courriel-usages.js';
+import { lireSuivi, referencesValides } from './courriel-suivi.js';
 import { ACTIONS_REGLAGE_COURRIEL, BUDGET_VERIFICATION_MS, BUDGET_ECRITURE_MS, OBJET_ESSAI, MESSAGE_ESSAI, controlerReglage, refusReglage, refusNonTitulaire, texteBoiteBranchee, texteBoiteDebranchee, brancheLe } from './courriel-reglage.js';
 
 export const PREFIXE_COURRIEL_APP = 'courriel_';
-export const ACTIONS_COURRIEL_APP = Object.freeze(['courriel_etat', 'courriel_envoyer', ...ACTIONS_REGLAGE_COURRIEL]);
+export const ACTIONS_COURRIEL_APP = Object.freeze(['courriel_etat', 'courriel_envoyer', ...ACTIONS_REGLAGE_COURRIEL, 'courriel_suivi']);
 /** Les refus rendus à l'écran (spec § 17.1) : liste fermée, les phrases sont dans la brique d'écran. */
 export const CODES_REFUS_COURRIEL = Object.freeze(['pas_branche', 'boite_refusee', 'boite_injoignable', 'envoi_refuse', 'plafond', 'adresse_refusee', 'piece_refusee', 'trop_lourd', 'texte_refuse', 'usage_refuse', 'autre']);
 
@@ -304,6 +305,25 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     return { branche: true, de: boite.de, restant_aujourd_hui: Number.isInteger(restant) && restant >= 0 ? restant : null, ...plus(boite.depuis) };
   }
 
+  // ————— courriel_suivi (E5) —————
+  // Une LECTURE pour l'écran d'un usage (courriel-suivi.js) : parmi ces références de gestes métier, lesquelles viennent d'un e-mail parti, quand et à qui.
+  // Mêmes gardes que l'envoi : usage connu, compte permis par l'usage. Rien n'est écrit. Base sans la migration 231 : aucune ligne (l'écran montre alors ses contacts comme avant).
+  async function suivi(config, qui, d) {
+    const usage = typeof d.usage === 'string' ? registre.get(d.usage) : null;
+    if (!usage) throw refusCourriel('usage_refuse');
+    if (!referencesValides(d.references)) throw refusCourriel('autre');
+    let peut = false;
+    try { peut = (await usage.peutEnvoyer({ qui, outils })) === true; } catch { peut = false; }
+    if (!peut) throw refusCourriel('usage_refuse');
+    if (!d.references.length) return { envois: [] };
+    try {
+      return { envois: await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, (cx) => lireSuivi(cx, usage.nom, d.references)) };
+    } catch (e) {
+      if (CODES_PAS_INSTALLE.has(e?.code)) return { envois: [] };
+      throw e;
+    }
+  }
+
   // ————— courriel_envoyer —————
   /** Ce qu'on rend pour un numéro de demande DÉJÀ VU : jamais un second envoi. */
   function rendreDejaVu(r) {
@@ -504,6 +524,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
       if (action === 'courriel_etat') reponse = await etat(config, qui, d.reglage === true && (await estTitulaire(qui)));
       else if (action === 'courriel_regler') reponse = await regler(config, qui, d, debut, noter);
       else if (action === 'courriel_debrancher') reponse = await debrancher(config);
+      else if (action === 'courriel_suivi') reponse = await suivi(config, qui, d);
       else reponse = await envoyerDemande(config, qui, d, debut, noter);
     } catch (e) { refuser(traduire(e)); }
     ecrire('ok', action === 'courriel_envoyer' ? reponse.etat : undefined);

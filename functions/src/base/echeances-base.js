@@ -7,7 +7,7 @@ import { creerAccesBase, jetonLien, DUREE_LIEN_MAX_S } from './porte-base.js';
 import { encoderChemin } from './porte-requetes.js';
 import { modulesActifsMaison, reservesDeLaMaison, malFormesDeLaMaison } from '../mcp/outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
-import { achatsReserves } from '../../partage/maison-modules.js';
+import { achatsReserves, MODULES_ACHATS } from '../../partage/maison-modules.js';
 import { refus, traduireErreurEcheances } from './echeances-erreurs.js';
 import * as G from './echeances-gestes.js';
 
@@ -124,6 +124,19 @@ export function creerGardeFournisseurs({ lireReglageModules, modulesReserves = r
   return async (qui) => {
     const r = await lireReglageModules();
     if (r?.etat === 'indisponible') throw new Error('modules_illisibles');
+    return achatsReserves(modulesReserves(r)) && !(await emailDans(comptesTitulaires, qui, 'normalisee'));
+  };
+}
+
+/**
+ * Pour l'e-mail d'une hausse envoyé depuis l'écran (usage `hausse_fournisseur`) : vrai si aucun module des Achats n'est allumé dans la maison, ou si les Achats sont réservés au titulaire
+ * et que ce compte ne l'est pas. Fiche de la maison absente (aucun réglage de modules) : comme les gestes des Achats, seule la réserve compte. Réglage illisible = lève (jamais « ouvert » à la place).
+ */
+export function creerGardeAchats({ lireReglageModules, modulesActifs = modulesActifsMaison, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul }) {
+  return async (qui) => {
+    const r = await lireReglageModules();
+    if (r?.etat === 'indisponible') throw new Error('modules_illisibles');
+    if (r?.etat === 'present' && !modulesActifs(r.brut).some((id) => MODULES_ACHATS.includes(id))) return true;
     return achatsReserves(modulesReserves(r)) && !(await emailDans(comptesTitulaires, qui, 'normalisee'));
   };
 }
@@ -322,5 +335,6 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
   const fournisseursFermes = creerGardeFournisseurs({ lireReglageModules, modulesReserves, comptesTitulaires });
 
   const personnesFermees = creerGardePersonnes({ lireReglageModules, modulesActifs, modulesReserves, comptesTitulaires });
-  return { executer, gardeRpc, fournisseursFermes, personnesFermees, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
+  const achatsFermes = creerGardeAchats({ lireReglageModules, modulesActifs, modulesReserves, comptesTitulaires });
+  return { executer, gardeRpc, fournisseursFermes, personnesFermees, achatsFermes, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };
 }

@@ -28,6 +28,32 @@ export async function lireFichiersFactures(ids, client) {
   return new Map(lus.flatMap((r) => r.lignes ?? []).map((l) => [String(l.id), l.fichier_path || null]));
 }
 
+/**
+ * E5 : l'agence de chaque facture citée, pour ranger les contacts (ceux de l'agence des factures d'abord) et proposer « Garder … (agence de …) ». UNE lecture des factures, une des agences.
+ * Rend Map identifiant de facture → { id, nom, ville } (null : facture sans agence). Lecture seule ; LÈVE si une lecture échoue (l'écran garde alors l'ordre d'avant).
+ */
+export async function lireAgencesFactures(ids, client) {
+  const uniques = [...new Set((ids ?? []).filter((x) => x !== null && x !== undefined && x !== '').map(String))];
+  if (!uniques.length) return new Map();
+  const c = await clientDe(client);
+  const paquets = Array.from({ length: Math.ceil(uniques.length / PAQUET_FICHIERS) }, (_, i) => uniques.slice(i * PAQUET_FICHIERS, (i + 1) * PAQUET_FICHIERS));
+  const lus = await Promise.all(paquets.map((p) => c.lire('factures', { colonnes: ['id', 'etablissement_id'], filtres: [['id', 'in', p]], tri: ['id'] })));
+  if (lus.some((r) => !r || r.tronque)) throw new Error('Lecture des agences incomplète');
+  const factures = lus.flatMap((r) => r.lignes ?? []);
+  const agences = [...new Set(factures.map((f) => f.etablissement_id).filter(Boolean).map(String))];
+  const e = agences.length ? await c.lire('etablissements_fournisseur', { colonnes: ['id', 'nom_agence', 'ville'], filtres: [['id', 'in', agences]], tri: ['id'] }) : { lignes: [] };
+  if (!e || e.tronque) throw new Error('Lecture des agences incomplète');
+  const parId = new Map((e.lignes ?? []).map((a) => [String(a.id), { id: String(a.id), nom: a.nom_agence ?? null, ville: a.ville ?? null }]));
+  return new Map(factures.map((f) => [String(f.id), f.etablissement_id ? parId.get(String(f.etablissement_id)) ?? null : null]));
+}
+/** E5 : les agences actives d'un fournisseur, pour lier un contact à l'une d'elles : [{ id, nom, ville }], par nom. Lecture seule ; LÈVE si la lecture échoue. */
+export async function lireAgencesFournisseur(fournisseurId, client) {
+  const c = await clientDe(client);
+  const r = await c.lire('etablissements_fournisseur', { colonnes: ['id', 'nom_agence', 'ville', 'actif'], filtres: [['fournisseur_id', 'eq', String(fournisseurId)]], tri: ['nom_agence', 'id'] });
+  if (!r || r.tronque) throw new Error('Lecture des agences incomplète');
+  return (r.lignes ?? []).filter((a) => a.actif !== false).map((a) => ({ id: String(a.id), nom: a.nom_agence ?? null, ville: a.ville ?? null }));
+}
+
 const PAS_DISPONIBLE = 'Pas disponible pour l’instant.';
 /** Un appel de porte de N1/N2 : une base qui n'a pas encore la migration répond `pas_installe` : un message vrai, la saisie reste. */
 async function porte(nom, corps, actions) {
@@ -69,6 +95,12 @@ export function creerGestesNegociation({ client, actions } = {}) {
     noterAppel: (corps) => porte('noter_appel_fournisseur', corps, valeur(actions)),
     noterContactsGroupes: (corps) => porte('noter_contacts_groupes', corps, valeur(actions)),
     annulerContactsGroupes: (corps) => porte('annuler_contacts_groupes', corps, valeur(actions)),
+    // E5 (27/12/2026) : l'e-mail d'une hausse envoyé depuis la fenêtre « Contacter ». Les deux appels de la brique e-mail du socle (js/os/email-donnees.js, chargé à la demande) ;
+    // l'agence des factures citées et les agences du fournisseur (contacts par agence).
+    courrielEtat: async () => (await import('../../os/email-donnees.js')).etat(),
+    courrielEnvoyer: async (demande) => (await import('../../os/email-donnees.js')).envoyer(demande),
+    lireAgencesFactures: (ids) => lireAgencesFactures(ids, valeur(client)),
+    lireAgencesFournisseur: (fournisseurId) => lireAgencesFournisseur(fournisseurId, valeur(client)),
     // Étape 3 (22/12/2026) : proposer la facture, la date et le prix de référence (lecture seule), ouvrir la négociation avec eux ; régler celle qui est ouverte (branché par l'écran de l'étape 4)
     suggerer: (corps) => porte('suggerer_negociation', corps, valeur(actions)),
     ouvrir: (corps) => porte('ouvrir_negociation', corps, valeur(actions)),

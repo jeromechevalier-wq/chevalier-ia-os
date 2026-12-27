@@ -131,14 +131,14 @@ const usagePieces = () => ({ essai_pieces: { nom: 'essai_pieces', peutEnvoyer: a
 describe('E3 le service : forme, liste fermée des usages, secret', () => {
   test('le service est un service d’écran : préfixe `courriel_`, écran seulement, liste d’actions gelée (régler et débrancher, E4 : tests/courriel-app-reglage.test.js)', () => {
     const { service } = monter();
-    assert.deepEqual([service.prefixe, service.ecranSeulement, [...service.actions]], ['courriel_', true, ['courriel_etat', 'courriel_envoyer', 'courriel_regler', 'courriel_debrancher']]);
+    assert.deepEqual([service.prefixe, service.ecranSeulement, [...service.actions]], ['courriel_', true, ['courriel_etat', 'courriel_envoyer', 'courriel_regler', 'courriel_debrancher', 'courriel_suivi']]);
     assert.equal(PREFIXE_COURRIEL_APP, 'courriel_');
     assert.ok(Object.isFrozen(ACTIONS_COURRIEL_APP) && Object.isFrozen(CODES_REFUS_COURRIEL));
     assert.deepEqual([...CODES_REFUS_COURRIEL], ['pas_branche', 'boite_refusee', 'boite_injoignable', 'envoi_refuse', 'plafond', 'adresse_refusee', 'piece_refusee', 'trop_lourd', 'texte_refuse', 'usage_refuse', 'autre']);
     assert.equal(service.actionsABlanc, undefined, 'aucune action ne se fait en essai à blanc');
   });
   test('usages en liste fermée : dans cette PR « essai » seulement ; sa forme est valide ; un usage inconnu, ou connu de la base mais pas encore servi, est refusé avant la base', async () => {
-    assert.deepEqual(Object.keys(USAGES_COURRIEL), ['essai']);
+    assert.deepEqual(Object.keys(USAGES_COURRIEL), ['essai', 'hausse_fournisseur']); // E5 : l'usage des hausses est servi (tests/courriel-app-hausse.test.js) ; ci-dessous, sa demande SANS sujet reste refusée avant la base
     assert.ok(Object.isFrozen(USAGES_COURRIEL) && Object.isFrozen(usageEssai) && usageValide(usageEssai));
     assert.deepEqual([usageEssai.nom, usageEssai.controler, usageEssai.piecesAjoutees, usageEssai.geste], ['essai', null, true, null]);
     for (const usage of ['hausse_fournisseur', 'inconnu', 'constructor', '__proto__', 'toString']) {

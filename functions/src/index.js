@@ -726,6 +726,7 @@ const serviceEnvoisPorte = creerServiceEnvois({
 // E4 (27/12/2026) : `courriel_regler` et `courriel_debrancher`, comptes titulaires seulement (Réglages > « Boîte d'envoi des e-mails »). Le serveur d'envoi vient d'une liste fermée (fichier d'envoi) ;
 // la connexion est vérifiée sans rien envoyer, puis CE secret-là est écrit (le compte de la porte doit pouvoir le créer et lui ajouter une version : geste d'installation par espace, .github/A-FAIRE.md ;
 // sans ce droit : « Pas possible pour l'instant. »), puis un e-mail d'essai part à la boîte elle-même. Le mot de passe n'est jamais relu, renvoyé ni journalisé.
+// E5 (27/12/2026) : usage `hausse_fournisseur` (le message d'une hausse, fenêtre « Contacter » des négociations) et `courriel_suivi`, une LECTURE : quels contacts notés viennent d'un e-mail parti.
 const serviceCourrielAppPorte = creerServiceCourrielApp({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
@@ -734,7 +735,10 @@ const serviceCourrielAppPorte = creerServiceCourrielApp({
   verifier: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).verifierBoite(args),
   stockage: creerStockageGcs(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-  outilsUsages: { estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee') },
+  outilsUsages: {
+    estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee'),
+    achatsFermes: (qui) => serviceEcheancesPorte.achatsFermes(qui), // E5, usage « hausse_fournisseur » : module des Achats allumé et pas réservé à un autre (même lecture des réglages que les portes « Échéances », service créé plus bas, appelé à la demande)
+  },
   envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
   journal: (e) => process.stdout.write(`${ligneDeJournalCourrielApp(e)}\n`),
 });

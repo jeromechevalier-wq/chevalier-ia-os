@@ -89,6 +89,9 @@ export async function poserBase(page, modes = {}) {
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
         if (u.pathname.startsWith('/action/')) {
           if (u.pathname.endsWith('/suggerer_negociation')) { const c = JSON.parse(init.body || '{}'); (window.__propositions ??= []).push(c); const p = await window.__fausseProposition?.(c); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); } // étape 3 : une lecture ; sans fausse porte, une base pas encore à jour
+          // E5 (27/12/2026) : l'état de la boîte d'envoi des e-mails et le suivi des envois sont des LECTURES (comme la proposition) : ici, une boîte pas branchée et aucun envoi.
+          if (u.pathname.endsWith('/courriel_etat')) return rep(200, { ok: true, branche: false, de: null, restant_aujourd_hui: null });
+          if (u.pathname.endsWith('/courriel_suivi')) return rep(200, { ok: true, envois: [] });
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
           if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);
