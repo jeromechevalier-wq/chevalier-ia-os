@@ -5,16 +5,10 @@
 import { h, icone, valeurManquante } from '../ui.js';
 import { TEXTES_CASE } from './textes.js';
 import { NOM_DU_TYPE, TYPES_A_LA_CREATION, TYPES_DU_FILTRE, NOM_MAX, couleurSure, etiquetteDuType, ligneCreerVisible, ligneDeFiche, lignesProposees, phraseDuFiltre, rangerChoix, texteAffiner, typeParDefaut } from './logique.js';
+import { chargerFeuille } from '../outils-ecran.js';
 
 /** La feuille de la case, ajoutée au premier besoin (index.html reste inchangé). */
-export function ajouterFeuilleCaseFiche() {
-  if (document.querySelector('link[data-case-fiche]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/case-fiche.css', import.meta.url).href;
-  l.dataset.caseFiche = 'case-fiche';
-  document.head.append(l);
-}
+export const ajouterFeuilleCaseFiche = () => chargerFeuille('case-fiche', { valeur: 'case-fiche' });
 
 const DELAI_MS = 200;   // attente après la dernière lettre avant d'interroger la liste
 let compteur = 0;

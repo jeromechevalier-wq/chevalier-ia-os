@@ -35,7 +35,7 @@ import { afficherBandeauServeurTest } from './os/bandeau-serveur-test.js';
 import { serveurDuNavigateur, SERVEUR_TEST, SERVEUR_PRODUCTION, modulesDuServeur, accueilDuServeurTest, compteDuServeur, besoinsDuServeur } from './os/serveur.js';
 import { monterModules, blocEchecMontage, EchecMontage } from './os/montage.js';
 import { repere, sessionOuverte } from './os/reperes.js';
-import { CROCHETS_TEST } from './os/firebase.js';
+import { CROCHETS_TEST, MODE_EMULATEURS } from './os/firebase.js';
 import { saisieDeRoute } from './os/recherche-logique.js';
 
 repere('noyau'); // js/main.js démarre : tous les fichiers du noyau sont arrivés (repères du chargement : js/os/reperes.js)
@@ -137,13 +137,18 @@ let arretOr = null;
 // Génération de session : +1 à chaque ouverture et fermeture ; une ouverture qui revient d'une attente (lecture des préférences) après un changement de compte s'arrête.
 let generationSession = 0;
 
+// MODE D'ESSAI des modules d'exemple (`gabarit`, le module témoin ; verrou V3 de la spec « gabarits et briques », 27/12/2026). C'est le SEUL endroit du code qui passe cette option,
+// et seulement en mode émulateurs (l'appli tourne sur l'ordinateur du codeur, avec ?emulateurs=1 : js/os/firebase.js). Ni un réglage d'espace, ni une adresse sur un vrai site,
+// ni une mémoire du navigateur ne peuvent l'ouvrir. Le crochet de test `sansEssaiGabarit` (vide hors émulateurs) ne sait que la REFERMER, pour jouer le parcours « sans le mode d'essai ».
+const OPTION_ESSAI = MODE_EMULATEURS && CROCHETS_TEST.sansEssaiGabarit !== true ? { essai: true } : {};
+
 async function ouvrirSession(compte) {
   repere('connexion'); // compte connu : la session s'ouvre
   fermerSession();
   const generation = ++generationSession;
   const caches = lireModulesMasques(modulesMasquesEcranBrut()); // modules cachés (A51) : montés et démarrés, hors du menu ; jamais l'accueil
   // Trésorerie (12/12/2026) : un compte sans le droit ne la voit pas du tout (ni menu, ni route) ; montre ou cache seulement, le serveur et la base contrôlent la personne (js/os/comptes-maison.js).
-  const choixTreso = sansTresorerieSiNonAutorise(modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques }), { voit: voitTresorerie(compte?.email), masques: caches.masques, moduleDeLaRoute });
+  const choixTreso = sansTresorerieSiNonAutorise(modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques, ...OPTION_ESSAI }), { voit: voitTresorerie(compte?.email), masques: caches.masques, moduleDeLaRoute });
   // Prévisionnel (12/12/2026) : même masquage, avec sa propre liste de comptes.
   const choixPrev = sansPrevisionnelSiNonAutorise(choixTreso, { voit: voitPrevisionnel(compte?.email), masques: caches.masques, moduleDeLaRoute });
   // Modules réservés au titulaire (16/12/2026, champ facultatif `modules_jerome_seul`, js/os/maison-modules.js) : n'agit que si le champ `modules` existe ; un compte non titulaire

@@ -85,13 +85,16 @@ before(async () => {
   M = {
     messageRefus,
     chargementBloc: visites.chargement,
-    chargementPage: evaluer(`return () => ${extraire('js/modules/crm/affaires.js', /remplir\(zone, (h\('div', \{ class: 'chargement', role: 'status' \}, h\('span', \{ class: 'rond-chargement' \}\)\))\); return; \}/)};`)(h, icone, messageRefus),
+    chargementPage: () => Figes.chargementPage(h),
     // Le modèle de la forme « page » avec un texte pour les lecteurs d'écran : l'attente du démarrage (js/main.js).
     chargementPageTexte: evaluer(`return () => ${extraire('js/main.js', /remplir\(racine, (h\('div', \{ class: 'chargement', role: 'status' \}, h\('span', \{ class: 'rond-chargement' \}\), h\('span', \{ class: 'sr-only' \}, 'Chargement'\)\))\);/)};`)(h, icone, messageRefus),
     carteErreur: visites.carteErreur,
     vide: evaluer(`return ${extraire('js/modules/visites/ecran-liste.js', /^ {2}const vide = (.+);$/m)};`)(h, icone, messageRefus),
     feuilleVisites: Figes.feuilleVisites(adresseDe('js/modules/visites/ecrans.js').href),
     feuilleEcheances: Figes.feuilleEcheances(adresseDe('js/modules/echeances/ecrans.js').href),
+    feuilleReseaux: Figes.feuilleReseaux(adresseDe('js/modules/reseauxsociaux/ecrans.js').href),
+    feuilleCourrier: Figes.feuilleCourrier(adresseDe('js/modules/courrier/ecrans.js').href),
+    feuilleHistorique: Figes.feuilleHistorique(adresseDe('js/os/historique-gabarit.js').href),
     h,
   };
 });
@@ -209,6 +212,27 @@ describe('C1.2 chargerFeuille : même balise que ajouterFeuille() des modules', 
       `<link data-echeances="1" href="${adresseDe('css/echeances.css').href}" rel="stylesheet"></link>`,
     ]);
     assert.deepEqual(modele.demandes, ['link[data-echeances-fiche]', 'link[data-echeances]']);
+  });
+  const reseaux = (nom) => Outils.chargerFeuille(nom, { repere: 'reseauxsociaux', valeur: nom });
+  test('C1.2 repère commun (`valeur`) : les feuilles de Réseaux sociaux, chacune posée une seule fois', () => {
+    const noms = ['reseauxsociaux', 'reseauxsociaux-idees', 'reseauxsociaux', 'reseauxsociaux-idees'];
+    const modele = surPageNeuve(() => noms.forEach((n) => M.feuilleReseaux(n)));
+    const brique = surPageNeuve(() => noms.forEach(reseaux));
+    assert.deepEqual(brique, modele);
+    assert.equal(modele.balises.length, 2);
+    assert.equal(surPageNeuve(() => { M.feuilleReseaux('reseauxsociaux'); reseaux('reseauxsociaux'); }).balises.length, 1);
+  });
+  test('C1.2 repère commun : les deux feuilles du Courrier, et un second appel ne pose rien', () => {
+    const brique = () => { for (const nom of ['achatsfournisseurs', 'courrier']) Outils.chargerFeuille(nom, { repere: 'courrier', valeur: nom }); };
+    const attendu = surPageNeuve(() => { M.feuilleCourrier(); M.feuilleCourrier(); }).balises;
+    assert.equal(attendu.length, 2);
+    assert.deepEqual(surPageNeuve(() => { brique(); brique(); }).balises, attendu);
+  });
+  test('C1.2 repère et valeur différents du nom (historique) : même balise, `data-feuille-historique="historique"`', () => {
+    const brique = () => Outils.chargerFeuille('historique-gabarit', { repere: 'feuille-historique', valeur: 'historique' });
+    const attendu = surPageNeuve(() => M.feuilleHistorique()).balises;
+    assert.deepEqual(surPageNeuve(() => { brique(); brique(); }).balises, attendu);
+    assert.match(attendu[0], /data-feuille-historique="historique"/);
   });
   test('C1.2 cas faux : deux modules ne se confondent pas (un repère ne vaut que pour sa feuille)', () => {
     const { balises } = surPageNeuve(() => { Outils.chargerFeuille('achatsfactures-appli', { repere: 'echeances-fiche' }); Outils.chargerFeuille('echeances'); Outils.chargerFeuille('visites'); Outils.chargerFeuille('echeances'); });

@@ -2,14 +2,10 @@
 // La feuille commune façon Excel (css/feuille-excel.css, 15/12/2026) est chargée AVANT : css/tresorerie.css précise ensuite le dessin des cases (états, étiquettes, mentions).
 import { ajouterFeuilleExcel } from '../../os/feuille-excel.js';
 import { ajouterFeuilleCaseFiche } from '../../os/case-fiche/case-fiche.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
-export function ajouterFeuille() {
+export const ajouterFeuille = () => {
   ajouterFeuilleExcel();
   ajouterFeuilleCaseFiche();
-  if (document.querySelector('link[data-tresorerie]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/tresorerie.css', import.meta.url).href;
-  l.dataset.tresorerie = 'tresorerie';
-  document.head.append(l);
-}
+  chargerFeuille('tresorerie', { valeur: 'tresorerie' });
+};

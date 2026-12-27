@@ -800,12 +800,14 @@ export const lire_corrections_achat = {
 const CONTACT_REGLES = 'Un fournisseur a au plus 10 contacts ; un seul est « principal » (affiché en premier) ; pas deux contacts avec le même e-mail ou le même téléphone. RIEN n\'est envoyé au fournisseur.';
 const NON_ANNULABLE_CONTACT = 'Ce geste est écrit dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas.';
 const texteContact = (max) => z.string().max(max).nullable().optional();
+// 234 (E5a) : l'agence d'un contact. Les mêmes règles pour l'écran et l'assistant, tenues par la base.
+const CONTACT_AGENCE = 'Un contact peut être rangé avec UNE agence du fournisseur (agenceId : celui de lister_agences_achat, une agence de CE fournisseur, pas désactivée) ; sans agence, c\'est un contact du fournisseur en général. Si la base de la maison ne connaît pas encore l\'agence d\'un contact, le geste est refusé avec une phrase : refais-le sans agenceId.';
 
 export const lister_contacts_fournisseur_achat = {
   nom: 'lister_contacts_fournisseur_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les contacts d'un fournisseur (nom, téléphone, e-mail), le principal d'abord. fournisseurId : celui de lister_agences_achat (fournisseur.id). Sans contact : liste vide et message. ${CONSIGNE}`,
+  description: `Liste les contacts d'un fournisseur (nom, téléphone, e-mail), le principal d'abord. Quand la base de la maison la connaît, chaque contact porte aussi son agence : agence = { agenceId, nom, ville, active } (active faux : agence désactivée depuis), ou null pour un contact du fournisseur en général ; sans la clé agence, la base ne la connaît pas encore. fournisseurId : celui de lister_agences_achat (fournisseur.id). Sans contact : liste vide et message. ${CONSIGNE}`,
   schema: { fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).') },
   executer: (contexte) => service(contexte).listerContactsFournisseur({ email: contexte.email, fournisseurId: contexte.args.fournisseurId }),
 };
@@ -814,32 +816,34 @@ export const ajouter_contact_fournisseur_achat = {
   nom: 'ajouter_contact_fournisseur_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Ajoute un contact à un fournisseur : au moins un nom, un téléphone ou un e-mail. Le premier contact devient principal tout seul ; principal : vrai pour qu'il remplace le principal actuel. Demande l'accord de la personne avant d'ajouter, et ne devine jamais un numéro ou une adresse. Rend contactId. ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
+  description: `Ajoute un contact à un fournisseur : au moins un nom, un téléphone ou un e-mail. Le premier contact devient principal tout seul ; principal : vrai pour qu'il remplace le principal actuel. Demande l'accord de la personne avant d'ajouter, et ne devine jamais un numéro ou une adresse. Rend contactId. ${CONTACT_AGENCE} ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
   schema: {
     fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).'),
     nom: texteContact(200).describe('Nom du contact (facultatif).'),
     telephone: texteContact(40).describe('Téléphone : chiffres, espaces et + . - ( ) (facultatif).'),
     email: texteContact(254).describe('Adresse e-mail du contact (facultative).'),
     principal: z.boolean().optional().describe('Vrai : ce contact devient le principal.'),
+    agenceId: uuid.nullable().optional().describe('Agence du contact (facultative) : une agence de ce fournisseur (lister_agences_achat).'),
   },
   executer: (contexte) => service(contexte).ajouterContactFournisseur({ ...qui(contexte), fournisseurId: contexte.args.fournisseurId, nom: contexte.args.nom,
-    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true }),
+    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true, agenceId: contexte.args.agenceId }),
 };
 
 export const modifier_contact_fournisseur_achat = {
   nom: 'modifier_contact_fournisseur_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Modifie un contact d'un fournisseur : seulement les champs donnés (null efface un champ ; il doit rester un nom, un téléphone ou un e-mail). principal : vrai pour en faire le contact principal (l'ancien ne l'est plus) ; on ne retire pas le principal, on en désigne un autre. contactId : celui de lister_contacts_fournisseur_achat. Demande l'accord de la personne avant de modifier. ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
+  description: `Modifie un contact d'un fournisseur : seulement les champs donnés (null efface un champ ; il doit rester un nom, un téléphone ou un e-mail). principal : vrai pour en faire le contact principal (l'ancien ne l'est plus) ; on ne retire pas le principal, on en désigne un autre. agenceId : une agence de ce fournisseur pour ranger le contact avec elle, null pour retirer l'agence, absent pour ne pas y toucher. contactId : celui de lister_contacts_fournisseur_achat. Demande l'accord de la personne avant de modifier. ${CONTACT_AGENCE} ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
   schema: {
     contactId: uuid.describe('Identifiant du contact (lister_contacts_fournisseur_achat).'),
     nom: texteContact(200).describe('Nouveau nom (null pour l\'effacer).'),
     telephone: texteContact(40).describe('Nouveau téléphone (null pour l\'effacer).'),
     email: texteContact(254).describe('Nouvelle adresse e-mail (null pour l\'effacer).'),
     principal: z.literal(true).optional().describe('Vrai : ce contact devient le principal.'),
+    agenceId: uuid.nullable().optional().describe('Nouvelle agence du contact : une agence de ce fournisseur (lister_agences_achat) ; null pour la retirer.'),
   },
   executer: (contexte) => service(contexte).modifierContactFournisseur({ ...qui(contexte), contactId: contexte.args.contactId, nom: contexte.args.nom,
-    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true }),
+    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true, agenceId: contexte.args.agenceId }),
 };
 
 export const retirer_contact_fournisseur_achat = {
