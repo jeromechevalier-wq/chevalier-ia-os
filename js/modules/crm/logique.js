@@ -643,6 +643,7 @@ export function detailMontant(a) {
     // Le total affiché est celui du serveur ; si le détail ne l'explique pas entièrement (plus de 20 devis, donnée modifiée à la main), on le dit au lieu d'afficher une addition fausse.
     const complet = Math.abs(somme - a.montantDevisHt) < 0.005;
     phrases.push(`Devis acceptés : ${compte.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join(' + ')}${complet ? (compte.length > 1 ? ` = ${formatEuros(a.montantDevisHt)} HT` : '') : ` (détail incomplet) ; total : ${formatEuros(a.montantDevisHt)} HT`}.`);
+    if (ignore.length) phrases.push(`Non compté (ancienne version d’un devis signé) : ${ignore.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join(' ; ')}.`);
   } else {
     phrases.push(`Devis proposé le plus récent : ${compte.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join('')}.`);
     if (ignore.length) phrases.push(`Non compté (devis proposé plus ancien) : ${ignore.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join(' ; ')}.`);
@@ -806,7 +807,8 @@ export function lienEmail(email) {
 
 /** Lien `tel:` : seuls les chiffres et le + sont gardés ; null s'il n'en reste aucun. */
 export function lienTel(tel) {
-  const t = String(tel ?? '').replace(/[^\d+]/g, '');
+  // « +33 (0)6 … » : après un indicatif, le 0 entre parenthèses ne se compose pas.
+  const t = String(tel ?? '').replace(/^(\s*(?:\+|00)[\d\s.-]*)\(0\)/, '$1').replace(/[^\d+]/g, '');
   return t ? `tel:${t}` : null;
 }
 
@@ -1478,6 +1480,20 @@ export function retirerLien(entite, lien) {
   return lien.index === -1 ? { urlGithub: '' } : supprimerDocument(entite, lien.index);
 }
 
+/** « Annuler » un retrait : remet `element` à sa place dans la liste d'AUJOURD'HUI (ce qui a changé entre-temps est gardé) ; sans effet s'il y est déjà. */
+export function remettreDansListe(liste, element, position, meme = (x) => x.id === element.id) {
+  const suite = [...(liste || [])];
+  if (element && !suite.some(meme)) suite.splice(position < 0 ? suite.length : position, 0, element);
+  return suite;
+}
+
+/** « Annuler » après `retirerLien` : `avant` est la fiche juste avant le retrait, `entite` la fiche d'aujourd'hui : { patch }. */
+export function remettreLien(entite, lien, avant) {
+  if (lien.index === -1) return { urlGithub: nettoyerEspaces(entite.urlGithub) || avant.urlGithub || '' };
+  const retire = (avant.documents || [])[lien.index];
+  return { documents: remettreDansListe(entite.documents, retire, lien.index, (d) => d.url === retire.url) };
+}
+
 /**
  * Modifie le nom et la note d'une ligne de « Liens et documents ». Un nom vide redevient le nom court du lien ; une note vide efface le champ.
  * L'ancienne adresse GitHub entre dans la liste des documents (même lien) et le champ ancien est vidé : { patch }.
@@ -2119,7 +2135,7 @@ export function valeurObjectif(objectif, { donnees = {}, saisies = [], mois }) {
 export function progression(valeur, cible) {
   const c = Number(cible) || 0;
   if (c <= 0) return valeur > 0 ? 100 : 0;
-  return Math.round((Number(valeur) / c) * 100);
+  return Math.round((Number(valeur) * 100) / c);
 }
 
 /** Objectifs qui viennent de franchir 100 % (sous puis au dessus) entre deux relevés. */

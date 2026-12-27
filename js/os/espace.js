@@ -9,12 +9,13 @@ import { MESSAGE_UTILISER_LIEN } from './connexion-logique.js';
 import { routeCourante } from './router.js';
 import { modulesActifsDuClient } from './registre.js';
 import { ouvrirEspaceModules } from './espace-modules.js';
-import { blocEchecMontage, EchecMontage } from './montage.js';
+import { blocEchecMontage, EchecMontage, moduleMonte } from './montage.js';
 import { appliquerIdentite } from './identite.js';
 import { titreOnglet } from './serveur.js';
-import { h, icone, remplir } from './ui.js';
+import { h, icone, remplir, toast } from './ui.js';
 import { oublierSourcesJournal } from './sources-journal.js';
 import { routeDansEspace, normaliserMarque, styleMarque, MARQUE_NEUTRE, MESSAGE_REFUS_ESPACE } from './marque.js';
+import { chargement } from './outils-ecran.js';
 
 /**
  * Fiche de marque d'un client : { marque } si elle existe et est active, { marque: null } si le client est inconnu ou inactif
@@ -109,7 +110,7 @@ export async function demarrerEspace(racine) {
   const client = routeDansEspace(routeCourante())?.client;
   appliquerIdentite(MARQUE_NEUTRE); // dès le départ : plus rien de l'identité de Jérôme (titre, icône, appli installée)
   if (!client) { pageIndisponible(racine); return; }
-  remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement')));
+  remplir(racine, chargement({ forme: 'page', texte: 'Chargement' }));
   const lu = await lireMarque(client);
   if (lu.erreur) { pageIndisponible(racine, { reessayer: () => demarrerEspace(racine) }); return; }
   if (!lu.marque) { pageIndisponible(racine); return; }
@@ -117,41 +118,52 @@ export async function demarrerEspace(racine) {
   appliquerIdentite(marque, client);
   let fermer = null; // arrête les modules montés (déconnexion, changement de compte)
   let emailOuvert = null;
+  let ouverture = 0; // +1 à chaque ouverture et à chaque déconnexion : une ouverture dépassée pendant une attente ne monte plus rien
   const ouvrir = async (compte) => {
+    const numero = ++ouverture;
+    const depassee = () => numero !== ouverture;
     emailOuvert = compte.email;
-    remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement')));
+    remplir(racine, chargement({ forme: 'page', texte: 'Chargement' }));
     const lu = await lireFicheClient(client);
-    if (emailOuvert !== compte.email) return; // déconnecté pendant la lecture
+    if (depassee()) return; // déconnecté pendant la lecture
     if (lu.erreur) { pageIndisponible(racine, { reessayer: () => ouvrir(compte) }); return; }
     const { actifs, erreurs } = modulesActifsDuClient(lu.fiche);
     for (const e of erreurs) console.warn('Modules du client :', e);
     if (!actifs.length) { pageAccueil(racine, marque, compte); return; }
     let f;
     try {
-      f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter() });
+      f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter(), depassee });
     } catch (e) {
       if (!(e instanceof EchecMontage)) throw e;
       console.warn('Chargement des modules impossible', e.cause);
-      if (emailOuvert === compte.email) remplir(racine, blocEchecMontage()); // un module ne se charge pas : message et « Réessayer », aucun module démarré
+      if (!depassee()) remplir(racine, blocEchecMontage()); // un module ne se charge pas : message et « Réessayer », aucun module démarré
       return;
     }
-    if (emailOuvert === compte.email) fermer = f; else f();
+    if (depassee()) f(); else fermer = f;
+  };
+  // Oublie ce que le compte précédent a laissé (filtres, sources) : à la déconnexion et au passage direct à un autre compte.
+  const oublier = () => {
+    // Les fichiers d'un module ne sont demandés que s'il a été monté (moduleMonte) : pas monté = aucun filtre à oublier, et la page de connexion ne télécharge pas des écrans que ce client n'a pas.
+    // L'historique des fiches sert aux Affaires (et Projets, qui en dépend) et à Devis (fiches « Clients » sans Affaires).
+    if (moduleMonte('affaires') || moduleMonte('devis')) import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
+    oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
+    import('./journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
+    import('./sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
+    if (moduleMonte('veille')) import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
+    if (moduleMonte('reseauxsociaux')) import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+    if (moduleMonte('rdv')) import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+    if (moduleMonte('automatisations')) import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+    if (moduleMonte('pilotage')) import('../modules/pilotage/ecran.js').then((m) => m.oublierFiltresPilotage()).catch(() => {});
   };
   surveillerCompte((ev) => {
     if (ev.etat === 'connecte') {
       if (emailOuvert === ev.compte.email) return;
       fermer?.(); fermer = null;
+      if (emailOuvert) oublier(); // un autre compte remplace le précédent sans état « déconnecté » entre les deux
       ouvrir(ev.compte);
     } else {
-      fermer?.(); fermer = null; emailOuvert = null;
-      import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
-      oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
-      import('./journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
-      import('./sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
-      import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
-      import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-      import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-      import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+      fermer?.(); fermer = null; emailOuvert = null; ouverture += 1;
+      oublier();
       document.body.classList.add('page-espace');
       const refus = ev.utiliserLien ? MESSAGE_UTILISER_LIEN : MESSAGE_REFUS_ESPACE;
       if (ev.etat === 'deconnecte') pageConnexion(racine, marque, { message: ev.refus ? refus : '', surConnexion: seConnecter, client, lienEnAvant: ev.utiliserLien === true });
@@ -161,5 +173,8 @@ export async function demarrerEspace(racine) {
 }
 
 async function seConnecter() {
-  try { await connecter(); } catch (e) { console.warn('Connexion impossible', e?.code); }
+  try { await connecter(); } catch (e) {
+    console.warn('Connexion impossible', e?.code);
+    toast('La connexion a échoué, réessaie.', { type: 'erreur' }); // même message que la page de connexion de la racine (js/main.js)
+  }
 }

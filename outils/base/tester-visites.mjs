@@ -128,6 +128,15 @@ try {
   const neuve = uuid();
   await ex({ action: 'changer_demande', visite_id: visite, demande_id: neuve, ...client });
   assert.deepEqual((await ex({ action: 'lister_demandes', ...client })).demandes.map((d) => d.demande_id), [neuve]);
+  // « Les derniers clients visités d'abord » : une nouvelle visite sur une demande ANCIENNE remet son client en tête.
+  const ancien = (await fiche({ action: 'creer_personne', nom: 'Zed Essai', etiquettes: [type('client_particulier')] })).fiche;
+  const recent = (await fiche({ action: 'creer_personne', nom: 'Yan Essai', etiquettes: [type('client_particulier')] })).fiche;
+  const passer = (c, demandeId) => ex({ action: 'envoyer', visite_id: uuid(), element_id: uuid(), genre: 'texte', texte: 'Passage', demande_id: demandeId, client_genre: 'personne', client_id: c.id });
+  const demandeAncienne = uuid();
+  await passer(ancien, demandeAncienne);
+  await passer(recent, uuid());
+  await passer(ancien, demandeAncienne);
+  assert.deepEqual((await ex({ action: 'lister_clients' })).clients.slice(0, 2).map((c) => c.nom), ['Zed Essai', 'Yan Essai']);
   console.log('Vert : les lectures du service des Visites sur une vraie base.');
 } catch (e) {
   console.error(e);

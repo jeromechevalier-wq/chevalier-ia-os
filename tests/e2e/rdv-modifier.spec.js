@@ -180,3 +180,52 @@ test('C2 pas de bouton si le SMS est seulement en échec ou réservé (réessay�
   await semer({ envoiDemandeLe: '2031-01-01T08:00:00.000Z', annule: true, archive: true });
   await expect(page.locator('[data-action="renvoyer-sms"]')).toHaveCount(0);
 });
+
+/** La liste des contacts ne vient du serveur que lorsqu'on appelle window.__liberer() (connexion lente). */
+async function retenirLesContacts(page) {
+  await page.route((u) => u.pathname.endsWith('/js/modules/crm/donnees.js'), async (route) => {
+    const reponse = await route.fetch();
+    const avant = await reponse.text();
+    const apres = avant.replace(/\bonSnapshot,(?=[^;]*firebase-firestore)/, 'onSnapshot as lireEnDirect,');
+    if (apres === avant) throw new Error('détournement impossible');
+    await route.fulfill({ response: reponse, body: `${apres}\nfunction onSnapshot(ref, ...suite) {\n  if (ref.path !== 'crm_personnes') return lireEnDirect(ref, ...suite);\n  let arret = null; window.__liberer = () => { arret = lireEnDirect(ref, ...suite); };\n  suite.find((f) => typeof f === 'function')({ docs: [], metadata: { fromCache: true } }); // le « rien » du cache\n  return () => arret?.();\n}\n` });
+  });
+}
+async function ajouterPersonneConnue(page) {
+  await semer();
+  await ecrireDocument('crm_personnes/pers1', { nom: 'Mme Connue', telephones: [{ valeur: '06 00 00 00 09', type: 'perso' }], archive: false });
+  await retenirLesContacts(page);
+  await connecter(page, undefined, { route: 'rdv/liste/r1' }); // sans passer par l'accueil, qui attend les contacts
+  await ouvrirMenu(page);
+  await page.getByRole('menuitem', { name: 'Modifier le rendez-vous' }).click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.getByRole('button', { name: 'Ajouter une personne' }).click();
+  const nouvelle = fenetre.locator('[data-role="participant"]').nth(2);
+  await nouvelle.getByLabel('Nom', { exact: true }).fill('Mme Connue');
+  await nouvelle.getByLabel('Téléphone mobile').fill('06 00 00 00 09');
+  await page.waitForFunction(() => window.__liberer);
+  return { fenetre, relacher: () => page.evaluate(() => window.__liberer()) };
+}
+
+test('C1 « Enregistrer » avant la fin du chargement des contacts attend les fiches (aucune fiche en double)', async ({ page }) => {
+  const { relacher, fenetre } = await ajouterPersonneConnue(page);
+  await fenetre.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.waitForTimeout(800);
+  await expect(fenetre.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+  expect(await listerDocuments('rdv_participants')).toHaveLength(2);
+  await relacher();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(async () => (await listerDocuments('rdv_participants')).find((p) => p.nom === 'Mme Connue')?.personneId).toBe('pers1');
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+});
+
+test('C1 fenêtre fermée pendant l’attente des contacts : rien n’est écrit', async ({ page }) => {
+  const { relacher, fenetre } = await ajouterPersonneConnue(page);
+  await fenetre.getByRole('button', { name: 'Enregistrer' }).click();
+  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await relacher();
+  await page.waitForTimeout(1500);
+  expect(await listerDocuments('rdv_participants')).toHaveLength(2);
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+});

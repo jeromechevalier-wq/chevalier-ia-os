@@ -1,7 +1,7 @@
 // Fiche personne : Email et Téléphone en lignes « libellé | valeurs », comme l'organisation (plus de crayon d'en-tête ni de fenêtre).
 // Plusieurs valeurs, modification et retrait sur place. Captures (format ordinateur) dans tests/e2e/captures/contacts/.
 import { fileURLToPath } from 'node:url';
-import { test, expect, attendreCalme, connecter, creerPersonne, lireDocument } from './outils.js';
+import { test, expect, attendreCalme, connecter, creerPersonne, lireDocument, ecrireDocument } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/contacts/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -107,6 +107,38 @@ test('6 retirer un email : confirmation, puis « Retiré · Annuler » qui remet
   await toast.getByRole('button', { name: 'Annuler' }).click();
   await expect.poll(async () => (await lireDocument('crm_personnes/p1')).emails).toEqual(avant);
   await expect(ligne(page, 'email').locator('.contact-valeur')).toHaveCount(2);
+});
+
+test('11 « Annuler » après un retrait garde l\'email ajouté entre-temps (la fiche a été redessinée)', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'Alice Test', emails: [{ valeur: 'un@exemple.test', type: 'travail' }, { valeur: 'deux@exemple.test', type: 'perso' }] });
+  await connecter(page);
+  await aller(page, '#/crm/personnes/p1');
+  await ligne(page, 'email').locator('.contact-valeur').first().locator('[data-action="retirer-contact"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect.poll(async () => (await lireDocument('crm_personnes/p1')).emails.length).toBe(1);
+  await attendreCalme(page);
+  await ligne(page, 'email').locator('[data-action="ajouter-contact"]').click();
+  await ligne(page, 'email').getByRole('textbox', { name: 'Nouveau : email' }).fill('trois@exemple.test');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await lireDocument('crm_personnes/p1')).emails.length).toBe(2);
+  await page.locator('.toast', { hasText: 'Retiré' }).getByRole('button', { name: 'Annuler' }).click();
+  await expect.poll(async () => (await lireDocument('crm_personnes/p1')).emails.map((e) => e.valeur)).toEqual(['un@exemple.test', 'deux@exemple.test', 'trois@exemple.test']);
+  await expect(ligne(page, 'email').locator('.contact-valeur')).toHaveCount(3);
+});
+
+test('12 prénom changé pendant qu\'on écrit le nom de famille : l\'enregistrement ne remet pas l\'ancien prénom', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'Alice Test' });
+  await connecter(page);
+  await aller(page, '#/crm/personnes/p1');
+  const prop = page.locator('[data-section="personne-details"] .prop', { hasText: 'Nom de famille' });
+  await prop.getByRole('button', { name: 'Modifier : Nom de famille' }).click();
+  await prop.getByRole('textbox', { name: 'Nom de famille' }).fill('Martin');
+  await ecrireDocument('crm_personnes/p1', { ...(await lireDocument('crm_personnes/p1')), prenom: 'Alicia', nom: 'Alicia Test' });
+  await attendreCalme(page);
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await lireDocument('crm_personnes/p1')).nomFamille).toBe('Martin');
+  const p = await lireDocument('crm_personnes/p1');
+  expect([p.prenom, p.nom]).toEqual(['Alicia', 'Alicia Martin']);
 });
 
 test('7 au dixième email, « + Ajouter » disparaît', async ({ page }) => {

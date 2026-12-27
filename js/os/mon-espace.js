@@ -10,6 +10,7 @@ import { accentPourTheme, SURFACES_THEME, initialeMarque, normaliserCouleur, MAR
 import { lireMarqueEspace, lireMembresEspace, appelerEspace } from './mon-espace-donnees.js';
 import { verifierFichier, preparerImage, enBase64 } from './mon-espace-images.js';
 import { retirerAvecAnnulation, retirerEnDifferant, validerRetraitsEnAttente } from './retrait.js';
+import { chargement } from './outils-ecran.js';
 
 export const MAX_ACCUEIL = 500;
 export const MAX_IMAGES = 4;
@@ -22,7 +23,7 @@ const caracteres = (t) => [...String(t ?? '')].length;
 /** Charge puis affiche : indicateur de chargement, puis le contenu ; échec = « Chargement impossible, réessaie » et « Réessayer ». */
 function chargerPuisAfficher(zone, etat, charger, rendre) {
   const lancer = async () => {
-    remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…')));
+    remplir(zone, chargement());
     let donnees;
     try {
       donnees = await charger();
@@ -235,13 +236,15 @@ function formulaireMonEspace(zone, base, ctx, etat) {
     montrer(message, '');
     montrer(erreurNom, '');
     const demande = {};
-    const nomPropre = nom.value.replace(/\s+/g, ' ').trim();
+    const nomSaisi = nom.value; // ce qui part : la personne peut retaper ou rechoisir un logo pendant l’envoi
+    const logoEnvoye = logoNouveau;
+    const nomPropre = nomSaisi.replace(/\s+/g, ' ').trim();
     if (!nomPropre) { montrer(erreurNom, 'Écris le nom de ton espace : il ne peut pas rester vide.'); nom.focus(); return; }
     if (nomPropre !== courant.nom) demande.nom = nomPropre;
     const couleurChoisie = normaliserCouleur(couleur.value);
     if (couleurChoisie && couleurChoisie !== courant.couleur) demande.couleur = couleurChoisie;
     if (accueil.value !== courant.accueil) demande.accueil = accueil.value;
-    if (logoNouveau) demande.logo = { donnees: await enBase64(logoNouveau.blob) };
+    if (logoEnvoye) demande.logo = { donnees: await enBase64(logoEnvoye.blob) };
     if (!Object.keys(demande).length) { toast('Rien n’a changé'); montrer(message, 'Rien n’a changé : rien à enregistrer.'); return; }
     boutonEnregistrer.disabled = true;
     montrer(message, 'Enregistrement…');
@@ -249,8 +252,8 @@ function formulaireMonEspace(zone, base, ctx, etat) {
       await validerRetraitsEnAttente();
       const r = await appelerEspace(ctx.client, 'enregistrer', demande);
       Object.assign(courant, r.marque);
-      if (logoNouveau) { URL.revokeObjectURL(logoNouveau.url); logoNouveau = null; }
-      nom.value = courant.nom;
+      if (logoEnvoye && logoNouveau === logoEnvoye) { URL.revokeObjectURL(logoNouveau.url); logoNouveau = null; }
+      if (nom.value === nomSaisi) nom.value = courant.nom;
       majLogo();
       ctx.surMarque(r.marque);
       toast('Enregistré');
@@ -374,12 +377,13 @@ function formulaireMembres(zone, membres, ctx) {
   const ajout = h('form', { class: 'mon-espace-ajout', novalidate: true, dataset: { role: 'ajout-membre' }, onsubmit: async (e) => {
     e.preventDefault();
     boutonAjout.disabled = true;
+    const envoyee = adresse.value;
     try {
-      const r = await appeler('membre-ajouter', { email: adresse.value, role: role.value });
+      const r = await appeler('membre-ajouter', { email: envoyee, role: role.value });
       if (!r) return;
       apresAction(r.equipe);
-      toast(`${adresse.value.trim().toLowerCase()} a été ajouté·e`);
-      adresse.value = '';
+      toast(`${envoyee.trim().toLowerCase()} a été ajouté·e`);
+      if (adresse.value === envoyee) adresse.value = '';
     } finally { boutonAjout.disabled = false; }
   } },
   h('div', { class: 'bloc-champ mon-espace-champ' }, h('label', { class: 'etiquette', for: 'membre-adresse' }, autresMoyens ? 'Adresse e-mail' : 'Adresse Google'), adresse),

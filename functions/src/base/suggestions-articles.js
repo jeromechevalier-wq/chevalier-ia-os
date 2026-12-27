@@ -100,6 +100,8 @@ const SQL_CONTEXTE = 'select public.contexte_suggestion($1::uuid[]) as contexte'
 // Vérifié par outils/base/tests/C4_rapport_suggestions_coefficient.sql, qui joue CE texte et le compare à la vue.
 export const SQL_PRIX_VALIDES = 'select distinct on (r.article_fournisseur_id) r.article_reference_id, ((l.montant_ht / nullif(l.quantite, 0::numeric)) * r.coefficient)::float8 as prix_ramene from public.rapprochements_articles r join public.lignes_facture l on l.article_fournisseur_id = r.article_fournisseur_id and l.quantite > 0 and l.montant_ht > 0 join public.v_td_factures vf on vf.facture_id = l.facture_id where r.valide_le is not null and r.article_reference_id = any($1::uuid[]) and vf.statut = \'acceptee\' and vf.type_document = \'facture\' and not vf.date_future order by r.article_fournisseur_id, vf.date_ref desc, l.id';
 const SQL_GROUPE = 'select public.suggerer_groupe_ia($1, $2, $3::jsonb, $4, $5, $6::uuid, $7, null) as r';
+// La reprise après une coupure : une vague est écrite en UNE transaction, donc un seul lot « fait » veut dire qu'elle est déjà validée (seule la réponse de la base s'est perdue).
+const SQL_LOTS_FAITS = 'select count(*)::int as n from public.suggestions_ia_lots where id = any($1::uuid[]) and etat = \'fait\'';
 const SQL_LOT_FINI = 'update public.suggestions_ia_lots set etat = $2, cout_eur = $3, taux_usd_eur = $4, date_taux = $5, jetons_entree = $6, jetons_sortie = $7, duree_ms = $8, nb_groupes = $9, reponse_coupee = $10 where id = $1::uuid';
 const SQL_COMPTEURS = 'update public.suggestions_ia_passes set groupes = groupes + $2, articles_proposes = articles_proposes + $3, ecartes = ecartes + $4, hors_articles = hors_articles + $5, '
   + 'confiance_basse = confiance_basse + $6, vague_fin_le = null where id = $1::uuid';
@@ -337,8 +339,12 @@ export function creerServiceSuggestions({
     const resultats = await Promise.all(pret.lots.map((lot) => appelerLot(client, lot, pret.contexte, modele, budget - (maintenant() - debut))));
     await noterCouts(config, resultats);
     const refuse = resultats.find((r) => r.erreur && STATUTS_REFUS.includes(r.statut));
+    const repondus = resultats.filter((r) => !r.erreur).map((r) => r.lot.id);
+    let total = null;   // le bilan du premier essai d'écriture, gardé s'il a été validé avant la coupure
     const bilan = await ecrireAvecReprise(config, sous, async (cx) => {
-      const total = await ecrireVague(cx, passeId, utilisateur, resultats, pret.contexte?.references);
+      // Déjà validée : ne rien réécrire (les groupes reviendraient « écartés » et le lot serait remis à zéro).
+      if (total && repondus.length && (await cx.interroger(SQL_LOTS_FAITS, [repondus])).rows[0]?.n > 0) return { total, etat: await lireEtat(cx, passeId) };
+      total = await ecrireVague(cx, passeId, utilisateur, resultats, pret.contexte?.references);
       if (refuse) await cx.interroger(SQL_FINIR, [passeId, 'erreur']);
       else if ((await cx.interroger(SQL_RESTE, [passeId])).rows[0]?.reste !== true) await cx.interroger(SQL_FINIR, [passeId, 'terminee']);
       return { total, etat: await lireEtat(cx, passeId) };

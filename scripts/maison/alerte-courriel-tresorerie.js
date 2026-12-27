@@ -33,7 +33,12 @@ export function politiqueAttendue({ espace, canal }) {
 }
 
 /** Rend 'essai', 'rien' ou 'ecrit' ; lance une erreur en français, sans valeur. Réseau, disque et jeton se remplacent dans les tests. */
-export async function principal(args, {
+export async function principal(args, options) {
+  return creerAlerteJournal({ nomAlerte, politiqueAttendue, sujet: 'tresorerie' }, args, options);
+}
+
+/** Le déroulé commun aux alertes d'un e-mail en échec (celle-ci et alerte-courriel-echeances.js). `sujet` : le milieu du nom d'un canal créé. */
+export async function creerAlerteJournal({ nomAlerte, politiqueAttendue, sujet }, args, {
   lireJeton = lireJetonGcloud, requete = requeteParDefaut, lireFichier = (chemin) => readFileSync(chemin, 'utf8'), afficher = (t) => console.log(t),
 } = {}) {
   const a = lireArguments(args);
@@ -52,7 +57,7 @@ export async function principal(args, {
   afficher(`canal e-mail : ${canal ? 'déjà en place' : 'à créer'} ; alerte « ${nomAlerte(espace)} » : à créer`);
   if (!a.oui) { afficher("Essai à blanc : rien n'a été écrit. Ajoute --oui pour écrire."); return 'essai'; }
   if (!canal) {
-    const corps = { type: 'email', displayName: `${nomPourNommer(espace)} - tresorerie - e-mail des alertes`, labels: { email_address: adresse }, enabled: true };
+    const corps = { type: 'email', displayName: `${nomPourNommer(espace)} - ${sujet} - e-mail des alertes`, labels: { email_address: adresse }, enabled: true };
     const r = await requete({ methode: 'POST', url: `${MONITORING}/projects/${projet}/notificationChannels`, corps, jeton, projet });
     if (r.statut !== 200 || !r.json?.name) throw echec('création du canal e-mail', r.statut);
     canal = r.json.name;

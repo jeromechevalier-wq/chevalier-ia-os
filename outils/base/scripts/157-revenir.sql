@@ -8,6 +8,12 @@ do $$ begin
     raise exception '157-revenir : la migration 222 est installée, joue d''abord scripts/222-revenir.sql';
   end if;
 end $$;
+-- Depuis 235 (liste « Bons de livraison ») : sa vue lit v_bl_rapprochement, son retour arrière est joué D'ABORD.
+do $$ begin
+  if to_regclass('public.v_bl_liste') is not null then
+    raise exception '157-revenir : la migration 235 est installée, joue d''abord scripts/235-revenir.sql';
+  end if;
+end $$;
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 drop view if exists public.v_bl_facture;
 drop view if exists public.v_bl_rapprochement;

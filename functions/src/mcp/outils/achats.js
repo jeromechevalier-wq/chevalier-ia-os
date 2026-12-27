@@ -386,19 +386,20 @@ export const decider_hausse_achat = {
   nom: 'decider_hausse_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Décide d'une hausse de prix d'un article d'achat : ${DECISIONS_HAUSSE_MOTS}. AVANT d'appeler : montre à la personne le fournisseur, l'article, le premier et le dernier prix et la variation (lister_hausses_achat), puis demande-lui son choix et son accord ; ne décide jamais seul. a_negocier se fait EN DEUX TEMPS, ne choisis jamais la date ni le prix seul : (1) quand la personne a dit qu'elle veut négocier, appelle SANS factureId ni dateReference : rien n'est écrit (ouverte: false), la réponse donne suggestion (la facture où la hausse a été vue : factureId, factureNumero, factureDate ; dateReference = on compte les achats à partir de ce jour ; prixReference, originePrix, referenceDate, unite ; coutHausses = le coût des hausses depuis cette date ; etat, nbAchats, nbHorsUnite, raison) et etapeSuivante ; montre ces valeurs à la personne ; (2) rappelle avec ce qu'ELLE choisit : factureId et/ou dateReference, et prixReference seulement si elle donne un autre prix (sinon le prix suit la date). La réponse (ouverte: true) donne decisionId, dejaOuverte, carnet (avoirDemande = le coût des hausses à demander en avoir, dateReference, prixReference, la facture reliée) et parfois message, à dire à la personne. Une date seule relie la négociation à la première facture de l'article à partir de cette date. ATTENTION : si la base de la maison n'a pas encore cette mise à jour, le PREMIER appel ouvre tout de suite la négociation (ouverte: true, sans suggestion) : c'est pourquoi l'accord de la personne pour négocier vient toujours avant. ${COUT_HAUSSES_REGLES} ATTENTION avec acceptee : si l'article a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), accepter le prix la CLÔT, sans retour possible : dis-le à la personne et obtiens son accord AVANT d'appeler. ATTENTION avec a_negocier : si l'article a une négociation déjà terminée, une NOUVELLE est créée (l'ancienne reste dans l'historique, avec son résultat) et, par défaut, elle ne compte pas les achats déjà comptés dans l'ancienne : préviens la personne et obtiens son accord AVANT d'appeler. Après a_negocier : la personne contacte le fournisseur elle-même, puis noter_contact_negociation_achat (la ligne passe « En négociation »), puis noter_resultat_negociation_achat ; le résultat peut aussi être noté sans passer par le contact. dateDernier et prixDernier : exactement ceux rendus par lister_hausses_achat ; si le prix a changé entre-temps, la base refuse (relis la liste et remontre le prix). ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
+  description: `Décide d'une hausse de prix d'un article d'achat : ${DECISIONS_HAUSSE_MOTS}. AVANT d'appeler : montre à la personne le fournisseur, l'article, le premier et le dernier prix et la variation (lister_hausses_achat), puis demande-lui son choix et son accord ; ne décide jamais seul. a_negocier se fait EN DEUX TEMPS, ne choisis jamais la date ni le prix seul : (1) quand la personne a dit qu'elle veut négocier, appelle SANS factureId ni dateReference : rien n'est écrit (ouverte: false), la réponse donne suggestion (la facture où la hausse a été vue : factureId, factureNumero, factureDate ; dateReference = on compte les achats à partir de ce jour ; prixReference, originePrix, referenceDate, unite ; coutHausses = le coût des hausses depuis cette date ; etat, nbAchats, nbHorsUnite, raison) et etapeSuivante ; montre ces valeurs à la personne ; (2) rappelle avec ce qu'ELLE choisit : factureId et/ou dateReference, et prixReference seulement si elle donne un autre prix (sinon le prix suit la date). La réponse (ouverte: true) donne decisionId, dejaOuverte, carnet (avoirDemande = le coût des hausses à demander en avoir, dateReference, prixReference, la facture reliée) et parfois message, à dire à la personne. Une date seule relie la négociation à la première facture de l'article à partir de cette date. ATTENTION : si la base de la maison n'a pas encore cette mise à jour, le PREMIER appel ouvre tout de suite la négociation (ouverte: true, sans suggestion) : c'est pourquoi l'accord de la personne pour négocier vient toujours avant. ${COUT_HAUSSES_REGLES} ATTENTION avec acceptee : si l'article a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), accepter le prix la CLÔT, sans retour possible : dis-le à la personne et obtiens son accord AVANT d'appeler, puis envoie negociationVue (negociationId de lister_hausses_achat, ou decisionId de lister_negociations_achat) ; sans lui, ou si une autre négociation a été ouverte depuis, l'acceptation est refusée. ATTENTION avec a_negocier : si l'article a une négociation déjà terminée, une NOUVELLE est créée (l'ancienne reste dans l'historique, avec son résultat) et, par défaut, elle ne compte pas les achats déjà comptés dans l'ancienne : préviens la personne et obtiens son accord AVANT d'appeler. Après a_negocier : la personne contacte le fournisseur elle-même, puis noter_contact_negociation_achat (la ligne passe « En négociation »), puis noter_resultat_negociation_achat ; le résultat peut aussi être noté sans passer par le contact. dateDernier et prixDernier : exactement ceux rendus par lister_hausses_achat ; si le prix a changé entre-temps, la base refuse (relis la liste et remontre le prix). ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
   schema: {
     articleFournisseurId: uuid.describe('Identifiant de l\'article du fournisseur (voir lister_hausses_achat).'),
     decision: z.enum(['acceptee', 'a_negocier']).describe('Le choix de la personne : acceptee ou a_negocier.'),
     dateDernier: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue (dateDernier de lister_hausses_achat).').describe('Date du dernier prix vu (dateDernier de lister_hausses_achat).'),
     prixDernier: z.number().positive().describe('Dernier prix vu (prixDernier de lister_hausses_achat).'),
+    negociationVue: uuid.optional().describe('acceptee : la négociation en cours montrée à la personne (negociationId), quand elle accepte de la clore.'),
     factureId: uuid.optional().describe('a_negocier, second temps : la facture choisie par la personne (factureId de suggestion, ou une autre facture qui porte cet article).'),
     dateReference: dateJour('a_negocier, second temps : la date choisie par la personne, on compte les achats à partir de ce jour (AAAA-MM-JJ).').optional(),
     prixReference: z.number().positive().optional().describe('a_negocier : un prix de référence donné par la personne (facultatif ; sans lui, le prix suit la date), dans l\'unité des factures.'),
   },
   executer: (contexte) => service(contexte).deciderHausse({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), articleFournisseurId: contexte.args.articleFournisseurId,
     decision: contexte.args.decision, dateDernier: contexte.args.dateDernier, prixDernier: contexte.args.prixDernier, factureId: contexte.args.factureId, dateReference: contexte.args.dateReference,
-    prixReference: contexte.args.prixReference, reserver: reserver(contexte) }),
+    prixReference: contexte.args.prixReference, negociationVue: contexte.args.negociationVue, reserver: reserver(contexte) }),
 };
 
 /**
@@ -409,12 +410,13 @@ export const accepter_hausses_achat = {
   nom: 'accepter_hausses_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Accepte d'un coup 1 à ${HAUSSES_LOT_MAX} hausses de prix d'articles d'achat (le choix « acceptee » de decider_hausse_achat pour chaque article), TOUT OU RIEN : si une seule est refusée (prix changé depuis l'affichage, article plus en hausse, article inconnu), aucune n'est acceptée et la réponse nomme l'article en cause (articleFournisseurId). Les articles peuvent venir de plusieurs fournisseurs. AVANT d'appeler : montre à la personne la liste des articles (fournisseur, article, premier et dernier prix, variation, lister_hausses_achat), demande son accord pour CETTE liste ; n'accepte jamais seul. ATTENTION : si un article de la liste a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), l'accepter la CLÔT, sans retour possible : liste ces articles à part et obtiens l'accord de la personne AVANT d'appeler. dateDernier et prixDernier de chaque article : exactement ceux rendus par lister_hausses_achat ; si un prix a changé entre-temps, la base refuse tout le lot (relis la liste et remontre-la). Pas deux fois le même article. nb = le nombre d'articles du lot (pas le nombre de lignes écrites : un article déjà accepté au même prix rend son identifiant sans rien écrire) ; decisionIds suit l'ordre donné. ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
+  description: `Accepte d'un coup 1 à ${HAUSSES_LOT_MAX} hausses de prix d'articles d'achat (le choix « acceptee » de decider_hausse_achat pour chaque article), TOUT OU RIEN : si une seule est refusée (prix changé depuis l'affichage, article plus en hausse, article inconnu), aucune n'est acceptée et la réponse nomme l'article en cause (articleFournisseurId). Les articles peuvent venir de plusieurs fournisseurs. AVANT d'appeler : montre à la personne la liste des articles (fournisseur, article, premier et dernier prix, variation, lister_hausses_achat), demande son accord pour CETTE liste ; n'accepte jamais seul. ATTENTION : si un article de la liste a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), l'accepter la CLÔT, sans retour possible : liste ces articles à part et obtiens l'accord de la personne AVANT d'appeler. Pour chacun de ces articles négociés, envoie aussi negociationVue (negociationId de lister_hausses_achat, ou decisionId de lister_negociations_achat) : sans lui, ou si une négociation a été ouverte depuis que tu as montré la liste, tout le lot est refusé. dateDernier et prixDernier de chaque article : exactement ceux rendus par lister_hausses_achat ; si un prix a changé entre-temps, la base refuse tout le lot (relis la liste et remontre-la). Pas deux fois le même article. nb = le nombre d'articles du lot (pas le nombre de lignes écrites : un article déjà accepté au même prix rend son identifiant sans rien écrire) ; decisionIds suit l'ordre donné. ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
   schema: {
     hausses: z.array(z.object({
       articleFournisseurId: uuid.describe('Identifiant de l\'article du fournisseur (voir lister_hausses_achat).'),
       dateDernier: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue (dateDernier de lister_hausses_achat).').describe('Date du dernier prix vu (dateDernier de lister_hausses_achat).'),
       prixDernier: z.number().positive().describe('Dernier prix vu (prixDernier de lister_hausses_achat).'),
+      negociationVue: uuid.optional().describe('La négociation en cours montrée à la personne pour cet article (negociationId), si elle accepte de la clore.'),
     }).strict()).min(1).max(HAUSSES_LOT_MAX).describe(`Les hausses à accepter, 1 à ${HAUSSES_LOT_MAX} (au-delà, accepte-les en plusieurs fois), chacune avec ce que la personne a vu.`),
   },
   executer: (contexte) => service(contexte).accepterHausses({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), hausses: contexte.args.hausses, reserver: reserver(contexte) }),
@@ -800,12 +802,14 @@ export const lire_corrections_achat = {
 const CONTACT_REGLES = 'Un fournisseur a au plus 10 contacts ; un seul est « principal » (affiché en premier) ; pas deux contacts avec le même e-mail ou le même téléphone. RIEN n\'est envoyé au fournisseur.';
 const NON_ANNULABLE_CONTACT = 'Ce geste est écrit dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas.';
 const texteContact = (max) => z.string().max(max).nullable().optional();
+// 234 (E5a) : l'agence d'un contact. Les mêmes règles pour l'écran et l'assistant, tenues par la base.
+const CONTACT_AGENCE = 'Un contact peut être rangé avec UNE agence du fournisseur (agenceId : celui de lister_agences_achat, une agence de CE fournisseur, pas désactivée) ; sans agence, c\'est un contact du fournisseur en général. Si la base de la maison ne connaît pas encore l\'agence d\'un contact, le geste est refusé avec une phrase : refais-le sans agenceId.';
 
 export const lister_contacts_fournisseur_achat = {
   nom: 'lister_contacts_fournisseur_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les contacts d'un fournisseur (nom, téléphone, e-mail), le principal d'abord. fournisseurId : celui de lister_agences_achat (fournisseur.id). Sans contact : liste vide et message. ${CONSIGNE}`,
+  description: `Liste les contacts d'un fournisseur (nom, téléphone, e-mail), le principal d'abord. Quand la base de la maison la connaît, chaque contact porte aussi son agence : agence = { agenceId, nom, ville, active } (active faux : agence désactivée depuis), ou null pour un contact du fournisseur en général ; sans la clé agence, la base ne la connaît pas encore. fournisseurId : celui de lister_agences_achat (fournisseur.id). Sans contact : liste vide et message. ${CONSIGNE}`,
   schema: { fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).') },
   executer: (contexte) => service(contexte).listerContactsFournisseur({ email: contexte.email, fournisseurId: contexte.args.fournisseurId }),
 };
@@ -814,32 +818,34 @@ export const ajouter_contact_fournisseur_achat = {
   nom: 'ajouter_contact_fournisseur_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Ajoute un contact à un fournisseur : au moins un nom, un téléphone ou un e-mail. Le premier contact devient principal tout seul ; principal : vrai pour qu'il remplace le principal actuel. Demande l'accord de la personne avant d'ajouter, et ne devine jamais un numéro ou une adresse. Rend contactId. ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
+  description: `Ajoute un contact à un fournisseur : au moins un nom, un téléphone ou un e-mail. Le premier contact devient principal tout seul ; principal : vrai pour qu'il remplace le principal actuel. Demande l'accord de la personne avant d'ajouter, et ne devine jamais un numéro ou une adresse. Rend contactId. ${CONTACT_AGENCE} ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
   schema: {
     fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).'),
     nom: texteContact(200).describe('Nom du contact (facultatif).'),
     telephone: texteContact(40).describe('Téléphone : chiffres, espaces et + . - ( ) (facultatif).'),
     email: texteContact(254).describe('Adresse e-mail du contact (facultative).'),
     principal: z.boolean().optional().describe('Vrai : ce contact devient le principal.'),
+    agenceId: uuid.nullable().optional().describe('Agence du contact (facultative) : une agence de ce fournisseur (lister_agences_achat).'),
   },
   executer: (contexte) => service(contexte).ajouterContactFournisseur({ ...qui(contexte), fournisseurId: contexte.args.fournisseurId, nom: contexte.args.nom,
-    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true }),
+    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true, agenceId: contexte.args.agenceId }),
 };
 
 export const modifier_contact_fournisseur_achat = {
   nom: 'modifier_contact_fournisseur_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Modifie un contact d'un fournisseur : seulement les champs donnés (null efface un champ ; il doit rester un nom, un téléphone ou un e-mail). principal : vrai pour en faire le contact principal (l'ancien ne l'est plus) ; on ne retire pas le principal, on en désigne un autre. contactId : celui de lister_contacts_fournisseur_achat. Demande l'accord de la personne avant de modifier. ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
+  description: `Modifie un contact d'un fournisseur : seulement les champs donnés (null efface un champ ; il doit rester un nom, un téléphone ou un e-mail). principal : vrai pour en faire le contact principal (l'ancien ne l'est plus) ; on ne retire pas le principal, on en désigne un autre. agenceId : une agence de ce fournisseur pour ranger le contact avec elle, null pour retirer l'agence, absent pour ne pas y toucher. contactId : celui de lister_contacts_fournisseur_achat. Demande l'accord de la personne avant de modifier. ${CONTACT_AGENCE} ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
   schema: {
     contactId: uuid.describe('Identifiant du contact (lister_contacts_fournisseur_achat).'),
     nom: texteContact(200).describe('Nouveau nom (null pour l\'effacer).'),
     telephone: texteContact(40).describe('Nouveau téléphone (null pour l\'effacer).'),
     email: texteContact(254).describe('Nouvelle adresse e-mail (null pour l\'effacer).'),
     principal: z.literal(true).optional().describe('Vrai : ce contact devient le principal.'),
+    agenceId: uuid.nullable().optional().describe('Nouvelle agence du contact : une agence de ce fournisseur (lister_agences_achat) ; null pour la retirer.'),
   },
   executer: (contexte) => service(contexte).modifierContactFournisseur({ ...qui(contexte), contactId: contexte.args.contactId, nom: contexte.args.nom,
-    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true }),
+    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true, agenceId: contexte.args.agenceId }),
 };
 
 export const retirer_contact_fournisseur_achat = {

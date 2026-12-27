@@ -17,6 +17,7 @@ import * as P from './logique.js';
 import { proposerSorties } from './factures.js';
 
 import { cheminProjet, anneauProgression } from './composants.js';
+import { chargement } from '../../os/outils-ecran.js';
 const cfg = () => CRM.etat.config;
 
 export { cheminProjet };
@@ -72,7 +73,8 @@ async function sortirDuBlocage(p, plan, relancer) {
 
 /** Terminer, rouvrir : la règle est dans logique.js, ici seulement le message. `options.impaye` : { raison } pour clôturer malgré des factures à payer. */
 export async function terminerProjet(p, options = {}) {
-  const plan = await D.terminer(p.id, options);
+  let plan;
+  try { plan = await D.terminer(p.id, options); } catch (e) { console.warn(e); toast('Changement impossible', { type: 'erreur' }); return undefined; }
   if (plan.erreurs?.factures) return sortirDuBlocage(p, plan, (q) => terminerProjet(q));
   if (Object.keys(plan.erreurs || {}).length) { toast(Object.values(plan.erreurs)[0], { type: 'erreur' }); return undefined; }
   const impaye = options.impaye ? ' avec impayé' : '';
@@ -99,7 +101,8 @@ async function proposerActionPhase(p, phase, suggestion) {
 
 /** Changement de phase. Vers la Clôture, des factures à payer bloquent (si le suivi des paiements et la règle sont allumés) : même message et mêmes sorties que « Terminer ». */
 export async function changerPhaseProjet(p, phase) {
-  const plan = await D.changerPhase(p.id, phase);
+  let plan;
+  try { plan = await D.changerPhase(p.id, phase); } catch (e) { console.warn(e); toast('Changement impossible', { type: 'erreur' }); return undefined; }
   if (plan.erreurs?.factures) return sortirDuBlocage(p, plan, (q) => changerPhaseProjet(q, phase));
   if (Object.keys(plan.erreurs || {}).length) toast(Object.values(plan.erreurs)[0], { type: 'erreur' });
   else if (plan.suggestion) await proposerActionPhase(p, phase, plan.suggestion);
@@ -107,8 +110,13 @@ export async function changerPhaseProjet(p, phase) {
 }
 
 export async function rouvrir(p) {
-  await D.rouvrir(p.id);
+  try { await D.rouvrir(p.id); } catch (e) { console.warn(e); toast('Changement impossible', { type: 'erreur' }); return; }
   toast('Projet rouvert');
+}
+
+/** Archive ou désarchive (carte, liste et fiche). */
+export async function basculerArchiveProjet(p) {
+  try { await D.archiver(p.id, !p.archive); } catch (e) { console.warn(e); toast('Modification impossible', { type: 'erreur' }); }
 }
 
 /** Entrées « Déplacer vers… » d'un projet : une par phase. */
@@ -128,7 +136,7 @@ export function menuProjet(p) {
         { libelle: 'Terminer', icone: 'circle-check', action: () => terminerProjet(p) },
       ]),
     entreeMarquerTest(p, (patch) => D.majProjet(p.id, patch)),
-    { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => D.archiver(p.id, !p.archive) },
+    { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveProjet(p) },
     { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionProjet(p) },
   ];
 }
@@ -145,7 +153,7 @@ export async function demanderSuppressionProjet(p) {
     }],
   });
   if (!r) return false;
-  await D.supprimerProjet(p.id);
+  try { await D.supprimerProjet(p.id); } catch (e) { console.warn(e); toast('Suppression impossible', { type: 'erreur' }); return false; }
   toast('Projet supprimé');
   if (location.hash.includes(p.id)) naviguer('projets/projets');
   return true;
@@ -406,7 +414,7 @@ export function rendreProjets(conteneur, { archives: surArchives = false } = {})
     remplir(zoneBascule, bascule());
     majFiltres();
     choixTri.maj(T.optionsMenu('projets', tri.critere), tri.critere, tri.sens);
-    if (!(D.estPret() && CRM.estPret())) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!(D.estPret() && CRM.estPret())) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (vue === 'kanban') rendreKanban();
     else rendreListe(vue === 'archives');
   }

@@ -15,6 +15,7 @@ import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { reglagesPeriodeAchats } from '../achatscommun/reglage-periode.js';
 import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { memoireArticles } from './memoire.js';
+import { noterCompte } from '../achatscommun/compte-lecteur.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -50,6 +51,7 @@ function ajouterFeuilleFiche() {
 }
 
 export function afficher(conteneur, segs, ctx = {}) {
+  noterCompte(ctx?.compte); // la fiche d'un article (décision sur le prix) cache ses boutons à un compte lecteur
   // Crochet de test (émulateurs seulement, comme window.__chantiersAncienne) : `window.__articlesAncienne = true` rejoue l'ANCIENNE façon (un clic de ligne ouvre la fenêtre « Groupe ») pour ses tests.
   // Le crochet ne coupe QUE la décision du clic de ligne (ongletArticle:false) : `poste` reste donné, la liste garde son état (recherche, filtres, tri, défilement) comme en production.
   const ongletArticle = !(MODE_EMULATEURS && window.__articlesAncienne === true);

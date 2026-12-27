@@ -131,8 +131,9 @@ export const ACTIONS_VEILLE = Object.freeze({
       if (!(await donnees.lireDoc(chemin(base, TABLES.contenus, d.contenuId)))) throw new ErreurAction('contenu_inconnu', `Contenu inconnu : « ${d.contenuId} ».`, 404);
       const { idExecution, html, ...reste } = d;
       const id = `r-${d.contenuId}-${idExecution}`;
+      // La page d'abord : si une écriture échoue, le rejeu refait ce qui manque (jamais un résumé « page disponible » sans sa page). Une page existante n'est jamais écrasée.
+      if (html) await donnees.creerSiAbsent(chemin(base, TABLES.pages, id), { html, creeLe: new Date(maintenant()), origine: 'porte', ecritPar: auteur });
       const cree = await donnees.creerSiAbsent(chemin(base, TABLES.resumes, id), { ...reste, ...(html ? { pageDisponible: true } : {}), creeLe: new Date(maintenant()), origine: 'porte', ecritPar: auteur });
-      if (cree && html) await donnees.creerSiAbsent(chemin(base, TABLES.pages, id), { html, creeLe: new Date(maintenant()), origine: 'porte', ecritPar: auteur });
       return { id, cree };
     },
   },

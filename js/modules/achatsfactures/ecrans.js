@@ -2,14 +2,17 @@
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste des factures lue dans la base de l'espace, pastilles de contrôle, rejet
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
 // Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux).
+// achatsfactures/bons : l'écran « Bons de livraison » (235).
 // achatsfactures/pile, tableau et reglages : pages retirées, leurs adresses ouvrent la liste.
 import { oublierComparaison, oublierComparaisons } from './doublon-gestes-logique.js';
 import { noterOrdre, oublierOrdre } from './suite-factures.js';
-import { naviguer, remplacerAdresse, requeteCourante } from '../../os/router.js';
+import { naviguer, remplacerAdresse, requeteCourante, decoder } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 export { ouvrirAjoutFacture } from './ajout-facture.js'; // « + Nouveau › Facture » du menu (index.js)
+export { ouvrirAjoutBon } from './ajout-bon.js'; // « + Nouveau › Bon de livraison » du menu (index.js, 233)
 import { rendreExaminer } from './examiner.js';
 import { rendreHistoriqueAchats } from './ecran-historique.js';
+import { rendreListeBons } from './bons-liste.js';
 import { oublierCriteresHistorique } from './etat-historique.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
@@ -112,21 +115,27 @@ export function afficher(conteneur, segs, ctx = {}) {
   // Facture ouverte dans l'onglet d'un CHANTIER (rang 2) : achatsfactures/chantier/<id>/<facture>. La fiche du chantier est montée par le module Chantiers ; ici seulement le sous-onglet de la facture.
   const dansChantier = segs[0] === 'chantier' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   // `achatsfactures/chantier/<id>` sans facture (adresse tapée, signet) : la fiche du chantier, montée par le module Chantiers.
-  if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
+  if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decoder(segs[1])), { remplacer: true }); return quitter; }
   // Page à vues : `liste` et `liste/<vue>` ; `dev` et `dev/<vue>` (anciens signets) y mènent aussi.
   // Facture ouverte dans l'onglet d'un ARTICLE (rang 3) : achatsfactures/article/<id>/<facture> ; `achatsfactures/article/<id>` sans facture : la fiche de l'article, montée par le module Articles.
   const dansArticle = segs[0] === 'article' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticle(segs[1]), { remplacer: true }); return quitter; }
   // Facture ouverte dans l'onglet d'un article jamais rapproché : achatsfactures/article-seul/<article du fournisseur>/<facture> ; sans facture : sa fiche.
   const dansArticleSeul = segs[0] === 'article-seul' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
-  if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
+  if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decoder(segs[1])), { remplacer: true }); return quitter; }
   const historique = segs[0] === 'historique' && segs.length === 1;   // H2 (18/12/2026) : l'écran « Historique » des Achats
+  const bons = segs[0] === 'bons' && segs.length === 1;   // 235 : l'écran « Bons de livraison »
   const vuesPage = segs[0] === 'dev' || segs[0] === 'liste';
-  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique && !bons) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
   if (historique) {
     montee = rendreHistoriqueAchats(conteneur);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (bons) {
+    montee = rendreListeBons(conteneur);
     conteneur.scrollTop = 0;
     return quitter;
   }
@@ -140,7 +149,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   if (dansArticle) {
     // Ouverte à froid, l'onglet du haut s'appelle « Article » : la facture lue ne dit pas le nom de l'article interne, on le lit (articles_reference) et on nomme l'onglet si son titre est encore provisoire.
     if (poste?.nommer && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) {
-      void lireNomArticle(decodeURIComponent(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
+      void lireNomArticle(decoder(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
     }
     montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
     conteneur.scrollTop = 0;
@@ -178,7 +187,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     conteneur.scrollTop = 0;
     return quitter;
   }
-  const id = decodeURIComponent(segs[1]);
+  const id = decoder(segs[1]);
   // Une facture ouverte seule dans son onglet (clic sur une ligne sans fournisseur reconnu) : ni flèche de retour ni « N sur M » (ils mèneraient hors de l'onglet) ; la tête dit pourquoi.
   montee = poste?.type === TYPE_POSTE_FACTURE
     ? rendreExaminer(conteneur, id, { sansRetour: true, titreTete: titreFactureSeule, memoirePdf: memoirePdfDuPoste(poste) })

@@ -14,6 +14,7 @@ import * as D from './donnees.js';
 import * as P from './logique.js';
 import { marquerPayee, noterEnvoyee } from './factures.js';
 import { cheminProjet } from './composants.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 // Choix gardés pendant la session (le mois courant au premier passage).
 let moisChoisi = null;
@@ -134,7 +135,7 @@ export function rendrePaiements(conteneur) {
   }
 
   function rendre() {
-    if (!(D.estPret() && CRM.estPret())) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!(D.estPret() && CRM.estPret())) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (!P.suiviPaiementsActif(CRM.etat.config)) {
       listeMois.hidden = true; listeClient.hidden = true;
       remplir(zone, h('div', { class: 'etat-vide', dataset: { role: 'suivi-eteint' } },

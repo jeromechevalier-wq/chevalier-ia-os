@@ -27,6 +27,15 @@ export function nomsSecretsPorte(environnement = 'production') {
  */
 export const SERVEUR_TEST_EN_SERVICE = process.env.SERVEUR_TEST_ACTIF === 'oui';
 
+/**
+ * Vrai seulement quand le serveur tourne dans l'ÉMULATEUR, sur l'ordinateur d'un codeur (module témoin, 27/12/2026). Seule place où ce signal est lu.
+ * Deux conditions : la variable posée par l'émulateur des fonctions, ET un projet « demo- » (réservé aux émulateurs : aucune requête n'atteint un vrai projet).
+ * La seconde compte : GCLOUD_PROJECT est réservé par Firebase (aucun fichier .env ne peut le poser), alors que FUNCTIONS_EMULATOR ne l'est pas.
+ */
+export function enModeEssai(env = process.env) {
+  return env.FUNCTIONS_EMULATOR === 'true' && typeof env.GCLOUD_PROJECT === 'string' && env.GCLOUD_PROJECT.startsWith('demo-');
+}
+
 /** Suffixe de l'identifiant du site Hosting de test : `<projet>-test` (décision de Jérôme du 06/12/2026 : le nom du projet suivi de « -test »). */
 export const SUFFIXE_SITE_TEST = '-test';
 

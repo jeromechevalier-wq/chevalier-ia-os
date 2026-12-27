@@ -6,16 +6,7 @@ import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { reglagesExportPilotage } from './export.js';
-
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-pilotage]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/pilotage.css', import.meta.url).href;
-  l.dataset.pilotage = '1';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 /** Réglages du module : une seule section, « Sauvegarde » (export du réglage). */
 export function reglages(page) {
@@ -34,7 +25,7 @@ export function afficher(conteneur, segs) {
     naviguer('pilotage/pilotage', { remplacer: true });
     return quitter;
   }
-  ajouterFeuille();
+  chargerFeuille('pilotage');
   // Seul l'onglet change (même écran, même conteneur) : on ne remonte pas l'écran, pour rester en plein écran.
   if (montee?.monte?.()) { montee.changerOnglet(segs[1] || null); return quitter; }
   quitter();

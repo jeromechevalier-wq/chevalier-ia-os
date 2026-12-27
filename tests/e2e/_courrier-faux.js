@@ -109,7 +109,12 @@ export async function poserFauxCourrier(page, options = {}) {
       }
       if (u.pathname === '/rest/v1/v_courrier_etiquettes') return liste(faux.etiquettes);
       if (u.pathname === '/rest/v1/v_courrier_bandeau') return liste(faux.boites);
-      if (u.pathname === '/rest/v1/v_courrier_regles_etat') return liste(projeter(ordonner(faux.regles, u.searchParams.get('order')), u.searchParams.get('select') ?? ''));
+      if (u.pathname === '/rest/v1/v_courrier_regles_etat') {
+        const reponse = liste(projeter(ordonner(faux.regles, u.searchParams.get('order')), u.searchParams.get('select') ?? ''));
+        // `window.__retenirRegles` : la prochaine lecture (faite maintenant) n'arrive qu'à l'appel de `window.__lacherRegles()`
+        if (window.__retenirRegles) { window.__retenirRegles = false; await new Promise((suite) => { window.__lacherRegles = suite; }); }
+        return reponse;
+      }
       if (u.pathname === '/rest/v1/v_courrier_sans_piece_mois') return liste(projeter(ordonner(faux.sansPiece, u.searchParams.get('order')), u.searchParams.get('select') ?? ''));
       // PR 9 : les deux portes des règles. Mêmes refus et mêmes textes que le serveur (courrier-regles.js) : trop court, trop long, déjà prise, étiquette non active ; `refusRegle` force un refus.
       if (u.pathname === '/action/courrier_ajouter_regle' && init.method === 'POST') {

@@ -239,10 +239,10 @@ describe('A1-3, A1-5, A1-7, A1-12 la suite d’une écriture', () => {
       pause = Math.min(pause * 2, PAUSE_MAX_MS);
     }
   });
-  test('A1-7 le recalcul d’après écriture n’est branché que sur la porte de l’écran, à 512 Mo', () => {
+  test('A1-7 le recalcul d’après écriture n’est branché que sur la porte de l’écran, à 1 Go', () => {
     const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
     assert.match(index, /if \(process\.env\.FUNCTION_TARGET === 'basePorte'\) brancherApresEcriture\(/);
-    assert.match(index, /export const basePorte = onRequest\(\s*\{[^}]*memory: '512MiB'/);
+    assert.match(index, /export const basePorte = onRequest\(\s*\{[^}]*memory: '1GiB'/);
   });
   test('A1-12 base sans 138, ou module Achats éteint : l’écriture réussit, rien n’est calculé, aucune erreur', async () => {
     for (const cas of [{ base: fausseBase({ installee: false }) }, { modules: ['crm'] }]) {

@@ -34,6 +34,29 @@ export function estCourrielTresorerie({ source, tropLourd, messageId, inReplyTo,
   if (!tropLourd && PREFIXES_ID_ECARTES.some((pf) => new RegExp(`message-id:\\s*<${pf}`, 'i').test(String(source ?? '')))) return true;
   return sansRe(objet) === sansRe(OBJET_ECARTE) || OBJET_ECARTE_ECHEANCES.test(sansRe(objet));
 }
+/**
+ * LISTE À PART (gabarit « fenêtre e-mail », 27/12/2026) : les e-mails qu'une PERSONNE envoie depuis l'écran (identifiant `courriel-app-…`, voir base/tresorerie-courriel-envoi.js).
+ * Quand la boîte d'envoi est aussi une boîte relevée, la copie reçue porte les factures jointes : le Courrier ne doit pas les prendre pour des factures neuves.
+ * À la différence de PREFIXES_ID_ECARTES, une RÉPONSE à ces e-mails est LUE (la réponse d'un fournisseur peut porter un avoir) : on ne regarde donc ni « en réponse à » ni « références », ni l'objet.
+ */
+export const PREFIXES_ID_COPIES_ECARTEES = Object.freeze(['courriel-app-']);
+const ENTETES_AVIS = [/^content-type:\s*multipart\/report/im, /^from:.*\b(mailer-daemon|postmaster)\b/im, /^auto-submitted:\s*auto-(replied|generated)/im, /^return-path:\s*<>/im, /^x-failed-recipients:/im];
+/** Vrai si les en-têtes du message (avant la première ligne vide) sont ceux d'un avis de non-remise. */
+function estAvisDeNonRemise(source) {
+  const texte = String(source ?? '');
+  const fin = texte.search(/\r?\n\r?\n/);
+  const entetes = fin === -1 ? texte : texte.slice(0, fin);
+  return ENTETES_AVIS.some((r) => r.test(entetes));
+}
+/**
+ * Vrai si ce message est NOTRE copie d'un e-mail envoyé depuis l'écran (son propre identifiant), ou un avis de non-remise qui l'embarque (source brute : l'avis recopie l'original, factures comprises).
+ * Faux pour une réponse qui le cite : elle est lue comme tout autre e-mail.
+ */
+export function estCopieEnvoiApp({ source, tropLourd, messageId }) {
+  if (typeof messageId === 'string' && PREFIXES_ID_COPIES_ECARTEES.some((pf) => messageId.trim().startsWith(`<${pf}`))) return true;
+  if (tropLourd || !estAvisDeNonRemise(source)) return false;
+  return PREFIXES_ID_COPIES_ECARTEES.some((pf) => new RegExp(`message-id:\\s*<${pf}`, 'i').test(String(source ?? '')));
+}
 export const OBJET_ABANDON = 'E-mail non lu, à ouvrir dans la boîte';
 const RESTE_MIN_MS = 10_000;
 const DELAI_FERMETURE_MS = 5_000;
@@ -120,6 +143,20 @@ export function lireAuthentification(ligne, serveurAuth) {
 const imageDuCorps = (a) => String(a.contentType ?? '').startsWith('image/') && (a.related === true || (Boolean(a.cid) && a.contentDisposition !== 'attachment'))
   && Number(a.size ?? a.content?.length ?? 0) <= IMAGE_DU_CORPS_MAX;
 
+// Les caractères écrits en code dans le HTML (« &eacute; », « &#233; ») : les noms des caractères 160 à 255, DANS L'ORDRE, puis les signes courants du français.
+const NOMS_LATINS = ('nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest '
+  + 'Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig '
+  + 'agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml').split(' ');
+const ENTITES = new Map([...NOMS_LATINS.map((nom, i) => [nom, String.fromCodePoint(160 + i)]), ['nbsp', ' '], ['amp', '&'], ['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', '\''],
+  ['euro', '€'], ['OElig', 'Œ'], ['oelig', 'œ'], ['lsquo', '‘'], ['rsquo', '’'], ['ldquo', '“'], ['rdquo', '”'], ['ndash', '–'], ['mdash', '—'], ['hellip', '…']]);
+/** UN SEUL passage (« &amp;eacute; » reste « &eacute; ») ; un nom inconnu ou un numéro impossible reste tel quel. */
+const decoderEntitesHtml = (texte) => texte.replace(/&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,11});/g, (tout, nom) => {
+  if (nom[0] !== '#') return ENTITES.get(nom) ?? tout;
+  const n = /^#x/i.test(nom) ? parseInt(nom.slice(2), 16) : parseInt(nom.slice(1), 10);
+  if (n === 160) return ' ';
+  return n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : tout;
+});
+
 /**
  * Le texte d'un corps écrit seulement en HTML : balises, styles et scripts retirés. UN SEUL PARCOURS vers l'avant (aucune expression qui revient en arrière), sur
  * 200 000 caractères au plus : un HTML piégé ne gèle jamais le serveur.
@@ -144,7 +181,7 @@ export function sansBalises(html) {
     }
     bouts.push(['br', '/p', '/div', '/tr'].includes(nom) ? '\n' : ' ');
   }
-  return bouts.join('').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').trim();
+  return decoderEntitesHtml(bouts.join('')).replace(/[ \t]+/g, ' ').trim();
 }
 
 /** Traduit un e-mail vers ce qu'attend la porte de dépôt. `source` : l'e-mail entier, ou les en-têtes seuls si `tropLourd`. Ne lève jamais : illisible sinon. */
@@ -165,13 +202,15 @@ export async function traduire(source, { tropLourd = false, uid, uidvalidity, re
   return {
     ...base,
     messageId: m.messageId,
-    aEcarter: estCourrielTresorerie({ source, tropLourd, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, objet: m.subject }),
+    aEcarter: estCourrielTresorerie({ source, tropLourd, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, objet: m.subject })
+      || estCopieEnvoiApp({ source, tropLourd, messageId: m.messageId }),
     objet: m.subject ?? '',
     expediteurBrut: m.from?.text,
     expediteurNom: m.from?.value?.[0]?.name,
     destinataire: Array.isArray(m.to) ? m.to[0]?.text : m.to?.text,
     adresseReception: valeur('delivered-to') ?? valeur('x-original-to') ?? adresseBoite,
-    dateCourriel: m.date,
+    // Une date d'en-tête illisible : la bibliothèque met l'heure de LECTURE, qui changerait la clé à chaque relecture (le même e-mail déposé deux fois). Elle reste vide.
+    dateCourriel: Number.isNaN(Date.parse(valeur('date'))) ? null : m.date,
     authentification: lireAuthentification(entete('authentication-results'), serveurAuth),
     corps: tropLourd ? '' : (m.text ? m.text.slice(0, CORPS_ANALYSE_MAX) : (m.html ? sansBalises(m.html) : '')),   // le TEXTE seulement, 200 000 caractères au plus
     illisible: !m.headerLines?.some((l) => ['from', 'subject', 'date', 'message-id'].includes(l.key)),
@@ -266,7 +305,7 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
           const courriel = await traduire(source, {
             tropLourd, uid: m.uid, uidvalidity, recuLe: m.date, adresseBoite: boite.adresse, serveurAuth: reglage.serveur_auth,
           });
-          if (courriel.aEcarter) { await tracer('vu'); deSuite = 0; continue; }   // une réponse à l'un de nos e-mails automatiques : jamais déposée, jamais lue par une IA
+          if (courriel.aEcarter) { await tracer('vu'); deSuite = 0; continue; }   // une réponse à l'un de nos e-mails automatiques, ou notre copie d'un e-mail envoyé depuis l'écran : jamais déposée, jamais lue par une IA
           await borner(deposer(courriel));
           deSuite = 0;
         } catch {
