@@ -14,8 +14,8 @@
 // dont toutes les parts vont sur « Aucun chantier » dit « – ⓘ ». Les deux ronds sont deux étapes qui se remplacent ; sous les ronds, quatre états (Reste, Suite, Retour, Tout fait).
 // Là encore AUCUNE règle d'héritage : `categorie`, `categorie_vient_de`, `categorie_utile` sont lus dans v_affectation_lignes. Première version sans aucune proposition (AF5).
 // AF5a (20/12/2026, migration 136) : le chantier lu sur un bon de livraison est PROPOSÉ sur la case de ce bon (dessin validé le 20/12). Cas A, la case est « À choisir » :
-// « ✨ <chantier> » en pointillés, « ✓ Valider », « Proposé, lu sur le bon. » ; RIEN n'est enregistré avant « Valider » (un geste affecter_facture ordinaire), la proposition ne
-// compte dans aucun pourcentage. Cas B, un autre choix s'applique : « ✨ Proposé : <chantier> · Reprendre » dessous. Cas C, la liste ouverte : la proposition en premier,
+// « <chantier> » en pointillés, « ✓ Valider », « Proposé, lu sur le bon. » ; RIEN n'est enregistré avant « Valider » (un geste affecter_facture ordinaire), la proposition ne
+// compte dans aucun pourcentage. Cas B, un autre choix s'applique : « Proposé : <chantier> · Reprendre » dessous. Cas C, la liste ouverte : la proposition en premier,
 // « (lu sur le bon) » ; un chantier fermé est barré, « fermé », non choisissable. La base décide quoi proposer (v_chantiers_lus_bons) ; un compte lecteur ne voit ni
 // « Valider » ni « Reprendre ». Base sans 136 : aucune proposition, l'étape est celle d'avant.
 // A10 (22/12/2026, variante B validée sur une vraie facture) : (1) en tête de l'étape, la ligne « Réglage de <fournisseur> pour : Chantier · <réglage> » avec l'étoile
@@ -248,7 +248,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     if (proposition.mode === 'a_valider') {
       return h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-lue' } }, lus.get(numero)?.texte ? TEXTES_BON.proposeLu(lus.get(numero).texte) : MOTS_PROPOSITION.luSurLeBon);
     }
-    return h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.etoile} ${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
+    return h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
       peutPoser ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: enCours !== null, dataset: { action: 'reprendre-proposition' },
         onclick: () => poser(d, { niveau: 'bon', numeroBon: numero, reponse: 'chantier', chantierId: proposition.chantier.id }) }, MOTS_ETAPE.reprendre)] : null);
   }
@@ -297,7 +297,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   function mentionRappel(d, numero, proposition, peutPoser) {
     if (proposition?.mode !== 'rappel') return null;
     if (numero !== 'facture') return mentionProposition(d, numero, proposition, peutPoser);
-    return h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.etoile} ${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
+    return h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
       peutPoser ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: enCours !== null, dataset: { action: 'reprendre-proposition' },
         onclick: () => poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: proposition.chantier.id }) }, MOTS_ETAPE.reprendre)] : null);
   }
@@ -313,7 +313,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       return h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-lue' } }, MOTS_LU_FACTURE.propose(luFacture.texte));
     }
     return [h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sur-la-facture' } }, MOTS_LU_FACTURE.lu(luFacture.texte, luFacture.raison)),
-      proposition ? h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.etoile} ${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
+      proposition ? h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
         peutPoser ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: enCours !== null, dataset: { action: 'reprendre-proposition' },
           onclick: () => poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: proposition.chantier.id }) }, MOTS_ETAPE.reprendre)] : null) : null];
   }
@@ -667,7 +667,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const suggestion = grise ? null : suggestionQuoi(cle); // 190 : en pointillés, avec sa coche ; rien n'est enregistré
     const fige = Boolean(grise) || Boolean(bloque) || lecture();
     const lieu = { niveau, numeroBon, ...(ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang } : {}) };
-    // 197 : posée par le robot (cree_par) : ✨, bord plein.
+    // 197 : posée par le robot (cree_par) : bord plein, gris.
     const posee = !suggestion && !grise && etatCase.style === 'ici' && auteur === AUTEUR_AUTO;
     const boite = caseChoix({ ...(suggestion ? { etat: 'propose' } : posee ? { etat: 'auto' } : { style: grise && !etatCase.categorie ? 'grisee' : etatCase.style }), texte: motCategorie(suggestion ?? etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle: maCle, desactive: fige || enCours !== null, enCours: enCours === maCle,
       surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, comme, suggestion }),
@@ -1030,6 +1030,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     // A10 : l'exemple du jour du cadre de réglage = le premier chantier proposé. Le compte a pu devenir lecteur : un seul redessin.
     if (!parLien) {
       reglageIA.exemple(aValider[0]?.chantier ? libelleChantier(aValider[0].chantier) : null);
+      reglageIA.aFaire(peutPoser && aValider.some((x) => x.question !== 'quoi'));
       reglageIA.redessiner();
     }
     const orphelins = choixOrphelins(endroits);

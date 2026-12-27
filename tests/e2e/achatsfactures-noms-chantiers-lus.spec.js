@@ -240,17 +240,17 @@ test('MC-13 la table des liens : chantiers et agences, les deux compteurs, l’�
   await ouvrir(page, { liens: LIENS });
   await expect(section(page).locator('h2')).toHaveText('Textes lus et choix proposés');
   expect(await section(page).locator('thead th').allTextContents()).toEqual(['Texte lu', 'Fournisseur', 'Pour', 'Choix proposé', 'Retenu le', 'Proposé', 'Validé', 'Autre choix', 'Supprimer']);
-  expect(await rangs(page).nth(0).locator('td').allTextContents()).toEqual(['12 rue du Dépôt 99001 Villessai', 'Fournisseur A', 'Agence', 'Agence Nord✨', '02/12/2026', '14', '12', '0', 'Supprimer']);
+  expect(await rangs(page).nth(0).locator('td').allTextContents()).toEqual(['12 rue du Dépôt 99001 Villessai', 'Fournisseur A', 'Agence', 'Agence Nord', '02/12/2026', '14', '12', '0', 'Supprimer']);
   await expect(rangs(page).nth(1).locator('[data-role="nom-lu-autres"]')).toContainText('3 Contredit au moins 3 fois : un autre choix a été fait');
   await expect(rangs(page).nth(3)).toContainText('Agence Sud (plus active)');
   expect(await rangs(page).evaluateAll((l) => l.map((t) => t.dataset.contredit))).toEqual(['non', 'oui', 'non', 'non']);
   const fond = (i) => rangs(page).nth(i).locator('td').first().evaluate((e) => getComputedStyle(e).backgroundColor);
   expect(await fond(1)).not.toBe(await fond(0));
   await expect(section(page).locator('[data-role="aide-orange"]')).toBeVisible();
-  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
-  await expect(etoile(page, 3)).toHaveAttribute('data-aspect', 'grise');
-  await expect(etoile(page, 0)).toHaveAttribute('title', 'Valider moi-même');
-  await expect.poll(() => etoile(page, 0).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('dashed');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'contour');
+  await expect(etoile(page, 3)).toHaveAttribute('data-aspect', 'interdit');
+  await expect(etoile(page, 0)).toHaveAttribute('title', 'Remplissage automatique');
+  await expect(etoile(page, 0)).not.toHaveClass(/a-faire/); // un réglage : rien à faire, le signe reste gris
   const nom = await rangs(page).nth(0).locator('.lien-choix > span').first().boundingBox();
   expect((await etoile(page, 0).boundingBox()).x).toBeGreaterThanOrEqual(nom.x + nom.width);
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -264,7 +264,7 @@ test('MC-14 l’étoile d’un lien : trois réglages, « automatique » et sa p
   const cadre = section(page).locator('[data-role="cadre-reglage"]');
   await expect(cadre).toContainText('Quand « Arthur » est lu :');
   await expect(cadre.locator('input[value="auto"]')).toBeEnabled();
-  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('la case est remplie et validée sans toi');
+  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('Tu n’as rien à faire.');
   await expect(cadre.locator('input[value="manuel"]')).toBeChecked();
   await capturer(page, 'MC-14-etoile-ouverte');
   await cadre.locator('input[value="manuel"]').press('Escape');
@@ -274,8 +274,8 @@ test('MC-14 l’étoile d’un lien : trois réglages, « automatique » et sa p
   await cadre.locator('input[value="sans_ia"]').check();
   await cadre.locator('[data-action="enregistrer-reglage-ia"]').click();
   await expect(cadre).toHaveCount(0);
-  await expect(etoile(page, 1)).toHaveAttribute('data-aspect', 'grise');
-  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(page, 1)).toHaveAttribute('data-aspect', 'interdit');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'contour');
   expect(await reglages(page)).toEqual([{ id: LIENS[1].id, mode: 'sans_ia', mode_vu: 'manuel' }]);
 });
 
@@ -285,7 +285,7 @@ test('MC-14b un refus de la porte : sa phrase dans le cadre, l’étoile ne boug
   await section(page).locator('input[value="sans_ia"]').check();
   await section(page).locator('[data-action="enregistrer-reglage-ia"]').click();
   await expect(section(page).locator('[data-role="message-reglage-ia"]')).toHaveText('Ce réglage vient de changer. Recharge la page.');
-  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'contour');
 });
 
 test('MC-15 « Supprimer » un lien d’agence : la même action, le seul identifiant ; table vide : sa phrase', async ({ page }) => {
@@ -299,7 +299,7 @@ test('MC-15 « Supprimer » un lien d’agence : la même action, le seul identi
 test('MC-16 un compte qui n’est pas le titulaire : il voit la table règle l’étoile et peut supprimer un lien', async ({ page }) => {
   await ouvrir(page, { liens: LIENS, titulaire: false });
   await expect(rangs(page)).toHaveCount(4);
-  await expect(rangs(page).nth(0).locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(rangs(page).nth(0).locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'contour');
   await etoile(page, 1).click();
   await section(page).locator('input[value="auto"]').check();
   await section(page).locator('[data-action="enregistrer-reglage-ia"]').click();
@@ -324,7 +324,7 @@ test('R2-3 R2-5 le lien « personne » : « veut dire », pastille « personne �
   await expect(r.locator('[data-role="nom-lu-choix"]')).toContainText('Bruno Lefèvre');
   await expect(r.locator('[data-role="nom-lu-valides"]')).toHaveText('14');
   await expect(r.locator('[data-role="nom-lu-autres"]')).toHaveText('2');
-  await expect(r.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(r.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'contour');
   await capturer(page, 'R2-3-reglages');
   // R2-9 : « automatique » est grisé pour une personne.
   await r.locator('[data-action="regler-ia"]').click();

@@ -521,7 +521,7 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
 
   test('C12 les mots du dessin validé, écrits une seule fois (affectation-mots.js)', () => {
     // A10 (variante B du 22/12/2026) : plus de « ✓ Valider » par bon (un seul bouton par étape, textes dans js/modules/regles/textes.js).
-    assert.deepEqual({ ...MOTS_PROPOSITION }, { etoile: '✨', luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
+    assert.deepEqual({ ...MOTS_PROPOSITION }, { luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
     const etape = lire('js/modules/achatsfactures/affectation-etape.js');
     for (const m of ['MOTS_PROPOSITION.luSurLeBon', 'MOTS_PROPOSITION.marqueListe', 'MOTS_PROPOSITION.ferme', 'MOTS_ETAPE.reprendre', 'TEXTES_VALIDER.bouton']) assert.ok(etape.includes(m), m);
     // Aucune règle de rapprochement dans l'écran : ni comparaison de noms, ni « dépôt ». A10 : le texte lu sur le bon est MONTRÉ (lusParBon, affectation-donnees.js), jamais comparé.
