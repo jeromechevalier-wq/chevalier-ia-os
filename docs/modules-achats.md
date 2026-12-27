@@ -63,7 +63,7 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | `annuler_rejet_facture_achat` | Annule un rejet, avec une phrase ; l'agence est remise si c'est encore possible, sinon la facture revient à traiter et la raison est dite (migration 113) | ecriture, complet |
 | `relier_facture_achat_chantier` | Relie une facture acceptée à un chantier ouvert | ecriture, complet |
 | `lire_bl_facture_achat` | Lit le bon de livraison de chaque ligne d'une facture et ses bons (reçus ou pas), avec les `ordre` à renvoyer (migrations 157 et 222) | lecture, ecriture, complet |
-| `choisir_bl_achat` | La liste « BL » : un numéro, « Pas de BL » ou revenir, sur une ligne ou un bon entier (222) | ecriture, complet |
+| `choisir_bl_achat` | La liste « BL » : un numéro, « Aucun BL » ou revenir, sur une ligne ou un bon entier (222) | ecriture, complet |
 | `lien_bl_achat` | Valider, refuser, défaire ou reprendre le lien entre un bon cité et un BL reçu (157) | ecriture, complet |
 | `corriger_numero_bl_achat` | Corriger le numéro mal lu d'un BL reçu (157) | ecriture, complet |
 | `lire_affectation_facture_achat` | Lit ce qui est affecté sur une facture : où va chaque morceau (toute la facture, bon, ligne), sa catégorie, l'`ordre` à renvoyer, le reste à choisir (AF6) | lecture, ecriture, complet |
@@ -544,21 +544,39 @@ Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coû
 
 ## Le bon de livraison de chaque ligne : l'écran (rapprochement des BL, PR 2, 26/12/2026)
 
-- **Étape « 2 · Bons de livraison »** : une liste « BL » sur chaque ligne (vue `v_bl_endroits`), au-dessus des quatre groupes, qui restent. Ordre de la liste : « Pas de BL », les bons de la facture, les BL reçus sans facture du même fournisseur (SIREN, sinon nom), ceux au fournisseur non lu ; un BL sans numéro lu n'est pas proposé ; « Revenir au numéro lu » quand un choix est posé.
-- **Pas encore reçus** : « Pas de BL » sur le bon entier, puis « BL n : Pas de BL · Défaire » au même endroit.
+- **Étape « 2 · Bons de livraison »** : une liste « BL » sur chaque ligne (vue `v_bl_endroits`), au-dessus des quatre groupes, qui restent. Ordre de la liste : « Aucun BL », les bons de la facture, les BL reçus sans facture du même fournisseur (SIREN, sinon nom), ceux au fournisseur non lu ; un BL sans numéro lu n'est pas proposé ; « Revenir au numéro lu » quand un choix est posé.
+- **Pas encore reçus** : « Aucun BL » sur le bon entier, puis « BL n : Aucun BL · Défaire » au même endroit.
 - **Le rond** : part du montant HT des lignes faites ; coche à 100 % seulement sans rien « à regarder ». La colonne « BL » de la liste, son filtre et l'export lisent `v_bl_factures_avancement` avec la même règle. « BL » ne compte pas dans « Factures en cours » (le chiffre du menu ne change pas).
 - **Sans pourcentage** (facture rejetée, de test) : « – ⓘ », et l'étape se lit sans aucune liste. **Base sans la migration 222** : l'étape d'avant, colonne « – ⓘ ».
 - Absent chez les clients de la plateforme.
 
 ## Le bon de livraison de chaque ligne : la base et la porte (rapprochement des BL, PR 1a, 26/12/2026, migration 222 pas installée, rien à l'écran)
 
-- **Le choix** : sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : le numéro lu sur la facture (au départ), un autre numéro, ou « Pas de BL ». Un geste porte sur une ligne ou sur toutes les lignes d'un bon. Les choix s'ajoutent, rien n'est effacé.
-- **Faite** : une ligne dont le numéro a un lien validé, ou « Pas de BL ». Un choix ne valide jamais le lien. Changer le choix d'un bon validé est refusé : « Défais d'abord le lien. »
-- **Les bons d'une facture** : un numéro choisi compte comme cité ; un bon cité que toutes ses lignes ont quitté (sans lien validé) disparaît ; une facture dont tous les bons sont « Pas de BL » le dit.
+- **Le choix** : sur chaque ligne (et sur l'écart « reste », ou la facture sans ligne) : le numéro lu sur la facture (au départ), un autre numéro, ou « Aucun BL ». Un geste porte sur une ligne ou sur toutes les lignes d'un bon. Les choix s'ajoutent, rien n'est effacé.
+- **Faite** : une ligne dont le numéro a un lien validé, ou « Aucun BL ». Un choix ne valide jamais le lien. Changer le choix d'un bon validé est refusé : « Défais d'abord le lien. »
+- **Les bons d'une facture** : un numéro choisi compte comme cité ; un bon cité que toutes ses lignes ont quitté (sans lien validé) disparaît ; une facture dont tous les bons sont « Aucun BL » le dit.
 - **Relecture** : une ligne dont une personne a choisi le bon est gardée, comme pour un chantier ou un compte.
 - **Qui** : une personne (écran ou assistant), jamais n8n ni un robot. Base sans la 222 : « pas encore installé », le reste ne change pas. Absent chez les clients de la plateforme.
 - **Lecture** : `v_bl_lignes` (facture par facture), `v_bl_factures_avancement` (une rangée par facture ; le pourcentage est fait par l'écran).
 - **Pas encore** : l'écran (PR 2), les outils de l'assistant (PR 1b). Tests : `outils/base/tests/222_bl_choix.sql`, `tests/bl-liens-porte.test.js`.
+
+## « Aucun BL » se retient et se propose (rapprochement des BL, PR 3a, 26/12/2026, migration 225 pas installée)
+
+- **Appris** d'un « Aucun BL » choisi par une personne sur une ligne **sans numéro de bon lu** : fournisseur + article (son code s'il désigne un produit, sinon sa désignation). Choisir un BL sur cet article retire l'habitude. Jamais un BL précis, jamais l'écart « reste ».
+- **Facture suivante** : proposé en pointillés, à valider, ne compte pas ; « Valider les propositions (n) ». Sans habitude : « première fois ».
+- **Après 3 factures différentes validées de suite** : « Toujours automatiquement ? Oui · Non ». Le réglage se range ; la pose seule est la PR 3b, ci-dessous.
+- **Réglages › Achats › « « Aucun BL » retenus »** : l'étoile et « Supprimer ». Écran seulement (ni n8n ni assistant). Base sans la 225 : l'écran d'avant.
+- Tests : `outils/base/tests/225_memoire_pas_de_bl.sql`, `tests/bl-pas-de-bl.test.js`, e2e `achatsfactures-bl-lignes`.
+
+## « Aucun BL » posé seul (rapprochement des BL, PR 3b, 26/12/2026, migration 227 pas installée)
+
+- **Qui** : le robot des règles (routine de lecture), sans IA, comme l'automatique des catégories (197).
+- **Où** : une ligne **sans numéro de bon lu**, sans aucune réponse, dont l'article est en automatique ; factures à valider ou acceptées **arrivées après le « Oui »** ; jamais une facture rouverte, archivée ou de test.
+- **Bons mal lus** (la facture en cite, aucun n'est rattaché à une ligne) : rien n'est posé, « Aucun BL » est seulement proposé.
+- **À l'écran** : la ligne est faite, « ✨ Aucun BL » et « automatique » sous la case. La liste permet de l'enlever ; il n'est alors pas reposé, même après une relecture.
+- **Relecture** : ce choix ne la bloque pas ; il se repose au passage suivant.
+- **Numéro saisi à la main** (227) : dans la liste, un numéro tapé qui n'est pas proposé s'ajoute par « Utiliser BL … ». La base contrôle sa forme (40 caractères au plus, au moins un chiffre). Le bon reste « pas encore reçu » jusqu'à son arrivée.
+- Tests : `outils/base/tests/227_pas_de_bl_automatique.sql`, `tests/bl-pas-de-bl-auto.test.js`, e2e `achatsfactures-bl-lignes`.
 
 ## Ce qui n'est PAS fait
 
