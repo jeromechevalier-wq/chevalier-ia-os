@@ -769,6 +769,21 @@ begin
     'nb_anomalies', 0, 'nb_a_verifier', 0, 'version_regle', 1, 'pastille', jsonb_build_object('niveau', 'ok', 'rouge', false, 'texte', 'Contrôles automatiques : tout va bien'))), 'remplissage');
   perform public.factures_controles_noter_empreinte(repeat('a', 64), 1);
 end $$;
+-- 231 : les e-mails envoyés depuis l'appli (courriels_envois, courriels_envois_issues) : une réservation et son issue, PAR LES FONCTIONS (seule façon d'y écrire),
+-- rôle porte, voie « écran », une personne ; puis la personne d'avant. Données inventées.
+select current_user as role_231 \gset
+set role porte;
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  v_e := (public.courriel_reserver(gen_random_uuid(), 'essai', '{"essai": "mode-emploi"}', array['bureau@exemple.fr'], null, null, 0, 0, null) ->> 'envoi_id')::uuid;
+  perform public.courriel_noter_issue(v_e, 'parti');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+set role :"role_231";
 
 do $$
 declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := ''; v_decidee text := (select facture_id from ids_a)::text;
