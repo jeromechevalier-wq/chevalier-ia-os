@@ -387,6 +387,7 @@ export const PRECHARGEMENT = {
     'js/modules/regles/liste-choix.js',
     'js/modules/regles/textes.js',
     'js/os/bloc-repliable.js',
+    'js/os/bouton-deplier.js',
     'js/os/case-fiche/case-fiche.js',
     'js/os/case-fiche/logique.js',
     'js/os/case-fiche/textes.js',

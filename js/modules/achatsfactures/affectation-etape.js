@@ -29,6 +29,7 @@
 // L'ÉTOILE PAR LIEN (23/12/2026, essai C validé, remplace le point (1) de A10 et la condition (4) quand la base porte la vue 178) : chaque case « Chantier » porte SON étoile, à droite, après la
 // coche (js/modules/regles/etoile-lien.js) ; plus de ligne « Réglage de … » en tête. Base sans 178 : l'écran d'avant, avec le réglage par fournisseur.
 import { h, valeurManquante, iconeInfo, icone } from '../../os/ui.js';
+import { boutonDeplier } from '../../os/bouton-deplier.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseReleves, phraseAVerifier, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
   phraseBandeauPartage, phraseMemeEndroit, phraseComme, MOTS_PROPOSITION, MOTS_LU_FACTURE, MOTS_PERSONNE } from './affectation-mots.js';
@@ -802,11 +803,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   // ------------------------------------------------------------ ce que l'étape ajoute au tableau « Les lignes » (le gabarit de la fiche, examiner.js)
-  /** « Déplier ▾ » / « Replier ▴ » (27/12/2026, à la place de « … ») : montre ou cache les cases de toutes les lignes de ce groupe. */
-  function boutonDeplier(g) {
-    const ouvert = estOuvert(g);
-    return h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit etape-detail', 'aria-expanded': String(ouvert), disabled: enCours !== null, dataset: { action: 'detailler', role: 'detailler' }, onclick: () => basculerDetail(g) },
-      ouvert ? MOTS_ETAPE.replier : MOTS_ETAPE.deplier, h('span', { class: 'etape-detail-fleche', 'aria-hidden': 'true' }, ouvert ? ' ▴' : ' ▾'));
+  /** La brique « Déplier ▾ / Replier ▴ » : montre ou cache les cases de toutes les lignes de ce groupe. */
+  function boutonDetail(g) {
+    const quoi = g.type === 'toutes' ? MOTS_ETAPE.toute : g.type === 'bon' ? `BL ${String(g.numero ?? '').trim()}` : 'Autres lignes';
+    return boutonDeplier({ ouvert: estOuvert(g), quoi, desactive: enCours !== null, dataset: { action: 'detailler', role: 'detailler' }, surClic: () => basculerDetail(g) });
   }
   /**
    * Un endroit (toute la facture, un bon) : { gauche, droite }. À gauche, sous le titre, ce qui a été lu (les mots de chaque case) ; à droite, les cases l'une sous l'autre (« Chantier », « Qui est-ce ? »,
@@ -953,7 +953,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       h('div', { class: 'lignes-bon-gauche' },
         h('span', { class: 'lignes-bon-titre' }, h('span', { class: 'etape-titre-facture' }, MOTS_ETAPE.toute), ' ', iconeInfo(MOTS_ETAPE.aideToute, MOTS_ETAPE.toute),
           plusBas.length ? [' ', h('button', { type: 'button', class: 'etape-plus-bas', dataset: { action: 'choix-plus-bas', role: 'choix-plus-bas' }, onclick: () => montrer(plusBas) }, phraseChoixPlusBas(plusBas.length))] : null,
-          sansBon ? [diffDe(sansBon), ' ', boutonDeplier(sansBon)] : null),
+          sansBon ? [diffDe(sansBon), ' ', boutonDetail(sansBon)] : null),
         endroitF.gauche),
       h('div', { class: 'lignes-bon-droite etape-cases' }, endroitF.droite));
     // Ce que chaque bon et chaque ligne reçoivent, calculé d'abord (dans l'ordre de l'écran : les questions des étoiles et le bouton du bas en dépendent) ; le gabarit les demande ensuite un par un.
@@ -963,7 +963,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     for (const g of groupes) {
       // AF3b-2 : « N lignes différentes » (une réponse propre à l'une ou l'autre question), « Déplier » / « Replier » sur chaque groupe de lignes.
       const ouvert = estOuvert(g);
-      const tete = [diffDe(g), ' ', boutonDeplier(g)];
+      const tete = [diffDe(g), ' ', boutonDetail(g)];
       let dessusOu = vF;
       let dessusQuoi = etatQuoiF;
       let stylo = null; // T57 : les textes au stylo du BL lié à ce bon

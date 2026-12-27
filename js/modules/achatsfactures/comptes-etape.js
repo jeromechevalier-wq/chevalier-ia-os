@@ -3,6 +3,7 @@
 // lien « ce fournisseur → ce compte » (24/12/2026, migration 186 ; grise et sans menu sans elle). Quel compte est proposé se décide dans la base (181) ; ici on montre et on envoie le geste d'une personne, un par un. Choisir vaut validation.
 // Montée par affectation-etape.js, qui garde la barre des étapes. Lue à part : une panne ici ne touche aucune autre étape.
 import { h } from '../../os/ui.js';
+import { boutonDeplier } from '../../os/bouton-deplier.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
 import { caseChoix, etatDeChoix, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
 import { AUTEUR_AUTO } from '../regles/textes.js';
@@ -146,8 +147,8 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
       const lignes = rangeesLignes(rangees);
       const questions = new Set();
       const ex = (style, texte, phrase) => h('p', {}, h('span', { class: `etape-case etape-case-${style} exemple` }, texte), h('span', {}, phrase));
-      const bouton = lignes.length ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit etape-detail', 'aria-expanded': String(deplie), disabled: enCours !== null, dataset: { action: 'detailler', role: 'detailler' },
-        onclick: () => { deplie = !deplie; fermerListe(); redessiner(); } }, deplie ? M.replier : M.deplier, h('span', { class: 'etape-detail-fleche', 'aria-hidden': 'true' }, deplie ? ' ▴' : ' ▾')) : null;
+      const bouton = lignes.length ? boutonDeplier({ ouvert: deplie, quoi: M.compteFacture, desactive: enCours !== null, dataset: { action: 'detailler', role: 'detailler' },
+        surClic: () => { deplie = !deplie; fermerListe(); redessiner(); } }) : null;
       ext.avant.push(...[
         bloque ? h('p', { class: 'aide etape-bloque', role: 'status' }, bloque) : null,
         erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-compte' } }, erreur) : null,

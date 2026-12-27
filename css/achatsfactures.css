@@ -403,7 +403,6 @@ button.etape-rond { cursor: pointer; }
 .tableau.tableau-etape .case-et-coche { flex: 1 1 0; }
 .tableau.tableau-etape .etape-case-texte { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tableau.tableau-etape .etape-ou-ligne { display: flex; align-items: center; gap: var(--esp-1); border-radius: var(--rayon); }
-.tableau.tableau-etape .etape-detail { flex: none; width: 66px; padding-inline: 0; margin-inline-start: auto; justify-content: center; }
 /* 24/12/2026 (une seule étape « Chantier », dessin validé) : un endroit (toute la facture, un bon) prend toute la largeur : son titre, puis « Chantier » et « Catégorie », les mots à gauche, les cases à
    droite, juste au-dessus de celles des lignes (250 px : liste 162, coche 32, étoile 34). */
 .tableau.tableau-etape .etape-endroit { white-space: normal; padding-block: var(--esp-2); }
@@ -453,7 +452,6 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .phrase-comptage { margin: var(--esp-2) 0; }
 .etape-destination .etape-reprise { display: block; }
 /* AF3b-2 (16/12/2026) : ligne par ligne (« … » / « Replier »), parts en retrait, fenêtre de partage, bandeau « Partage retiré · Annuler ». Couleurs du thème seulement. */
-.etape-detail { white-space: nowrap; }
 .etape-diff { font-weight: var(--poids-moyen); }
 .tableau-etape .etape-part-rang td { padding-block: 2px; }
 .tableau-etape .etape-part-rang td:first-child { padding-inline-start: calc(var(--esp-5) + 28px); color: var(--texte2); font-size: var(--fs-menu); }
@@ -489,8 +487,6 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .rang-etape-contenu > .etape-garde, .rang-etape-contenu > .etape-gris { max-width: 100%; text-align: end; }
 .rang-etape-contenu .etape-part-rang { display: grid; grid-template-columns: auto 7em 7em 240px; column-gap: var(--esp-2); align-items: baseline; color: var(--texte2); font-size: var(--fs-menu); }
 .rang-etape-contenu .etape-part-rang .montant { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.etape-detail-fleche { font-size: var(--fs-micro); }
-[data-gabarit='lignes'] .etape-detail { flex: none; width: 84px; padding-inline: 0; justify-content: center; } /* « Déplier » et « Replier » : la même largeur, rien ne glisse */
 /* Étape « Comptes » dans le gabarit : le compte de la facture au-dessus du tableau, celui d'une ligne sous elle ; à gauche ce qui se lit (catégorie, état), à droite la case. */
 .etape-comptes .compte-carte { padding-inline: var(--esp-2); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-3); }
 .etape-comptes .compte-carte.compte-carte-ligne { width: 100%; padding: 0; border: 0; }
