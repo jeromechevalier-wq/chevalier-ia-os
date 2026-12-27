@@ -101,7 +101,8 @@ export function rendreFicheProjet(conteneur, id) {
     const offres = CRM.etat.offres.filter((x) => x.actif !== false || x.id === p.offreId);
     /** Une date facultative : vide = effacer ; la fin ne précède pas le début (règle de logique.js, le message est celui de la règle). */
     const enregistrerDate = (champ) => async (v) => {
-      const erreurs = P.validerProjet({ titre: p.titre, dateDebut: p.dateDebut, dateFin: p.dateFin, [champ]: v || null });
+      const c = D.projet(p.id) || p; // la fiche n'est pas refaite pendant une saisie : on compare aux dates d'aujourd'hui
+      const erreurs = P.validerProjet({ titre: c.titre, dateDebut: c.dateDebut, dateFin: c.dateFin, [champ]: v || null });
       if (erreurs[champ]) throw Object.assign(new Error(erreurs[champ]), { saisie: true });
       await D.majProjet(p.id, { [champ]: v || null });
     };
