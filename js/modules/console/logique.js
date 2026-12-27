@@ -328,7 +328,7 @@ export function lignesReleve(rel) {
 const MOTIF_REGISTRE_ILLISIBLE = 'registre illisible pour l\'instant';
 const MOTIF_RELEVES_ILLISIBLES = 'relevés illisibles pour l\'instant';
 const MOTIF_CONFORMITE_ILLISIBLE = 'tableau de conformité illisible pour l\'instant';
-const aLeMotif = (reponse, motif) => Array.isArray(reponse?.motifs) && reponse.motifs.includes(motif);
+const aLeMotif = (reponse, motif) => Array.isArray(reponse?.motifs) && reponse.motifs.some((m) => m === motif);
 export const registreIllisible = (reponse) => aLeMotif(reponse, MOTIF_REGISTRE_ILLISIBLE);
 export const conformiteIllisible = (reponse) => aLeMotif(reponse, MOTIF_CONFORMITE_ILLISIBLE);
 const releveDe = (r, cle) => (r.releves[cle] === undefined && aLeMotif(r, MOTIF_RELEVES_ILLISIBLES)
