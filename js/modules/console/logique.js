@@ -40,7 +40,13 @@ export function etatLigne(ligne, fiche, maintenant = new Date()) {
 /** Les lignes du filet avec leur état : [{ ...ligne, etat, jours, note }] dans l'ordre de LIGNES_FILET. `fiches` = tableau de documents (champ `id`). */
 export function lignesAvecEtat(fiches, maintenant = new Date()) {
   const parId = new Map((fiches ?? []).map((f) => [f.id, f]));
-  return LIGNES_FILET.map((l) => ({ ...l, ...etatLigne(l, parId.get(l.id), maintenant), note: typeof parId.get(l.id)?.note === 'string' ? parId.get(l.id).note : '' }));
+  return LIGNES_FILET.map((l) => {
+    const fiche = parId.get(l.id);
+    const e = etatLigne(l, fiche, maintenant);
+    // Moins de 24 heures mais un autre jour à Paris : « hier », pas « aujourd'hui » (le délai, lui, ne change pas).
+    const hier = e.jours === 0 && jourEtHeure(dateDe(fiche.verifieLe))?.jour !== jourEtHeure(maintenant)?.jour;
+    return { ...l, ...e, ...(hier ? { hier: true } : {}), note: typeof fiche?.note === 'string' ? fiche.note : '' };
+  });
 }
 
 /** Résumé du filet : { total, ok, aRefaire } (aRefaire = jamais faites ou trop anciennes). */
@@ -52,6 +58,7 @@ export function resumeFilet(lignes) {
 /** Phrase lue sous une ligne : « Jamais vérifié », « Vérifié aujourd'hui », « Vérifié il y a 12 jours ». */
 export function texteEtat(l) {
   if (l.etat === 'jamais') return 'Jamais vérifié';
+  if (l.hier) return 'Vérifié hier';
   if (l.jours === 0) return 'Vérifié aujourd\'hui';
   return `Vérifié il y a ${l.jours} jour${l.jours > 1 ? 's' : ''}`;
 }
@@ -316,6 +323,18 @@ export function lignesReleve(rel) {
   };
 }
 
+// Une partie illisible arrive vide, avec un motif du serveur (functions/src/console/batiments.js et conformite.js ; un test croisé vérifie les textes) :
+// l'écran ne doit alors jamais dire « vide » ou « rien pour l'instant ».
+const MOTIF_REGISTRE_ILLISIBLE = 'registre illisible pour l\'instant';
+const MOTIF_RELEVES_ILLISIBLES = 'relevés illisibles pour l\'instant';
+const MOTIF_CONFORMITE_ILLISIBLE = 'tableau de conformité illisible pour l\'instant';
+const aLeMotif = (reponse, motif) => Array.isArray(reponse?.motifs) && reponse.motifs.includes(motif);
+export const registreIllisible = (reponse) => aLeMotif(reponse, MOTIF_REGISTRE_ILLISIBLE);
+export const conformiteIllisible = (reponse) => aLeMotif(reponse, MOTIF_CONFORMITE_ILLISIBLE);
+const releveDe = (r, cle) => (r.releves[cle] === undefined && aLeMotif(r, MOTIF_RELEVES_ILLISIBLES)
+  ? { vide: true, illisible: MOTIF_RELEVES_ILLISIBLES, lignes: [], motif: null, historique: [] }
+  : lignesReleve(r.releves[cle]));
+
 /**
  * Le détail d'un bâtiment pour le panneau : { titre, etat, projets: [texte] | null, modules: [texte] | null, versionsModules (maison seulement : texteModulesReleve), note, releve }.
  * `type` : 'os', 'immeuble', 'appartement' ou 'maison' ; un appartement montre la version et l'historique de l'immeuble (même version pour tous) et ses modules.
@@ -325,7 +344,7 @@ export function detailBatiment(reponse, type, cle) {
   const r = reponseBatiments(reponse);
   const projets = (l) => l.map((p) => `${p.role} : ${p.libelle}`);
   if (type === 'os' || type === 'immeuble') {
-    return { titre: LIBELLES_BATIMENTS[type], etat: `État : ${ETATS_MAISON.en_service}`, projets: projets(r[type].projets), modules: null, note: null, releve: lignesReleve(r.releves[type]) };
+    return { titre: LIBELLES_BATIMENTS[type], etat: `État : ${ETATS_MAISON.en_service}`, projets: projets(r[type].projets), modules: null, note: null, releve: releveDe(r, type) };
   }
   if (type === 'appartement') {
     const a = r.immeuble.appartements.find((x) => x.id === cle);
@@ -334,13 +353,13 @@ export function detailBatiment(reponse, type, cle) {
       titre: a.nom, etat: `État : ${ETATS_MAISON.en_service}`, projets: null,
       modules: a.modules.map((id) => moduleDeclare(id)?.nom ?? id),
       note: `Appartement de ${LIBELLES_BATIMENTS.immeuble} : même version pour tous les appartements.`,
-      releve: lignesReleve(r.releves.immeuble),
+      releve: releveDe(r, 'immeuble'),
     };
   }
   if (type === 'maison') {
     const m = r.maisons.find((x) => x.cle === cle);
     if (!m) return null;
-    return { titre: m.nom, etat: `État : ${ETATS_MAISON[m.etat]}`, projets: projets(m.projets), modules: null, versionsModules: texteModulesReleve(r.releves[m.cle]), note: null, releve: lignesReleve(r.releves[m.cle]) };
+    return { titre: m.nom, etat: `État : ${ETATS_MAISON[m.etat]}`, projets: projets(m.projets), modules: null, versionsModules: texteModulesReleve(r.releves[m.cle]), note: null, releve: releveDe(r, m.cle) };
   }
   return null;
 }
