@@ -92,6 +92,18 @@ describe('1.2 désactiver « Matériels »', () => {
     const libre = { ...vis, familleId: 'famille-1' };
     assert.deepEqual(A.planMajArticle('a3', { type: 'fourniture' }, { articles: [libre], familles: l }).erreurs, {}, 'article rangé : sa famille compte, pas le type');
   });
+  test('1.2 retirer seulement la famille d’un article ne le fait pas retomber dans la famille désactivée de son type (modifier_article)', () => {
+    const l = [...desactiver(defauts(), 'famille-5'), { id: 'libre-1', nom: 'Location', parentId: null, actif: true }];
+    const nacelle = { id: 'a4', libelle: 'Nacelle', prixAchat: 80, type: 'materiel', familleId: 'libre-1' };
+    const refuse = A.planMajArticle('a4', { familleId: '' }, { articles: [nacelle], familles: l });
+    assert.match(refuse.erreurs.familleId ?? '', /« Matériels » est désactivée/);
+    assert.deepEqual(refuse.ecritures, []);
+    assert.match(A.planMajArticle('a4', { familleId: '', type: 'materiel' }, { articles: [nacelle], familles: l }).erreurs.familleId ?? '', /désactivée/, 'l’écran envoie aussi le type');
+    assert.deepEqual(A.planMajArticle('a4', { libelle: 'Nacelle 12 m' }, { articles: [nacelle], familles: l }).erreurs, {}, 'article rangé dans sa famille libre : toujours modifiable');
+    assert.deepEqual(A.planMajArticle('a4', { familleId: '' }, { articles: [{ ...nacelle, type: 'fourniture' }], familles: l }).erreurs, {}, 'famille du type active : on peut retirer');
+    assert.deepEqual(A.planMajArticle('a4', { familleId: '' }, { articles: [{ ...nacelle, type: undefined }], familles: l }).erreurs, {}, 'sans type : on peut retirer');
+    assert.deepEqual(A.planMajArticle('a4', { familleId: '' }, { articles: [{ ...nacelle, familleId: 'famille-5' }], familles: l }).erreurs, {}, 'déjà dans la famille désactivée : retirer le champ ne le déplace pas');
+  });
 });
 
 describe('1.2 suite : sélecteur du Vocabulaire, articles actifs, article déjà rangé', () => {
