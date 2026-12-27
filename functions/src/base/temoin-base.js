@@ -6,9 +6,9 @@
 import { creerAccesBase } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { modulesActifsMaison } from '../mcp/outils-maison.js';
+import { modulesActifsMaison, reservesDeLaMaison } from '../mcp/outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
-import { lireModulesMaison, lireModulesJeromeSeul } from '../../partage/maison-modules.js';
+import { lireModulesMaison } from '../../partage/maison-modules.js';
 
 export const PREFIXE_TEMOIN = 'temoin_';
 export const MODULE_TEMOIN = 'temoin';
@@ -165,8 +165,7 @@ export function creerServiceTemoin({ lireConfiguration, ouvrirConnexion, estComp
     if (lireModulesMaison(r.brut).demandes.includes(MODULE_TEMOIN)) allumes.push(MODULE_TEMOIN);
     // gabarit:verrou-fin
     if (!allumes.includes(MODULE_TEMOIN)) throw refus('module_eteint');
-    const { reserves } = lireModulesJeromeSeul(r.jeromeSeul, { modulesBrut: r.brut });
-    if (reserves.includes(MODULE_TEMOIN) && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) throw refus('module_eteint');
+    if (reservesDeLaMaison(r, allumes).includes(MODULE_TEMOIN) && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) throw refus('module_eteint');
   }
 
   async function executer(appelant, demande) {
