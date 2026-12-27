@@ -60,16 +60,18 @@ begin
   perform public.relier_lignes_en_attente(50);
   insert into p values (p_nom, v_f);
 end $f$;
-grant execute on all functions in schema pg_temp to public;
+grant execute on function pg_temp.arrive(text, jsonb, text) to public;
 -- La fiche « numéro de bon » naît avant que le bon soit connu (comme avant 243), avec le travail d'une personne (sa nature choisie).
 select pg_temp.arrive('F-1', '[]'::jsonb, '900001');
+select set_config('app.par_ou', 'ecran', false);
 select public.choisir_nature_article(article_fournisseur_id, 'article', 'alice@exemple.test') from public.lignes_facture where facture_id = (select id from p where cle = 'F-1');
 prepare liens(uuid, jsonb, uuid[]) as ${SQL_LIENS_RELUS};
+select id as f1 from p where cle = 'F-1' \\gset
 \\echo AVANT
-execute liens((select id from p where cle = 'F-1'), '[{"reference_fournisseur":"900001","designation":"Béton C25","unite":"m3"}]'::jsonb, '{}');
+execute liens(:'f1', '[{"reference_fournisseur":"900001","designation":"Béton C25","unite":"m3"}]'::jsonb, '{}');
 select pg_temp.arrive('F-2', '[{"numero":"900001"}]'::jsonb, '900001');
 \\echo APRES
-execute liens((select id from p where cle = 'F-1'), '[{"reference_fournisseur":"900001","designation":"Béton C25","unite":"m3"}]'::jsonb, '{}');
+execute liens(:'f1', '[{"reference_fournisseur":"900001","designation":"Béton C25","unite":"m3"}]'::jsonb, '{}');
 `);
   const sortie = reussir(psql('plan', ['-F', '|', '-f', essai]), 'essai des liens relus');
   const apres = (mot) => sortie.split('\n').map((l) => l.trim()).filter(Boolean).at(sortie.split('\n').map((l) => l.trim()).filter(Boolean).indexOf(mot) + 1).split('|');
