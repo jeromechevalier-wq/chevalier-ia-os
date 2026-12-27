@@ -30,6 +30,7 @@ export async function poserFauxTemoin(page, options = {}) {
     const vivantes = () => o.fiches.filter((f) => !f.retiree);
     const actions = {
       lire_liste: () => ({ fiches: vivantes().map(vue) }),
+      exporter: () => ({ fiches: vivantes().map(vue) }),
       lire_fiche: (c) => {
         const f = vivantes().find((x) => x.id === c.fiche_id);
         return f ? { fiche: vue(f) } : refus(404, 'fiche_introuvable', 'Fiche introuvable.');

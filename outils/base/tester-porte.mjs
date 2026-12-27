@@ -691,6 +691,43 @@ try {
     assert.equal(dernierJournal('contacts_fournisseur', contact), 'desactivation|lea@exemple.fr|ecran');
     assert.equal(Number(admin(`select count(*) from public.contacts_fournisseur where fournisseur_id = '${i6.four}' and actif`)), avant);
   });
+  // ———————————————— 234 (E5a) : l'agence d'un contact par la vraie porte (critère 34a) : la fonction au nom neuf, la clé de plus, la vue neuve ; n8n refusé
+  await verifier('E5a-P1 (234) agence d’un contact : l’écran ajoute avec l’agence du fournisseur (journal creation puis modification), la vue neuve la rend ; agence d’un autre fournisseur ou inconnue refusée en français, rien d’écrit ; l’assistant la retire (assistant:claude) ; n8n 403', async () => {
+    const actifs = () => Number(admin(`select count(*) from public.contacts_fournisseur where fournisseur_id = '${i6.four}' and actif`));
+    const avant = actifs();
+    const ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and actif and fusionne_dans is null order by cree_le, id limit 1`);
+    assert.match(ag, /^[0-9a-f-]{36}$/);
+    const autre = await appel('POST', '/action/creer_agence', NAV('lea'), { nom_fournisseur: 'Fournisseur E5a Autre', nom_agence: 'Agence E5a', ville: 'Ville E5a' });
+    assert.equal(autre.statut, 200, JSON.stringify(autre.json));
+    const a = await appel('POST', '/action/ajouter_contact_fournisseur', NAV('lea'), { fournisseur_id: i6.four, email: 'contact-e5a@exemple.test', etablissement_id: ag });
+    assert.equal(a.statut, 200, JSON.stringify(a.json));
+    const contact = a.json.contact_id;
+    assert.match(contact, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select etablissement_id from public.contacts_fournisseur where id = '${contact}'`), ag);
+    assert.equal(admin(`select string_agg(action, ',' order by id) from public.journal_modifications where table_nom = 'contacts_fournisseur' and enregistrement_id = '${contact}' and action in ('creation', 'modification') and qui = 'lea@exemple.fr' and par_ou = 'ecran'`), 'creation,modification');
+    const vue = await appel('GET', `/rest/v1/v_contacts_fournisseur_agence?select=id,email,principal,etablissement_id,agence_nom,agence_ville,agence_active&fournisseur_id=eq.${i6.four}&order=principal.desc,id`, NAV('lea'));
+    assert.equal(vue.statut, 200, JSON.stringify(vue.json));
+    const lu = vue.json.find((c) => c.id === contact);
+    assert.deepEqual([lu?.etablissement_id, lu?.agence_active, typeof lu?.agence_nom], [ag, true, 'string'], JSON.stringify(vue.json));
+    // Refus : l'agence d'un autre fournisseur, une agence inconnue ; rien n'est écrit (l'ajout est annulé avec le refus).
+    const r1 = await appel('POST', '/action/ajouter_contact_fournisseur', NAV('lea'), { fournisseur_id: i6.four, nom: 'Refusé E5a', etablissement_id: autre.json.agence_id });
+    assert.deepEqual([r1.statut, r1.json.code, r1.json.message], [409, 'agence_autre_fournisseur', 'Cette agence n’est pas une agence de ce fournisseur.']);
+    const r2 = await appel('POST', '/action/modifier_contact_fournisseur', NAV('lea'), { id: contact, champs: { etablissement_id: '00000000-0000-4000-8000-00000000e5a0' } });
+    assert.deepEqual([r2.statut, r2.json.code], [404, 'agence_introuvable']);
+    assert.equal(Number(admin(`select count(*) from public.contacts_fournisseur where nom = 'Refusé E5a'`)), 0);
+    assert.equal(admin(`select etablissement_id from public.contacts_fournisseur where id = '${contact}'`), ag, 'le lien n’a pas bougé');
+    // n8n : jamais, ni par /action ni par /rpc ; ni la vue neuve.
+    const n = await appel('POST', '/action/ajouter_contact_fournisseur', N, { fournisseur_id: i6.four, nom: 'Intrus', etablissement_id: ag });
+    assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire']);
+    for (const f of ['ajouter_contact_fournisseur_agence', 'contact_fournisseur_agence']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_fournisseur_id: i6.four, p_etablissement_id: ag })).statut, 403, f);
+    assert.notEqual((await appel('GET', '/rest/v1/v_contacts_fournisseur_agence?select=id', N)).statut, 200, 'n8n ne lit pas la vue neuve');
+    // L'assistant, par la même porte : retirer l'agence (null), puis retirer le contact.
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'modifier_contact_fournisseur', id: contact, champs: { etablissement_id: null } }), { ok: true, contact_id: contact });
+    assert.equal(admin(`select coalesce(etablissement_id::text, 'vide') from public.contacts_fournisseur where id = '${contact}'`), 'vide');
+    assert.equal(dernierJournal('contacts_fournisseur', contact), 'modification|lea@exemple.fr|assistant:claude');
+    assert.equal((await appel('POST', '/action/retirer_contact_fournisseur', NAV('lea'), { id: contact })).statut, 200);
+    assert.equal(actifs(), avant);
+  });
   await verifier('V5-3 assistant Claude : modifier_agence (ville, SIRET encore vide) → par_ou = assistant:claude ; SIRET rempli ensuite → 409 « Ce champ ne change plus après sa création. »', async () => {
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'modifier_agence', id: agV5, champs: { ville: 'Ville V5 bis', siret: `${siren}00099` } }), { ok: true });

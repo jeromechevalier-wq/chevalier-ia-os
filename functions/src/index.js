@@ -42,6 +42,7 @@ import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerServiceEcheances } from './base/echeances-base.js';
+import { creerServiceTemoin } from './base/temoin-base.js';
 import { creerGestesEcheances } from './base/echeances-assistant.js';
 import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
@@ -114,7 +115,7 @@ import { creerConnexionSms } from './coeur/connexion-sms.js';
 import { creerEcrivainSecrets } from './securite/ecrire-secret.js';
 import { creerAppelRdvConnexion } from './rdv-connexion-appel.js';
 import { creerLecteurSecrets } from './securite/secrets.js';
-import { avecOrigineProduction, avecOrigineProductionHttp, SERVEUR_TEST_EN_SERVICE } from './securite/environnements.js';
+import { avecOrigineProduction, avecOrigineProductionHttp, SERVEUR_TEST_EN_SERVICE, enModeEssai } from './securite/environnements.js';
 import { creerGestionnaireBasePorteTest } from './base/porte-serveur-test.js';
 import { convertirHtmlEnPdf } from './devis/chromium.js';
 import { copieInterne, administrateur, Refus } from './automatisations/appels.js';
@@ -751,6 +752,16 @@ const serviceEcheancesPorte = creerServiceEcheances({
   },
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
+// Module témoin (gabarit 2C, 27/12/2026) : les portes `temoin_*` du module d'exemple. Refusées partout sauf sur l'émulateur d'un codeur (enModeEssai) ; sa table n'est installée dans aucune base.
+const serviceTemoinPorte = creerServiceTemoin({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  lireReglageModules: () => lireReglageMaisonEcran(donnees),
+  comptesTitulaires: comptesJeromeSeul,
+  enEssai: () => enModeEssai(),
+  journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+});
 // CHAQUE NUIT à 1 h 23 (Europe/Paris : hors du trou du changement d'heure). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
 export const rentabiliteCopieNuit = onSchedule(
   { region: 'europe-west9', schedule: '23 1 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
@@ -776,7 +787,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCourrielAppPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceTemoinPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCourrielAppPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
