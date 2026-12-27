@@ -19,7 +19,7 @@ export async function exporterPrevisionnel({ verifier = () => verifierAcces(), d
     const zip = await fabriquerExport({ donnees, jour: jourDuJour() });
     if (!zip) { toast('Aucune donnée à exporter.'); return false; }
     enregistrerOctets(zip.nom, zip.octets, 'application/zip');
-    toast('Sauvegarde téléchargée');
+    if (zip.message) toast(zip.message, { type: 'erreur', duree: 8000 }); else toast('Sauvegarde téléchargée');
     return true;
   } catch (e) {
     console.warn('Export du prévisionnel impossible', e?.codeServeur ?? e?.code ?? e?.message);

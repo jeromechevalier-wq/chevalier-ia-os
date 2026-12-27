@@ -13,16 +13,7 @@ import * as R from './logique.js';
 import * as P from './posts-logique.js';
 import { classerPost } from './posts-actions.js';
 import { ongletsReseauxSociaux, chargement, lienBuffer, pastillePilier, pastilleFormat } from './commun.js';
-
-// Feuille de style propre à l'écran, ajoutée au premier affichage (même mécanisme que celle du module, index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-reseauxsociaux="reseauxsociaux-posts"]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/reseauxsociaux-posts.css', import.meta.url).href;
-  l.dataset.reseauxsociaux = 'reseauxsociaux-posts';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Choix gardés jusqu'au rechargement de la page (remis à zéro à la déconnexion : `oublierFiltresPosts`).
 let vue = 'kanban';
@@ -252,7 +243,7 @@ function carteControle(tous, classements) {
 // ---------------------------------------------------------------- écran
 
 export function rendrePosts(conteneur) {
-  ajouterFeuille();
+  chargerFeuille('reseauxsociaux-posts', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-posts' });
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneCartes = h('div', { class: 'rs-cartes rs-cartes-posts' });
   const zone = h('div', { class: 'zone-posts' });

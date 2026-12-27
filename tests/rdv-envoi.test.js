@@ -140,6 +140,59 @@ describe('envoyerSms (pluie, annulation)', () => {
   });
 });
 
+describe('envoyerSms : deux demandes au même instant', () => {
+  const scene = () => base({ etat: 'confirme', creneauChoisi: FUTUR[0] });
+  const demander = (donnees, sortie, type = 'pluie', quand = T0) => envoyerSms({ donnees, ctx: { maintenant: quand }, espace: 'interne', sortie, rendezVousId: 'r1', type, texte: 'Pluie.' });
+  const verdict = (r) => {
+    assert.deepEqual(r.map((x) => x.status).sort(), ['fulfilled', 'rejected']);
+    const refus = r.find((x) => x.status === 'rejected').reason;
+    assert.match(refus.message, /vient déjà d’être demandé/);
+    return refus;
+  };
+
+  test('même type au même instant : un seul SMS par personne et un seul « tire maintenant » ; un renvoi plus de 2 minutes après passe', async () => {
+    const donnees = creerAccesMemoire(scene());
+    const sortie = fauxSortie();
+    const refus = verdict(await Promise.allSettled([demander(donnees, sortie), demander(donnees, sortie, 'pluie', new Date(T0.getTime() + 5))]));
+    assert.equal(refus.code, 'failed-precondition');
+    assert.equal((await donnees.liste('rdv_messages')).length, 2);
+    assert.equal(sortie.appels.length, 1);
+    assert.equal((await demander(donnees, sortie, 'pluie', new Date(T0.getTime() + 121_000))).ok, true);
+    assert.equal((await donnees.liste('rdv_messages')).length, 4);
+  });
+  test('deux types différents au même instant : les deux partent', async () => {
+    const donnees = creerAccesMemoire(scene());
+    const r = await Promise.all([demander(donnees, fauxSortie(), 'pluie'), demander(donnees, fauxSortie(), 'annulation', new Date(T0.getTime() + 5))]);
+    assert.deepEqual(r.map((x) => x.ok), [true, true]);
+    assert.equal((await donnees.liste('rdv_messages')).length, 4);
+  });
+  test('le rendez-vous change pendant la demande (une réponse arrive) : la demande passe quand même ; une écriture en échec ne réserve rien', async () => {
+    const memoire = creerAccesMemoire(scene());
+    let bouge = false;
+    const donnees = { ...memoire, appliquer: async (ecritures, options) => {
+      if (!bouge) { bouge = true; await memoire.appliquer([{ type: 'update', collection: 'rdv_rendezvous', id: 'r1', donnees: { etat: 'en_attente' } }]); }
+      return memoire.appliquer(ecritures, options);
+    } };
+    assert.equal((await demander(donnees, fauxSortie())).nombre, 2);
+    const panne = creerAccesMemoire(scene());
+    await assert.rejects(() => demander({ ...panne, appliquer: async () => { throw new Error('boum'); } }, fauxSortie()), /boum/);
+    assert.equal((await demander(panne, fauxSortie())).ok, true);
+  });
+  test('les deux serveurs : chez Jérôme (rdvEnvoyer) et chez les clients, deux appels au même instant ne créent qu’une série', async () => {
+    const data = { action: 'sms', rendezVousId: 'r1', type: 'pluie', texte: 'Pluie.' };
+    const maison = creerAccesMemoire(scene());
+    const appel = creerAppelRdvEnvoyer({ donnees: () => maison, sortie: fauxSortie(), comptes: ADMINISTRATEURS, maintenant: () => T0.getTime() });
+    const requete = { auth: { uid: 'u', token: { email: COMPTE_JEROME, email_verified: true } }, data };
+    verdict(await Promise.allSettled([appel(requete), appel(requete)]));
+    assert.equal((await maison.liste('rdv_messages')).length, 2);
+    const client = creerAccesMemoire(scene());
+    const db = { doc: (chemin) => ({ get: async () => { const d = chemin.includes('/membres/') ? { role: 'editeur' } : { modules: { rdv: true } }; return { exists: true, get: (c) => d[c] }; } }) };
+    const chezClient = () => envoyerRdv({ db, auth: { uid: 'u', token: { email: 'ed@exemple.test', email_verified: true } }, donnees: { client: 'atelier', ...data }, sortie: fauxSortie(), maintenant: T0.getTime(), creerDonnees: () => client });
+    verdict(await Promise.allSettled([chezClient(), chezClient()]));
+    assert.equal((await client.liste('rdv_messages')).length, 2);
+  });
+});
+
 describe('C2 renvoyerSms (SMS abandonné d\'un participant)', () => {
   const abandonne = (extra = {}) => ({ id: 'm1', rendezVousId: 'r1', participantId: 'p1', tour: 1, sens: 'sortant', manuel: false, typeMessage: 'creneaux', numero: '+33600000001', texte: 'Quel créneau ? 1) mardi 2) mercredi', caracteres: 36, segments: 1, etatEnvoi: 'abandonne', essais: 3, echeance: 'r1:t1:creneaux:p1', creeLe: new Date(T0.getTime() - 3600_000), envoyeLe: new Date(T0.getTime() - 3000_000), ...extra });
   const avec = (messages, rdv = {}, extra = {}) => creerAccesMemoire({ ...base({ envoiDemandeLe: new Date(T0.getTime() - 7200_000), ...rdv }), rdv_messages: messages, ...extra });
@@ -476,5 +529,16 @@ describe('D2 numéros désinscrits : « Réautoriser » et SMS manuel bloqué', 
     const donnees = creerAccesMemoire(base({ etat: 'confirme', creneauChoisi: FUTUR[0] }));
     const r = await envoyerSms({ donnees, ctx, espace: 'interne', sortie: fauxSortie(), rendezVousId: 'r1', type: 'pluie', texte: 'Pluie demain.' });
     assert.deepEqual([r.nombre, r.nombreBloques], [2, 0]);
+  });
+});
+
+describe('deux SMS de types différents au même instant', () => {
+  test('« pluie » et « annulation » à la même milliseconde : deux séries, aucune n’écrase l’autre', async () => {
+    const donnees = creerAccesMemoire(base({ etat: 'confirme', creneauChoisi: FUTUR[0] }));
+    const demande = (type, texte) => envoyerSms({ donnees, ctx, espace: 'interne', sortie: fauxSortie(), rendezVousId: 'r1', type, texte });
+    await Promise.all([demande('pluie', 'Pluie demain.'), demande('annulation', 'Rendez-vous annulé.')]);
+    const msgs = (await donnees.liste('rdv_messages')).filter((m) => m.manuel === true);
+    assert.deepEqual(msgs.map((m) => `${m.typeMessage}/${m.participantId}`).sort(), ['annulation/p1', 'annulation/p2', 'pluie/p1', 'pluie/p2']);
+    assert.equal(new Set(msgs.map((m) => m.echeance)).size, 4, 'quatre échéances distinctes');
   });
 });

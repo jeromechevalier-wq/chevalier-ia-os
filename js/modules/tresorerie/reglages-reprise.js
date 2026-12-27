@@ -44,6 +44,7 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
   fichier.addEventListener('change', async () => {
     dire(null); lot = null; bouton.disabled = true;
     const f = fichier.files?.[0];
+    fichier.value = '';   // le champ ne retient rien : rechoisir le même fichier, corrigé, le relit
     if (!f) { etat.textContent = T.aucunFichier; return; }
     if (f.size > OCTETS_FICHIER_MAX) { etat.textContent = T.aucunFichier; dire(T.fichierTropGros); return; }
     const lu = lireFichierReprise(await lireTexte(f));
@@ -57,7 +58,8 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
     dire(null);
     if (!lot) return;
     let rep;
-    try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; }
+    choisir.disabled = true; bouton.disabled = true;   // le fichier vérifié est celui qui partira ; pas de seconde vérification par-dessus
+    try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; } finally { choisir.disabled = false; bouton.disabled = false; }
     const phrases = apercuValide(rep) ? phrasesApercu(rep) : null;
     if (!phrases) { dire(T.fichierIllisible); return; }
     const r = await confirmerParPhrase({ titre: T.titreApercu, aide: [T.rienEcrit, ...phrases].join(' '), details: detailsApercu(rep), phrase: rep.phrase_confirmation, libellePhrase: T.phrase, libelleBouton: T.reprendre });

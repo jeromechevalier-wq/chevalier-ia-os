@@ -95,10 +95,11 @@ $$;
 create or replace function pg_temp.duree(p_sql text) returns numeric language plpgsql as $$
 declare t0 timestamptz; v numeric; i int; n bigint;
 begin
-  for i in 1..2 loop
+  -- Le MEILLEUR de 5 passages : une machine chargée ne fait qu'AJOUTER du temps ; une lecture vraiment lente l'est à chacun des 5.
+  for i in 1..5 loop
     t0 := clock_timestamp();
     execute format('select count(*) from (%s offset 0) x', p_sql) into n;
-    v := extract(epoch from clock_timestamp() - t0) * 1000;
+    v := least(v, extract(epoch from clock_timestamp() - t0) * 1000);   -- least ignore le NULL du départ
   end loop;
   return round(v, 1);
 end $$;

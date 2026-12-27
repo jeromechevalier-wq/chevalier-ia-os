@@ -1,10 +1,12 @@
 // Boîte à outils, partie écran (js/os/outils-ecran.js, 27/12/2026). C1.2 : chaque fonction rend la même chose que son MODÈLE d'origine.
-// Le modèle n'est jamais recopié ici : son texte est lu dans le fichier du module puis évalué tel quel, avec le vrai h() et le vrai icone() de js/os/ui.js,
+// Tant que le modèle est dans le module, il n'est pas recopié ici : son texte est lu dans le fichier du module puis évalué tel quel ; ceux de Visites et d'Échéances,
+// passés sur la brique (PR 1B), sont figés dans tests/modeles-figes-boite-a-outils.js. Tous jouent avec le vrai h() et le vrai icone() de js/os/ui.js,
 // sur une fausse page minimale (juste ce que ui.js utilise). On compare le HTML produit par le modèle et par la brique : cas vide, cas faux, cas juste.
 import { describe, test, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import * as Figes from './modeles-figes-boite-a-outils.js';
 
 const adresseDe = (chemin) => new URL(`../${chemin}`, import.meta.url);
 const lire = (chemin) => readFileSync(fileURLToPath(adresseDe(chemin)), 'utf8');
@@ -78,18 +80,21 @@ before(async () => {
   Outils = await import('../js/os/outils-ecran.js');
   Formats = await import('../js/os/formats-communs.js');
   const evaluer = (corps) => new Function('h', 'icone', 'messageRefus', corps);
-  const messageRefus = new Function(`return ${extraire('js/modules/visites/donnees.js', /^export const messageRefus = (.+);$/m)};`)();
-  const feuille = (chemin) => new Function('ADRESSE_DU_MODELE', `${extraire(chemin, /^(function ajouterFeuille\(\) \{\n[\s\S]*?\n\})\n/m).replaceAll('import.meta.url', 'ADRESSE_DU_MODELE')}\nreturn ajouterFeuille;`)(adresseDe(chemin).href);
+  const { messageRefus } = Figes;
+  const visites = Figes.ecranVisites(h, icone);
   M = {
     messageRefus,
-    chargementBloc: evaluer(`return ${extraire('js/modules/visites/commun.js', /^export const chargement = (.+);$/m)};`)(h, icone, messageRefus),
-    chargementPage: evaluer(`return () => ${extraire('js/modules/crm/affaires.js', /remplir\(zone, (h\('div', \{ class: 'chargement', role: 'status' \}, h\('span', \{ class: 'rond-chargement' \}\)\))\); return; \}/)};`)(h, icone, messageRefus),
+    chargementBloc: visites.chargement,
+    chargementPage: () => Figes.chargementPage(h),
     // Le modèle de la forme « page » avec un texte pour les lecteurs d'écran : l'attente du démarrage (js/main.js).
     chargementPageTexte: evaluer(`return () => ${extraire('js/main.js', /remplir\(racine, (h\('div', \{ class: 'chargement', role: 'status' \}, h\('span', \{ class: 'rond-chargement' \}\), h\('span', \{ class: 'sr-only' \}, 'Chargement'\)\))\);/)};`)(h, icone, messageRefus),
-    carteErreur: evaluer(`${extraire('js/modules/visites/commun.js', /^export (function carteErreur\([\s\S]*?\n\})\n/m)}\nreturn carteErreur;`)(h, icone, messageRefus),
+    carteErreur: visites.carteErreur,
     vide: evaluer(`return ${extraire('js/modules/visites/ecran-liste.js', /^ {2}const vide = (.+);$/m)};`)(h, icone, messageRefus),
-    feuilleVisites: feuille('js/modules/visites/ecrans.js'),
-    feuilleEcheances: feuille('js/modules/echeances/ecrans.js'),
+    feuilleVisites: Figes.feuilleVisites(adresseDe('js/modules/visites/ecrans.js').href),
+    feuilleEcheances: Figes.feuilleEcheances(adresseDe('js/modules/echeances/ecrans.js').href),
+    feuilleReseaux: Figes.feuilleReseaux(adresseDe('js/modules/reseauxsociaux/ecrans.js').href),
+    feuilleCourrier: Figes.feuilleCourrier(adresseDe('js/modules/courrier/ecrans.js').href),
+    feuilleHistorique: Figes.feuilleHistorique(adresseDe('js/os/historique-gabarit.js').href),
     h,
   };
 });
@@ -207,6 +212,27 @@ describe('C1.2 chargerFeuille : même balise que ajouterFeuille() des modules', 
       `<link data-echeances="1" href="${adresseDe('css/echeances.css').href}" rel="stylesheet"></link>`,
     ]);
     assert.deepEqual(modele.demandes, ['link[data-echeances-fiche]', 'link[data-echeances]']);
+  });
+  const reseaux = (nom) => Outils.chargerFeuille(nom, { repere: 'reseauxsociaux', valeur: nom });
+  test('C1.2 repère commun (`valeur`) : les feuilles de Réseaux sociaux, chacune posée une seule fois', () => {
+    const noms = ['reseauxsociaux', 'reseauxsociaux-idees', 'reseauxsociaux', 'reseauxsociaux-idees'];
+    const modele = surPageNeuve(() => noms.forEach((n) => M.feuilleReseaux(n)));
+    const brique = surPageNeuve(() => noms.forEach(reseaux));
+    assert.deepEqual(brique, modele);
+    assert.equal(modele.balises.length, 2);
+    assert.equal(surPageNeuve(() => { M.feuilleReseaux('reseauxsociaux'); reseaux('reseauxsociaux'); }).balises.length, 1);
+  });
+  test('C1.2 repère commun : les deux feuilles du Courrier, et un second appel ne pose rien', () => {
+    const brique = () => { for (const nom of ['achatsfournisseurs', 'courrier']) Outils.chargerFeuille(nom, { repere: 'courrier', valeur: nom }); };
+    const attendu = surPageNeuve(() => { M.feuilleCourrier(); M.feuilleCourrier(); }).balises;
+    assert.equal(attendu.length, 2);
+    assert.deepEqual(surPageNeuve(() => { brique(); brique(); }).balises, attendu);
+  });
+  test('C1.2 repère et valeur différents du nom (historique) : même balise, `data-feuille-historique="historique"`', () => {
+    const brique = () => Outils.chargerFeuille('historique-gabarit', { repere: 'feuille-historique', valeur: 'historique' });
+    const attendu = surPageNeuve(() => M.feuilleHistorique()).balises;
+    assert.deepEqual(surPageNeuve(() => { brique(); brique(); }).balises, attendu);
+    assert.match(attendu[0], /data-feuille-historique="historique"/);
   });
   test('C1.2 cas faux : deux modules ne se confondent pas (un repère ne vaut que pour sa feuille)', () => {
     const { balises } = surPageNeuve(() => { Outils.chargerFeuille('achatsfactures-appli', { repere: 'echeances-fiche' }); Outils.chargerFeuille('echeances'); Outils.chargerFeuille('visites'); Outils.chargerFeuille('echeances'); });

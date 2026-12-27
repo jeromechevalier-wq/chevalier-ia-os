@@ -72,7 +72,8 @@ export function enContact(x) {
   return { id: String(x.id), fournisseur_id: texte(x.fournisseur_id), nom: texte(x.nom), telephone: texte(x.telephone), email: texte(x.email), principal: x.principal === true };
 }
 /** `tel:` avec les chiffres et le + seulement (comme les fiches du CRM) ; null sans chiffre. */
-export const lienTel = (t) => { const c = String(t ?? '').replace(/[^\d+]/g, ''); return /\d/.test(c) ? `tel:${c}` : null; };
+// « +33 (0)6 … » : après un indicatif, le 0 entre parenthèses ne se compose pas (même règle que les fiches des personnes).
+export const lienTel = (t) => { const c = String(t ?? '').replace(/^(\s*(?:\+|00)[\d\s.-]*)\(0\)/, '$1').replace(/[^\d+]/g, ''); return /\d/.test(c) ? `tel:${c}` : null; };
 /** `mailto:` seulement si l'adresse a la forme d'une adresse ; sinon null (le texte reste affiché). */
 export const lienMail = (m) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(m ?? '').trim()) ? `mailto:${String(m).trim()}` : null);
 /** Le principal d'abord, puis les autres dans l'ordre de la base. */

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { etatDeRequete, requeteDeEtat, etatVersValeurs, valeursVersEtat } from '../js/modules/achatsarticles/adresse-etat.js';
-import { SCHEMA_ARTICLES, SENS_NATUREL, TRI_ADRESSE_DEFAUT, TRIS_ADRESSE, TRIS_ECRAN_ARTICLES } from '../js/modules/achatsarticles/adresse-schema.js';
+import { SCHEMA_ARTICLES, SENS_NATUREL, TRI_ADRESSE_DEFAUT, TRIS_ADRESSE, TRIS_ECRAN_ARTICLES, REQUETE_STANDARD } from '../js/modules/achatsarticles/adresse-schema.js';
 import { CRITERES_ARTICLES_VIDES, CRITERES_TRI_ARTICLES, ETATS, TAILLES_ASSOCIATION } from '../js/modules/achatsarticles/logique.js';
 import { TRI_ARTICLES_DEFAUT } from '../js/modules/achatsarticles/logique.js';
 import { criteresDeTri, triApresClic } from '../js/modules/achatsarticles/vue-negociations.js';
@@ -115,4 +115,11 @@ test('8. l’écran est déclaré dans la liste des écrans branchés et lit / �
   const e = lire('ecran.js');
   assert.match(e, /etatDeRequete\(requete\)/);
   assert.match(e, /requeteDeEtat\(criteres, tri\)/);
+});
+
+test('9. la liste standard écrite en toutes lettres est reconnue comme réglage et redonne l’état standard', () => {
+  const lu = etatDeRequete(REQUETE_STANDARD);
+  assert.equal(lu.reconnus, true);
+  assert.deepEqual(lu.ignores, []);
+  assert.equal(requeteDeEtat(lu.criteres, lu.tri), '');
 });

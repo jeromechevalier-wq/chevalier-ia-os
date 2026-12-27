@@ -31,6 +31,13 @@ test('CO-1 ce qui reste, ce qui se valide, le pourcentage : une proposition ne c
   assert.deepEqual(pourcentageComptes([F(), L(1, { montant_ht: null })]), { pct: null, complet: false });
 });
 
+test('CO-1b le pourcentage tombe juste : 29 € choisis sur 50 € font 58 %, pas 57 (29 centimes sur 50 aussi)', () => {
+  const deux = (a, b) => [F({ etat: 'par_ligne', compte_id: null }), L(1, { montant_ht: a, confirme: true }), L(2, { montant_ht: b, etat: 'a_choisir', compte_id: null })];
+  assert.deepEqual(pourcentageComptes(deux('29.00', '21.00')), { pct: 58, complet: false });
+  assert.deepEqual(pourcentageComptes(deux('0.29', '0.21')), { pct: 58, complet: false });
+  assert.deepEqual(pourcentageComptes(deux('-29.00', '-21.00')), { pct: 58, complet: false });
+});
+
 test('CO-2 la liste : la proposition, les utiles, les autres seulement demandés ou cherchés ; un compte retiré jamais', () => {
   const ids = (o) => { const m = comptesDuMenu(COMPTES, o); return [m.propose?.id ?? null, m.utiles.map((c) => c.id), m.autres.map((c) => c.id)]; };
   assert.deepEqual(ids({ proposeId: 'b' }), ['b', ['a'], []]);

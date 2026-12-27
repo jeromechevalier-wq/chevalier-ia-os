@@ -1,4 +1,4 @@
--- 229 : SEULS LES VRAIS ACHATS DONNENT UN PRIX (26/12/2026). PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 173 et 226.
+-- 229 : SEULS LES VRAIS ACHATS DONNENT UN PRIX (26/12/2026). PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 173 et 226 (avant ou après 230 à 235).
 --
 -- Règle 1 : une ligne dont le libellé COMMENCE par une éco-contribution, une annulation d'avoir, une erreur de tarif ou une régularisation n'est jamais un prix (ni prix, ni
 --   quantité, ni date d'achat). La ligne reste sur sa facture, avec son montant et son article. La règle est à UN SEUL endroit : public.ligne_est_un_prix(designation).
@@ -6,6 +6,9 @@
 -- Règle 2 : une hausse dont les libellés du jour « avant » et du jour du dernier prix n'ont AUCUN mot en commun est « à vérifier » (vue v_hausses_a_verifier) :
 --   elle sort des compteurs et des totaux. Une vue à part, pas une colonne de v_hausses_etat (le rejeu de 173 refuserait une vue avec une colonne de plus).
 --
+-- APRÈS 230 à 235 (vérifié le 27/12/2026) : s'installe après elles. Elle ne redéfinit aucun de leurs objets (v_negociations, bons_de_facture, v_bl_facture,
+--   v_comptes_montants, v_courriels_envois, v_bl_liste, contacts d'agence) et aucune d'elles ne redéfinit les siens : les deux ordres donnent le même schéma. Aucune n'est exigée.
+--   v_negociations (230) lit v_hausses_cartes, enveloppée ici : mêmes colonnes, et une hausse « à vérifier » n'y a plus de surcoût.
 -- Reprise automatique, à la fin : les carnets (coût des hausses) des articles qui ont une ligne écartée sont refaits, espace par espace. Aucune facture, ligne ni décision modifiée.
 -- PIÈGE DU REJEU : rejouer 045, 046, 047, 066, 137, 155, 161, 164, 165 ou 226 seule remet l'ancienne règle : REJOUER 229 (tout rejeu va jusqu'à la DERNIÈRE).
 -- Retour arrière : scripts/229-revenir.sql. Rejouable. Application : compte propriétaire des tables, une transaction (lock_timeout=5s), sauvegarde avant, répétition à blanc.

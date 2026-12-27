@@ -391,3 +391,21 @@ test.describe('9 lecteur d’un espace client', () => {
     await expect(panneau.locator('[data-action="renommer-fichier"]')).toHaveCount(1);
   });
 });
+
+test('16 deux fichiers déposés d’un coup, le premier refusé par le serveur : son message reste affiché après la réussite du second', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // le 400 du serveur simulé
+  const appels = [];
+  await ouvrirAffaire(page);
+  await simulerServeur(page, appels, {
+    depot: async (d) => {
+      if (d.nom === 'Premier.pdf') return erreurServeur(400, 'INVALID_ARGUMENT', 'Le contenu du fichier ne correspond pas à son extension .pdf : il est refusé.');
+      await fiche('second', { nom: d.nom, creeLe: new Date() });
+      return { statut: 200, corps: { result: { id: 'second', nom: d.nom, taille: 10, typeMime: 'application/pdf' } } };
+    },
+  });
+  await ouvrirOnglet(page);
+  await champ(page).setInputFiles(['Premier.pdf', 'Second.pdf'].map((name) => ({ name, mimeType: 'application/pdf', buffer: PDF })));
+  await expect(page.locator('[data-fichier="second"]')).toBeVisible();
+  await expect(page.locator('[data-role="envoi-fichier"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="erreur-fichier"]')).toContainText('« Premier.pdf »');
+});

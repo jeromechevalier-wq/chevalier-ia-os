@@ -42,6 +42,7 @@ import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerServiceEcheances } from './base/echeances-base.js';
+import { creerServiceTemoin } from './base/temoin-base.js';
 import { creerGestesEcheances } from './base/echeances-assistant.js';
 import { creerServiceCourrielEcheances, courrielEcheancesBranche, ligneDeJournalEcheancesCourriel, MESSAGE_ALERTE_ECHEANCES } from './base/echeances-courriel.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
@@ -67,6 +68,7 @@ import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceTiers, ligneDeJournalTiers } from './base/tiers-copie.js';
 import { creerServiceCreations } from './base/tiers-creation.js';
 import { creerServiceEnvois } from './base/tiers-envoi.js';
+import { creerServiceCourrielApp, ligneDeJournalCourrielApp } from './base/courriel-app.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
 import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } from './base/tresorerie-sauvegarde-nuit.js';
@@ -113,7 +115,7 @@ import { creerConnexionSms } from './coeur/connexion-sms.js';
 import { creerEcrivainSecrets } from './securite/ecrire-secret.js';
 import { creerAppelRdvConnexion } from './rdv-connexion-appel.js';
 import { creerLecteurSecrets } from './securite/secrets.js';
-import { avecOrigineProduction, avecOrigineProductionHttp, SERVEUR_TEST_EN_SERVICE } from './securite/environnements.js';
+import { avecOrigineProduction, avecOrigineProductionHttp, SERVEUR_TEST_EN_SERVICE, enModeEssai } from './securite/environnements.js';
 import { creerGestionnaireBasePorteTest } from './base/porte-serveur-test.js';
 import { convertirHtmlEnPdf } from './devis/chromium.js';
 import { copieInterne, administrateur, Refus } from './automatisations/appels.js';
@@ -718,6 +720,25 @@ const serviceEnvoisPorte = creerServiceEnvois({
   comptesTitulaires: comptesJeromeSeul,
   journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
 });
+// E-mail envoyé depuis l'écran (gabarit « fenêtre e-mail », E3, 27/12/2026) : actions `courriel_etat` et `courriel_envoyer`, écran seulement (ni n8n, ni robot, ni assistant : rien n'est branché dans le
+// serveur de l'assistant). Un e-mail ne part que par le clic d'une personne sur « Envoyer ». La boîte d'envoi de l'espace est lue à l'exécution dans le secret `<ESPACE>_COURRIEL_ENVOI_SMTP`
+// (absent = « pas branché », rien ne part) ; le compte de la porte doit pouvoir lire ce secret. Usages en liste fermée (base/courriel-usages.js) : l'essai seulement, réservé aux comptes titulaires.
+// Sans la migration 231 : « pas branché ». Réservé à la maison qui a la base ; absent des autres plateformes (.github/A-FAIRE.md).
+// E4 (27/12/2026) : `courriel_regler` et `courriel_debrancher`, comptes titulaires seulement (Réglages > « Boîte d'envoi des e-mails »). Le serveur d'envoi vient d'une liste fermée (fichier d'envoi) ;
+// la connexion est vérifiée sans rien envoyer, puis CE secret-là est écrit (le compte de la porte doit pouvoir le créer et lui ajouter une version : geste d'installation par espace, .github/A-FAIRE.md ;
+// sans ce droit : « Pas possible pour l'instant. »), puis un e-mail d'essai part à la boîte elle-même. Le mot de passe n'est jamais relu, renvoyé ni journalisé.
+const serviceCourrielAppPorte = creerServiceCourrielApp({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireSecret: lecteurSecretsPorte,
+  ecrireSecret: creerEcrivainSecrets(),
+  verifier: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).verifierBoite(args),
+  stockage: creerStockageGcs(),
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  outilsUsages: { estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee') },
+  envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
+  journal: (e) => process.stdout.write(`${ligneDeJournalCourrielApp(e)}\n`),
+});
 // Échéances (E1-A, 25/12/2026) : les portes `echeances_*`, servies par le mécanisme des services d'écran (écran seulement par HTTP : ni n8n ni robot). Le service vérifie lui-même que le
 // module est allumé avant d'ouvrir la base. Les fichiers sont rangés dans `echeances/` par ce service seul. Réservé à la maison qui a la base et la migration 211 ; absent des autres plateformes.
 const serviceEcheancesPorte = creerServiceEcheances({
@@ -734,6 +755,16 @@ const serviceEcheancesPorte = creerServiceEcheances({
     const doc = await getFirestore().collection('base_parametres').doc('connexion').get();
     return doc.exists ? doc.data()?.adresseBase : null;
   },
+  journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+});
+// Module témoin (gabarit 2C, 27/12/2026) : les portes `temoin_*` du module d'exemple. Refusées partout sauf sur l'émulateur d'un codeur (enModeEssai) ; sa table n'est installée dans aucune base.
+const serviceTemoinPorte = creerServiceTemoin({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  lireReglageModules: () => lireReglageMaisonEcran(donnees),
+  comptesTitulaires: comptesJeromeSeul,
+  enEssai: () => enModeEssai(),
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
 // CHAQUE NUIT à 1 h 23 (Europe/Paris : hors du trou du changement d'heure). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
@@ -761,7 +792,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceTemoinPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCreationsPorte, serviceEnvoisPorte, serviceCourrielAppPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

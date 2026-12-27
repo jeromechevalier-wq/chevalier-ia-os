@@ -16,7 +16,7 @@ export function definirPrefixe(p = '') {
 export function routeDepuisHash(hash, pref = '') {
   // AM3 : une adresse peut porter une requête (#/achatsfactures/liste?tri=montant). Le « ? » LITTÉRAL (avant tout décodage) la sépare du chemin ; un « ? » faisant partie d'un identifiant
   // arrive toujours encodé (%3F, encodeURIComponent) et reste donc dans la route. Sans « ? » littéral : résultat identique à celui d'avant.
-  const brut = decodeURIComponent(sansRequete(String(hash ?? '')).replace(/^#\/?/, '')).replace(/\/+$/, '');
+  const brut = decoder(sansRequete(String(hash ?? '')).replace(/^#\/?/, '')).replace(/\/+$/, '');
   if (!pref) return brut || ROUTE_DEFAUT;
   const bas = brut.toLowerCase();
   const p = pref.toLowerCase();
@@ -25,6 +25,8 @@ export function routeDepuisHash(hash, pref = '') {
   return '';
 }
 
+// Un lien coupé ou tapé à la main (« % » seul) est lu tel quel : sans cela, l'erreur arrêtait le démarrage de l'appli (écran vide).
+export const decoder = (texte) => { try { return decodeURIComponent(texte); } catch { return texte; } };
 const sansRequete = (hash) => { const i = hash.indexOf('?'); return i < 0 ? hash : hash.slice(0, i); };
 
 /** La requête (texte après le premier « ? » littéral, sans le « ? ») d'une adresse, ou '' : jamais d'exception. Fonction pure. */

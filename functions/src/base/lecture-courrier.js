@@ -530,10 +530,10 @@ export function creerServiceLecture({
     })));
   }
 
-  /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. */
+  /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. 'decidee' : la facture n'est plus « À valider ». */
   const aFaire = (config, scan) => acces.dansTransaction(config, ROBOT, true, async (cx) => {
     if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return false;
-    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider' && !(await scanDuOui(cx, scan.id))) return false;
+    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider' && !(await scanDuOui(cx, scan.id))) return 'decidee';
     return !(await dernierEssai(cx, config, scan)).attend;
   });
 
@@ -561,15 +561,47 @@ export function creerServiceLecture({
    * La lecture SANS IA (code d'un fournisseur, Factur-X) : { lu, ia } où `ia` dit que l'IA aurait été appelée ; null si rien ne se lit sans elle.
    * `espace` : l'identité de lecture du courrier en cours (une seule par courrier, pour que les IBAN connus ne soient demandés qu'une fois) ; absente : une neuve.
    */
-  async function lireSansIA(config, scan, espace = null) {
+  async function lireSansIA(config, scan, espace = null, dejaPris = null) {
     try {
-      const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
+      const f = dejaPris ?? await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
       if (!f?.contenu?.length) return null;
       let ia = false;
       const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
       const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: espace ?? await espaceDeLecture(config), positions: true, releves: true });
       return { lu, ia };
     } catch { return null; }
+  }
+
+  // Facture décidée dont le fichier ne s'est pas laissé lire : { echecs, le } par scan, en mémoire et dans la réserve de fichiers (la base n'a pas de ligne pour un essai qui ne ferme pas la recherche).
+  const sansFichier = new Map();
+  const nomSansFichier = (scan) => `lecture-factures/decidee-sans-fichier/${scan.id}`;
+  const enPause = (p) => Boolean(p) && maintenant() - p.le < ATTENTES_ESSAIS_MINUTES[Math.min(p.echecs, ESSAIS_MAX) - 1] * 60_000;
+
+  /**
+   * Le fichier d'une facture décidée, AVANT toute réservation : { fichier }, ou { attend: true } entre deux essais. Lecture qui lève : mêmes plafond et délais qu'une facture
+   * « À valider » ; au dernier essai la réservation est quand même notée (le scan n'est plus jamais repris), et le journal le dit. L'erreur remonte.
+   */
+  async function fichierDeDecidee(config, scan) {
+    let avant = sansFichier.get(scan.id) ?? null;
+    try {
+      const m = JSON.parse(String((await stockage.lire(config.bucket, nomSansFichier(scan)))?.contenu));
+      if (Number.isInteger(m?.echecs) && m.echecs > (avant?.echecs ?? 0)) avant = m;
+    } catch { /* absente ou illisible : la mémoire seule compte */ }
+    if (enPause(avant)) { sansFichier.set(scan.id, avant); return { attend: true }; }
+    try {
+      const fichier = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
+      sansFichier.delete(scan.id);
+      return { fichier };
+    } catch (e) {
+      const apres = { echecs: (avant?.echecs ?? 0) + 1, le: maintenant() };
+      sansFichier.set(scan.id, apres);
+      try { await stockage.ecrire(config.bucket, nomSansFichier(scan), Buffer.from(JSON.stringify(apres)), { contentType: 'application/json', remplacer: true }); }
+      catch { journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'essai_non_note' }); }
+      if (apres.echecs >= ESSAIS_MAX && (await reserver(config, scan)).etat === 'reserve') {
+        journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'decidee_abandonnee', factureId: scan.facture_id });
+      }
+      throw e;
+    }
   }
 
   /** Lit UN scan de bout en bout (étapes 1, 2, 3). `client` : le client IA. Rend { resultat }. Une erreur inattendue remonte (l'appelant l'isole). */
@@ -584,7 +616,11 @@ export function creerServiceLecture({
     const espace = () => (espaceMemo ??= espaceDeLecture(config));
     const limite = await limiteDuJour();
     const arretLimite = async () => { await prevenirLimite(config, limite); return { resultat: 'limite' }; };
-    if (await aFaire(config, scan)) {
+    const geste = await aFaire(config, scan);
+    // Facture décidée : ses autres documents ne sont cherchés qu'UNE fois. Le fichier est donc pris AVANT la réservation : une réserve de fichiers en panne lève ici (journalisée), rien n'est réservé.
+    const decidee = geste === 'decidee' ? await fichierDeDecidee(config, scan) : null;
+    if (decidee?.attend) return { resultat: 'en_cours' };
+    if (geste === true) {
       // Le code d'abord : ce qui se lit sans IA ne demande ni sonde ni clé.
       const seul = await lireSansIA(config, scan, await espace());
       if (seul && !seul.ia) pret = seul.lu;
@@ -603,7 +639,7 @@ export function creerServiceLecture({
     if (r.etat === 'limite') return arretLimite();
     if (r.etat !== 'reserve') return { resultat: r.etat };
     if (r.decidee) {
-      const lu = (await lireSansIA(config, scan, await espace()))?.lu;
+      const lu = (await lireSansIA(config, scan, await espace(), decidee?.fichier))?.lu;
       if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu, declencheur); await ecrire(config, scan, r.essai, lu, declencheur); }
       return { resultat: 'decidee' };
     }
@@ -758,7 +794,7 @@ export function creerServiceLecture({
     let scans;
     try {
       const lues = await acces.dansTransaction(config, ROBOT, true, (cx) => avecLeOui(cx, ouiRefuse, async (oui) => ({
-        aLire: (await cx.interroger(sqlALire(oui), [LECTURES_PAR_PASSAGE, [...vusLimite.ids]])).rows,
+        aLire: (await cx.interroger(sqlALire(oui), [LECTURES_PAR_PASSAGE, [...vusLimite.ids, ...[...sansFichier].filter(([, p]) => enPause(p)).map(([id]) => id)]])).rows,
         longs: (await cx.interroger(sqlAttenteLongue(oui), [LECTURES_PAR_PASSAGE])).rows,
       })));
       const rendus = [];

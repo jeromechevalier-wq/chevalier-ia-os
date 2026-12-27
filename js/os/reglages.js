@@ -20,7 +20,7 @@ import { nomEspaceRacine, maisonNeutre, logoMaison, identiteMaisonModifiable } f
 import { sectionMonEspaceMaison } from './mon-espace-maison.js';
 import { identiteLegaleVisible } from './identite-legale.js';
 import { carteIdentiteLegale } from './identite-legale-ecran.js';
-import { modulesEcranBrut, modulesMasquesEcranBrut, modulesReservesEcranBrut } from './comptes-maison.js';
+import { modulesEcranBrut, modulesMasquesEcranBrut, modulesReservesEcranBrut, estCompteTitulaire } from './comptes-maison.js';
 import { lireModulesMaison, lireModulesMasques, modulesTitulaireSeulEffectifs, visibiliteDesModules } from './maison-modules.js';
 import { defauts as defautsAccueil, apresClic } from './village-preferences-logique.js';
 import { estServeurTest } from './serveur.js';
@@ -257,9 +257,21 @@ function listeCatalogue(ctx, lignes, caches) {
 // « Mon accueil » (27/11/2026) : une carte de plus, après l'apparence, dans les trois cas de « Mon espace » (null dans le portail devis).
 // « Identité légale » (30/11/2026, A7, décision de Jérôme du 30/11) : juste après la première carte de « Mon espace » (nom + logo, ou « Identité de l'espace » en lecture seule),
 // avant « Apparence », dans toute maison (Jérôme compris) ; jamais sur la plateforme des clients ni dans le portail devis (identiteLegaleVisible, js/os/identite-legale.js).
+// « Boîte d'envoi des e-mails » (27/12/2026, gabarit « fenêtre e-mail », E4) : après les cartes de l'espace, avant « Mon accueil », pour les comptes titulaires d'une maison seulement
+// (jamais sur la plateforme des clients ni dans le portail devis : mêmes lieux que l'identité légale). Affichage seulement : le serveur contrôle le titulaire à chaque appel.
 function cartesEspace(ctx, etat) {
   const [premiere, ...suite] = sectionEspace(ctx, etat);
-  return [premiere, identiteLegaleVisible(ctx) ? carteIdentiteLegale(ctx, etat) : null, ...suite, carteMonAccueil(ctx)].filter(Boolean);
+  const boiteEnvoi = identiteLegaleVisible(ctx) && estCompteTitulaire(ctx.compte?.email) ? blocBoiteEnvoiDiffere(etat) : null;
+  return [premiere, identiteLegaleVisible(ctx) ? carteIdentiteLegale(ctx, etat) : null, ...suite, boiteEnvoi, carteMonAccueil(ctx)].filter(Boolean);
+}
+
+/** Le bloc « Boîte d'envoi des e-mails » : son fichier se charge à l'ouverture de « Mon espace » (import()), jamais au démarrage. Fichier introuvable : la zone reste vide, le reste de la page marche. */
+function blocBoiteEnvoiDiffere(etat) {
+  const zone = h('div', { dataset: { role: 'boite-envoi-zone' } });
+  import('./boite-envoi-ecran.js').then((m) => {
+    if (etat.vivant) remplir(zone, m.blocBoiteEnvoi({ etatPage: etat }));
+  }, (e) => { console.warn('Chargement du bloc « Boîte d’envoi » impossible', e); });
+  return zone;
 }
 const SECTIONS_ESPACE_RENDU = { espace: cartesEspace, membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat), ...sectionsTestsDesModules(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)],
   'lecture-ia': (ctx, etat) => [sectionLectureIaDifferee(ctx, etat)] };

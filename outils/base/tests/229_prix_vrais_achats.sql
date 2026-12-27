@@ -225,6 +225,16 @@ create or replace function pg_temp.schema() returns text language sql as $$
     select pg_get_functiondef(p.oid) || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '')
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f') x
 $$;
+-- 230 à 235 : leurs objets ne sont écrasés ni par 229 installée après elles (les « \ir » d'ici la jouent après 235), ni par son retour arrière.
+create or replace function pg_temp.voisins() returns text language sql as $$
+  select string_agg(x.d, E'\n' order by x.d) from (
+    select pg_get_viewdef(('public.' || v)::regclass) as d
+      from unnest(array['v_negociations', 'v_bl_facture', 'v_comptes_montants', 'v_courriels_envois', 'v_contacts_fournisseur_agence', 'v_bl_liste']) v
+    union all
+    select pg_get_functiondef(p.oid) from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname in ('bons_de_facture', 'courriel_reserver', 'saisir_bon_main', 'modifier_contact_fournisseur', 'bl_liste')) x
+$$;
+create temp table svoisins as select pg_temp.voisins() as d;
 select pg_temp.reglages('PV-9 avec 229');
 create temp table s229 as select pg_temp.schema() as d;
 select pg_temp.entrer('', '');
@@ -236,3 +246,4 @@ do $$ begin perform pg_temp.egal(pg_temp.schema() = (select d from s229), true, 
 \ir ../scripts/229-revenir.sql
 do $$ begin perform pg_temp.egal(pg_temp.schema() = (select d from sretour), true, 'PV-9 : le retour arrière redonne le même schéma à chaque fois'); end $$;
 \ir ../migrations/229_prix_vrais_achats.sql
+do $$ begin perform pg_temp.egal(pg_temp.voisins() = (select d from svoisins), true, 'PV-9 : les objets de 230 à 235 restent identiques'); end $$;

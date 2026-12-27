@@ -22,6 +22,7 @@ let base = '';
 let compte = null;
 const abonnes = new Set();
 const prets = { executions: false, workflows: false, synchro: false };
+let derniereLectureClients = 0; // seule la dernière demande de lecture des clients compte (une réponse en retard est ignorée)
 
 export const chemin = (nom) => cheminCollection(base, nom);
 export const compteCourant = () => compte;
@@ -61,6 +62,7 @@ export function arreter() {
   desabonnements = [];
   Object.assign(etat, { executions: [], workflows: new Map(), synchro: null, pret: false, admin: { proprietaires: [], executions: [], workflows: [], aVerifier: [], lecturePossible: true, charge: false, erreur: false } });
   Object.assign(prets, { executions: false, workflows: false, synchro: false });
+  derniereLectureClients += 1;
   compte = null;
   base = '';
 }
@@ -81,8 +83,10 @@ export async function rafraichir() {
  */
 export async function chargerClients(proprietaire = 'tous') {
   if (!estAdmin()) return;
+  const demande = ++derniereLectureClients;
   try {
     const r = await httpsCallable(fonctions(), 'automatisationsAdmin')({ action: 'lire', proprietaire });
+    if (demande !== derniereLectureClients) return;
     const d = r.data ?? {};
     etat.admin = {
       proprietaires: Array.isArray(d.proprietaires) ? d.proprietaires : [], executions: Array.isArray(d.executions) ? d.executions : [],
@@ -91,6 +95,7 @@ export async function chargerClients(proprietaire = 'tous') {
     };
   } catch (e) {
     console.warn('Vue administrateur indisponible', e?.code);
+    if (demande !== derniereLectureClients) return;
     etat.admin = { ...etat.admin, charge: true, erreur: true };
   }
   notifier();

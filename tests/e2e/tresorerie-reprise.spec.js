@@ -2,6 +2,7 @@
 // Ordinateur seulement (1280 px). Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js. Le fichier de reprise est fabriqué par le VRAI moteur (functions/src/base/tresorerie-reprise.js)
 // d'après un classeur INVENTÉ. Captures dans tests/e2e/captures/tresorerie-reprise/ (jamais commitées). Aucun dessin pour cette section (écarts : sans objet).
 import { PRENOMS } from '../_prenoms-communs.js';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
@@ -220,3 +221,39 @@ test('T-PR10.E12 un titulaire qui n\'est pas dans la liste des personnes de la b
   await expect(section.locator('[data-role="reprise-reservee"]')).toHaveCount(0);
   await expect(section.locator('[data-action="reprise-choisir"]')).toBeVisible();
 }, ATTENDUES);
+
+test('reprise : pendant la vérification, on ne peut ni changer de fichier ni relancer (le fichier vérifié est celui qui part)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let acces;   // posé par le faux réseau : la vérification ne répond qu'au signal du test
+    Object.defineProperty(window, '__accesBase', { configurable: true, get: () => acces, set: (v) => {
+      const porte = v.fetchImpl;
+      acces = { ...v, fetchImpl: async (url, init) => { if (String(url).endsWith('/tresorerie_reprise_apercu')) await new Promise((suite) => { window.__suite = suite; }); return porte(url, init); } };
+    } });
+  });
+  const section = await ouvrirSection(page);
+  await section.locator('[data-role="reprise-fichier"]').setInputFiles(FICHIER);
+  await section.locator('[data-action="reprise-verifier"]').click();
+  await expect.poll(() => page.evaluate(() => typeof window.__suite)).toBe('function');
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeDisabled();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeDisabled();
+  await page.evaluate(() => window.__suite());
+  await page.locator('.dialogue').getByRole('button', { name: 'Fermer' }).last().click();
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeEnabled();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeEnabled();
+});
+
+// Le fichier est choisi par son CHEMIN (comme dans le sélecteur du Mac) : le navigateur ne signale rien quand on rechoisit le fichier déjà retenu par le champ.
+test('T-PR10.E13 après un fichier refusé, rechoisir le même fichier corrigé le relit', async ({ page }, testInfo) => {
+  const section = await ouvrirSection(page);
+  const champ = section.locator('[data-role="reprise-fichier"]');
+  const etat = section.locator('[data-role="reprise-etat"]');
+  const chemin = testInfo.outputPath('reprise.json');
+  writeFileSync(chemin, 'pas un fichier de reprise');
+  await champ.setInputFiles(chemin);
+  await expect(section.locator('[data-role="reprise-fichier-erreur"]')).toContainText('n’est pas un fichier de reprise');
+  writeFileSync(chemin, JSON.stringify(LOT));
+  await champ.setInputFiles(chemin);
+  await expect(etat).toHaveText('Fichier choisi : 3 lignes.');
+  await expect(section.locator('[data-role="reprise-fichier-erreur"]')).toBeHidden();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeEnabled();
+});

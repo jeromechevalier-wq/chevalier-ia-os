@@ -270,3 +270,28 @@ test('G6 un profil : le prompt reprend les analyses de ses exemples (jamais le t
   expect(await sansDebordement(page)).toBe(true);
   await capture(page, 'G6-prompt-profil');
 });
+
+test('G7 « Ajouter et continuer » : la piste suivante tapée pendant l’enregistrement de la précédente reste dans le champ', async ({ page }) => {
+  await ecrireDocument('reseauxsociaux_inspirations/s1', { type: 'site', nom: 'Site Exemple', url: 'https://site-exemple.test/', pourquoi: '', piliers: [], formats: [], ordre: 0 });
+  await ouvrir(page);
+  await deplier(page, 's1');
+  await ligne(page, 's1').locator('[data-action="tirer-idees"]').click();
+  const f = fenetre(page, 'En tirer des idées');
+  const angle = f.locator('[data-champ="angle"]');
+  // Connexion lente : l'écriture attend que la porte s'ouvre.
+  let ouvrirPorte;
+  const porte = new Promise((r) => { ouvrirPorte = r; });
+  await page.route(/google\.firestore\.v1\.Firestore\/Write\//, async (route) => { await porte; await route.continue(); });
+  await angle.fill('Première piste');
+  await angle.press('Enter');
+  await expect(f.locator('[data-action="ajouter-piste"]')).toBeDisabled();
+  await angle.fill('Deuxième piste, tapée en attendant');
+  ouvrirPorte();
+  await expect(f.locator('[data-role="piste-ajoutee"]')).toContainText('1 piste ajoutée');
+  await expect(angle).toHaveValue('Deuxième piste, tapée en attendant');
+  // Sans rien retaper pendant l'attente, le champ se vide comme avant.
+  await angle.press('Enter');
+  await expect(f.locator('[data-role="piste-ajoutee"]')).toContainText('2 pistes ajoutées');
+  await expect(angle).toHaveValue('');
+  expect((await pistes()).map((p) => p.angle).sort()).toEqual(['Deuxième piste, tapée en attendant', 'Première piste']);
+});

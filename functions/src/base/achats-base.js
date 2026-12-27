@@ -77,6 +77,10 @@ export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore inst
 /** 136 (AF5a) : base sans la migration des noms de chantiers lus. */
 export const MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES = 'Les noms de chantiers lus ne sont pas encore installés dans la base de cette maison.';
 export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
+/** 234 : l'agence d'un contact demandée à une base qui n'a pas encore la migration (le contact s'ajoute et se modifie toujours sans agence). */
+export const MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE = 'L’agence d’un contact n’est pas encore installée dans la base de cette maison : enregistre le contact sans agence.';
+/** 234 : la fonction qui ajoute un contact AVEC son agence ; c'est aussi le repère de la migration (présente dans le catalogue = la base connaît l'agence d'un contact). */
+export const FONCTION_CONTACT_AVEC_AGENCE = 'ajouter_contact_fournisseur_agence';
 /** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
 export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
 /** 118 (NG1) : la base de cette maison n'a pas encore « accepter plusieurs hausses d'un coup ». */
@@ -352,6 +356,32 @@ export const REFUS_SAISIE_MAIN = Object.freeze({
   chantier_ou_agence_avec_pdf: [400, 'Le chantier et l’agence ne se donnent qu’à une facture saisie sans PDF.'],
 });
 /**
+ * 233 : saisir un bon de livraison « à la main » (sans fichier). Il compte comme un bon reçu : proposé à la facture qui cite son numéro, jamais lié sans le geste d'une personne.
+ * Refus de la base en français (aucun code montré). AVERTISSEMENTS_SAISIE_BON : la liste fermée des avertissements rendus.
+ */
+export const MESSAGE_SAISIE_BON_PAS_INSTALLEE = 'La saisie d’un bon de livraison à la main n’est pas encore installée dans la base de cette maison.';
+export const AVERTISSEMENTS_SAISIE_BON = Object.freeze(['doublon_probable']);
+export const REFUS_SAISIE_BON = Object.freeze({
+  voie_refusee: [403, 'Un bon de livraison se saisit à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  bl_voie_refusee: [403, 'Un bon de livraison se saisit à la main par sa fenêtre.'],
+  fournisseur_introuvable: REFUS_SAISIE_MAIN.fournisseur_introuvable,
+  numero_invalide: [400, 'Écris le numéro du bon de livraison : au moins un chiffre, 80 caractères au plus.'],
+  date_obligatoire: [400, 'La date du bon est obligatoire.'],
+  date_invalide: REFUS_SAISIE_MAIN.date_invalide,
+  montant_invalide: REFUS_SAISIE_MAIN.montant_invalide,
+  montant_ht_invalide: REFUS_SAISIE_MAIN.montant_ht_invalide,
+  montant_ht_superieur_ttc: REFUS_SAISIE_MAIN.montant_ht_superieur_ttc,
+  chantier_introuvable: REFUS_SAISIE_MAIN.chantier_introuvable,
+  chantier_termine: REFUS_SAISIE_MAIN.chantier_termine,
+  chantier_suspendu: REFUS_SAISIE_MAIN.chantier_suspendu,
+  chantier_archive: REFUS_SAISIE_MAIN.chantier_archive,
+  agence_introuvable: REFUS_SAISIE_MAIN.agence_introuvable,
+  agence_inactive: REFUS_SAISIE_MAIN.agence_inactive,
+  agence_autre_fournisseur: REFUS_SAISIE_MAIN.agence_autre_fournisseur,
+});
+const REPERE_SAISIE_BON = 'select to_regprocedure(\'public.saisir_bon_main(uuid, text, date, uuid, uuid, numeric, numeric)\') is not null as ok';
+/**
  * 128 (A1b) : « Oui, c'est la même facture » et la comparaison de la saisie avec le PDF. Refus de la base en français (aucun code montré).
  * CHAMPS_ECART_SAISIE et CHOIX_ECART_SAISIE : les listes fermées des deux gestes du ⓘ ; REFUS_MEME_OUI : un code de la 128 (ou de 074 pour la reprise du PDF) = sa phrase.
  */
@@ -600,6 +630,14 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', montant_ht: 'montant_main_ht?', chantier_id: 'uuid?', agence_id: 'uuid?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null,
       ...(d.chantier_id ? { p_chantier_id: d.chantier_id } : {}), ...(d.agence_id ? { p_etablissement_id: d.agence_id } : {}) }),
+  }),
+  // 233 : un bon de livraison saisi à la main (fournisseur, numéro, date ; agence, chantier et montants facultatifs). Une personne seulement, jamais n8n ; la base lit la personne
+  // de la séance (pas de p_qui). Base sans 233 : « pas encore installé ». Réponse en liste blanche (reponseSaisieBon).
+  saisir_bon_main: Object.freeze({
+    fonction: 'saisir_bon_main', personne: true, sansQui: true, rendSaisieBon: true, pasInstalle: MESSAGE_SAISIE_BON_PAS_INSTALLEE, repere: REPERE_SAISIE_BON,
+    cles: Object.freeze({ fournisseur_id: 'uuid', numero: 'court', date_bon: 'date', agence_id: 'uuid?', chantier_id: 'uuid?', montant_ht: 'montant_main_ht?', montant_ttc: 'montant_main?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_numero: d.numero, p_date_bon: d.date_bon, p_etablissement_id: d.agence_id ?? null, p_chantier_id: d.chantier_id ?? null,
+      p_montant_ht: d.montant_ht ?? null, p_montant_ttc: d.montant_ttc ?? null }),
   }),
   refuser_meme_facture: Object.freeze({
     fonction: 'factures_refuser_meme', personne: true, sansQui: true, rendMemeNon: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
@@ -1013,14 +1051,21 @@ const DEFINITIONS = Object.freeze({
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
   // La base range les valeurs, refuse les doublons et tient le principal ; chaque fonction rend l'identifiant du contact. Base sans 078 : « pas encore installés ».
+  // 234 (E5a, 27/12/2026) : `etablissement_id` (facultatif) = l'agence du contact, une agence du même fournisseur (la base contrôle, suit une fusion, refuse une agence désactivée).
+  // À l'ajout : avec une agence, la fonction au nom neuf de 234 (elle ajoute par la fonction de 078 puis pose l'agence, dans la même transaction) ; sans agence, la fonction de 078,
+  // comme avant. À la modification : une clé de plus dans `champs` (un identifiant ; null ou '' retire l'agence). Base sans 234 et agence demandée : « pas encore installée »
+  // (`agenceContact`, refus AVANT la fonction : l'agence n'est jamais ignorée en silence) ; sans agence, rien ne change sur une base sans 234.
   ajouter_contact_fournisseur: Object.freeze({
     fonction: 'ajouter_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
-    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?' }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?', etablissement_id: 'uuid?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_nom: d.nom ?? null, p_telephone: d.telephone ?? null, p_email: d.email ?? null, p_principal: d.principal === true }),
+    avecEnPlus: Object.freeze({ fonction: FONCTION_CONTACT_AVEC_AGENCE, cle: 'etablissement_id', arg: 'p_etablissement_id' }),
+    agenceContact: (d) => typeof d.etablissement_id === 'string',
   }),
   modifier_contact_fournisseur: Object.freeze({
     fonction: 'modifier_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', champs: 'champs_contact' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    agenceContact: (d) => objetSimple(d.champs) && Object.hasOwn(d.champs, 'etablissement_id'),
   }),
   retirer_contact_fournisseur: Object.freeze({
     fonction: 'retirer_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
@@ -1072,11 +1117,17 @@ export const NOTE_MAX = 20_000;
  *  211 : `sous_traitant` est un booléen aussi. La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' || k === 'sous_traitant' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
-/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 4 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null) et principal (true
- *  seulement : on désigne un autre principal, on ne retire pas le principal). La base refait le contrôle (formats, doublons). */
-const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal']);
-const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 4
-  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && (k === 'principal' ? x === true : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 5 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null), principal (true
+ *  seulement : on désigne un autre principal, on ne retire pas le principal) et, 234, etablissement_id (l'identifiant d'une agence ; null ou '' : l'agence est retirée).
+ *  La base refait le contrôle (formats, doublons, agence du même fournisseur). */
+const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal', 'etablissement_id']);
+const champContactPermis = (k, x) => {
+  if (k === 'principal') return x === true;
+  if (k === 'etablissement_id') return x === null || x === '' || (typeof x === 'string' && UUID.test(x));
+  return x === null || (typeof x === 'string' && x.length <= 300);
+};
+const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= CHAMPS_CONTACT.length
+  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && champContactPermis(k, x));
 /** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
 const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
 /** 110 (spec 13, 16/12/2026) : la demande touche-t-elle « ce que vend le fournisseur » ? Un geste de personne : refusé à n8n avant la base (le reste de modifier_fournisseur,
@@ -1125,6 +1176,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'phrase_rejet?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 1000 && !v.includes('\u0000'));
   // 121 : un montant saisi à la main : un nombre fini (jamais un texte), au plus deux décimales ; le TTC est supérieur à zéro, le HT facultatif est de zéro ou plus (la base refait tout).
   if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  if (sorte === 'montant_main?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   // 128 : les deux listes fermées du ⓘ d'écart (la base refait le contrôle).
   // 142 : les listes fermées du point acquitté ; le constat (texte reçu de 1 à 4 fois CONSTAT_MAX : il est mis au propre puis coupé), la raison (absente, null, vide, ou un texte borné), l'autre facture (uuid, vide ou null).
@@ -1222,6 +1274,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
+  'saisir_bon_main', // 233
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'defaire_meme_facture', // 198 (R9d)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
@@ -1258,8 +1311,12 @@ export const MESSAGES_CONTACTS = Object.freeze({
   trop_de_contacts: [409, 'Ce fournisseur a déjà 10 contacts : retire-en un avant d’en ajouter un autre.'],
   contact_en_double: [409, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.'],
   contact_introuvable: [404, 'Ce contact n’existe pas (ou plus) : recharge la page.'],
-  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail et « principal » d’un contact se modifient.'],
+  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail, l’agence et « principal » d’un contact se modifient.'],
   champs_invalides: [400, 'Le nom, le téléphone et l’e-mail d’un contact sont des textes.'],
+  // 234 : l'agence d'un contact.
+  agence_introuvable: [404, 'Cette agence n’existe pas (ou plus) : recharge la page.'],
+  agence_autre_fournisseur: [409, 'Cette agence n’est pas une agence de ce fournisseur.'],
+  agence_desactivee: [409, 'Cette agence est désactivée : choisis-en une autre.'],
   contact_retire: [409, 'Ce contact a été retiré : remets-le d’abord.'],
   principal_obligatoire: [409, 'Il faut un contact principal : choisis un autre contact comme principal.'],
   contact_par_bouton: [409, 'Un contact se saisit sur la fiche du fournisseur.'],
@@ -1458,6 +1515,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   poser_agence: REFUS_POSER_AGENCE, retirer_agence: REFUS_POSER_AGENCE, // 175
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
+  saisir_bon_main: REFUS_SAISIE_BON, // 233
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
   defaire_meme_facture: REFUS_DEFAIRE_MEME, // 198
@@ -1755,6 +1813,7 @@ function reponseDe(def, rendu) {
   if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendAgencePosee) return reponseAgencePosee(rendu); // 175
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
+  if (def.rendSaisieBon) return reponseSaisieBon(rendu); // 233
   if (def.rendMemeNon) return { ok: true, ...comptageSaisie(rendu) }; // 189
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
@@ -1923,6 +1982,14 @@ export function reponsePointAcquitte(rendu) {
   if (!objetSimple(rendu)) return r;
   if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
   r.deja_acquitte = rendu.deja_acquitte === true;
+  return r;
+}
+/** 233 : la réponse de saisir_bon_main en LISTE BLANCHE : bl_recu_id (uuid) et avertissements (liste fermée AVERTISSEMENTS_SAISIE_BON, sans doublon). */
+export function reponseSaisieBon(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.bl_recu_id === 'string' && UUID.test(rendu.bl_recu_id)) r.bl_recu_id = rendu.bl_recu_id.toLowerCase();
+  r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => AVERTISSEMENTS_SAISIE_BON.includes(x)))] : [];
   return r;
 }
 /**
@@ -2216,13 +2283,16 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           if ((await cx.interroger(def.repere))?.rows?.[0]?.ok !== true) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           reperesVus.add(`${config.instance}/${config.base}/${def.fonction}`);
         }
+        // 234 : l'agence d'un contact demandée à une base qui a les contacts (078) mais pas 234 (repère : sa fonction au nom neuf, vue dans le catalogue) : « pas encore
+        // installée », avant toute écriture. Base sans 078 : la phrase des contacts, plus bas, comme avant.
+        if (def.agenceContact?.(d) && cat.fonctions.has(def.fonction) && !cat.fonctions.has(FONCTION_CONTACT_AVEC_AGENCE)) throw new RefusComptage(503, 'pas_installe', MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE);
         // 149 (code postal) et 177 (agence proposée) : une version de la fonction avec un argument de plus, choisie seulement si la demande le porte ET si la base l'a (sinon l'ancienne, sans lui).
         const plus = def.avecEnPlus && typeof d[def.avecEnPlus.cle] === 'string' && d[def.avecEnPlus.cle].trim() ? d[def.avecEnPlus.cle] : null;
         const r = plus && cat.fonctions.has(def.avecEnPlus.fonction)
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendSaisieBon || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
         // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
         if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
           return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });

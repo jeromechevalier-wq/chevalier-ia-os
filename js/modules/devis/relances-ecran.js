@@ -15,6 +15,7 @@ import { adressesDuDevis } from './email-brouillon.js';
 import { groupesDeRelance, libelleRelance, nombreDeRelances } from './relances.js';
 import { DELAI_RELANCE_DEFAUT } from './logique.js';
 import { ERREUR_LECTURE, pastilleATraiter, ouvrirDevis, intitule, celluleClient, boutonMenu, ouvrable } from './liste-ecran.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 export const MESSAGE_SANS_DESTINATAIRE = 'Ajoute un destinataire au devis';
 const VIDE = 'Aucun devis à relancer.';
@@ -59,7 +60,7 @@ export function rendreRelances(conteneur) {
   function rendre() {
     avis.hidden = !D.etat.erreurLectureDevis;
     avis.textContent = D.etat.erreurLectureDevis ? ERREUR_LECTURE : '';
-    if (!D.estPretDevis()) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); remplir(compteur, ''); return; }
+    if (!D.estPretDevis()) { remplir(zone, chargement({ forme: 'page' })); remplir(compteur, ''); return; }
     const delaiReglage = D.etat.reglages?.delaiRelanceJours;
     const delaiJours = Number.isFinite(delaiReglage) ? delaiReglage : DELAI_RELANCE_DEFAUT;
     const g = groupesDeRelance(D.etat.devis, { aujourdhui: CRM.ctx().aujourdhui, maintenant: Date.now(), delaiJours });

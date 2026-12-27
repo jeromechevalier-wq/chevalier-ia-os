@@ -15,6 +15,8 @@ import { idDossierDrive, documentDepuisChoix, copierFichier, infoFichier, etatCo
 // Formulaire ouvert, gardé hors de la fiche : la fiche est redessinée quand des données arrivent, le formulaire en cours de saisie ne doit pas disparaître.
 const EXPLICATION = 'Les documents de cette fiche. « + Ajouter » choisit un fichier dans Google Drive (ou envoie un fichier de l’ordinateur) et, par défaut, le copie dans le dossier de travail. Une adresse web se met dans une note.';
 const formulaires = new Map();
+const modifications = new Map(); // ligne en cours de modification (fiche + adresse) → ce qui a été tapé ({ nom, note } : seuls les champs touchés)
+const listes = new Map(); // fiche → fonction qui redessine la liste de la section la plus récente
 const afficheurs = new Map(); // fiche → fonction qui redessine le formulaire de la section la plus récente (la fiche peut être redessinée pendant une action : on redessine alors la nouvelle section, pas l'ancienne)
 
 /**
@@ -48,6 +50,11 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
     const champNom = champ('Nom du document', etat.nom, (v) => { etat.nom = v; }, { placeholder: 'Nom du document', max: 200 });
     const champNote = champ('Note (facultative)', etat.note, (v) => { etat.note = v; }, { placeholder: 'Note (ex. envoyé au client)', max: L.LONGUEUR_MAX_NOTE });
     const valider = async () => {
+      if (etat.enCours) return; // une deuxième « Entrée » pendant la copie ne doit pas copier ni ajouter deux fois
+      etat.enCours = true;
+      try { await ajouterLeDocument(); } finally { etat.enCours = false; }
+    };
+    const ajouterLeDocument = async () => {
       let urlChoisie = etat.urlDocument;
       // Case cochée (par défaut, quand elle est proposée) : on copie le fichier dans le dossier de travail (l'original reste où il est) et le lien enregistré pointe vers la COPIE.
       const dossier = idDossierDrive(courant().urlDossier);
@@ -55,18 +62,22 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
         try {
           const jeton = await obtenirJeton({ email: D.compteCourant()?.email || '' });
           urlChoisie = (await copierFichier({ jeton, fichierId: etat.fichierId, parentId: dossier, nom: etat.nomOriginal })).url;
+          Object.assign(etat, { urlDocument: urlChoisie, etatCopie: 'dejaDans', copier: false }); // un nouvel essai ne recopie pas
           toast('Copie faite dans le dossier de travail', { type: 'info' });
         } catch (e) {
           if (!e?.saisie && !e?.annule) console.warn(e);
           toast(`La copie dans le dossier de travail n’a pas pu être faite (${e?.message || 'erreur'}) : le lien d’origine est gardé.`, { type: 'erreur', duree: 8000 });
         }
       }
+      if (etat.annule) return; // « Annuler » pendant la copie : la ligne n'est pas ajoutée
       const r = L.ajouterDocument(courant(), etat.nom, urlChoisie, false, etat.note, new Date().toISOString());
       if (r.erreurs.url) { toast(r.erreurs.url, { type: 'erreur' }); return; }
       if ((courant().documents || []).some((d) => d.url === r.patch.documents.at(-1).url)) { toast('Ce lien est déjà dans la liste', { type: 'info' }); return; }
-      formulaires.delete(cle);
-      afficherFormulaire();
-      await ecrire(r.patch);
+      // Un autre fichier a pu être choisi pendant la copie : son formulaire (et ce qu'on y tape) reste.
+      if (formulaires.get(cle) === etat) { formulaires.delete(cle); (afficheurs.get(cle) || afficherFormulaire)(); }
+      if (await ecrire(r.patch)) return;
+      // Ajout refusé : le formulaire revient avec le nom et la note tapés, sauf si un autre fichier a été choisi entre-temps.
+      if (!formulaires.has(cle)) { formulaires.set(cle, etat); (afficheurs.get(cle) || afficherFormulaire)(); }
     };
     // Case « Copier dans le dossier de travail » : seulement pour un fichier déjà dans Drive (pas « Importer »), si le dossier de travail est un dossier Drive.
     const dossierDrive = idDossierDrive(courant().urlDossier);
@@ -83,7 +94,7 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
       champNom, champNote, caseCopie,
       h('div', { class: 'ligne-ajout' },
         h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'valider-lien' }, onclick: valider }, 'Ajouter'),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-lien' }, onclick: () => { formulaires.delete(cle); afficherFormulaire(); } }, 'Annuler'))));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-lien' }, onclick: () => { etat.annule = true; formulaires.delete(cle); afficherFormulaire(); } }, 'Annuler'))));
     champNom.focus?.();
   }
 
@@ -128,32 +139,40 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
   // ------------------------------------------------------------ la liste
   /** Retirer un lien : confirmation, puis « Retiré · Annuler » pendant 8 secondes (le fichier lui-même n'est jamais touché). */
   function retirerLien(lien) {
-    const avant = courant();
+    let avant = courant();
     return retirerAvecAnnulation({
       titre: 'Retirer ce lien ?', message: `« ${lien.libelle} » sera retiré de la liste. Le fichier ou le site, lui, n’est pas touché.`,
-      faire: () => enregistrer(L.retirerLien(avant, lien)),
-      defaire: () => enregistrer({ documents: avant.documents || [], urlGithub: avant.urlGithub || '' }),
+      faire: () => { avant = courant(); return enregistrer(L.retirerLien(avant, lien)); },
+      defaire: () => enregistrer(L.remettreLien(courant(), lien, avant)),
       messageFait: `« ${lien.libelle} » retiré`,
     });
   }
 
+  const cleLigne = (lien) => JSON.stringify([cle, lien.url]);
+
   function ligneModifiable(lien) {
-    let nom = lien.libelle;
-    let note = lien.note;
+    const id = cleLigne(lien);
+    const tape = modifications.get(id) || {};
+    modifications.set(id, tape);
     const enregistrerLigne = async () => {
-      await ecrire(L.modifierLien(courant(), lien, { libelle: nom, note }));
+      modifications.delete(id);
+      if (await ecrire(L.modifierLien(courant(), lien, { libelle: tape.nom ?? lien.libelle, note: tape.note ?? lien.note }))) return;
+      // Refusé : la ligne revient en modification avec ce qui a été tapé, même si la fiche a été refaite entre-temps.
+      if (!modifications.has(id)) { modifications.set(id, tape); listes.get(cle)?.(); }
     };
-    const champNom = champ(`Nom de ${lien.libelle}`, lien.libelle, (v) => { nom = v; }, { max: 200 });
-    const champNote = champ(`Note de ${lien.libelle}`, lien.note, (v) => { note = v; }, { placeholder: 'Note (facultative)', max: L.LONGUEUR_MAX_NOTE });
+    const annuler = () => { modifications.delete(id); remplir(liste, ...lignes()); };
+    const retenir = (nomDuChamp) => (v) => { tape[nomDuChamp] = v; modifications.set(id, tape); };
+    const champNom = champ(`Nom de ${lien.libelle}`, tape.nom ?? lien.libelle, retenir('nom'), { max: 200 });
+    const champNote = champ(`Note de ${lien.libelle}`, tape.note ?? lien.note, retenir('note'), { placeholder: 'Note (facultative)', max: L.LONGUEUR_MAX_NOTE });
     for (const c of [champNom, champNote]) c.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); enregistrerLigne(); }
-      if (e.key === 'Escape') { e.stopPropagation(); remplir(liste, ...lignes()); }
+      if (e.key === 'Escape') { e.stopPropagation(); annuler(); }
     });
     return h('li', { class: 'ligne-lien ligne-lien-edition', dataset: { lien: lien.url } },
       h('div', { class: 'form-lien' }, champNom, champNote,
         h('div', { class: 'ligne-ajout' },
           h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-lien' }, onclick: enregistrerLigne }, 'Enregistrer'),
-          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-modification-lien' }, onclick: () => remplir(liste, ...lignes()) }, 'Annuler'))));
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-modification-lien' }, onclick: annuler }, 'Annuler'))));
   }
 
   function ligne(lien) {
@@ -168,7 +187,8 @@ export function sectionLiensEtDocuments({ id, typeFiche, entite, courant, enregi
       h('button', { type: 'button', class: 'bouton-icone', dataset: { action: 'retirer-lien' }, 'aria-label': `Retirer ${lien.libelle}`, onclick: () => retirerLien(lien) }, icone('x', { taille: 14 })));
     return li;
   }
-  const lignes = () => (liens.length ? [h('ul', { class: 'liste-liens' }, liens.map(ligne))] : []);
+  const lignes = () => (liens.length ? [h('ul', { class: 'liste-liens' }, liens.map((l) => (modifications.has(cleLigne(l)) ? ligneModifiable(l) : ligne(l))))] : []);
+  listes.set(cle, () => remplir(liste, ...lignes()));
   remplir(liste, ...lignes());
 
   // Ligne « Documents  + Ajouter » : toujours au-dessus de la liste. Sans Google branché, aucun ajout possible : une phrase le dit.

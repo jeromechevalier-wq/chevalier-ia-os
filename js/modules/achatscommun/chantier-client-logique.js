@@ -42,7 +42,8 @@ const pris = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /** « tel: » : des chiffres et « + » seulement ; null quand il n'y a aucun chiffre. */
 export function lienTel(v) {
-  const n = String(v ?? '').replace(/[^0-9+]/g, '');
+  // « +33 (0)6 … » : après un indicatif, le 0 entre parenthèses ne se compose pas (même règle que les fiches des personnes).
+  const n = String(v ?? '').replace(/^(\s*(?:\+|00)[\d\s.-]*)\(0\)/, '$1').replace(/[^0-9+]/g, '');
   return /[0-9]/.test(n) ? `tel:${n}` : null;
 }
 /** « mailto: » : une adresse de forme valide seulement (sinon le texte reste un texte). */

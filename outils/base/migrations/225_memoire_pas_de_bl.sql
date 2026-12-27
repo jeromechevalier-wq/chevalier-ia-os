@@ -1,5 +1,5 @@
 -- 225 : LA MÉMOIRE DE « AUCUN BL » : « chez ce fournisseur, cet article n'a pas de bon de livraison » (rapprochement des BL, PR 3a, 26/12/2026). Copie de la mémoire des catégories (190).
--- PAS ENCORE INSTALLÉE. À installer APRÈS 190 et 222 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
+-- INSTALLÉE le 27/12/2026 dans les deux maisons qui ont Achats (sauvegarde, essai à blanc, une transaction, comptages avant et après : aucune donnée changée, tables neuves vides ; code publié). Installée APRÈS 190 et 222 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
 -- comptages avant et après (achats_bl_choix, factures_identite, lignes_facture_lues inchangées). Le code marche sans elle. Rejouable.
 -- Modifie des données existantes : NON (deux tables neuves, vides). Aucune fonction « security definer ». AUCUN APPEL À UNE IA ; pas de reprise des anciens choix.
 --

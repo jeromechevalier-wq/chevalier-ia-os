@@ -96,7 +96,11 @@ test('T-PR9.E6 une lecture seule, par les bonnes portes, aucune écriture ; aucu
   const section = await ouvrirSection(page, { courriel: { destinataires: 1, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: true } });
   await expect(section.locator('[data-role="courriel-etat"]')).toContainText('Chaque lundi');
   const appels = await page.evaluate(() => window.__appels.filter((a) => a.chemin.includes('courriel')));
-  expect(appels).toEqual([{ methode: 'POST', chemin: '/action/tresorerie_lire_courriel', corps: {} }]);
+  // Depuis le bloc « Boîte d'envoi des e-mails » des Réglages (gabarit « fenêtre e-mail », E4), la page lit aussi l'état de la boîte d'envoi de l'appli : une LECTURE, toujours la même.
+  const boiteEnvoi = appels.filter((a) => a.chemin === '/action/courriel_etat');
+  for (const a of boiteEnvoi) expect(a).toEqual({ methode: 'POST', chemin: '/action/courriel_etat', corps: { reglage: true } });
+  expect(boiteEnvoi.length).toBeLessThanOrEqual(1);
+  expect(appels.filter((a) => a.chemin !== '/action/courriel_etat')).toEqual([{ methode: 'POST', chemin: '/action/tresorerie_lire_courriel', corps: {} }]);
   expect(await page.evaluate(() => window.__ecritures ?? [])).toEqual([]);
   const texte = await section.innerText();
   expect(texte).not.toMatch(PRENOMS);

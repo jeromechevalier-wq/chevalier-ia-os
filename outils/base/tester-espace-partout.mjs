@@ -27,7 +27,8 @@
 //      050-revenir puis les migrations d'avant, en une transaction : empreinte du schéma (script d'avant)
 //      IDENTIQUE à celle de la base A d'origine, mêmes données, mêmes lignes de structure (mêmes identifiants).
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-renommage.mjs et tester-porte.mjs) :
-//   node outils/base/tester-espace-partout.mjs [--depuis <sha>] [--garder]
+//   node outils/base/tester-espace-partout.mjs [--depuis <sha>] [--garder] [--partie i/n]
+// --partie (GitHub) : seuls les fichiers de tests de E9 sont répartis (part-essai.js) ; tout le reste est joué par chaque part.
 // Par la file d'attente du Mac : ajouter « --blocage 0 » (la durée maximale reste) : le serveur jetable est détaché par pg_ctl, la file ne voit pas
 // son travail et arrête à tort l'essai pendant E9 (tous les fichiers de tests, plusieurs dizaines de minutes).
 // <sha> : le commit d'AVANT 050 (défaut 9803be45 : main avant la PR, migrations 001 à 049). Avec --garder, les empreintes avant / après sont
@@ -41,6 +42,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scriptDuRejeu } from './liste-migrations.js';
 import baseJetable from './base-jetable.js';
+import partEssai from './part-essai.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -52,6 +54,7 @@ const iDepuis = process.argv.indexOf('--depuis');
 const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : '9803be45';
 if (!/^[0-9a-f]{7,40}$/.test(DEPUIS ?? '')) { console.error('--depuis attend un identifiant de commit (7 à 40 caractères hexadécimaux).'); process.exit(2); }
 const GARDER = process.argv.includes('--garder');
+const PARTIE = partEssai.lirePartie(process.argv);
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
@@ -385,16 +388,18 @@ function principal() {
   const dossierMigrations = path.join(ICI, 'migrations');
   fs.writeFileSync(REJEU, scriptDuRejeu(fs.readdirSync(dossierMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => path.join(dossierMigrations, f))));
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();
-  verifier(`E9 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
+  const miens = partEssai.maPart(tests, PARTIE);
+  if (PARTIE) console.log(`Part ${PARTIE.texte} : ${miens.length} fichiers de tests sur ${tests.length}. ${miens.join(' ')}`);
+  verifier(`E9 les ${miens.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
     const rates = [];
     for (const f of [...ALLUMES, ...SANS_FACTURE]) if (!tests.includes(f)) rates.push(`${f} : cité dans ALLUMES ou SANS_FACTURE mais introuvable`);
     egal(sql('base_a', 'select public.sans_validation_actif()'), 'f', 'base A (qui avait des factures) : interrupteur éteint');
     egal(sql('base_vide', 'select public.sans_validation_actif()'), 't', 'base sans données : interrupteur allumé par 182');
-    tests.forEach((f, i) => {
+    miens.forEach((f, i) => {
       const nom = `essai_t${i}`;
       copier(SANS_FACTURE.includes(f) ? 'base_vide' : 'base_a', nom);
       if (ALLUMES.includes(f)) sql(nom, ALLUMAGE);
-      if (i && i % 20 === 0) console.log(`     (E9 : ${i} fichiers joués sur ${tests.length})`);   // où en est-on : E9 est long
+      if (i && i % 20 === 0) console.log(`     (E9 : ${i} fichiers joués sur ${miens.length})`);   // où en est-on : E9 est long
       const t = psql(nom, ['-f', path.join(dossierTests, f)]);
       if (t.status) rates.push(`${f} : ${(t.stderr || t.stdout).split('\n').find((l) => /ERROR|ERREUR/.test(l)) ?? t.stderr.slice(0, 200)}`);
       sql('postgres', `drop database ${nom}`);
