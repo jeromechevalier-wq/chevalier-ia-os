@@ -69,7 +69,7 @@ window.addEventListener('hashchange', () => { if (cleEntree() !== entree) locati
 
 if (estRouteEspace(routeDepuisHash(location.hash))) {
   afficherChargement();
-  import('./os/espace.js').then((m) => m.demarrerEspace(racine));
+  import('./os/espace.js').then((m) => m.demarrerEspace(racine), echecPageEspace);
 } else {
   demarrerCrm();
 }
@@ -80,7 +80,7 @@ async function demarrerCrm() {
   // la connexion et ne déconnecte jamais personne (la connexion est partagée entre les onglets, dont l'espace d'un client).
   // Chantier 0 (26/11/2026) : le document « public » dit si le CRM existe ; absent = message clair (jamais la page de la plateforme) ; panne = « Recharger ».
   const depart = await preparerCrm();
-  if (depart.etat === 'plateforme') { import('./os/espace.js').then((m) => m.pageSansEspace(racine)); return; }
+  if (depart.etat === 'plateforme') { import('./os/espace.js').then((m) => m.pageSansEspace(racine), echecPageEspace); return; }
   if (depart.etat !== 'crm') { afficherPanne(depart.etat === 'absent' ? MESSAGE_PUBLIC_ABSENT : MESSAGE_PANNE_REGLAGES); return; }
   surveillerCompte(async (ev) => {
     if (ev.etat === 'connecte') {
@@ -95,6 +95,12 @@ async function demarrerCrm() {
       toast(ev.message, { type: 'erreur' });
     }
   });
+}
+
+/** La page d'un espace n'a pas pu venir (réseau coupé à ce moment-là) : le message et « Réessayer » des modules, jamais un rond qui tourne sans fin. */
+function echecPageEspace(e) {
+  console.warn('Chargement de la page de l’espace impossible', e);
+  remplir(racine, blocEchecMontage());
 }
 
 /** Message de panne au démarrage (avant toute session), avec « Recharger » : jamais de déconnexion. */
