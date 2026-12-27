@@ -8,20 +8,11 @@ import { rendreEcran } from './ecran.js';
 import { creerArticleCatalogue } from './creations.js';
 import { reglagesExportDevisBase } from './export.js';
 import { reglagesFamillesDevisBase } from './reglages-familles.js';
-
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-devisbase]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/devisbase.css', import.meta.url).href;
-  l.dataset.devisbase = '1';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 /** Réglages du module : « Familles d'articles » (PR 3b-1) puis « Sauvegarde du catalogue ». Rend la fonction qui arrête la section des familles (direct). */
 export function reglages(page) {
-  ajouterFeuille();
+  chargerFeuille('devisbase');
   const arret = reglagesFamillesDevisBase(page);
   reglagesExportDevisBase(page);
   return arret;
@@ -29,7 +20,7 @@ export function reglages(page) {
 
 /** « + Nouveau › Article » (index.js) : la fiche « nouvel article », là où l'on est. */
 export function creerArticle() {
-  ajouterFeuille();
+  chargerFeuille('devisbase');
   return creerArticleCatalogue();
 }
 
@@ -43,7 +34,7 @@ function quitter() {
 export function afficher(conteneur, segs) {
   if (segs[0] !== 'catalogue') { naviguer('devisbase/catalogue', { remplacer: true }); return quitter; }
   quitter();
-  ajouterFeuille();
+  chargerFeuille('devisbase');
   montee = rendreEcran(conteneur);
   conteneur.scrollTop = 0;
   return quitter;

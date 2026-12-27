@@ -7,6 +7,7 @@
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { cheminFamille, idsAvecSousFamilles } from '../devis/familles.js';
 import { libelleTypeBase, TYPE_COMPOSE, TYPE_TEXTE_BASE } from './types-base.js';
+import { euros as eurosCommun, sansCodeHttp } from '../../os/formats-communs.js';
 
 // ---------------------------------------------------------------- messages connus du serveur (recopiés : le navigateur n'importe pas functions/ ; un test vérifie l'égalité)
 
@@ -79,7 +80,7 @@ const MESSAGES_PRECONDITION = [MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE];
  */
 export function classerErreurAppel(e) {
   const code = String(e?.code ?? '').replace(/^functions\//, '');
-  const message = typeof e?.message === 'string' ? e.message.replace(/\s*\[\d{3}\]$/, '') : ''; // le SDK ajoute « [403] » (statut HTTP) à la fin du message du serveur
+  const message = typeof e?.message === 'string' ? sansCodeHttp(e.message) : ''; // le SDK ajoute « [403] » (statut HTTP) à la fin du message du serveur
   if (code === 'unauthenticated') return { message: MESSAGE_SESSION, bouton: 'reessayer' };
   if (code === 'permission-denied') return message === MESSAGE_ETEINT ? { message: MESSAGE_ETEINT, bouton: null } : { message: MESSAGE_ACCES, bouton: 'reverifier' };
   if (code === 'failed-precondition') return { message: MESSAGES_PRECONDITION.includes(message) ? message : MESSAGE_LECTURE, bouton: 'reessayer' };
@@ -134,11 +135,10 @@ export function preparerFamille(brut) {
   return { id: texte(brut?.id), nom: texte(brut?.nom), type: texte(brut?.type), actif: brut?.actif !== false, modifieLe: texte(brut?.modifieLe), ...(brut?.parentId ? { parentId: texte(brut.parentId) } : {}) };
 }
 
-const FORMAT_EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const FORMAT_POURCENT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
 
 /** « 120,00 € » ; absent : « — ». */
-export const euros = (n) => (typeof n === 'number' && Number.isFinite(n) ? FORMAT_EUROS.format(n) : '—');
+export const euros = (n) => (typeof n === 'number' && Number.isFinite(n) ? eurosCommun(n) : '—');
 /** « 20 % », « 12,5 % » ; absent : « — ». */
 export const pourcent = (n) => (typeof n === 'number' && Number.isFinite(n) ? `${FORMAT_POURCENT.format(n)} %` : '—');
 /** Marge affichée : celle que le service a appliquée ; « (défaut) » quand l'article n'en a pas à lui ; « — » si aucune (prix forcé, article sans prix). */

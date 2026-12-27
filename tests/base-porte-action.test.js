@@ -1878,6 +1878,142 @@ describe('078 (N1) : les contacts d’un fournisseur par la porte (écran et ass
   });
 });
 
+// ———————————————————————————————————————————————— 234 (E5a, 27/12/2026) : un contact de fournisseur peut être lié à une agence (critère 34a côté porte)
+describe('234 (E5a) : l’agence d’un contact par la porte (facultative ; même porte pour l’écran et l’assistant, jamais n8n ; base avec ET sans 234)', () => {
+  const FOURN = '00000000-0000-4000-8000-0000000000c1';
+  const CONTACT = '00000000-0000-4000-8000-0000000000c2';
+  const AGENCE = '00000000-0000-4000-8000-0000000000c3';
+  const FONCTIONS_078 = [...FONCTIONS,
+    { nom: 'ajouter_contact_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_nom', 'p_telephone', 'p_email', 'p_principal', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'boolean', 'text', 'uuid'] },
+    { nom: 'modifier_contact_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] }];
+  const AVEC_AGENCE = { nom: 'ajouter_contact_fournisseur_agence', ensemble: false, composite: false, vide: false,
+    noms: ['p_fournisseur_id', 'p_nom', 'p_telephone', 'p_email', 'p_principal', 'p_etablissement_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'boolean', 'uuid', 'text', 'uuid'] };
+  const FONCTIONS_234 = [...FONCTIONS_078, AVEC_AGENCE];
+  const base = (fonctions = FONCTIONS_234, repondre = null) => fausseBase((sql) => (repondre?.(sql) ?? (/ as valeur$/.test(sql) ? { rows: [{ valeur: CONTACT }] } : { rows: [] })), fonctions);
+  const appelDe = (b, fonction) => b.journal.find((j) => j.sql.includes(`"${fonction}"`));
+  const PHRASE_PAS_INSTALLEE = 'L’agence d’un contact n’est pas encore installée dans la base de cette maison : enregistre le contact sans agence.';
+
+  test('E5a-1 (34a) ajouter avec une agence : la fonction au nom neuf de 234, p_etablissement_id passé en uuid, p_qui ajouté par la porte ; l’ancienne n’est pas appelée', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/ajouter_contact_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOURN, email: 'achats@exemple.test', etablissement_id: AGENCE } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, contact_id: CONTACT });
+    const a = appelDe(p.base, 'ajouter_contact_fournisseur_agence');
+    assert.ok(a, 'la fonction avec agence est appelée');
+    assert.match(a.sql, /"p_etablissement_id" => \$\d+::uuid/);
+    assert.deepEqual(a.valeurs, [FOURN, null, null, 'achats@exemple.test', false, AGENCE, 'lea@exemple.fr'], 'les arguments de 078, l’agence, puis p_qui = e-mail vérifié');
+    assert.equal(appelDe(p.base, 'ajouter_contact_fournisseur'), undefined, 'pas l’ancienne');
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+  });
+
+  test('E5a-2 ajouter SANS agence (absente ou null) : la fonction de 078, comme avant, avec ou sans 234 (jamais un argument inconnu)', async () => {
+    for (const fonctions of [FONCTIONS_234, FONCTIONS_078]) {
+      for (const plus of [{}, { etablissement_id: null }]) {
+        const p = monter({ base: base(fonctions) });
+        const r = await appeler(p, 'POST', '/action/ajouter_contact_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOURN, nom: 'Seul', ...plus } });
+        assert.equal(r.statut, 200, r.corps);
+        const a = appelDe(p.base, 'ajouter_contact_fournisseur');
+        assert.ok(a && !a.sql.includes('p_etablissement_id'), 'ancienne fonction, sans l’agence');
+        assert.deepEqual(a.valeurs, [FOURN, 'Seul', null, null, false, 'lea@exemple.fr']);
+        assert.equal(appelDe(p.base, 'ajouter_contact_fournisseur_agence'), undefined);
+      }
+    }
+  });
+
+  test('E5a-3 modifier : la clé etablissement_id (un identifiant, null ou vide pour retirer) part telle quelle dans p_champs, seule ou avec les autres ; même fonction, même signature', async () => {
+    for (const champs of [{ etablissement_id: AGENCE }, { etablissement_id: null }, { etablissement_id: '' }, { nom: 'Contact', telephone: null, email: 'a@exemple.test', principal: true, etablissement_id: AGENCE }]) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', '/action/modifier_contact_fournisseur', { entetes: NAV, corps: { id: CONTACT, champs } });
+      assert.equal(r.statut, 200, `${JSON.stringify(champs)} ${r.corps}`);
+      assert.deepEqual(r.json(), { ok: true, contact_id: CONTACT });
+      const a = appelDe(p.base, 'modifier_contact_fournisseur');
+      assert.match(a.sql, /"p_champs" => \$2::jsonb/);
+      assert.deepEqual(JSON.parse(a.valeurs[1]), champs);
+      assert.equal(a.valeurs.at(-1), 'lea@exemple.fr');
+    }
+  });
+
+  test('E5a-4 base SANS 234 et agence demandée : 503 « pas installé » avec la phrase de l’agence, AUCUNE fonction appelée (l’agence n’est jamais ignorée en silence) ; sans agence, tout marche comme avant', async () => {
+    const demandes = [
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', etablissement_id: AGENCE }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { etablissement_id: AGENCE } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { nom: 'X', etablissement_id: null } }],
+    ];
+    for (const [action, corps] of demandes) {
+      const p = monter({ base: base(FONCTIONS_078) });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [503, 'pas_installe', PHRASE_PAS_INSTALLEE], action);
+      assert.ok(!p.base.journal.some((j) => /contact_fournisseur/.test(j.sql)), `${action} : aucune fonction des contacts appelée`);
+    }
+    const p = monter({ base: base(FONCTIONS_078) });
+    assert.equal((await appeler(p, 'POST', '/action/modifier_contact_fournisseur', { entetes: NAV, corps: { id: CONTACT, champs: { nom: 'X' } } })).statut, 200, 'sans la clé : comme avant');
+    // Base sans 078 du tout : la phrase des contacts (rien n'est installé), y compris avec une agence.
+    const p0 = monter({ base: base(FONCTIONS) });
+    const r0 = await appeler(p0, 'POST', '/action/ajouter_contact_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOURN, nom: 'X', etablissement_id: AGENCE } });
+    assert.deepEqual([r0.statut, r0.json().code, r0.json().message], [503, 'pas_installe', 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.']);
+  });
+
+  test('E5a-5 une demande mal formée est refusée (400) AVANT la base : agence qui n’est pas un identifiant, nombre, objet, clé inconnue', async () => {
+    const mauvais = [
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', etablissement_id: 'pas-un-uuid' }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', etablissement_id: '' }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', etablissement_id: 12 }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', agence_id: AGENCE }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { etablissement_id: 'pas-un-uuid' } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { etablissement_id: 12 } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { etablissement_id: true } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { etablissement_id: { id: AGENCE } } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { agence_id: AGENCE } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { etablissement_id: AGENCE, fournisseur_id: FOURN } }],
+    ];
+    for (const [action, corps] of mauvais) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps).slice(0, 90)}`);
+      assert.equal(p.base.ouvertures.n, 0, action);
+    }
+  });
+
+  test('E5a-6 (34a) les refus de la base sur l’agence ont une phrase en français, sans code technique ; les phrases de 078 restent', () => {
+    const attendus = { agence_introuvable: 404, agence_autre_fournisseur: 409, agence_desactivee: 409 };
+    for (const action of ['ajouter_contact_fournisseur', 'modifier_contact_fournisseur']) {
+      for (const [code, statut] of Object.entries(attendus)) {
+        const e = traduireErreurAchats(erreurPg(code), action);
+        assert.deepEqual([e.statut, e.code], [statut, code], `${action} ${code}`);
+        assert.notEqual(e.message, MESSAGE_REFUS_BASE, `${action} ${code} : une vraie phrase`);
+        assert.ok(e.message.length > 10 && !/[a-z]+_[a-z]+|secrète|pg|P0001/.test(e.message), `${action} ${code} : ${e.message}`);
+      }
+    }
+    assert.equal(traduireErreurAchats(erreurPg('agence_autre_fournisseur'), 'modifier_contact_fournisseur').message, 'Cette agence n’est pas une agence de ce fournisseur.');
+    assert.equal(traduireErreurAchats(erreurPg('agence_desactivee'), 'ajouter_contact_fournisseur').message, 'Cette agence est désactivée : choisis-en une autre.');
+    assert.equal(traduireErreurAchats(erreurPg('champ_inconnu'), 'modifier_contact_fournisseur').message, 'Seuls le nom, le téléphone, l’e-mail, l’agence et « principal » d’un contact se modifient.');
+    assert.equal(traduireErreurAchats(erreurPg('contact_en_double'), 'ajouter_contact_fournisseur').message, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.');
+  });
+
+  test('E5a-7 un refus de la base (agence d’un autre fournisseur) remonte par la porte en 409 avec sa phrase, pour l’écran', async () => {
+    const p = monter({ base: base(FONCTIONS_234, (sql) => { if (/"ajouter_contact_fournisseur_agence"/.test(sql)) throw erreurPg('agence_autre_fournisseur'); return null; }) });
+    const r = await appeler(p, 'POST', '/action/ajouter_contact_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOURN, nom: 'X', etablissement_id: AGENCE } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'agence_autre_fournisseur', 'Cette agence n’est pas une agence de ce fournisseur.']);
+    assert.ok(!r.corps.includes('secrète'), 'aucun texte de pg');
+  });
+
+  test('E5a-8 n8n : refusé AVANT la base avec une agence aussi ; les fonctions de 234 jamais par /rpc ; la vue neuve ouverte à l’écran et à l’assistant, la table jamais', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/ajouter_contact_fournisseur', { entetes: N8N, corps: { fournisseur_id: FOURN, nom: 'X', etablissement_id: AGENCE } });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    for (const rpc of ['ajouter_contact_fournisseur_agence', 'contact_fournisseur_agence']) {
+      assert.ok(RPC_INTERDITES_N8N.includes(rpc), `${rpc} interdite à n8n`);
+      assert.ok(!RPC_PERMISES_N8N.includes(rpc), `${rpc} jamais permise à n8n`);
+      assert.equal((await appeler(monter(), 'POST', `/rest/v1/rpc/${rpc}`, { entetes: N8N, corps: {} })).statut, 403, rpc);
+    }
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_contacts_fournisseur_agence') && LECTURES_ASSISTANT.includes('v_contacts_fournisseur_agence'));
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_contacts_fournisseur') && LECTURES_ASSISTANT.includes('v_contacts_fournisseur'), 'la vue de 078 reste ouverte (base sans 234)');
+    assert.ok(!LECTURES_NAVIGATEUR.includes('contacts_fournisseur') && !LECTURES_ASSISTANT.includes('contacts_fournisseur'));
+  });
+});
+
 describe('079 (N2) : noter un appel, « message copié », « Annuler » un contact par la porte (une personne seulement ; sur une base avec ET sans 079)', () => {
   const FOU = '00000000-0000-4000-8000-0000000000f1', DA = '00000000-0000-4000-8000-0000000000a1', DB = '00000000-0000-4000-8000-0000000000a2', APPEL = '00000000-0000-4000-8000-0000000000c1';
   const FONCTIONS_079 = [...FONCTIONS,

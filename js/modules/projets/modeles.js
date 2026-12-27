@@ -9,6 +9,7 @@ import { champPropriete, sectionRepliable, titreEditable, lienRetour, saisieEnCo
 import { enteteListe } from '../crm/barre-liste.js';
 import * as D from './donnees.js';
 import * as P from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 const cfg = () => CRM.etat.config;
 
 export const cheminModele = (id) => `#/projets/modeles/${id}`;
@@ -42,7 +43,7 @@ export function rendreModeles(conteneur, { page = true } = {}) {
   }
 
   function rendre() {
-    if (!D.estPret()) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zone, chargement({ forme: 'page' })); return; }
     const modeles = [...D.etat.modeles].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
     remplir(compteur, `${modeles.length} ${modeles.length > 1 ? 'modèles' : 'modèle'}`);
     if (!modeles.length) { remplir(zone, etatVide('Aucun modèle pour le moment. Ajoute le premier avec le bouton « Modèle ».')); return; }

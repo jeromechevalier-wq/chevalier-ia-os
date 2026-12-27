@@ -34,6 +34,7 @@ import {
   BULLES_FICHE, TEXTE_AUCUNE_FACTURE, TEXTE_AUCUNE_DEPENSE, TEXTE_FACTURES_ILLISIBLES, STATUT_A_VALIDER, depensesParMois, facturesReliees, hauteurBarre, legendeFournisseurs, libelleMois, lignesDetails,
   lignesResume, NOTE_RESUME, motNiveau, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
 } from './fiche-logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const TITRE_FACTURES = 'Parts de factures de ce chantier';
 const TITRE_DEPENSES = 'Dépenses, mois par mois';
@@ -240,7 +241,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   function dessiner() {
     if (!vivant) return;
     boutonFavori = null;
-    if (etat === 'chargement') { remplir(corps, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTE_CHARGEMENT_FICHE))); return; }
+    if (etat === 'chargement') { remplir(corps, chargement({ texte: etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTE_CHARGEMENT_FICHE })); return; }
     if (etat === 'acces') {
       remplir(corps, h('section', { class: 'carte-section', role: 'alert', dataset: { role: 'achats-etat', etat: etatAcces } }, h('p', { class: 'mon-espace-erreur' }, texteAcces(etatAcces)),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(false) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));

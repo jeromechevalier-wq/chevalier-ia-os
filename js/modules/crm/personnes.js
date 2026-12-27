@@ -11,6 +11,7 @@ import * as T from './tri.js';
 import { barreFiltres } from './filtres.js';
 import { enteteListe, groupeChoixEtTri } from './barre-liste.js';
 import { demanderSuppressionPersonne } from './fiche-personne.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 // Filtres et tri conservés pendant la session.
 let criteres = L.criteresComplets('personnes', {});
@@ -98,7 +99,7 @@ export function rendrePersonnes(conteneur, { clients = false } = {}) { // client
     lignes = T.trierSelon(lignes, tri, CLES_TRI);
     const total = D.etat.personnes.filter((p) => !p.archive).length;
     remplir(compteur, `${lignes.length} ${clients ? (lignes.length > 1 ? 'clients' : 'client') : (lignes.length > 1 ? 'contacts' : 'contact')}`, lignes.length !== total && !criteres.archives ? ` sur ${total}` : '');
-    if (!D.estPret()) { remplir(zoneTableau, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zoneTableau, chargement({ forme: 'page' })); return; }
     if (!lignes.length) {
       remplir(zoneTableau, etatVide(
         D.etat.personnes.length ? (clients ? 'Aucun client ne correspond.' : 'Aucune personne ne correspond.') : (clients ? 'Ajoute ton premier client, il suffit de son nom.' : 'Ajoute ta première personne, il suffit de son nom.'),
