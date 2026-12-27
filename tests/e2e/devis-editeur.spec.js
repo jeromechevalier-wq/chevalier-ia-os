@@ -778,3 +778,17 @@ test('CLIC-AUTRE-BLOC une adresse tapée puis un CLIC (sans Entrée) dans l’au
   await expect(adressesA(page)).toHaveText(['contact@exemple.fr', 'second@exemple.fr']);
 });
 
+test('E9 un prix saisi au demi-centime sur une ligne libre : le champ montre le prix enregistré (1,005 donne 1,01)', { tag: '@sans-telephone' }, async ({ page }) => {
+  await semer();
+  const id = await nouveauBrouillon(page);
+  await ajouterLibre(page);
+  const champ = lignes(page).last().locator('[data-champ="prix-vente"]');
+  await champ.fill('1,005');
+  await champ.press('Enter');
+  await expect(champ).toHaveValue('1,01');
+  await champ.fill('2,675');
+  await champ.press('Tab');
+  await expect(champ).toHaveValue('2,68');
+  await enregistre(page);
+  expect((await lireDocument(`devis_devis/${id}`)).sections.flatMap((s) => s.lignes)[0].prixAchat).toBe(2.68);
+});

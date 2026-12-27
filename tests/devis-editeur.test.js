@@ -231,6 +231,10 @@ describe('E9 prix de vente : ligne libre et marge impossible', () => {
     const l = Ed.avecPrixVente({ ...Ed.ligneLibre('l'), prixAchat: 40, marge: 25 }, 90, 'majoration');
     assert.equal(l.prixAchat, 90); assert.equal(l.marge, 0);
   });
+  test('E9 un prix saisi au demi-centime sur une ligne libre s’arrondit comme partout : 1,005 donne 1,01 €', () => {
+    assert.equal(Ed.avecPrixVente(Ed.ligneLibre('l'), 1.005, 'majoration').prixAchat, 1.01);
+    assert.equal(Ed.avecPrixVente(Ed.ligneLibre('l'), 2.675, 'marge_vente').prixAchat, 2.68);
+  });
   test('E9 ligne du Bordereau, marge impossible (0 € en marge sur prix de vente) : rien n’est effacé, la saisie est signalée non réglable', () => {
     const l = L('a', { prixAchat: 50, marge: 10 });
     assert.equal(Ed.prixVenteReglable(l, 0, 'marge_vente'), false);
