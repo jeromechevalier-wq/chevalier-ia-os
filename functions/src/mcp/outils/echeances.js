@@ -239,10 +239,13 @@ export const lister_sous_traitants = lecture('lister_sous_traitants', 'Liste les
   { recherche, ...pages },
   async ({ a, faire }) => {
     const { cibles } = await faire({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: a.recherche ?? '', tous: true });
-    const { fiches } = await faire({ action: 'echeances_lire_liste' });
+    const { fiches, tronque } = await faire({ action: 'echeances_lire_liste' });
+    // La recherche trouve un fournisseur par son nom ou son SIREN : ses échéances suivent, sinon il paraîtrait n'en avoir aucune.
+    const trouves = new Set(cibles.map((l) => l.id));
     return {
       sous_traitants: paginer(cibles.filter((l) => l.sous_traitant).map((l) => ({ id: l.id, nom: l.nom, siren: l.detail })), a),
-      echeances: paginer(fiches.filter((f) => f.concerne.sorte === 'sous_traitant' && correspondSaisie(a.recherche ?? '', [f.concerne.nom])), a),
+      echeances: paginer(fiches.filter((f) => f.concerne.sorte === 'sous_traitant' && (trouves.has(f.concerne.id) || correspondSaisie(a.recherche ?? '', [f.concerne.nom]))), a),
+      ...(tronque ? { tronque: 'Le serveur a coupé la liste : il y a plus d\'échéances que celles-ci.' } : {}),
     };
   });
 

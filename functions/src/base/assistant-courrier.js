@@ -102,7 +102,7 @@ export function creerAssistantCourrier({ lireConfiguration, ouvrirConnexion, est
     });
   }
 
-  /** lire_courrier : UNE pièce (objet, expéditeur, corps coupé à 5 000 caractères, proposition, tri), tout texte d'e-mail entre balises. */
+  /** lire_courrier : UNE pièce (objet, expéditeur, corps coupé à 2 000 caractères en base, proposition, tri), tout texte d'e-mail entre balises. */
   async function lireCourrier({ email, piece_id: pieceId } = {}) {
     return lecture(email, 'lire_courrier', async (lire) => {
       const colonnes = lire.aColonne(VUE_COURRIER, COLONNE_MOTIF) ? [...COLONNES_PIECE, COLONNE_MOTIF] : COLONNES_PIECE;
