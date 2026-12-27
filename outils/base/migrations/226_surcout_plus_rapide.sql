@@ -1,5 +1,5 @@
 -- 226 : le surcoût sur un an et les bons de livraison d'une facture se calculent PLUS VITE, MÊME RÉSULTAT (26/12/2026). Deux « create or replace view » et deux
--- « create or replace function », rien d'autre (aucune table, colonne, index, droit ni donnée). PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 047 et 100.
+-- « create or replace function », rien d'autre (aucune table, colonne, index, droit ni donnée). PLAN : installée le 27/12/2026 dans les deux maisons qui ont Achats. Ailleurs : à installer APRÈS 047 et 100.
 -- Les BONS (v_bons_facture, v_bl_rapprochement, v_bl_facture, la fiche facture) : voir la section 3.
 --
 -- Le problème : PostgreSQL ne sait pas estimer le statut calculé des factures, il croit n'avoir qu'UNE ligne à traiter. Il joint alors les résultats
