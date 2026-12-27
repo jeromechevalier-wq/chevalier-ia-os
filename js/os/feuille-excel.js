@@ -15,19 +15,13 @@
 // toujours en bas d'un tri, dans les deux sens (docs/consignes-ui.md, règle 9 des cases manquantes).
 import { correspondSaisie } from '../modules/crm/recherche-texte.js';
 import { h, icone } from './ui.js';
+import { chargerFeuille } from './outils-ecran.js';
 
 /** Largeur minimale d'une colonne sans `min` (en pixels) : de quoi lire une date ou un montant. */
 export const LARGEUR_MIN_PAR_DEFAUT = 90;
 
 /** Charge css/feuille-excel.css une seule fois (à appeler AVANT la feuille de style du module, pour que le module puisse préciser ses cases). */
-export function ajouterFeuilleExcel() {
-  if (document.querySelector('link[data-feuille-excel]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../css/feuille-excel.css', import.meta.url).href;
-  l.dataset.feuilleExcel = 'feuille-excel';
-  document.head.append(l);
-}
+export const ajouterFeuilleExcel = () => chargerFeuille('feuille-excel', { valeur: 'feuille-excel' });
 
 /** Largeur de la colonne des numéros de ligne (pixels) : de quoi écrire 999, comme Excel. */
 export const LARGEUR_NUMEROS = 34;

@@ -10,6 +10,7 @@ import { accentPourTheme, SURFACES_THEME, initialeMarque, normaliserCouleur, MAR
 import { lireMarqueEspace, lireMembresEspace, appelerEspace } from './mon-espace-donnees.js';
 import { verifierFichier, preparerImage, enBase64 } from './mon-espace-images.js';
 import { retirerAvecAnnulation, retirerEnDifferant, validerRetraitsEnAttente } from './retrait.js';
+import { chargement } from './outils-ecran.js';
 
 export const MAX_ACCUEIL = 500;
 export const MAX_IMAGES = 4;
@@ -22,7 +23,7 @@ const caracteres = (t) => [...String(t ?? '')].length;
 /** Charge puis affiche : indicateur de chargement, puis le contenu ; échec = « Chargement impossible, réessaie » et « Réessayer ». */
 function chargerPuisAfficher(zone, etat, charger, rendre) {
   const lancer = async () => {
-    remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…')));
+    remplir(zone, chargement());
     let donnees;
     try {
       donnees = await charger();

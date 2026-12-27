@@ -10,6 +10,7 @@ import * as D from './donnees.js';
 import * as R from './logique.js';
 import { bulleSms, compteurSms, infoTelephone } from './composants.js';
 import { creneauDepuisChamp, MESSAGE_ENVOI_NON_BRANCHE } from './creation.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const SYMBOLES = {
   oui: { icone: 'check', libelle: 'Peut' },
@@ -372,7 +373,7 @@ export function rendreFiche(conteneur, id) {
 
   function rendre() {
     D.envoiBranche(); // la réponse du serveur (« l'envoi est branché ? ») arrive pendant qu'on lit la fiche : elle est connue quand on ouvre une fenêtre de SMS
-    if (!(D.estPret() && CRM.estPret())) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!(D.estPret() && CRM.estPret())) { remplir(zone, chargement({ forme: 'page' })); return; }
     const r = D.rendezVous(id);
     if (!r) { remplir(zone, h('div', { class: 'etat-vide' }, h('p', {}, 'Ce rendez-vous n’existe pas ou a été supprimé.'), h('a', { class: 'bouton bouton-secondaire', href: '#/rdv/liste' }, 'Retour aux rendez-vous'))); return; }
     const parts = D.participantsDe(id);
