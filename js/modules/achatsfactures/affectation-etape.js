@@ -805,7 +805,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   // ------------------------------------------------------------ ce que l'étape ajoute au tableau « Les lignes » (le gabarit de la fiche, examiner.js)
   /** La brique « Déplier ▾ / Replier ▴ » : montre ou cache les cases de toutes les lignes de ce groupe. */
   function boutonDetail(g) {
-    const quoi = g.type === 'toutes' ? MOTS_ETAPE.toute : g.type === 'bon' ? `BL ${String(g.numero ?? '').trim()}` : 'Autres lignes';
+    const quoi = g.type === 'toutes' ? MOTS_ETAPE.toute : g.type === 'bon' ? `BL ${String(g.numero ?? '').trim()}` : MOTS_ETAPE.autres;
     return boutonDeplier({ ouvert: estOuvert(g), quoi, desactive: enCours !== null, dataset: { action: 'detailler', role: 'detailler' }, surClic: () => basculerDetail(g) });
   }
   /**
