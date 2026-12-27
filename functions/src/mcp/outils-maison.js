@@ -69,12 +69,13 @@ export function modulesActifsMaison(brut) {
 /**
  * Modules réservés EFFECTIFS de la maison (réservés + modules allumés qui en dépendent), seulement ceux qui sont allumés, d'après `reglage` (lireReglageMaisonEcran) :
  * [] si le champ `modules` est absent, si la fiche est indisponible ou si aucun module allumé n'est réservé. Le serveur n'appelle le contrôle du titulaire que si cette liste n'est pas vide.
+ * `allumes` (facultatif) : les modules allumés tels que l'appelant les a établis (le module témoin, que la règle commune refuse, en mode d'essai) ; par défaut, la règle commune.
  */
-export function reservesDeLaMaison(reglage) {
+export function reservesDeLaMaison(reglage, allumes = null) {
   if (!reglage || reglage.etat !== 'present') return [];
   const { reserves } = lireModulesJeromeSeul(reglage.jeromeSeul, { modulesBrut: reglage.brut });
   if (!reserves.length) return [];
-  const actifs = modulesActifsMaison(reglage.brut);
+  const actifs = allumes ?? modulesActifsMaison(reglage.brut);
   return modulesReservesEffectifs(reserves, actifs).filter((id) => actifs.includes(id)); // un module réservé mais éteint ne change rien (aucune lecture en plus)
 }
 
