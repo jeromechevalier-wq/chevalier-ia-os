@@ -111,15 +111,29 @@ test.describe('chez un client de la plateforme', () => {
     await ecrireDocument(`clients/studio/membres/${ALICE}`, { role: 'editeur' });
     await ecrireDocument('clients/studio', { modules: { affaires: true, projets: true }, equipe: [{ email: ALICE, role: 'editeur' }] });
   });
-  const ouvrir = async (page) => {
+  const ouvrir = async (page, avantConnexion) => {
     await page.goto(`${URL_APP}#/espace/studio`);
     await page.waitForFunction(() => !!window.__chevalierTest);
+    await avantConnexion?.();
     await connecterCompte(page, ALICE);
+  };
+
+  // La page de connexion d'un client charge en arrière-plan les modules dont elle « oublie les filtres » (js/os/espace.js, compte déconnecté), et les écrans des réseaux
+  // sociaux arrivent l'un après l'autre. Se connecter avant la fin de cette chaîne faisait varier le compte d'un lancement à l'autre (180, 174, 155 sur le même code) : un plafond
+  // dépassé passait à la reprise (« flaky »). On attend donc la fin de la chaîne AVANT de se connecter : l'application l'a lancée (demande vue), puis on redemande les
+  // mêmes modules et le même « oublier » (mêmes instances : la promesse se résout quand leurs fichiers sont là). Si l'application ne les charge plus, la première attente échoue.
+  const attendreFondDeConnexion = async (page, scripts) => {
+    await expect.poll(() => scripts.includes('/js/modules/reseauxsociaux/index.js'), { message: 'la page de connexion charge les modules dont elle oublie les filtres' }).toBe(true);
+    await page.evaluate(async () => {
+      const charger = (f) => import(`/js/${f}`);
+      await Promise.all(['modules/crm/activites.js', 'os/journal.js', 'os/sources-export.js', 'modules/veille/ecran.js', 'modules/rdv/liste.js', 'modules/automatisations/ecran.js'].map(charger));
+      await (await charger('modules/reseauxsociaux/index.js')).oublierFiltres();
+    });
   };
 
   test('C9 même code chez un client : l’accueil s’affiche, fichiers JS sous le plafond du client, aucun demandé deux fois', async ({ page }, info) => {
     const scripts = suivreScripts(page);
-    await ouvrir(page);
+    await ouvrir(page, () => attendreFondDeConnexion(page, scripts));
     await expect(page.locator('.coquille')).toBeVisible();
     await expect(page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
     await expect(page.locator('.menu-nav').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
