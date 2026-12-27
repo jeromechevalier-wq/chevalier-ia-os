@@ -66,8 +66,8 @@ export const ARTICLES = Object.freeze([
     intro: 'Pour noter une facture que tu n’as pas encore.',
     parties: [{ titre: 'La saisie', etapes: [
       ['À gauche, clique sur **+ Nouveau**, puis **Facture**, puis sur **Je n’ai pas encore la facture : la saisir à la main**.', 'facture-lien'],
-      ['Remplis le fournisseur, la date et le montant TTC. Avec un chantier, le montant HT est obligatoire.', 'main-remplie'],
-      ['Clique sur **Enregistrer**.'],
+      ['Remplis le fournisseur, la date et un seul montant, TTC ou HT : l’autre se calcule avec une TVA à 20 %. Tu peux le corriger. Avec un chantier, le montant HT est obligatoire.', 'main-remplie'],
+      ['Clique sur **Enregistrer** : la fiche de la facture s’ouvre.'],
     ], savoir: 'Tant qu’un champ obligatoire manque, **Enregistrer** reste gris.' }],
     lies: ['ajouter-une-facture', 'creer-un-chantier'],
   },
