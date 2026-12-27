@@ -151,6 +151,18 @@ function lancer(s) {
   }));
 }
 
+/** Les tests Playwright passés seulement après reprise (« flaky »), lus dans le résumé du rapport « list » : « N flaky » puis une ligne en retrait par test. */
+function testsRepris(texte) {
+  const repris = [];
+  let dans = false;
+  for (const ligne of texte.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
+    if (/^ {2}\d+ flaky$/.test(ligne)) dans = true;
+    else if (dans && ligne.startsWith('    ')) repris.push(ligne.trim().replace(/[ ─]+$/, ''));
+    else dans = false;
+  }
+  return repris;
+}
+
 async function principal() {
   const series = definirSeries();
   const tous = series.flatMap((s) => {
@@ -194,6 +206,9 @@ async function principal() {
     console.log(`\n===== Sortie de la série en échec : ${r.nom} (journal complet : ${r.journal}) =====`);
     console.log(r.texte.split('\n').slice(-400).join('\n'));
   }
+  // La sortie d'une série verte n'est pas affichée : sans cette liste, les tests passés au 2e essai seraient invisibles.
+  const repris = resultats.flatMap((r) => testsRepris(r.texte));
+  if (repris.length) console.log(`\n⚠ Passés seulement après reprise (« flaky ») : ${repris.length}\n${repris.map((t) => `  ${t}`).join('\n')}`);
   console.log(`\n${echecs.length ? '✖ ÉCHEC' : '✔ Tout est vert'} : ${duree(Date.now() - debut)} au total.`);
   process.exit(echecs.length ? 1 : 0);
 }
