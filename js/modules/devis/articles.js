@@ -22,7 +22,7 @@ import {
 import { TYPE_OUVRAGE, motOuvrage, majuscule, duMot, erreursOuvrage, articlesParId, calculerOuvrage, lireMotOuvrage, validerMotAutre, MOTS_OUVRAGE, MOT_OUVRAGE_AUTRE } from './ouvrages.js';
 export { motOuvrage, MOTS_OUVRAGE } from './ouvrages.js';
 import {
-  FAMILLES_PAR_DEFAUT, erreurFamilleArticle, typeDeFamille, cheminFamille, familleEffective, idsAvecSousFamilles,
+  FAMILLES_PAR_DEFAUT, erreurFamilleArticle, typeDeFamille, cheminFamille, familleEffective, familleDeType, idsAvecSousFamilles,
 } from './familles.js';
 
 // ---------------------------------------------------------------- constantes
@@ -288,7 +288,10 @@ export function validerArticle(saisie, { articles = [], courant = null, familles
   const marque = texte(base.marque);
   if (marque.length > LIMITES.marque) erreurs.marque = `La marque est trop longue (${LIMITES.marque} caractères au plus).`;
   const familleId = typeof base.familleId === 'string' ? base.familleId : '';
-  const erreurFamille = erreurFamilleArticle(familleId, familles, courant ? (courant.familleId || familleEffective(courant) || null) : null); // l'article « déjà rangé » : sa famille, ou celle de son type s'il n'en a pas
+  // Article neuf sans famille mais avec un type : il se rangerait dans la famille de départ du type (familleEffective), contrôlée comme une famille choisie.
+  const departDuType = !courant && !familleId && (familles ?? []).some((f) => f.id === familleDeType(type)) ? familleDeType(type) : '';
+  const erreurFamille = erreurFamilleArticle(familleId, familles, courant ? (courant.familleId || familleEffective(courant) || null) : null) // l'article « déjà rangé » : sa famille, ou celle de son type s'il n'en a pas
+    ?? erreurFamilleArticle(departDuType, familles);
   if (erreurFamille) erreurs.familleId = erreurFamille;
   return { valeurs: { libelle, unite, prixAchat, code, tauxTva, type, composants, prixVenteForce, marge, reference, marque, familleId }, erreurs };
 }

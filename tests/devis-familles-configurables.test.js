@@ -69,6 +69,17 @@ describe('1.2 désactiver « Matériels »', () => {
     assert.equal(F.familleParDefaut([]), '');
     assert.equal(F.familleParDefaut(null), '');
   });
+  test('1.2 un article neuf donné par son seul type ne tombe pas dans la famille désactivée (creer_article sans familleId)', () => {
+    const l = desactiver(defauts(), 'famille-5');
+    const ctx = { nouvelId: () => 'neuf', auteur: 'moi' };
+    const refuse = A.planCreerArticle({ libelle: 'Nacelle', prixAchat: 80, type: 'materiel' }, ctx, { familles: l });
+    assert.match(refuse.erreurs.familleId ?? '', /« Matériels » est désactivée/);
+    assert.deepEqual(refuse.ecritures, []);
+    assert.deepEqual(A.planCreerArticle({ libelle: 'Vis', prixAchat: 1, type: 'fourniture' }, ctx, { familles: l }).erreurs, {}, 'famille active : rien ne change');
+    assert.deepEqual(A.planCreerArticle({ libelle: 'Vis', prixAchat: 1 }, ctx, { familles: l }).erreurs, {}, 'sans type ni famille : rien ne change');
+    const ancien = { id: 'a2', libelle: 'Mini-pelle', prixAchat: 9, type: 'materiel' };
+    assert.deepEqual(A.planMajArticle('a2', { libelle: 'Mini-pelle 2 t' }, { articles: [ancien], familles: l }).erreurs, {}, 'un article déjà rangé là reste modifiable');
+  });
 });
 
 describe('1.2 suite : sélecteur du Vocabulaire, articles actifs, article déjà rangé', () => {
