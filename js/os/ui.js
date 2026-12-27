@@ -421,6 +421,20 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
 
 // ---------------------------------------------------------------- boîtes de dialogue
 
+/** « Tab » au bord d'une fenêtre : on repart de l'autre bout. Un menu ouvert par-dessus (rendu hors de la fenêtre) gère ses touches lui-même. */
+function garderLeFocus(e, boite) {
+  const actif = document.activeElement;
+  if (e.defaultPrevented || (actif && actif !== document.body && !boite.contains(actif))) return;
+  const arrets = [...boite.querySelectorAll('a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable="true"]')]
+    .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+  if (!arrets.length) return;
+  const bord = e.shiftKey ? arrets[0] : arrets.at(-1);
+  if (actif === bord || !boite.contains(actif)) {
+    e.preventDefault();
+    (e.shiftKey ? arrets.at(-1) : arrets[0]).focus();
+  }
+}
+
 /**
  * Boîte de dialogue modale.
  * boutons : [{ libelle, valeur, style: 'principal' | 'danger' | 'discret', desactive, avantFermeture }]
@@ -464,12 +478,16 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
     voile.append(boite);
     document.body.append(voile);
     // Échap ferme la fenêtre du dessus, où que soit le focus (un champ intelligent qui ferme sa liste garde l'événement).
+    // « Tab » reste dans la fenêtre du dessus au lieu de partir sur la page derrière.
     function surTouche(e) {
-      if (e.key !== 'Escape' || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
+      if ((e.key !== 'Escape' && e.key !== 'Tab') || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
+      if (e.key === 'Tab') { garderLeFocus(e, boite); return; }
       e.stopPropagation();
       fermer(null);
     }
     document.addEventListener('keydown', surTouche);
+    // « Entrée » qui vient de fermer la fenêtre : sans preventDefault, la même frappe activait le bouton qui retrouve le focus, et la fenêtre (ou son menu) se rouvrait.
+    boite.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ferme) e.preventDefault(); });
     voile.addEventListener('mousedown', (e) => { if (e.target === voile) fermer(null); });
     let ferme = false;
     function fermer(valeur, force = false) {
