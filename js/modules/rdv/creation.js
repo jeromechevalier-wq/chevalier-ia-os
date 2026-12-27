@@ -106,6 +106,15 @@ export function rendreCreation(conteneur) {
   let enCours = false;
   async function enregistrer({ envoyer = false } = {}) {
     if (enCours) return;
+    // Les contacts ne sont pas encore arrivés (connexion lente) : on les attend, sinon un nom déjà connu créerait une seconde fiche.
+    if (!CRM.etat.pret.personnes) {
+      enCours = true;
+      boutonEnregistrer.disabled = true;
+      await new Promise((ok) => { const arretAttente = CRM.surChangement(() => { if (CRM.etat.pret.personnes) { arretAttente(); ok(); } }); });
+      enCours = false;
+      boutonEnregistrer.disabled = false;
+      if (!zoneLignes.isConnected) return; // l'écran a été quitté pendant l'attente : rien n'est écrit
+    }
     const nettoyes = lignes.map((l) => l.lire()).map((x) => {
       const nom = L.nettoyerEspaces(x.nom);
       // Un nom tapé sans cliquer la suggestion qui est exactement celui d'une fiche existante : on prend cette fiche (pas de doublon).

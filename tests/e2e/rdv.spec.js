@@ -584,3 +584,28 @@ test('D2-2 cas d’erreur : le serveur refuse « Réautoriser » : le message es
   await expect(page.locator('.toast')).toContainText('La liste vient de changer : réessaie.');
   await expect(bouton).toBeEnabled();
 });
+
+test('création : « Enregistrer » avant la fin du chargement des contacts attend les fiches (aucune fiche en double)', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
+  // Connexion lente : la demande de la liste des contacts est retenue tant qu'on ne la relâche pas.
+  let relacher;
+  const retenue = new Promise((ok) => { relacher = ok; });
+  let retenues = 0;
+  await page.route(/Firestore\/Listen/, async (route) => {
+    if (decodeURIComponent(route.request().postData() || '').includes('crm_personnes')) { retenues += 1; await retenue; }
+    await route.continue();
+  });
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('M. Durand');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 01');
+  await remplirCreneau(page);
+  await expect.poll(() => retenues).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Enregistrer sans envoyer' }).click();
+  await page.waitForTimeout(1000); // rien ne doit s'écrire pendant ce temps
+  expect(await listerDocuments('rdv_participants')).toHaveLength(0);
+  relacher();
+  await expect(page).toHaveURL(/#\/rdv\/liste\/.+/);
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+  expect((await listerDocuments('rdv_participants'))[0].personneId).toBe('p1');
+});
