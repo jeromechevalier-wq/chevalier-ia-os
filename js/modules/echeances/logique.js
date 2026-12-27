@@ -1,6 +1,7 @@
 // Module Échéances : logique pure de l'écran (dates, pastilles, filtres, tri, export). Aucun réseau, aucune page.
 import { correspondSaisie } from '../crm/recherche-texte.js';
 import { dateFr as dateFrCommune } from '../../os/formats-communs.js';
+import { dateFr as dateFrHorodatage } from '../achatscommun/dates.js';
 import { ajouterMois, nomConcerne, filtrerCommun } from './vues-regles.js';
 
 export { ajouterMois, nomConcerne };
@@ -16,7 +17,11 @@ export const A_FAIRE = Object.freeze({ expire: 'Expiré', bientot: 'Bientôt', r
 export const TRI_DEPART = Object.freeze({ critere: 'date_fin', sens: 'asc' });
 export const RAPPELS = Object.freeze([0, 7, 15, 30, 45, 60, 90, 120, 180]);
 
-export const dateFr = (iso) => (typeof iso === 'string' ? dateFrCommune(iso) : '');
+// Une date seule est écrite telle quelle ; un horodatage du serveur (« Ajouté le », « Remplacé le ») donne le jour de Paris : le couper donnerait la veille après minuit.
+export const dateFr = (iso) => {
+  if (typeof iso !== 'string') return '';
+  return iso.includes('T') ? dateFrHorodatage(iso) : dateFrCommune(iso);
+};
 
 /** « jj/mm/aaaa » → « AAAA-MM-JJ » ; vide → '' ; date impossible → null. */
 export function lireDateFr(texte) {
