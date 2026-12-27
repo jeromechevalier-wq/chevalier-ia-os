@@ -7,6 +7,7 @@ import { negociationDe } from './negociations-lignes.js';
 import { periodeAchats } from './periode.js';
 import { lireTout, lireParLots, TAILLE_LOT, STATUTS_EN_COURS } from './statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
+import { TEXTES_A_VERIFIER, lireAVerifier } from './a-verifier.js';
 import { VUE_HAUSSES, VUE_HAUSSES_PASSAGE } from './hausses-etat-lecture.js';
 import { sansContactsAnnules } from './negociations.js';
 import { PHRASE_ESTIMATION, expliquerEnjeu } from './enjeu-mots.js';
@@ -66,6 +67,7 @@ export function quantiteAn(id, nego, details) {
 /** { montant (jamais négatif), calcul (de quoi l'expliquer) } ou { raison } pour un article d'une colonne. `details` : le résultat de lireDetailsKanban. */
 export function montantArticle(statut, id, details) {
   if (!details || details.avantsLus === false) return { raison: RAISONS_MONTANT.nonLu };
+  if (details.aVerifier?.has(id)) return { raison: TEXTES_A_VERIFIER.raison };
   const prix = details.prix.get(id);
   const nego = statut === 'a_decider' ? null : negociationDArticle(details.negos, id);
   let apres = nombre(prix?.prix_dernier);
@@ -95,7 +97,7 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
     const secours = (p, repli) => p.catch((e) => { if (!vueAbsente(e)) console.warn('Achats : détail de la hausse incomplet', e?.code ?? e?.message); return repli; });
-    const [prix, negos, journal, discussions, cartes, anciens, avants] = await Promise.all([
+    const [prix, negos, journal, discussions, cartes, anciens, avants, aVerifier] = await Promise.all([
       lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'nb_dates', 'prix_premier', 'prix_dernier'], tri: ['article_fournisseur_id'] }),
       negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'resultat', 'prix_obtenu', 'quantite_an', 'decide_le', 'decision_archivee_le'], tri: ['decision_id'] }),
       secours(lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'contact_annule']]], tri: ['id'] }), null),
@@ -109,6 +111,7 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
       secours(ids.length > TAILLE_LOT
         ? lireTout(c, VUE_HAUSSES_PASSAGE, { colonnes: ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'], tri: ['article_fournisseur_id'] })
         : lireParLots(c, VUE_HAUSSES_PASSAGE, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'], tri: ['article_fournisseur_id'] }), null),
+      lireAVerifier((v, o) => c.lire(v, o), ids), // 229
     ]);
     const avantDe = new Map((avants ?? []).map((x) => [String(x.article_fournisseur_id), x]));
     const contacts = new Map();
@@ -117,6 +120,7 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
     // 079 : un contact annulé n'est jamais la date « contacté le » d'une carte (calculé sans colonne nouvelle : une base sans 079 n'a aucune annulation).
     for (const e of sansContactsAnnules(journal ?? [])) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
     return {
+      aVerifier,
       avantsLus: avants !== null,
       prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), { ...x, ...(avantDe.get(String(x.article_fournisseur_id)) ?? { prix_avant: null, date_avant: null, date_passage: null }) }])),
       negos,

@@ -345,6 +345,8 @@ create or replace function pg_temp.rangees() returns text language sql as $$
 $$;
 -- Ces deux aides rendent une ligne de vue : elles empêcheraient le retour arrière de refaire les vues.
 drop function pg_temp.vn(text), pg_temp.va(text, integer);
+-- 229 d abord : elle reecrit des lecteurs de prix que ce fichier rejoue ou compare.
+\ir ../scripts/229-revenir.sql
 \ir ../scripts/173-revenir.sql   -- 173 d'abord : elle réécrit ce que ce fichier rejoue ou compare
 \ir ../scripts/169-revenir.sql   -- 169 d'abord : elle réécrit une fonction de 163
 \ir ../scripts/165-revenir.sql   -- 165 d'abord : la fin de ce fichier rejoue et compare les textes d'avant elle

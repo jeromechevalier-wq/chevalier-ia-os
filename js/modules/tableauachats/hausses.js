@@ -9,6 +9,7 @@ import { lien } from '../../os/router.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
 import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_RETIRE_FILTRES, TEXTE_SANS_ACHAT_BULLE, TEXTE_SANS_ACHAT_LIBELLE, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille, clotNegociation, remplaceNegociation, negociationFinie, confirmationCarte } from './hausses-logique.js';
 import { LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-article.js';
+import { TEXTES_A_VERIFIER, detailAVerifier } from '../achatscommun/a-verifier.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { TEXTES as TEXTES_NEGOCIER, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -59,6 +60,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     poserPied(ouverte, neg);
     // Négociation déjà lancée (état lu dans la base, ou décision « À négocier » en cours) : un seul lien mène à l'écran Négociations, où l'on contacte et note le résultat.
     const aNegocier = Boolean(hausse) && (Boolean(neg) || (hausse.decision === 'a_negocier' && !hausse.a_traiter));
+    // 229 : hausse à vérifier sans négociation : les deux libellés (la pastille est à la place du pourcentage), les deux factures, pas de surcoût ; aucune décision proposée.
+    if (hausse?.a_verifier && !neg && !hausse.decision) {
+      racine.hidden = false;
+      remplir(racine, detailAVerifier(hausse.a_verifier), h('p', { class: 'ta-hausse-phrase' }, TEXTES_A_VERIFIER.surcout));
+      return;
+    }
     const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' } }, TEXTE_VOIR_NEGOCIATION) : null;
     /** Un bouton « Accepter la hausse du prix » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
     const boutonDecision = (b, boutons, actuelle) => h('button', {

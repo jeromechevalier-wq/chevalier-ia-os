@@ -494,3 +494,8 @@ a.ct-lien { display: inline; }
 .nf-dialogue .dialogue-corps { overflow-y: auto; }
 .nf-fenetre { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .nf-fenetre .nf-encart { border: 0; background: none; padding: 0; }
+
+/* Migration 229 : une hausse « à vérifier » (libellés sans rapport) : pastille orange, jamais un pourcentage. */
+.av-pastille { display: inline-block; padding: var(--esp-1) var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap; }
+.av-detail { display: flex; flex-direction: column; gap: var(--esp-1); margin-block-start: var(--esp-2); font-size: var(--fs-petit); color: var(--texte2); white-space: normal; text-align: start; }
+.av-lien { color: inherit; text-decoration: underline; }

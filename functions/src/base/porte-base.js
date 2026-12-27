@@ -152,6 +152,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à décider) pour la zone de décision des cartes de
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
+  'v_hausses_a_verifier', // 229 : les hausses dont les libellés n'ont aucun rapport
   // 131 (« en hausse » sans seuil, 19/12/2026) : le prix et la date du jour d'achat d'AVANT le dernier (phrase « Le prix est passé de … à … » de la zone de décision), lus avec v_hausses_etat.
   // 132 (relecture C3) : v_hausses_avant (mêmes 4 colonnes qu'en 131) reste ouverte UNE version de plus : un navigateur qui a encore l'ancien écran lit « Le prix est passé de… » dedans. Ordre d'installation : migration 132 AVANT la mise en ligne du code.
   'v_hausses_avant',
@@ -309,7 +310,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'mode_emploi_objets', 'mode_emploi_champs',
-  'v_factures_test', 'v_hausses_etat', 'v_hausses_passage', 'articles_fournisseur', // 132 : v_hausses_passage, le prix d'avant le dernier changement de prix (lister_hausses_achat : prixAvant, dateAvant)
+  'v_factures_test', 'v_hausses_etat', 'v_hausses_passage', 'v_hausses_a_verifier', 'articles_fournisseur', // 132 : v_hausses_passage, le prix d'avant le dernier changement de prix (lister_hausses_achat : prixAvant, dateAvant)
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',
   // 047 (C12) : les chiffres des deux montants et leurs étapes (lister_hausses_achat). PAS les achats un par un (v_hausses_surcout_lignes : décision Q4, pas d'outil).

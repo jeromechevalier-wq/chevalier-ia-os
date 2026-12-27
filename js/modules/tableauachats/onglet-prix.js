@@ -13,6 +13,7 @@ import { estFournisseurFavori } from '../achatscommun/favoris-partages.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
 import { FILTRES_ETAT, comparerDerniersPrix, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
+import { detailAVerifier, marquerArticles, pastilleAVerifier } from '../achatscommun/a-verifier.js';
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
 import { piedCarte } from './carte-article.js';
@@ -155,8 +156,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   // Plan C8 (décision 2) : avec les filtres par défaut, les chiffres des cartes viennent de la base (v_hausses_etat et v_hausses_cartes) ; sinon (ou sans ligne dans
   // ces vues : base en 043) le calcul d'avant, sur les lignes et la courbe.
   const etatDe = (id) => (donnees.hausses ?? []).find((x) => x.article_fournisseur_id === id) ?? null;
-  const chiffres = g.articles.map((a, i) => (parDefaut ? chiffresDeLaBase(etatDe(a.article_fournisseur_id), donnees.cartes?.get(a.article_fournisseur_id) ?? null, series[i]?.unite ?? '') : null)
-    ?? chiffresCarte(a, series[i], pourCartes, fenetre));
+  const chiffres = g.articles.map((a, i) => ((parDefaut ? chiffresDeLaBase(etatDe(a.article_fournisseur_id), donnees.cartes?.get(a.article_fournisseur_id) ?? null, series[i]?.unite ?? '') : null)
+    ?? chiffresCarte(a, series[i], pourCartes, fenetre))).map((c, i) => (g.articles[i].a_verifier ? { ...c, variation_pct: null, en_hausse: false, a_verifier: g.articles[i].a_verifier } : c));
   // Plan C8 (dessin validé, point 5) : la phrase du surcoût, sous la carte d'un article en hausse (base) quand un article de son groupe est moins cher.
   // C12 (PR 2, dessin validé le 01/12, diapo 1) : sous la 1re phrase, le surcoût en DEUX montants (au dernier prix d'abord, puis au prix moyen) et un seul ⓘ.
   // La boîte reste un <div> (un <p> ne peut contenir ni les puces ni un <details>) ; même classe, même style. Condition d'affichage inchangée (article en hausse).
@@ -322,7 +323,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   const etats = donnees.etats ?? null;
   if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
   const lignes = filtrerLignesPrix(donnees.lignes, filtres);
-  const tous = evolutionArticles(lignes, donnees.attributs);
+  const tous = marquerArticles(evolutionArticles(lignes, donnees.attributs), donnees.aVerifier);
   const sansArticle = lignes.filter((l) => !l.article_fournisseur_id).length;
   const filtreHaut = nbFiltresActifs(filtres) > 0, chantierFiltre = Boolean(filtres.chantier);
   const incomplet = [donnees.tronque ? alerte(AVERTISSEMENT_TRONQUE) : null, donnees.etatsTronques ? alerte(TEXTE_ETATS_TRONQUES) : null];
@@ -421,6 +422,10 @@ export function rendrePrix(ctx, donnees, filtres) {
     const dansVue = (g) => g.articles.filter((a) => membres.has(a.article_fournisseur_id)).length;
     const lignesAffichees = groupes.filter((g) => dansVue(g) > 0);
     const n = lignesAffichees.reduce((t, g) => t + dansVue(g), 0);
+    // 229 : sur « Prix en hausse » (à décider), une hausse à vérifier reste dans la liste mais n'est pas comptée.
+    const horsCompte = etat.vue === 'a-traiter' ? lignesAffichees.map((g) => g.articles.filter((a) => a.a_verifier && membres.has(a.article_fournisseur_id)).length) : [];
+    const nbAVerifier = horsCompte.reduce((t, x) => t + x, 0);
+    const lignesComptees = lignesAffichees.filter((g, i) => !horsCompte[i] || horsCompte[i] < dansVue(g)).length;
     // M7 : « Négociations », « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
     if (n === 0 && !baseVide && donnees.negociations === undefined && (vueDEtatDeNegociation(etat.vue) || etat.discussion)) {
       const chargement = phraseListe({ parties: [{ texte: 'Chargement des négociations…' }] });
@@ -438,7 +443,7 @@ export function rendrePrix(ctx, donnees, filtres) {
       if (quoi === 'tout') { etat.recherche = ''; champRecherche.value = ''; }
       etat.page = 0; agir();
     };
-    return phraseListe(phraseHausses({ vue: etat.vue, articles: n, groupes: lignesAffichees.length, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, filtresAjoutes: filtresAjoutesCourants(), recherche: etat.recherche, lignesVue: membres.size, complete: !donnees.tronque, baseVide, filtreHaut: filtresBloquent(filtres) }),
+    return phraseListe(phraseHausses({ vue: etat.vue, articles: n - nbAVerifier, groupes: lignesComptees, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, filtresAjoutes: filtresAjoutesCourants(), recherche: etat.recherche, lignesVue: membres.size, complete: !donnees.tronque, baseVide, filtreHaut: filtresBloquent(filtres) }),
       { surRetirer: retirer, surBouton: effacer, motsBouton: MOTS_EFFACER });
   }
   const majPhrase = () => { membresMemo = null; remplir(zonePhrase, phraseDeLaVue(groupesAffiches)); };
@@ -472,7 +477,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; if (adr) vues.adr.frappe = true; agir(false); } });
   if (adr) { champRecherche.addEventListener('blur', purgerAdresse); champRecherche.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); }); }
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
-  const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous; };
+  const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? marquerArticles(evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs), donnees.aVerifier) : tous; };
   // Relecture Fable 4 : les filtres EFFECTIFS (une pastille dont la lecture a échoué ou n'est pas finie n'agit pas, et ne s'affiche pas comme allumée).
   const etatEffectif = () => (etats ? etat.filtreEtat : null);
   const poidsEffectif = () => { const p = lirePoidsCourant(); return p.etat === 'ok' && etat.poids ? etat.poids : []; };
@@ -686,9 +691,10 @@ export function rendrePrix(ctx, donnees, filtres) {
       depense: h('td', { class: 'ta-droite' }, formater(a.depense, 'euros0')),
       prix_min: h('td', { class: 'ta-droite ta-prix-cellule' }, celluleLettre(point, RAISONS_VIDE.sans_prix, 'Moins cher', lettre)),
       prix_max: h('td', {}), ecart_pct: h('td', {}),
-      variation_pct: h('td', { class: 'ta-droite' }, variation(a.variation_pct)),
+      variation_pct: h('td', { class: 'ta-droite' }, a.a_verifier ? pastilleAVerifier() : variation(a.variation_pct)),
       etat_rang: h('td', { class: 'ta-prix-etat', dataset: { role: 'etat' } }, pastilleEtatLigne(etatLigneDeLaVue(vues ? etat.vue : null, [a.article_fournisseur_id], donnees.hausses, donnees.negociations))),
     };
+    if (a.a_verifier) cases.nom.append(detailAVerifier(a.a_verifier));
     return h('tr', { class: 'ta-ligne-cliquable ta-sous-ligne', dataset: { parent: g.cle, article: a.article_fournisseur_id }, onclick: () => { liste.ouvrir(g, a); } }, colonnesAffichees().map((col) => cases[col.cle]));
   }
   function dessiner(refaireOutils = true) {
@@ -735,11 +741,13 @@ export function rendrePrix(ctx, donnees, filtres) {
             prix_min: h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, liste ? celluleLettre(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher', lettreDe(g.moins_cher)) : cellulePrix(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher')),
             prix_max: h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, liste ? celluleLettre(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher', lettreDe(g.plus_cher)) : cellulePrix(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher')),
             ecart_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Écart', role: 'ecart' } }, celluleEcart(g)),
-            variation_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)),
+            variation_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, g.variation_pct === null && g.articles.some((a) => a.a_verifier) ? pastilleAVerifier() : variation(g.variation_pct)),
             etat_rang: h('td', { class: 'ta-prix-etat', dataset: { libelle: 'État', role: 'etat' } }, pastilleEtatLigne(etatDuGroupe(g))),
           };
           const ligne = h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: (e) => { if (liste) { if (!e.target.closest('details, .ta-triangle') && liste.ouvrir(g)) return; if (e.target.closest('details, .ta-triangle')) return; } etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
             colonnesAffichees().map((col) => cases[col.cle]));
+          // 229 : sous le nom, les deux libellés et les deux factures de chaque article à vérifier de la ligne.
+          for (const a of g.articles) if (a.a_verifier && !deplie) ligne.querySelector('.ta-prix-designation')?.append(detailAVerifier(a.a_verifier));
           return deplie ? [ligne, ...g.articles.map((a) => sousLigne(g, a, lettres))] : ligne;
         })))),
       h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${groupes.length} ${groupes.length === 1 ? 'ligne' : 'lignes'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));

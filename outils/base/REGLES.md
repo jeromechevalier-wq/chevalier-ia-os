@@ -582,6 +582,9 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `migrations/226_surcout_plus_rapide.sql` | **PAS ENCORE INSTALLÉE** (lecture plus rapide, **mêmes résultats** ; après **047** et **100**, garde en tête). `v_hausses_cartes` et `v_hausses_surcout_lignes` réécrites (« full join » + « offset 0 » : ne pas simplifier) ; `bons_de_extraction` et `bons_de_facture` en plpgsql, arrêt immédiat quand l'analyse n'a aucun bon. |
 | `scripts/226-revenir.sql` | **Retour arrière** de 226 : remet les textes de 046, 047 et 100. Aucune ligne écrite ni effacée ; rejouable. |
 | `tests/226_surcout_plus_rapide.sql`, `tests/226_bons_plus_rapide.sql` | Preuve : mêmes lignes avant et après 226 (surcoût sur un an, bons d'une facture). |
+| `migrations/229_prix_vrais_achats.sql` | **PAS ENCORE INSTALLÉE** (27/12/2026 ; après **226**). Seuls les vrais achats donnent un prix (fonction `ligne_est_un_prix` : éco-contribution, annulation, erreur de tarif, régularisation) ; hausses « à vérifier » quand les libellés n’ont aucun mot en commun (vue `v_hausses_a_verifier`), sorties des compteurs et des totaux. Reprise des carnets des articles touchés. Aucune ligne de facture modifiée ni effacée. Après un rejeu d’une migration qui redéfinit ces vues : rejouer 229. |
+| `scripts/229-revenir.sql` | **Retour arrière** de 229 : la règle est éteinte et plus rien n’est « à vérifier » ; rien effacé. |
+| `tests/229_prix_vrais_achats.sql` | Preuve de 229 (lignes écartées, hausses à vérifier, compteurs, carnets, reprise). |
 
 ## Les 25 règles de la base, et comment la base les tient
 

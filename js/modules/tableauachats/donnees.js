@@ -15,6 +15,8 @@ import { enDiscussion } from '../achatscommun/a-negocier.js';
 import { lireToutesDiscussions, lireSommesRemboursees } from '../achatscommun/a-negocier-donnees.js';
 import { lireContestations, lireTousResultatsContestations } from '../achatscommun/contestations-donnees.js';
 
+import { lireAVerifier, marquerHausses } from '../achatscommun/a-verifier.js';
+
 export * from './colonnes.js';
 
 /** Factures (sans les refusées archivées) et chantiers. Renvoie { factures, chantiers, tronque, message }. Lève l'erreur de la couche d'accès. */
@@ -135,7 +137,7 @@ export async function compterHaussesATraiter() {
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p, r, hausses, cartes, aTraiter] = await Promise.all([
+  const [l, a, p, r, etatsHausses, cartes, aTraiter, aVerifier] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
@@ -143,9 +145,11 @@ export async function lirePrix() {
     lireHausses(base),
     lireCartes(base),
     lireATraiter(base),
+    lireAVerifier(base.lire.bind(base)), // 229 : ne lève pas (vue absente : rien)
   ]);
+  const hausses = marquerHausses(etatsHausses, aVerifier);
   const etats = r ? etatsRapprochements(r.lignes) : null;
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter, calculs: undefined,
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, aVerifier, cartes, aTraiter, calculs: undefined,
     tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 
