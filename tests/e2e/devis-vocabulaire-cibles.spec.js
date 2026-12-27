@@ -42,6 +42,8 @@ async function catalogue() {
 async function ouvrir(page) {
   await connecter(page, undefined, { route: 'devis/vocabulaire' });
   await expect(page.locator('.page-vocabulaire')).toBeVisible();
+  // Le compteur reste vide tant que les mots appris ne sont pas lus. Sans cette attente, sur une machine chargée, « Enregistrer » répond « liste indisponible » et l'export est grisé.
+  await expect(page.locator('.page-vocabulaire [data-role="phrase-etat"]')).not.toBeEmpty();
   await attendreCalme(page);
 }
 const champ = (page) => dialogue(page).getByRole('searchbox', { name: 'Chercher un article du catalogue' });
@@ -208,6 +210,9 @@ test('C5b.10 l’export CSV met les articles d’un mot à plusieurs articles da
   await catalogue();
   await motMultiple();
   await ouvrir(page);
+  // Le catalogue arrive à part des mots : tant qu'il n'est pas lu, le mot s'affiche sans article disponible et le CSV partirait sans les libellés.
+  await expect(ligne(page, 'prise').locator('[data-action="cibles"]')).toBeVisible();
+  await expect(ligne(page, 'prise').locator('[data-role="aucun-article-disponible"]')).toHaveCount(0);
   await page.locator('[data-action="menu-vocabulaire"]').click();
   const [telechargement] = await Promise.all([page.waitForEvent('download'), entreeMenu(page, 'Exporter le vocabulaire (CSV)').click()]);
   const texte = (await readFile(await telechargement.path())).toString('utf8');
