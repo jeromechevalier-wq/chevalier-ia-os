@@ -11,16 +11,9 @@ import { annoncerHeures } from './visibilite-heures.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
-// Feuilles de style propres au module, ajoutées au premier affichage (index.html reste inchangé).
-function ajouterFeuille(fichier = 'rentabilite', repere = 'rentabilite') {
-  if (document.querySelector(`link[data-${repere}]`)) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL(`../../../css/${fichier}.css`, import.meta.url).href;
-  l.dataset[repere] = '1';
-  document.head.append(l);
-}
+// Feuilles de style propres au module, ajoutées au premier affichage (index.html reste inchangé) : chargerFeuille de la boîte à outils.
 
 let montee = null;
 
@@ -31,11 +24,11 @@ function quitter() {
 
 export function afficher(conteneur, segs, ctx = {}) {
   quitter();
-  ajouterFeuille();
+  chargerFeuille('rentabilite');
   noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni le bouton du vendu
   if (segs[0] === 'chantier' && segs.length === 2 && segs[1]) montee = rendreFiche(conteneur, { chantierId: segs[1], poste: MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null) });
   else if (segs[0] === 'liste' && segs.length === 1) montee = rendreListe(conteneur, { poste: MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null) });
-  else if (segs[0] === 'envoyer' && segs.length <= 2) { ajouterFeuille('envoyer-achats', 'envoi'); montee = rendreEnvoyer(conteneur, { chantierId: segs[1] ?? null }); }
+  else if (segs[0] === 'envoyer' && segs.length <= 2) { chargerFeuille('envoyer-achats', { repere: 'envoi' }); montee = rendreEnvoyer(conteneur, { chantierId: segs[1] ?? null }); }
   else if (segs[0] === 'heures' && segs.length === 1) montee = rendreHeures(conteneur);
   else {
     // Au tour suivant : le routeur finit d'abord d'afficher l'adresse demandée. Rien si la personne est partie entre-temps.
@@ -49,7 +42,7 @@ export function afficher(conteneur, segs, ctx = {}) {
 
 /** La section du module dans la page Réglages (elle peut s'ouvrir sans qu'aucun écran du module n'ait été affiché : la feuille est ajoutée ici aussi). */
 export function reglages(page, ctx = {}) {
-  ajouterFeuille();
+  chargerFeuille('rentabilite');
   let taux = null;
   const arretMode = carteMode(page, ctx, { surMode: (mode) => { taux?.surMode(mode); void annoncerHeures(mode); } });
   taux = carteTaux(page, ctx);
