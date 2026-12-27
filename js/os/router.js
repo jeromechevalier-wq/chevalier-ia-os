@@ -26,7 +26,7 @@ export function routeDepuisHash(hash, pref = '') {
 }
 
 // Un lien coupé ou tapé à la main (« % » seul) est lu tel quel : sans cela, l'erreur arrêtait le démarrage de l'appli (écran vide).
-const decoder = (texte) => { try { return decodeURIComponent(texte); } catch { return texte; } };
+export const decoder = (texte) => { try { return decodeURIComponent(texte); } catch { return texte; } };
 const sansRequete = (hash) => { const i = hash.indexOf('?'); return i < 0 ? hash : hash.slice(0, i); };
 
 /** La requête (texte après le premier « ? » littéral, sans le « ? ») d'une adresse, ou '' : jamais d'exception. Fonction pure. */

@@ -132,7 +132,7 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
     champ.addEventListener('input', () => { saisie = champ.value; bouton.disabled = envoi || !saisie.trim(); });
     champ.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); enregistrer(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!envoi) fermer(); } // pendant l'envoi, rien ne s'annule (comme le bouton « Annuler »)
     });
     bouton.addEventListener('click', enregistrer);
     const bloc = h('div', { class: 'alias-saisie', dataset: { role: 'alias-saisie' } },

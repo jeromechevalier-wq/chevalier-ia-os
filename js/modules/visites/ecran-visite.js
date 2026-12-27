@@ -97,7 +97,12 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
         const valeur = champ.value.trim();
         if (valeur === (visite.adresse ?? '')) { annuler(); return; }
         occupe = true;
-        try { await donnees.modifierAdresse(visite.demande_id, valeur); } catch (e) { occupe = false; erreur.textContent = messageRefus(e); erreur.hidden = false; return; }
+        try { await donnees.modifierAdresse(visite.demande_id, valeur); } catch (e) {
+          occupe = false;
+          // Case fermée ou écran quitté pendant l'envoi : le refus est dit quand même.
+          if (vivant && champ.isConnected) { erreur.textContent = messageRefus(e); erreur.hidden = false; } else toast(`Adresse pas enregistrée. ${messageRefus(e)}`, { type: 'erreur', duree: 8000 });
+          return;
+        }
         visite.adresse = valeur || null;
         if (vivant) lire();
       };

@@ -8,13 +8,16 @@ export const DUREE_LIEN_MINUTES = 5;
 export const NOM_PDF_BROUILLON = 'brouillon.pdf';
 const MOTIF_ESPACE = /^(?:clients\/[a-z0-9][a-z0-9_-]{0,39}\/)?$/;
 
+/** Les `n` premiers caractères, sans couper un emoji en deux. */
+const couper = (texte, n) => texte.slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+
 /** Nom de fichier propre : pas de / ni de caractères de contrôle, 120 caractères au plus (l'extension est gardée). */
 export function nettoyerNom(s, max = 120) {
   const n = String(s ?? '').replace(/[\/\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
   if (n.length <= max) return n;
   const m = /\.[A-Za-z0-9]{1,5}$/.exec(n);
   const ext = m ? m[0] : '';
-  return `${n.slice(0, max - ext.length).trim()}${ext}`;
+  return `${couper(n, max - ext.length).trim()}${ext}`;
 }
 
 /** DEV-2026-10-24-001 v2 - Objet.pdf (nom du fichier dans Storage). */
@@ -48,6 +51,18 @@ export function libelleDocumentDevis({ numero, version, objet, brouillon = false
   const debut = obj ? `${tete} – ${obj}` : tete;
   const place = Math.max(10, 116 - fin.length);
   return `${nettoyerNom(`${nettoyerNom(debut, place)}${fin}`, 116)}.pdf`;
+}
+
+/**
+ * En-tête « Content-Disposition » d'un lien signé. `filename` reste sans accent (secours) ; un nom accentué est donné en plus par `filename*` (RFC 5987), que les navigateurs préfèrent :
+ * le fichier téléchargé garde son vrai nom. L'en-tête entier reste en ASCII.
+ */
+function enTeteDisposition(disposition, nomAffiche) {
+  const nom = nettoyerNom(nomAffiche).toWellFormed();
+  const simple = `${disposition}; filename="${nom.replace(/["\u0080-\uFFFF]/g, '_')}"`;
+  if (!/[^\x00-\x7F]/.test(nom)) return simple;
+  const code = encodeURIComponent(nom).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${simple}; filename*=UTF-8''${code}`;
 }
 
 /** Un morceau de chemin : lettres, chiffres, tiret et tiret bas seulement (jamais « / » ni « .. »). */
@@ -141,14 +156,14 @@ export function creerStockage({ bucket, maintenant = Date.now }) {
     },
     /**
      * Lien de lecture signé, valable `minutes` minutes (5 par défaut). `telecharger: true` : le navigateur enregistre le fichier (attachment) au lieu de l'afficher (inline).
-     * `typeMime` : type servi (PDF par défaut, comme les devis). Le nom affiché perd ses accents (« _ ») dans l'en-tête : le navigateur propose un nom simplifié au téléchargement.
+     * `typeMime` : type servi (PDF par défaut, comme les devis). Le navigateur propose le vrai nom, accents compris (voir enTeteDisposition).
      */
     async lienSigne(chemin, { minutes = DUREE_LIEN_MINUTES, nomAffiche = '', telecharger = false, typeMime = 'application/pdf' } = {}) {
       const disposition = telecharger ? 'attachment' : 'inline';
       try {
         const [url] = await bucket.file(chemin).getSignedUrl({
           version: 'v4', action: 'read', expires: maintenant() + minutes * 60_000,
-          ...(nomAffiche ? { responseDisposition: `${disposition}; filename="${nettoyerNom(nomAffiche).replace(/["\u0080-￿]/g, '_')}"` } : {}),
+          ...(nomAffiche ? { responseDisposition: enTeteDisposition(disposition, nomAffiche) } : {}),
           responseType: typeMime,
         });
         return url;

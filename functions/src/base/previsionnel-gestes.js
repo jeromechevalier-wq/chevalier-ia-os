@@ -153,7 +153,7 @@ export function construireConnu(base, classeurPrecedent, questions) {
 }
 
 // ------------------------------------------------------------------ ranger les rubriques et les lignes d'un fichier (idempotent : sert au dépôt ET après une réponse)
-export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, questions) {
+export async function synchroniser(cx, env, annee, classeur, rap, connuBrut, base, questions) {
   const connu = appliquerReponses(connuBrut);
   const cles = new Set([...base.rubriques.map((r) => r.cle), ...base.lignes.map((l) => l.cle)]);
   const parId = new Map(base.rubriques.map((r) => [r.id, r]));
@@ -205,7 +205,7 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
     const b = lignesBase.get(d.id);
     if (b && b.etat !== 'partie') await appeler(cx, 'f_changer_etat_ligne', [d.id, 'partie']);
   }
-  // Les questions du rapprochement : posées une fois ; celles qui n'ont plus d'objet sont closes.
+  // Les questions du rapprochement : posées une fois ; celles qui n'ont plus d'objet sont closes (jamais celles d'une autre année, que son dernier fichier pose toujours).
   const ouvertes = new Map(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('rapp:')).map((q) => [q.objet, q]));
   const actuelles = new Set();
   for (const q of rap.questions) {
@@ -213,9 +213,25 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
     actuelles.add(objet);
     if (!ouvertes.has(objet)) await appeler(cx, 'f_poser_question', ['autre', objet, propre(q.texte, 500, 'Question'), null, null]);
   }
-  for (const [objet, q] of ouvertes) if (!actuelles.has(objet)) await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]);
+  let aClore = [...ouvertes].filter(([objet]) => !actuelles.has(objet));
+  if (aClore.length) {
+    for (const { annee: a } of await lire(cx, 'annees_fichiers')) {
+      if (a === annee) continue;
+      const autres = await questionsVivantes(cx, env, a, questions);
+      aClore = aClore.filter(([objet]) => !autres.vivantes.has(objet));
+    }
+  }
+  for (const [, q] of aClore) await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]);
   await reporterCorrespondances(cx, annee);
   return { idDuRang };
+}
+
+/** Les questions de rapprochement que le dernier fichier d'une année pose aujourd'hui : { etat, vivantes : objet → question } (etat null : aucun fichier). */
+async function questionsVivantes(cx, env, annee, questions) {
+  const etat = await etatDuFichier(cx, env, annee);
+  if (!etat) return { etat: null, vivantes: new Map() };
+  const connu = construireConnu(etat.base, etat.classeur, questions);
+  return { etat, vivantes: new Map(rapprocher(etat.classeur, connu).questions.map((q) => [objetRapprochement(q), q])) };
 }
 
 /** PR 9 : au premier fichier d'une année, les correspondances « compte → ligne » de l'année d'avant sont recopiées vers la ligne de même rubrique, même libellé et même compte (jamais en cas d'ambiguïté, jamais vers une ligne qui ne l'est plus). Idempotent. */
@@ -263,7 +279,7 @@ export async function deposerFichier(cx, env, { nom, octets, classeur, confirmer
     return !(cb && cb.origine === 'document');
   });
   const f = await appeler(cx, 'f_ajouter_fichier', [annee, nomDeFichier(nom), empreinte, chemin, octets.length, aChanger.length]);
-  const { idDuRang } = await synchroniser(cx, annee, classeur, rap, connu, base, questions);
+  const { idDuRang } = await synchroniser(cx, env, annee, classeur, rap, connu, base, questions);
   const changements = [];
   const avertissements = [...(f.avertissements ?? [])];
   const prec = new Map((precedent?.classeur.lignes ?? []).map((l) => [l.ligne, l]));
@@ -286,20 +302,25 @@ export async function deposerFichier(cx, env, { nom, octets, classeur, confirmer
 
 /** Une réponse à une question du rapprochement (ligne renommée ? même ligne ? …) : on rejoue le rapprochement du dernier fichier avec la nouvelle réponse. */
 async function repondreRapprochementQuestion(cx, env, q, reponse) {
-  const an = await anneeDuDernierFichier(cx);
-  if (an) await verrouiller(cx, an);   // la réponse n'écrit AUCUN montant (lignes et rubriques seulement) : pas de confirmation « mois validé »
-  const etat = an ? await etatDuFichier(cx, env, an) : null;
+  // L'année de la question : la plus récente dont le dernier fichier la pose (pas forcément la dernière année déposée).
+  const avant = await lire(cx, 'questions');
+  let an = null;
+  for (const { annee } of await lire(cx, 'annees_fichiers')) {
+    if ((await questionsVivantes(cx, env, annee, avant)).vivantes.has(q.objet)) { an = annee; break; }
+  }
+  an ??= await anneeDuDernierFichier(cx);
+  if (!an) throw refus(409, 'fichier_necessaire');
+  await verrouiller(cx, an);   // la réponse n'écrit AUCUN montant (lignes et rubriques seulement) : pas de confirmation « mois validé »
+  const { etat, vivantes } = await questionsVivantes(cx, env, an, await lire(cx, 'questions'));   // relu APRÈS le verrou
   if (!etat) throw refus(409, 'fichier_necessaire');
-  const questions = await lire(cx, 'questions');
-  const connu = construireConnu(etat.base, etat.classeur, questions);
-  const vivante = rapprocher(etat.classeur, connu).questions.find((x) => objetRapprochement(x) === q.objet);
+  const vivante = vivantes.get(q.objet);
   if (!vivante) { await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]); return { avertissements: ['question_sans_objet'] }; }
   let enregistrable;
   try { enregistrable = repondreRapprochement(vivante, reponse); } catch { throw refus(400, 'reponse_invalide'); }
   await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify(enregistrable)]);
   const questions2 = await lire(cx, 'questions');
   const connu2 = construireConnu(etat.base, etat.classeur, questions2);
-  await synchroniser(cx, an, etat.classeur, rapprocher(etat.classeur, connu2), connu2, etat.base, questions2);
+  await synchroniser(cx, env, an, etat.classeur, rapprocher(etat.classeur, connu2), connu2, etat.base, questions2);
   return { avertissements: [] };
 }
 export async function anneeDuDernierFichier(cx) { return (await lire(cx, 'annee_courante'))[0]?.annee ?? null; }

@@ -15,7 +15,7 @@ const IDENTITE = { raison_sociale: 'Société Exemple SARL', siren: '987654324',
  * `alias` : la liste de la fiche `ecran` ; `legale` : la fiche Identité légale (null : absente) ; `peut` : réponse de `alias_client_lire` ; `porte` : 'ok' | 'absente' (404) ;
  * `refus` : { [nom]: code } refusé par la fausse porte (400) ; `panne` : toute écriture répond 503 sans code ; `titulaire` : faux = le titulaire est un autre compte.
  */
-async function ouvrir(page, { alias = DEUX, legale = IDENTITE, peut = true, porte = 'ok', refus = {}, panne = false, titulaire = true, retenus = [], vus = {} } = {}) {
+async function ouvrir(page, { alias = DEUX, legale = IDENTITE, peut = true, porte = 'ok', refus = {}, panne = false, titulaire = true, retenus = [], vus = {}, retenir = false } = {}) {
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: {
     ...ECRAN_PARCOURS, ...(titulaire ? {} : { comptes_jerome_seul: [CHARLES], modules: ['achatsfactures'] }), // non titulaire : une maison qui allume les factures pour tous (comme achatsfactures-reglage-lecture.spec.js)
     ...(alias === null ? {} : { identite_destinataire: { nom: 'Société Exemple SARL', alias } }),
@@ -38,6 +38,7 @@ async function ouvrir(page, { alias = DEUX, legale = IDENTITE, peut = true, port
         if (o.porte === 'absente') return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
         // B7 (22/12/2026) : `details` rend aussi les dates et origines (`retenus`) et « Vu sur N factures » (`vus`, null = base illisible).
         if (chemin === '/action/alias_client_lire') return rep({ ok: true, peut_modifier: o.peut, alias: liste, ...(corps.details ? { retenus: o.retenus, vus: o.vus } : {}) });
+        if (o.retenir) await new Promise((r) => { window.__liberer = r; });
         if (o.panne) return rep({ message: 'panne' }, 503);
         if (o.refus[corps.nom]) return rep({ code: o.refus[corps.nom], message: 'refus simulé', details: null }, 400);
         if (chemin === '/action/alias_client_ajouter') liste = [...liste, corps.nom.replace(/\s+/g, ' ').trim()];
@@ -46,7 +47,7 @@ async function ouvrir(page, { alias = DEUX, legale = IDENTITE, peut = true, port
         return rep({ ok: true, alias: liste });
       },
     };
-  }, { alias, peut, porte, refus, panne, retenus, vus });
+  }, { alias, peut, porte, refus, panne, retenus, vus, retenir });
   await connecter(page, undefined, { route: 'reglages' });
   await ouvrirSectionReglages(page, 'Achats');
   await expect(carte(page)).toBeVisible();
@@ -405,4 +406,21 @@ test('AL.14 pannes : une écriture en échec garde le champ ouvert avec la saisi
   await expect(lignes(page)).toHaveCount(2);
   const memoire = await page.evaluate(async () => (await import('/js/os/comptes-maison.js')).identiteEcranBrut().alias);
   expect(memoire).toEqual(DEUX);
+});
+
+test('AL.20 Échap pendant l’envoi n’annule rien : le champ reste, comme le bouton « Annuler » éteint, jusqu’à la réponse', async ({ page }) => {
+  await ouvrir(page, { retenir: true });
+  await attendreDroits(page);
+  await ajouter(page).click();
+  await champ(page).fill('EXEMPLE SERVICES');
+  await champ(page).press('Enter');
+  await expect(enregistrer(page)).toBeDisabled();
+  await champ(page).press('Escape');
+  await expect(champ(page)).toHaveValue('EXEMPLE SERVICES');
+  await expect(ajouter(page)).toHaveCount(0);
+  await page.waitForFunction(() => typeof window.__liberer === 'function'); // l'écriture est arrivée à la porte
+  await page.evaluate(() => window.__liberer());
+  await expect(champ(page)).toHaveCount(0);
+  await expect(lignes(page).locator('.alias-nom')).toHaveText([...DEUX, 'EXEMPLE SERVICES']);
+  expect(await ecritures(page)).toHaveLength(1);
 });

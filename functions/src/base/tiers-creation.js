@@ -174,28 +174,38 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
 
   /** La demande et son essai sont déjà écrits : UN appel, et plus aucune erreur ne remonte à l'écran (au pire « à vérifier »). */
   async function envoyer(config, reglage, qui, id, champs) {
+    let echange = null;
+    let transport;
+    // La ligne d'historique se ferme AVANT de noter (un « noter » en échec ne doit pas la laisser « en cours »), et une seule fois.
+    const fermer = async (raison, rate) => {
+      await fermerEchange(config, reglage, echange, transport, raison, rate);
+      echange = null;
+    };
     try {
-      const { connecteur, transport } = brancher(reglage, BUDGET_ENVOI_MS);
-      const echange = await ouvrirEchange(config, reglage.connecteur, 'envoi', qui);
+      const branche = brancher(reglage, BUDGET_ENVOI_MS);
+      const { connecteur } = branche;
+      transport = branche.transport;
+      echange = await ouvrirEchange(config, reglage.connecteur, 'envoi', qui);
       const r = await connecteur.creerChantier({ externe: id, ...champs });
       if (r.issue === 'accepte') {
+        await fermer(null);
         await noter(config, qui, id, 'accepte', r.ref);
-        await fermerEchange(config, reglage, echange, transport, null);
         return await rendre(config, qui, id, 'accepte');
       }
       if (r.issue === 'refuse') {
         // Avant d'afficher un refus : ce qui est là-bas n'est pas un refus.
         const liste = await lireListe(connecteur);
-        await fermerEchange(config, reglage, echange, transport, 'refus_du_logiciel', r);
+        await fermer('refus_du_logiciel', r);
         // Seule une liste « parlante » (elle porte les identifiants externes) peut dire qu'il n'y est pas.
         const absent = Boolean(liste.chantiers) && parlante(liste) && !liste.chantiers.some((c) => liste.externes.get(c.ref) === id);
         await noter(config, qui, id, absent ? 'refuse' : 'sans_reponse');
         return await rendre(config, qui, id, absent ? 'refuse' : 'a_verifier');
       }
+      await fermer(r.raison, r);
       await noter(config, qui, id, 'sans_reponse');
-      await fermerEchange(config, reglage, echange, transport, r.raison, r);
       return await rendre(config, qui, id, 'a_verifier');
-    } catch {
+    } catch (e) {
+      await fermer(e instanceof ErreurAppel || e instanceof ErreurBudget ? e.raison : 'autre', e);
       return { issue: 'a_verifier', demande: null };
     }
   }

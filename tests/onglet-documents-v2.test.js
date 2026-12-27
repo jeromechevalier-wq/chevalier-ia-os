@@ -50,3 +50,18 @@ describe('R5c renommer un fichier à l\'écran : le nom saisi + l\'extension d\'
     assert.equal(nomSansExtension('Rapport v2.final.pdf'), 'Rapport v2.final');
   });
 });
+
+describe('Nom de fichier trop long : la coupe reste propre', async () => {
+  const { nettoyerNomFichier, nomSansDoublon, TAILLE_NOM_MAX } = await import('../js/modules/crm/fichiers-regles.js');
+  test('un emoji n’est jamais coupé en deux', () => {
+    const r = nettoyerNomFichier(`${'a'.repeat(115)}😀😀.pdf`);
+    assert.ok(r.ok && r.nom.isWellFormed() && r.nom.endsWith('.pdf') && r.nom.length <= TAILLE_NOM_MAX, r.nom);
+    const nom = `${'a'.repeat(111)}😀😀.pdf`;
+    const second = nomSansDoublon(nom, [nom]);
+    assert.ok(second.isWellFormed() && second.endsWith(' (2).pdf') && second.length <= TAILLE_NOM_MAX, second);
+  });
+  test('pas de « .. » ni d’espace avant l’extension quand la coupe tombe sur un point', () => {
+    assert.equal(nettoyerNomFichier(`${'a'.repeat(115)}.v2.pdf`).nom, `${'a'.repeat(115)}.pdf`);
+    assert.equal(nettoyerNomFichier(`${'a'.repeat(114)} . b.pdf`).nom, `${'a'.repeat(114)}.pdf`);
+  });
+});

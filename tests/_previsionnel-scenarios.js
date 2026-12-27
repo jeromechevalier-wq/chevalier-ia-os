@@ -786,4 +786,31 @@ export const scenarios = [
       assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2028, mois: 1 })).questions.some((x) => x.type === 'roles' && x.annee === 2028), false);
     },
   },
+  {
+    nom: '9.9 deux années : déposer ou répondre sur une année ne ferme jamais la question d\'une autre année',
+    async essai(ctx) {
+      const renommee = (o) => retoucher_xml(o, 'Achat 1', 'Achat un');
+      const mêmeLigne = async () => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.filter((q) => q.type === 'meme-ligne');
+      const libelle = async (an) => (await ctx.appeler('previsionnel_exporter', {})).lignes.filter((l) => l.annee === an).map((l) => l.libelle);
+      // L'année 2026 a une question ouverte (« Achat un » est-elle « Achat 1 » ?).
+      await ctx.deposer(F.octets);
+      await ctx.deposer(renommee(F.octets), 'prevision-2026-bis.xlsx');
+      const q26 = await mêmeLigne();
+      assert.equal(q26.length, 1);
+      // Puis le fichier de 2025 est redéposé : la question de 2026 reste posée.
+      await ctx.deposer(fichier2027('2025'), 'prevision-2025.xlsx');
+      assert.deepEqual((await mêmeLigne()).map((q) => q.id), [q26[0].id], 'le dépôt de 2025 ne ferme pas la question de 2026');
+      // Une question de 2025, alors que 2026 est la dernière année : elle s'applique à 2025.
+      await ctx.deposer(fichier2027('2025', renommee(F.octets)), 'prevision-2025-bis.xlsx');
+      const q25 = (await mêmeLigne()).filter((q) => q.id !== q26[0].id);
+      assert.equal(q25.length, 1, 'une question pour 2025');
+      const r = await ctx.appeler('previsionnel_repondre_question', { question_id: q25[0].id, reponse: 'oui' });
+      assert.deepEqual(r.avertissements, [], 'la réponse est prise en compte');
+      assert.ok((await libelle(2025)).includes('Achat un'), 'la ligne de 2025 prend son nouveau nom');
+      assert.ok((await libelle(2026)).includes('Achat 1'), '2026 attend toujours sa réponse');
+      assert.deepEqual((await mêmeLigne()).map((q) => q.id), [q26[0].id]);
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q26[0].id, reponse: 'oui' });
+      assert.ok((await libelle(2026)).includes('Achat un'));
+    },
+  },
 ];

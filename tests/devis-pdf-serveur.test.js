@@ -65,7 +65,7 @@ describe('P5 Stockage : envoi et lien signé', () => {
     assert.equal(options.action, 'read');
     assert.equal(options.expires, 1_000_000 + DUREE_LIEN_MINUTES * 60_000);
     assert.equal(DUREE_LIEN_MINUTES, 5);
-    assert.match(options.responseDisposition, /^inline; filename="DEV-1 v1 _ Objet\.pdf"$/); // aucun caractère hors ASCII dans l'en-tête
+    assert.match(options.responseDisposition, /^inline; filename="DEV-1 v1 _ Objet\.pdf"; filename\*=UTF-8''DEV-1%20v1%20%E2%80%93%20Objet\.pdf$/); // aucun caractère hors ASCII dans l'en-tête
   });
   test('P5 (1) sans l\'option « telecharger » : inline, comme avant (cas vide)', async () => {
     const b = fauxBucket();
@@ -83,7 +83,7 @@ describe('P5 Stockage : envoi et lien signé', () => {
     const inline = b.signatures[0].options.responseDisposition;
     const { options } = b.signatures[1];
     assert.equal(options.responseDisposition, inline.replace(/^inline;/, 'attachment;')); // même nom nettoyé, seule la disposition change
-    assert.match(options.responseDisposition, /^attachment; filename="[^"]*"$/);
+    assert.match(options.responseDisposition, /^attachment; filename="[^"]*"; filename\*=UTF-8''[^";]+$/);
     assert.ok(!/[^\x00-\x7f]/.test(options.responseDisposition));
     assert.equal(options.action, 'read');
     assert.equal(options.responseType, 'application/pdf');
@@ -132,5 +132,25 @@ describe('P6 nomFichierDevis et libellé du document de l\'affaire', () => {
     const long = libelleDocumentDevis({ brouillon: true, objet: 'x'.repeat(300), date: hiver });
     assert.ok(long.length <= 124 && long.endsWith(' – 26-10-2026 14h32.pdf'), 'objet raccourci, horodatage gardé');
     assert.ok(!/[\/\\]/.test(libelleDocumentDevis({ brouillon: true, objet: 'a/b\\c', date: hiver })));
+  });
+});
+
+describe('Noms avec accents dans les liens signés', () => {
+  const disposer = async (nomAffiche, telecharger = false) => {
+    const b = fauxBucket();
+    await creerStockage({ bucket: b }).lienSigne('documents/affaire/a1/x.pdf', { nomAffiche, telecharger });
+    return b.signatures[0].options.responseDisposition;
+  };
+  test('le navigateur reçoit le vrai nom (filename*), avec une version sans accent en secours', async () => {
+    const d = await disposer('Relevé d’été (1)*.pdf', true);
+    assert.ok(!/[^\x00-\x7f]/.test(d), d); // l'en-tête reste en ASCII
+    assert.match(d, /^attachment; filename="[^"]*"; filename\*=UTF-8''[A-Za-z0-9!#$&+.^_`|~%-]+$/);
+    assert.equal(decodeURIComponent(d.split("filename*=UTF-8''")[1]), 'Relevé d’été (1)*.pdf');
+  });
+  test('un nom coupé au milieu d’un emoji ne fait pas échouer le lien', async () => {
+    const d = await disposer(`${'a'.repeat(115)}😀😀.pdf`);
+    assert.ok(decodeURIComponent(d.split("filename*=UTF-8''")[1] ?? '').isWellFormed());
+    assert.ok(nettoyerNom(`${'a'.repeat(115)}😀😀.pdf`).isWellFormed());
+    assert.ok((await disposer('abîmé \uD83D.pdf')).includes("filename*=UTF-8''"));
   });
 });

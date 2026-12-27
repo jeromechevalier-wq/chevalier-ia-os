@@ -100,6 +100,36 @@ describe('E3 duplication et suppression', () => {
   });
 });
 
+describe('E3b « Annuler » une suppression', () => {
+  const remis = (id, changer = (s) => s) => Ed.remettreElement(changer(Ed.supprimerElement(exemple(), id)), exemple(), id);
+  test('E3b sans autre changement, le devis redevient exactement ce qu’il était (ligne en tête, ligne, section, dernière section)', () => {
+    for (const id of ['z', 'a', 'b', 'c', 's1', 's2']) assert.deepEqual(remis(id), exemple(), id);
+  });
+  test('E3b ce qui a été tapé depuis la suppression reste', () => {
+    const r = remis('a', (s) => Ed.majElement(s, 'b', { libelle: 'Corrigée' }));
+    assert.deepEqual(ids(r), ['z', 's1', 'a', 'b', 's2', 'c']);
+    assert.equal(Ed.trouverLigne(r, 'b').ligne.libelle, 'Corrigée');
+  });
+  test('E3b une ligne ajoutée depuis reste, et une section remise ne la prend pas', () => {
+    const ajouter = (s) => Ed.ajouterElement(s, L('n'));
+    assert.deepEqual(ids(remis('b', ajouter)), ['z', 's1', 'a', 'b', 's2', 'c', 'n']);
+    assert.deepEqual(ids(remis('s2', ajouter)), ['z', 's1', 'a', 'b', 'n', 's2', 'c']);
+    assert.deepEqual(ids(remis('s1', (s) => Ed.ajouterElement(s, L('n'), 'z'))), ['z', 'n', 's1', 'a', 'b', 's2', 'c']);
+  });
+  test('E3b la seule ligne, sans élément précédent, revient avant la ligne ajoutée depuis', () => {
+    const seule = [{ id: 'sec-debut', titre: '', lignes: [L('z')] }];
+    const r = Ed.remettreElement(Ed.ajouterElement(Ed.supprimerElement(seule, 'z'), L('n')), seule, 'z');
+    assert.deepEqual(ids(r), ['z', 'n']);
+  });
+  test('E3b une section remise ne prend pas la sous-section ajoutée depuis à la section précédente', () => {
+    const r = remis('s2', (s) => Ed.ajouterElement(Ed.ajouterElement(s, Ed.sousSectionNeuve('ss')), L('n')));
+    assert.deepEqual(ids(r), ['z', 's1', 'a', 'b', 'ss', 'n', 's2', 'c']);
+  });
+  test('E3b rien n’est remis deux fois', () => {
+    assert.deepEqual(Ed.remettreElement(exemple(), exemple(), 's1'), exemple());
+  });
+});
+
 describe('E4 numérotation d’affichage', () => {
   test('E4 la section sans titre compte comme la section 1 (comme dans le document), les lignes se numérotent 1.1, 2.1…', () => {
     assert.deepEqual(Ed.numerotation(exemple()), { 'sec-debut': '1', z: '1.1', s1: '2', a: '2.1', b: '2.2', s2: '3', c: '3.1' });

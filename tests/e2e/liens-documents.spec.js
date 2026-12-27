@@ -204,6 +204,49 @@ test.describe('Google branché (simulé)', () => {
     expect((await lireDocument('projets_projets/pr1')).documents).toHaveLength(1);
   });
 
+  /** Fiche avec son dossier de travail, un fichier choisi dans la fenêtre Google, et la copie RETENUE jusqu'à `lacher()`. */
+  async function formulaireAvecCopieLente(page, context) {
+    let lacher;
+    const barriere = new Promise((r) => { lacher = r; });
+    await context.route('https://www.googleapis.com/drive/v3/files/*/copy**', async (route) => { if (route.request().method() !== 'OPTIONS') await barriere; await route.fallback(); });
+    await creerProjet('pr1', { titre: 'Refonte' });
+    await connecter(page);
+    await reglerDrive(page);
+    await aller(page, FICHE);
+    if (!(await page.locator('[data-role="choix-dossier"]').count())) await page.locator('[data-action="ajouter-dossier"]').click();
+    await page.locator('[data-action="creer-dossier-ouvrir"]').click();
+    await champDoc('projets_projets', 'pr1', 'urlDossier', dossierDrive(1));
+    await choisirDansGoogle(page, [unDocument('FICHIER_AAAAAAAAAA', 'Maquette.pdf', 'https://drive.google.com/file/d/FICHIER_AAAAAAAAAA/view')]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await expect(page.locator('[data-champ="copier"]')).toBeChecked();
+    return lacher;
+  }
+  const nomsDocuments = async () => ((await lireDocument('projets_projets/pr1')).documents || []).map((d) => d.libelle);
+
+  test('L4 quater « Annuler » pendant la copie d’un document : la ligne n’est pas ajoutée', async ({ page, context }) => {
+    const lacher = await formulaireAvecCopieLente(page, context);
+    await page.locator('[data-action="valider-lien"]').click();
+    await page.locator('[data-action="annuler-lien"]').click();
+    lacher();
+    await expect.poll(() => drive.copies.length).toBe(1);
+    await page.waitForTimeout(1500);
+    expect(await nomsDocuments()).toEqual([]);
+  });
+
+  test('L4 quinquies un autre document choisi pendant la copie du premier : son formulaire et sa saisie restent', async ({ page, context }) => {
+    const lacher = await formulaireAvecCopieLente(page, context);
+    await page.locator('[data-action="valider-lien"]').click();
+    await choisirDansGoogle(page, [unDocument('FICHIER_BBBBBBBBBB', 'Contrat.pdf', 'https://drive.google.com/file/d/FICHIER_BBBBBBBBBB/view')]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await expect(page.getByLabel('Nom du document')).toHaveValue('Contrat.pdf');
+    await page.getByLabel('Note (facultative)').fill('à signer');
+    lacher();
+    await expect.poll(nomsDocuments).toEqual(['Maquette.pdf']); // le premier est bien ajouté
+    await page.waitForTimeout(500);
+    await expect(page.getByLabel('Nom du document')).toHaveValue('Contrat.pdf');
+    await expect(page.getByLabel('Note (facultative)')).toHaveValue('à signer');
+  });
+
   test('L5 « Créer un dossier dans Google Drive » : autorisation refusée, Google qui refuse, sous-dossier manquant ; rien d\'enregistré à tort', async ({ page }) => {
     test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // le faux Google répond 403 puis 500 : le navigateur le note dans sa console
     await creerProjet('pr1', { titre: 'Refonte' });

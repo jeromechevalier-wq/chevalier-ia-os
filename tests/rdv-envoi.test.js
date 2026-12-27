@@ -531,3 +531,14 @@ describe('D2 numéros désinscrits : « Réautoriser » et SMS manuel bloqué', 
     assert.deepEqual([r.nombre, r.nombreBloques], [2, 0]);
   });
 });
+
+describe('deux SMS de types différents au même instant', () => {
+  test('« pluie » et « annulation » à la même milliseconde : deux séries, aucune n’écrase l’autre', async () => {
+    const donnees = creerAccesMemoire(base({ etat: 'confirme', creneauChoisi: FUTUR[0] }));
+    const demande = (type, texte) => envoyerSms({ donnees, ctx, espace: 'interne', sortie: fauxSortie(), rendezVousId: 'r1', type, texte });
+    await Promise.all([demande('pluie', 'Pluie demain.'), demande('annulation', 'Rendez-vous annulé.')]);
+    const msgs = (await donnees.liste('rdv_messages')).filter((m) => m.manuel === true);
+    assert.deepEqual(msgs.map((m) => `${m.typeMessage}/${m.participantId}`).sort(), ['annulation/p1', 'annulation/p2', 'pluie/p1', 'pluie/p2']);
+    assert.equal(new Set(msgs.map((m) => m.echeance)).size, 4, 'quatre échéances distinctes');
+  });
+});

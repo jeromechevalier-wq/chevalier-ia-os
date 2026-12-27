@@ -50,6 +50,11 @@ export const etat = {
   config: L.CONFIG_NEUTRE,
   reglages: { ...L.REGLAGES_NEUTRES },
   pret: { personnes: false, organisations: false, affaires: false, activites: false, parametres: false },
+  // `pret.parametres` dit « on arrête d'attendre » (même connexion coupée) ; celui-ci dit « la base a répondu, on sait ce qui est enregistré » : sans lui, aucune liste ne se réécrit.
+  parametresLus: false,
+  // Même idée pour les contacts : `pret.personnes` passe vrai sur le cache vide (connexion coupée) ; `personnesLues` dit que la base a répondu, `personnesRefusees` qu'elle a refusé.
+  personnesLues: false,
+  personnesRefusees: false,
 };
 
 let compte = null;
@@ -212,7 +217,10 @@ export function membresDeEquipe(liste) {
 // Quand seul un horodatage serveur se précise (modifieLe, creeLe), les données affichées ne changent pas :
 // on met l'état à jour sans prévenir les écrans (pas de nouveau rendu, donc pas de glisser déposer interrompu).
 function ecouterListe(nom, cle) {
-  desabonnements.push(onSnapshot(collection(db, chemin(nom)), (snap) => {
+  // `includeMetadataChanges` pour les contacts : sans lui, une liste vide confirmée par le serveur après le « rien » du cache n'arriverait jamais.
+  desabonnements.push(onSnapshot(collection(db, chemin(nom)), { includeMetadataChanges: cle === 'personnes' }, (snap) => {
+    const nouvelleLecture = cle === 'personnes' && !etat.personnesLues && !snap.metadata.fromCache;
+    if (nouvelleLecture) etat.personnesLues = true;
     const docs = lireDocs(snap);
     const sig = signature(docs);
     const inchange = etat.pret[cle] && signatures[cle] === sig;
@@ -220,13 +228,22 @@ function ecouterListe(nom, cle) {
     signatures[cle] = sig;
     etat.pret[cle] = true;
     repere('lecture'); // première lecture de données de la session (repères du chargement : js/os/reperes.js)
-    if (!inchange) notifier();
-  }, (e) => console.warn(`${nom} indisponible`, e.code)));
+    if (!inchange || nouvelleLecture) notifier();
+  }, (e) => {
+    console.warn(`${nom} indisponible`, e.code);
+    if (cle === 'personnes') { etat.personnesRefusees = true; notifier(); }
+  }));
 }
 
 function ecouterParametres() {
-  desabonnements.push(onSnapshot(collection(db, chemin('crm_parametres')), (snap) => {
+  // `includeMetadataChanges` : un espace neuf ouvert connexion coupée reçoit d'abord « rien » du cache, puis « rien » du serveur ; sans lui, ce second « rien » n'arriverait jamais.
+  desabonnements.push(onSnapshot(collection(db, chemin('crm_parametres')), { includeMetadataChanges: true }, (snap) => {
     const docs = Object.fromEntries(snap.docs.map((d) => [d.id, d.data({ serverTimestamps: 'estimate' })]));
+    const nouvelleLecture = !etat.parametresLus && !snap.metadata.fromCache;
+    if (nouvelleLecture) etat.parametresLus = true;
+    const sig = JSON.stringify(docs);
+    if (!nouvelleLecture && etat.pret.parametres && signatures.parametres === sig) return; // seules les métadonnées ont changé
+    signatures.parametres = sig;
     const tri = (items) => [...(items || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
     etat.offres = tri(docs.offres?.items);
     etat.secteurs = docs.listes?.secteurs || [];
@@ -243,7 +260,7 @@ function ecouterParametres() {
       actif: etat.config.options.celebrations, prenom: etat.reglages.prenomCelebration,
       image: imageCharles ? '' : etat.reglages.imageCelebration, logo: !estRacine() && etat.reglages.logoCelebration !== false,
     });
-    parametresCrees = !!docs.listes && !!docs.etiquettes && !!docs.filtres;
+    parametresCrees = etat.parametresLus && !!docs.listes && !!docs.etiquettes && !!docs.filtres;
     etat.pret.parametres = true;
     // Un lecteur d'un client (compte.ecrit === false, chantier 7) ne crée pas les paramètres de départ : les règles le refuseraient. Le CRM de Jérôme n'a pas ce champ.
     if (!snap.metadata.fromCache && compte?.ecrit !== false) initialiserParametres(docs);
@@ -274,6 +291,9 @@ export function arreter() {
   ecoutes = [];
   for (const cle of ['personnes', 'organisations', 'affaires', 'activites']) etat[cle] = [];
   for (const cle of Object.keys(etat.pret)) etat.pret[cle] = false;
+  etat.parametresLus = false;
+  etat.personnesLues = false;
+  etat.personnesRefusees = false;
   for (const cle of Object.keys(signatures)) delete signatures[cle];
   initialisation = false;
   seance += 1;
@@ -545,7 +565,14 @@ export async function supprimerNote(id) {
 
 // ---------------------------------------------------------------- paramètres
 
+/** Une liste se réécrit en entier à partir de ce qu'on a en mémoire : tant que la base n'a pas répondu, ce vide remplacerait ce qui est enregistré. */
+function exigerParametresLus() {
+  if (!etat.parametresLus) throw new Error('Réglages pas encore lus : rien n’est écrit');
+}
+
 export async function majParametre(id, donnees) {
+  // « reglages » : seuls les champs donnés changent ; la liste des sous-dossiers, elle, est réécrite en entier comme les autres documents.
+  if (id !== 'reglages' || 'sousDossiersDrive' in donnees) exigerParametresLus();
   await setDoc(doc(db, chemin('crm_parametres'), id), donnees, { merge: true });
 }
 
@@ -592,9 +619,11 @@ export async function enregistrerReglages(patch) {
 
 /** Étapes de vente / phases de projet : le contrôle (validerEmplacements) se fait avant, dans l'écran des Réglages. */
 export async function enregistrerEtapes(items, roleGagnee) {
+  exigerParametresLus();
   await setDoc(doc(db, chemin('crm_parametres'), 'etapes'), L.documentEmplacements(items, roleGagnee, 'etape'));
 }
 export async function enregistrerPhases(items, roleCloture) {
+  exigerParametresLus();
   await setDoc(doc(db, chemin('crm_parametres'), 'phases'), L.documentEmplacements(items, roleCloture, 'phase'));
 }
 export async function enregistrerModelesAffaire(items) {

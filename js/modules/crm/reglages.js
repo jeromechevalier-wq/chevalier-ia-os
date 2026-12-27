@@ -26,12 +26,13 @@ function formulaireAjout(placeholder, libelleBouton, surAjout) {
   let ajoutEnCours = false; // Entrée ou double clic pendant l'écriture ne doivent pas ajouter deux fois
   return h('form', { class: 'ligne-ajout', onsubmit: async (e) => {
     e.preventDefault();
-    const v = champ.value.trim();
+    const tape = champ.value;
+    const v = tape.trim();
     if (!v) { champ.focus(); return; }
     if (ajoutEnCours) return;
     ajoutEnCours = true;
     try { await surAjout(v); } finally { ajoutEnCours = false; }
-    champ.value = '';
+    if (champ.value === tape) champ.value = ''; // la valeur suivante, tapée pendant l’écriture, reste
   } }, champ, h('button', { type: 'submit', class: 'bouton bouton-secondaire' }, icone('plus', { taille: 16 }), libelleBouton));
 }
 
@@ -234,8 +235,8 @@ export function rendreReglagesCrm(page, ctx = {}) {
   }
 
   function rafraichir() {
-    // Chaque liste se réécrit en entier : tant que les réglages enregistrés ne sont pas arrivés, on ne peut rien toucher (même apparence), sinon le vide les remplacerait.
-    sections.forEach((s) => { s.inert = !D.etat.pret.parametres; });
+    // Chaque liste se réécrit en entier : tant que la base n’a pas répondu avec les réglages enregistrés, on ne peut rien toucher (même apparence), sinon le vide les remplacerait.
+    sections.forEach((s) => { s.inert = !D.etat.parametresLus; });
     sProjets.hidden = !avecProjets || !D.etat.config.options.boutonsDepot;
     config.rafraichir();
     etatGoogle.textContent = googleDisponible() ? 'Google Drive est branché.' : 'Google Drive n’est pas encore branché : l’identifiant client Google manque (guide pas à pas : docs/google-drive.md). Les boutons Google restent cachés sur les fiches.';

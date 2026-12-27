@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { genererCle, enregistrementDe } from '../scripts/porte/cles.js';
 import { creerPorte, creerGestionnaireHttp, creerLimiteurMemoire, raisonDeRefusIntegrite, DUREE_CACHE_INTEGRITE_MS } from '../scripts/porte/porte.js';
 import { ErreurN8n } from '../scripts/porte/n8n.js';
+import { ACTIONS_VEILLE, lancerAction } from '../scripts/porte/actions-veille.js';
 
 const T0 = Date.parse('2026-10-14T10:00:00Z');
 
@@ -367,6 +368,25 @@ describe('porte : actions de la veille et isolation', () => {
     assert.equal(m.base.docs.has('clients/alma/veille_pages/r-c1-9'), false);
     assert.equal('pageDisponible' in m.base.docs.get('clients/alma/veille_resumes/r-c1-9'), false);
     assert.equal(sans.statut, 200);
+  });
+  test('resumes.ajouter : si l\'écriture de la page HTML échoue, le rejeu du workflow la retrouve (jamais « page disponible » sans page)', async () => {
+    const docs = new Map([['veille_contenus/c1', { titre: 't' }]]);
+    let panne = true;
+    const donnees = {
+      lireDoc: async (c) => docs.get(c) ?? null,
+      creerSiAbsent: async (c, d) => {
+        if (panne && c.startsWith('veille_pages/')) { panne = false; throw new Error('panne passagère'); }
+        if (docs.has(c)) return false;
+        docs.set(c, d);
+        return true;
+      },
+    };
+    const ctx = { base: '', donnees, auteur: 'porte:essai', maintenant: () => 0 };
+    const demande = { contenuId: 'c1', idExecution: '7', html: '<p>résumé</p>' };
+    await assert.rejects(lancerAction(ACTIONS_VEILLE['resumes.ajouter'], demande, ctx), /panne passagère/);
+    await lancerAction(ACTIONS_VEILLE['resumes.ajouter'], demande, ctx);
+    assert.equal(docs.get('veille_resumes/r-c1-7')?.pageDisponible, true);
+    assert.equal(docs.get('veille_pages/r-c1-7')?.html, '<p>résumé</p>', 'la page est là : « Lire le résumé » a quelque chose à montrer');
   });
   test('isolation : la clé d\'Alma n\'écrit jamais chez Martin ni à la racine, et le chemin n\'est jamais fourni par le workflow', async () => {
     const m = await pret();
