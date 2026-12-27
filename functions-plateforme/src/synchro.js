@@ -131,9 +131,27 @@ async function copier({ db, n8n, client, base, workflows, curseurs, maintenant, 
   let tronque = false;
   // Sûreté : on ne copie que des exécutions bien rattachées à un workflow de CE client et à un numéro sain.
   const retenir = (e, idWorkflow) => { if (e.id && MOTIF_ID_N8N.test(e.id) && e.workflowId === idWorkflow) aEcrire.set(e.id, e); };
-  // Celles « en cours » d'abord : n8n les cache de la liste ordinaire. Sans les garder ici, une exécution longue dépassée par une plus
-  // récente passait sous le repère et n'était jamais copiée (même en erreur). Elles n'avancent pas le repère. Un n8n qui refuse cette
-  // demande n'arrête pas la copie. Demandées AVANT les listes : celle qui finit entre les deux s'y retrouve, avec son état final.
+  const depart = { ...curseurs }; // les repères d'avant ce passage
+  const lire = async (w) => {
+    const apresId = depart[w.id] ?? null;
+    const r = await n8n.executionsDuWorkflow(w.id, { apresId, max: apresId === null ? PREMIERE_COPIE_MAX : COPIE_MAX });
+    r.executions.forEach((e) => retenir(e, w.id));
+    return r;
+  };
+  const avances = []; // workflows dont le repère a avancé
+  for (const w of sures) {
+    const apresId = depart[w.id] ?? null;
+    const { executions, tronque: coupe } = await lire(w);
+    tronque ||= coupe;
+    const plusGrand = Math.max(numero(apresId ?? 0), ...executions.map((e) => numero(e.id)).filter(Number.isFinite));
+    if (Number.isFinite(plusGrand) && plusGrand > 0) curseurs[w.id] = String(plusGrand);
+    if (plusGrand > numero(apresId ?? 0)) avances.push(w);
+  }
+
+  // n8n cache de ses listes les exécutions « en cours » : une longue, dépassée par une plus récente, passait sous le repère et n'était
+  // jamais copiée (même en erreur). Dans cet ordre, rien n'échappe : 1. les listes (les repères viennent d'elles seules) ; 2. les
+  // « en cours » ; 3. de nouveau la liste des workflows dont le repère a avancé, pour celles qui ont fini entre 1 et 2.
+  // Un n8n qui refuse la demande 2 n'arrête pas la copie.
   if (sures.length) {
     try {
       const siens = new Set(sures.map((w) => w.id));
@@ -143,14 +161,7 @@ async function copier({ db, n8n, client, base, workflows, curseurs, maintenant, 
       logger.warn('Journal : exécutions en cours illisibles', { client, genre: err.genre });
     }
   }
-  for (const w of sures) {
-    const apresId = curseurs[w.id] ?? null;
-    const { executions, tronque: coupe } = await n8n.executionsDuWorkflow(w.id, { apresId, max: apresId === null ? PREMIERE_COPIE_MAX : COPIE_MAX });
-    tronque ||= coupe;
-    executions.forEach((e) => retenir(e, w.id));
-    const plusGrand = Math.max(numero(apresId ?? 0), ...executions.map((e) => numero(e.id)).filter(Number.isFinite));
-    if (Number.isFinite(plusGrand) && plusGrand > 0) curseurs[w.id] = String(plusGrand);
-  }
+  for (const w of avances) await lire(w);
 
   // Exécutions encore ouvertes dans Firestore (en cours, en attente) : on redemande leur état à n8n.
   const ouvertes = await db.collection(sous(racine, 'executions')).where('status', 'in', ETATS_OUVERTS).get();

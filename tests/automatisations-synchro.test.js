@@ -168,7 +168,9 @@ describe('B. Pas de doublon, idempotence, verrou', () => {
     faux.vider();
     await copieHoraire({ db, n8n: n8n(), maintenant: T0 + 10 * MIN });
     const listes = faux.etat.requetes.filter((r) => r.chemin === '/api/v1/executions' && r.params.workflowId === 'wfA1');
-    assert.equal(listes.length, 1, 'une seule page suffit : on s\'arrête à la première exécution déjà copiée');
+    // Deux demandes (la liste, puis sa relecture parce qu'il y a du nouveau), d'UNE page chacune : on s'arrête à la première déjà copiée.
+    assert.deepEqual(listes.map((r) => r.params.cursor), [undefined, undefined]);
+    assert.equal(faux.etat.requetes.filter((r) => r.params.workflowId === 'wfB1').length, 1, 'rien de nouveau : pas de relecture');
     assert.ok(await lire('clients/alma/executions/105'));
   });
 });
@@ -261,6 +263,24 @@ describe('C. États, « à vérifier », erreurs', () => {
     Object.assign(faux.etat.executions.find((e) => e.id === '210'), { status: 'error', stoppedAt: il_y_a(0), erreur: { message: 'panne', etape: 'Lire Presences' } });
     await copieHoraire({ db, n8n: n8n(), maintenant: T0 + 60 * MIN });
     assert.equal((await lire('clients/boris/executions/210'))?.status, 'error', 'son échec arrive à l\'écran');
+  });
+
+  test('C10 une exécution partie après la demande des « en cours » et finie pendant la copie n\'est pas perdue', async () => {
+    const lecteur = n8n();
+    const reel = lecteur.executionsDuWorkflow;
+    let jouee = false;
+    lecteur.executionsDuWorkflow = async (id, o) => {
+      if (id !== 'wfB1' || jouee) return reel(id, o);
+      jouee = true;
+      const longue = { id: '210', workflowId: 'wfB1', status: 'running', startedAt: il_y_a(MIN) };
+      faux.etat.executions.push(longue, { id: '211', workflowId: 'wfB1', status: 'success', startedAt: il_y_a(MIN), stoppedAt: il_y_a(MIN - 1000) });
+      const liste1 = await reel(id, o); // 210 est en cours : la liste la cache
+      Object.assign(longue, { status: 'error', stoppedAt: il_y_a(0), erreur: { message: 'panne', etape: 'Lire Presences' } });
+      return liste1;
+    };
+    await copieHoraire({ db, n8n: lecteur, maintenant: T0 });
+    assert.equal((await lire('clients/boris/executions/210'))?.status, 'error');
+    assert.equal((await lire('clients/boris/sync/state')).curseurs.wfB1, '211');
   });
 
   test('C9 un n8n qui refuse la demande des exécutions « en cours » n\'arrête pas la copie', async () => {
