@@ -185,6 +185,10 @@ export async function modifierPersonne(c, args) {
   return sortie(await c.ecrire({ operations: plan.ecritures, parametres: args }), { id, champsModifies: Object.keys(patch) });
 }
 
+// Une liste calculée d'après la fiche lue est réécrite EN ENTIER : elle n'est écrite que si la fiche n'a pas changé depuis cette lecture
+// (`exigerAvant`, voir ecriture.js), sinon un geste croisé serait effacé.
+const siInchangee = (ecritures, collection, lue) => ecritures.map((e) => (e.type === 'modifier' && e.collection === collection && e.id === lue.id ? { ...e, exigerAvant: lue } : e));
+
 // ---------------------------------------------------------------- organisations
 
 export async function creerOrganisation(c, args) {
@@ -255,7 +259,9 @@ export async function modifierOrganisation(c, args) {
     refuserDoublons(L.trouverDoublonsOrganisation(await c.donnees.liste(C.organisations), patch.nom, { sauf: id }), 'Organisation', 'une autre organisation');
   }
   const plan = L.planMajOrganisation(id, patch);
-  return sortie(await c.ecrire({ operations: plan.ecritures, parametres: args }), { id, champsModifies: Object.keys(patch) });
+  // Ancien champ `email` / `telephone` donné sans sa liste : la valeur est ajoutée à la liste lue ci-dessus. Une liste donnée en entier la remplace, sans condition.
+  const ajout = [['email', 'emails'], ['telephone', 'telephones']].some(([ancien, liste]) => champs[ancien] !== undefined && champs[liste] === undefined);
+  return sortie(await c.ecrire({ operations: ajout ? siInchangee(plan.ecritures, C.organisations, o) : plan.ecritures, parametres: args }), { id, champsModifies: Object.keys(patch) });
 }
 
 // ---------------------------------------------------------------- affaires
@@ -334,7 +340,11 @@ async function cibleDocuments(c, { affaireId, projetId }) {
     return { entite: p, libelle: 'ce projet', cle: { projetId: p.id }, plan: async (patch) => PL.planMajProjet(p.id, patch, { avant: p, ctx: await contexte(c) }) };
   }
   const a = await lire(c, C.affaires, affaireId, 'Affaire');
-  return { entite: a, libelle: 'cette affaire', cle: { affaireId: a.id }, plan: async (patch) => L.planMajAffaire(a.id, patch, { avant: a, ctx: await contexte(c) }) };
+  const plan = async (patch) => {
+    const p = L.planMajAffaire(a.id, patch, { avant: a, ctx: await contexte(c) });
+    return { ...p, ecritures: siInchangee(p.ecritures, C.affaires, a) };
+  };
+  return { entite: a, libelle: 'cette affaire', cle: { affaireId: a.id }, plan };
 }
 
 export async function joindreLien(c, args) {
