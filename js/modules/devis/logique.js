@@ -617,11 +617,26 @@ export function peutArchiver(devis) {
 export const STATUTS_PROPOSES = Object.freeze(['en_attente_envoi', 'envoye']);
 const htFige = (d) => (typeof d?.totaux?.ht === 'number' && Number.isFinite(d.totaux.ht) && d.totaux.ht >= 0 ? d.totaux.ht : null); // négatif ou illisible : ignoré
 const enMillisecondes = (v) => (v instanceof Date ? v.getTime() : typeof v?.toMillis === 'function' ? v.toMillis() : Date.parse(v) || 0);
+/**
+ * Les devis signés d'une liste, rangés en `comptes` (la dernière version signée de chaque devis : numéro de version le plus haut) et `anciennes` (les autres versions signées du même devis).
+ * Décision de Jérôme : un devis signé en plusieurs versions ne compte qu'une fois. Le « même devis » = la même racine (`racineId`, sinon l'identifiant). Total HT figé illisible : écarté.
+ */
+function devisSignes(devisDeLAffaire) {
+  const comptes = [];
+  const anciennes = [];
+  const vus = new Set();
+  const signes = (devisDeLAffaire ?? []).filter((d) => d?.statut === 'accepte' && htFige(d) !== null);
+  for (const d of [...signes].sort((a, b) => (b.version ?? 1) - (a.version ?? 1) || PLUS_RECENT(a, b))) {
+    const racine = d.racineId ?? d.id;
+    if (racine !== undefined && vus.has(racine)) anciennes.push(d);
+    else { vus.add(racine); comptes.push(d); }
+  }
+  return { comptes: comptes.sort(PLUS_RECENT), anciennes: anciennes.sort(PLUS_RECENT) };
+}
 export function montantAccepteHt(devisDeLAffaire) {
   let centimes = 0;
   let nombre = 0;
-  for (const d of devisDeLAffaire ?? []) {
-    if (d?.statut !== 'accepte' || htFige(d) === null) continue;
+  for (const d of devisSignes(devisDeLAffaire).comptes) {
     centimes += versCentimes(htFige(d));
     nombre += 1;
   }
@@ -635,8 +650,8 @@ export const MAX_LIGNES_DETAIL = 20;
 export function montantDesDevis(devisDeLAffaire, affaire = null) {
   // Mode test (PR 1b) : avec l'affaire, un devis ne compte que si son repère est le même que celui de l'affaire (devis de test sur affaire réelle : ignoré, et l'inverse). Sans affaire : tous les devis.
   const valides = (devisDeLAffaire ?? []).filter((d) => d && htFige(d) !== null && (!affaire || estTest(d) === estTest(affaire)));
-  const acceptes = valides.filter((d) => d.statut === 'accepte').sort(PLUS_RECENT);
-  if (acceptes.length) return { montant: montantAccepteHt(acceptes), nature: 'accepte', detail: acceptes.slice(0, MAX_LIGNES_DETAIL).map((d) => ligneDetail(d, true)) };
+  const { comptes, anciennes } = devisSignes(valides);
+  if (comptes.length) return { montant: montantAccepteHt(comptes), nature: 'accepte', detail: [...comptes.map((d) => ligneDetail(d, true)), ...anciennes.map((d) => ligneDetail(d, false))].slice(0, MAX_LIGNES_DETAIL) };
   const proposes = valides.filter((d) => STATUTS_PROPOSES.includes(d.statut)).sort(PLUS_RECENT);
   if (!proposes.length) return null;
   return { montant: versEuros(versCentimes(htFige(proposes[0]))), nature: 'propose', detail: proposes.slice(0, MAX_LIGNES_DETAIL).map((d, i) => ligneDetail(d, i === 0)) };
