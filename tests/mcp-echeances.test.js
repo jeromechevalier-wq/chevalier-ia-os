@@ -12,7 +12,7 @@ import { OUTILS_ECHEANCES, MESSAGE_ECHEANCES_SOUCI, PHRASE_MEDICALE } from '../f
 import { creerGestesEcheances } from '../functions/src/base/echeances-assistant.js';
 import { creerServiceEcheances } from '../functions/src/base/echeances-base.js';
 import { ErreurCrmsqlBase } from '../functions/src/base/crmsql-base.js';
-import { ficheRendue } from '../functions/src/base/echeances-gestes.js';
+import { ficheRendue, MAX_FICHES } from '../functions/src/base/echeances-gestes.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
 import { creerCrmsqlBase } from '../functions/src/base/crmsql-base.js';
 import { creerServiceAchatsBase } from '../functions/src/base/achats-base.js';
@@ -42,7 +42,7 @@ const FICHES = [etat(), etat({ id: u(11), date_fin: '2031-01-31', etat: 'a_jour'
   etat({ id: u(12), date_fin: '2020-01-31', etat: 'expire', cible_sorte: 'entreprise', cible_id: null, cible_nom: null })];
 
 /** Fausse base : répond aux requêtes du service ; note les fonctions d'écriture jouées, et si la transaction a été validée. */
-function fausseBase({ documentActif = false, familleActive = false, fournisseurs = [{ id: FOURNISSEUR, nom: 'Sous-traitant A', detail: '111111111', sous_traitant: false }], salaries = [], erreur = null, fichierRetire = false } = {}) {
+function fausseBase({ documentActif = false, familleActive = false, fournisseurs = [{ id: FOURNISSEUR, nom: 'Sous-traitant A', detail: '111111111', sous_traitant: false }], salaries = [], erreur = null, fichierRetire = false, fiches = FICHES } = {}) {
   const sqls = [];
   const ecrits = [];
   const reglages = [];
@@ -63,7 +63,7 @@ function fausseBase({ documentActif = false, familleActive = false, fournisseurs
         return rows([{ r: { id: NEUF } }]);
       }
       if (sql.includes('from public.v_echeances_etats e where e.id')) return rows([etat({ id: valeurs[0] })]);
-      if (sql.includes('from public.v_echeances_etats e where e.en_cours')) return rows(FICHES);
+      if (sql.includes('from public.v_echeances_etats e where e.en_cours')) return rows(fiches);
       if (sql.includes('count(*)::int as n')) return rows([{ n: 1 }]);
       if (sql.includes('as aucune')) return rows([{ aucune: false }]);
       if (sql.includes('from public.echeances_familles f order by')) return rows([{ id: FAMILLE, nom: 'Véhicules', active: familleActive, fournie: true, code: null }]);
@@ -416,6 +416,19 @@ describe('E5-8 sous-traitants', () => {
     await s.appeler('cocher_sous_traitant', { fournisseur_id: FOURNISSEUR, confirme: true });
     assert.deepEqual(s.appelsAchats[2], { action: 'modifier_fournisseur', id: FOURNISSEUR, champs: { sous_traitant: true } });
     assert.equal((await s.appeler('lister_sous_traitants', {})).r.echeances.total, 1);
+  });
+  test('lister_sous_traitants cherché par SIREN : les échéances du fournisseur trouvé sont rendues', async () => {
+    const s = await demarrer({ p: monter({ base: fausseBase({ fournisseurs: [{ id: FOURNISSEUR, nom: 'Sous-traitant A', detail: '111111111', sous_traitant: true }] }) }) });
+    const r = await s.appeler('lister_sous_traitants', { recherche: '111111111' });
+    assert.equal(r.r.sous_traitants.total, 1, r.texte);
+    assert.equal(r.r.echeances.total, 1, 'un fournisseur trouvé sans ses échéances ferait croire qu\'il n\'en a aucune');
+  });
+  test('lister_sous_traitants : la liste coupée par le serveur est dite, comme dans lister_echeances', async () => {
+    const fiches = Array.from({ length: MAX_FICHES + 1 }, (_, i) => etat({ id: u(1000 + i) }));
+    const s = await demarrer({ p: monter({ base: fausseBase({ fiches }) }) });
+    assert.ok((await s.appeler('lister_echeances', {})).r.tronque);
+    const r = await s.appeler('lister_sous_traitants', {});
+    assert.ok(r.r.tronque, 'coupure silencieuse');
   });
   test('Achats réservés au titulaire : les deux outils absents et refusés pour un autre', async () => {
     const ecran = { modules: ['echeances', 'achatsfactures'], modules_jerome_seul: ['achatsfactures'], comptes_jerome_seul: [TITULAIRE] };
