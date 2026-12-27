@@ -176,6 +176,19 @@ test('T-PR10.E8 le serveur refuse la reprise (totaux faux) : la phrase du refus 
   await capturer(page, 'T-PR10.E8-refus-clair');
 }, ATTENDUES);
 
+test('T-PR10.E8 bis : annulation refusée par le serveur, la fenêtre reste ouverte avec la raison et la phrase', async ({ page }) => {
+  await ouvrirSection(page, { reprise: REPRISE({ reprises: [DEJA], refusEcriture: { statut: 400, code: 'reprise_totaux', message: 'Détail interne.' } }) });
+  await page.locator('[data-action="reprise-annuler"]').click();
+  const fenetre = page.locator('.dialogue');
+  await fenetre.locator('[data-role="reprise-phrase"]').fill(DEJA.phrase_annulation);
+  await fenetre.locator('[data-role="reprise-raison"]').fill('Mauvais classeur');
+  await fenetre.getByRole('button', { name: 'Annuler cette reprise' }).click();
+  await expect(fenetre.locator('[data-role="reprise-erreur"]')).toBeVisible();
+  await expect(fenetre.locator('[data-role="reprise-raison"]')).toHaveValue('Mauvais classeur');
+  await expect(fenetre.locator('[data-role="reprise-phrase"]')).toHaveValue(DEJA.phrase_annulation);
+  await expect(page.locator('body')).not.toContainText('Détail interne');
+}, ATTENDUES);
+
 test('T-PR10.E9 aucun prénom, aucun « CRM », aucun dollar ; la page tient en 1280 px ; la section ne fait que lire tant qu\'on n\'a rien confirmé', async ({ page }) => {
   const section = await ouvrirSection(page, { reprise: REPRISE({ reprises: [DEJA] }) });
   const texte = await section.innerText();
