@@ -27,8 +27,8 @@ const porte = (v, champs) => objet(v) && champs.every((c) => Object.hasOwn(v, c)
 /** Un même identifiant deux fois (pages qui se chevauchent) : la base refuserait toute la liste ; le dernier état vu reste. */
 const uniques = (liste) => [...new Map(liste.map((x) => [x.ref, x])).values()];
 
-/** Des montants arrivent avec une virgule décimale (JSON invalide) : réparés avant lecture. */
-export const reparerJson = (texte) => String(texte).replace(/(:\s*-?\d+),(\d+)(?=\s*[,}\]\n])/g, '$1.$2');
+/** Des montants arrivent avec une virgule décimale (JSON invalide) : réparés avant lecture. Les textes (désignations, noms) sont sautés entiers : jamais modifiés. */
+export const reparerJson = (texte) => String(texte).replace(/("[^"\\]*(?:\\.[^"\\]*)*")|(:\s*-?\d+),(\d+)(?=\s*[,}\]\n])/g, (tout, chaine, entier, decimales) => chaine ?? `${entier}.${decimales}`);
 
 const texte = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 /** AAAA-MM-JJ d'une date reçue (AAAA-MM-JJ…), vide si absente ou illisible. */

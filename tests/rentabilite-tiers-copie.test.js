@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SQL_HISTORIQUE_FAIT, lireReglageTiers, nomSecretTiers, ligneDeJournalTiers, plagesDeRangement, CONNECTEURS, MESSAGE_ALERTE_COPIE_CHANTIER } from '../functions/src/base/tiers-copie.js';
-import { APPELS, APPELS_ECRITURE, creerConnecteurCle, traduireStatut } from '../functions/src/base/connecteurs/chantier-cle.js';
+import { APPELS, APPELS_ECRITURE, creerConnecteurCle, traduireStatut, reparerJson } from '../functions/src/base/connecteurs/chantier-cle.js';
 import { ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { nomPourNommer } from '../functions/src/securite/nom-espace.js';
 import { politiqueAttendue, filtreEchec } from '../scripts/maison/alerte-copie-chantier.js';
@@ -444,6 +444,11 @@ describe('formes réelles des réponses', () => {
       const r = await connecteur({ chantiers: [c] }).lireChantiers();
       assert.deepEqual([r.chantiers.length, r.erreur?.raison], [0, 'reponse_illisible'], champ);
     }
+  });
+
+  test('la réparation des virgules décimales ne touche jamais au texte des désignations', () => {
+    const recu = '{"designation":"Plaque ép. : 12,5, largeur 1,20","note":"dit \\" 2: 3,5}","prix_total":12,50,"quantite":-2,5}';
+    assert.deepEqual(JSON.parse(reparerJson(recu)), { designation: 'Plaque ép. : 12,5, largeur 1,20', note: 'dit " 2: 3,5}', prix_total: 12.5, quantite: -2.5 });
   });
 
   test('« aucune ligne » : HTTP 200, success faux et message mot pour mot ; sinon un refus', async () => {
