@@ -1639,7 +1639,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       message: lourd ? `La section et ses ${n} ligne${n > 1 ? 's' : ''} seront retirées du devis.` : `Retirer ${nom} du devis.`,
       libelleOk: 'Supprimer', danger: true, messageFait: lourd ? 'Section retirée' : e.type === TYPE_SAUT ? 'Saut de page retiré' : 'Ligne retirée',
       faire: () => { appliquer(Ed.supprimerElement(travail.sections, e.id)); },
-      defaire: () => { appliquer(avant); },
+      defaire: () => { appliquer(Ed.remettreElement(travail.sections, avant, e.id)); }, // seulement ce qui a été retiré : ce qui a été tapé ou ajouté depuis reste
     });
   }
 
