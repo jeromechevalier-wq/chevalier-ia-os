@@ -1,6 +1,7 @@
 // Gabarit « fenêtre e-mail », PR E3 : le service d'écran `courriel_` (functions/src/base/courriel-app.js). Un test par critère 17 à 25 de la spec (§ 14), plus les cas du brief.
 // AUCUN e-mail ne part : la bibliothèque d'envoi est FAUSSE (injectée), le secret est faux, la base est une fausse base en mémoire (le vrai PostgreSQL : outils/base/tester-courriel-app.mjs).
 // Exemples inventés : adresses en « .test », aucun nom réel.
+import { fauxSmtp, versFauxSmtp } from './_faux-smtp.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -323,17 +324,17 @@ describe('E3 critères 17 à 25 de la spec', () => {
 
   test('21 échec AVANT le contenu : un nouvel essai, un seul, avec le même identifiant ; coupure PENDANT l’envoi : aucun nouvel essai, état « incertain », aucune issue écrite', async () => {
     // La boîte ne répond pas une fois, puis répond : parti, au 2e essai.
-    const repris = monter({ scenario: [{ erreur: erreurBib('ECONNECTION', 'CONN') }, {}] });
+    const repris = monter({ scenario: [{ erreur: erreurBib('ECONNREFUSED', 'CONN') }, {}] });
     assert.equal((await repris.envoyer()).etat, 'parti');
     assert.equal(repris.bib.appels.length, 2);
     assert.equal(repris.bib.appels[0].m.messageId, repris.bib.appels[1].m.messageId);
     // Elle ne répond jamais : DEUX essais, pas trois ; refus certain, l'échec est noté (il ne compte plus dans le plafond).
-    const muette = monter({ scenario: Array.from({ length: 5 }, () => ({ erreur: erreurBib('ETIMEDOUT', 'EHLO') })) });
+    const muette = monter({ scenario: Array.from({ length: 5 }, () => ({ erreur: erreurBib('EDNS', 'CONN') })) });
     await code(muette.envoyer(), 'boite_injoignable', 409);
     assert.equal(muette.bib.appels.length, 2);
     assert.deepEqual([muette.base.envois()[0].issue.issue, muette.base.envois()[0].issue.code], ['echec', 'boite_injoignable']);
     // Coupure ou délai dépassé pendant le contenu, ou panne illisible : AUCUN nouvel essai, « incertain », aucune issue.
-    for (const erreur of [erreurBib('ETIMEDOUT', 'DATA'), erreurBib('ESOCKET', 'API'), erreurBib('ECONNRESET', 'DATA'), new Error('inconnue'), erreurBib('EBIZARRE')]) {
+    for (const erreur of [erreurBib('ECONNECTION', 'CONN'), erreurBib('ESOCKET', 'CONN'), erreurBib('ETIMEDOUT', 'CONN'), erreurBib('ETIMEDOUT', 'DATA'), erreurBib('ESOCKET', 'API'), erreurBib('ECONNRESET', 'DATA'), new Error('inconnue'), erreurBib('EBIZARRE')]) {
       const p = monter({ scenario: [{ erreur }, {}] });
       assert.deepEqual(await p.envoyer(), { etat: 'incertain' });
       assert.equal(p.bib.appels.length, 1);
@@ -630,9 +631,19 @@ describe('E3 durée bornée (la porte coupe à 120 s)', () => {
     assert.ok(attentes.length === 1 && attentes[0] > RESTE_MIN_ESSAI_MS && attentes[0] <= BUDGET_ENVOI_MS, 'l’envoi est borné par ce qu’il reste du budget');
     assert.equal(p.journal.at(-1).code, 'incertain');
   });
+  test('21 avec la VRAIE bibliothèque et un faux serveur local : coupure ou silence après le contenu = « incertain », UNE seule connexion, aucune issue écrite', async () => {
+    for (const mode of ['coupure_apres_contenu', 'silence_apres_contenu']) {
+      const serveur = await fauxSmtp(mode);
+      try {
+        const p = monter({ bib: versFauxSmtp(serveur.port) });
+        assert.deepEqual(await p.envoyer(), { etat: 'incertain' }, mode);
+        assert.deepEqual([serveur.vu.connexions, serveur.vu.complets, p.base.envois()[0].issue], [1, 1, null], mode);
+      } finally { await serveur.fermer(); }
+    }
+  });
   test('le nouvel essai n’a lieu que s’il reste du temps : sinon refus certain `boite_injoignable` après UN essai (rien n’est parti)', async () => {
     let t = Date.parse('2026-12-28T09:00:00Z');
-    const bib = fausseBib([{ erreur: erreurBib('ECONNECTION', 'CONN') }, {}], () => { t += BUDGET_ENVOI_MS - RESTE_MIN_ESSAI_MS + 1; });
+    const bib = fausseBib([{ erreur: erreurBib('ECONNREFUSED', 'CONN') }, {}], () => { t += BUDGET_ENVOI_MS - RESTE_MIN_ESSAI_MS + 1; });
     const p = monter({ bib, maintenant: () => t });
     await code(p.envoyer(), 'boite_injoignable');
     assert.deepEqual([bib.appels.length, p.base.envois()[0].issue.code], [1, 'boite_injoignable']);
