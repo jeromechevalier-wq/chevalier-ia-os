@@ -110,7 +110,8 @@ async function couperLaConnexion(page) {
   return () => page.evaluate(() => window.__retablir());
 }
 /** La lecture venue du cache est arrivée (les réglages sont « prêts » à l'écran, sans rien dedans). */
-const lectureDuCache = (page) => page.waitForFunction(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.parametres);
+// expect.poll et non waitForFunction : avec une fonction async, waitForFunction ne la joue qu'une fois (la promesse rendue est déjà « vraie ») et n'attend donc rien.
+const lectureDuCache = (page) => expect.poll(() => page.evaluate(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.parametres)).toBeTruthy();
 const items = async (chemin) => (await lireDocument(chemin))?.items?.map((x) => x.nom);
 
 test('4 Connexion coupée à l’ouverture : ajouter une étiquette ou un secteur depuis les Réglages n’efface rien', async ({ page }) => {
