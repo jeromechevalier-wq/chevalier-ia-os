@@ -841,4 +841,26 @@ export const scenarios = [
       assert.deepEqual([rang(a).ligne_id, rang(b).ligne_id], [autre, attente], 'après la réponse, chacune à sa place');
     },
   },
+  ...['oui', 'non'].map((reponse) => ({
+    nom: `9.11 ligne en attente, rapprochée par les SEULS montants (renommée, compte changé, déplacée) : la réponse « ${reponse} » est prise en compte`,
+    async essai(ctx) {
+      const [a, b] = F.repere.rubriques[1].lignes;
+      await ctx.deposer(F.octets);
+      const [un, deux] = [await ligneId(ctx, a, 1), await ligneId(ctx, b, 1)];
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 1 });
+      // Les deux premiers postes d'achats changent de nom ET de compte, et échangent leur place.
+      let v2 = permuter(F.octets, a, b, 'Achat 1', 'Transport');
+      for (const [de, vers] of [['Achat 2', 'Gardiennage'], ['601000', '609991'], ['601001', '609992']]) v2 = retoucher_xml(v2, de, vers);
+      await ctx.deposer(v2, 'prevision-2026-bis.xlsx');
+      const questions = async () => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.filter((q) => q.type === 'meme-ligne');
+      const qs = await questions();
+      assert.equal(qs.length, 2);
+      for (const q of qs) assert.deepEqual((await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse })).avertissements, []);
+      assert.equal((await questions()).length, 0);
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const rang = (l) => e.lignes.find((x) => x.ligne === l);
+      if (reponse === 'oui') assert.deepEqual([rang(b).ligne_id, rang(a).ligne_id], [un, deux], 'chaque ligne suit son nouveau nom');
+      else for (const l of [a, b]) assert.ok(rang(l).ligne_id && ![un, deux].includes(rang(l).ligne_id), 'deux lignes neuves');
+    },
+  })),
 ];
