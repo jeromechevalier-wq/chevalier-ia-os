@@ -130,9 +130,9 @@ const usagePieces = () => ({ essai_pieces: { nom: 'essai_pieces', peutEnvoyer: a
   controler: async (cx, { pieces }) => ({ pieces: pieces.map((id) => { if (!FACTURES[id]) throw new RefusUsage('piece_refusee'); return { id, ...FACTURES[id] }; }) }) } });
 
 describe('E3 le service : forme, liste fermée des usages, secret', () => {
-  test('le service est un service d’écran : préfixe `courriel_`, écran seulement, DEUX actions (ni régler ni débrancher : E4), liste gelée', () => {
+  test('le service est un service d’écran : préfixe `courriel_`, écran seulement, liste d’actions gelée (régler et débrancher, E4 : tests/courriel-app-reglage.test.js)', () => {
     const { service } = monter();
-    assert.deepEqual([service.prefixe, service.ecranSeulement, [...service.actions]], ['courriel_', true, ['courriel_etat', 'courriel_envoyer']]);
+    assert.deepEqual([service.prefixe, service.ecranSeulement, [...service.actions]], ['courriel_', true, ['courriel_etat', 'courriel_envoyer', 'courriel_regler', 'courriel_debrancher']]);
     assert.equal(PREFIXE_COURRIEL_APP, 'courriel_');
     assert.ok(Object.isFrozen(ACTIONS_COURRIEL_APP) && Object.isFrozen(CODES_REFUS_COURRIEL));
     assert.deepEqual([...CODES_REFUS_COURRIEL], ['pas_branche', 'boite_refusee', 'boite_injoignable', 'envoi_refuse', 'plafond', 'adresse_refusee', 'piece_refusee', 'trop_lourd', 'texte_refuse', 'usage_refuse', 'autre']);
@@ -169,7 +169,7 @@ describe('E3 le service : forme, liste fermée des usages, secret', () => {
       for (const action of ACTIONS_COURRIEL_APP) await code(p.service.executer({ voie: 'navigateur', email }, { action, ...DEMANDE() }), 'acces_refuse', 403);
       assert.deepEqual([p.lus.config, p.lus.secrets.length, p.base.ouvertures(), p.bib.appels.length], [0, 0, 0, 0]);
     }
-    await code(monter().service.executer(NAV(), { action: 'courriel_regler' }), 'action_inconnue', 404);
+    await code(monter().service.executer(NAV(), { action: 'courriel_lire_secret' }), 'action_inconnue', 404);
     await code(monter().service.executer({ ...NAV(), aBlanc: true }, { action: 'courriel_envoyer', ...DEMANDE() }), 'essai_a_blanc_impossible');
   });
   test('le secret : `<ESPACE>_COURRIEL_ENVOI_SMTP`, un secret À PART de celui de l’assistant, lu par le lecteur injecté ; jamais dans une réponse', async () => {
