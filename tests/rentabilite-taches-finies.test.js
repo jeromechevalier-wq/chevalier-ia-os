@@ -30,11 +30,30 @@ describe('les chantiers terminés et archivés', () => {
     assert.ok(noms.lastIndexOf('get-lignes-heures') < noms.indexOf('c2'));
     assert.ok(noms.indexOf('c1') < noms.lastIndexOf('get-lignes-heures'));
   });
-  test('une lecture ratée ou vide ne range rien, donc ne retire rien ; les autres continuent', async () => {
-    const t = service({ logiciel: fauxLogiciel({ chantiers: TROIS, taches: { c1: [{ tache_id: 't1' }] }, panne: (nom, corps) => (nom === TACHES && corps.chantier_id === 'c2' ? new Response('{}') : null) }) });
+  test('une lecture vide ne range rien, donc ne retire rien', async () => {
+    const t = service({ logiciel: fauxLogiciel({ chantiers: TROIS, taches: { c1: [{ tache_id: 't1' }] } }) });
     await t.s.passage();
     assert.deepEqual(portees(t.base), ['c1']);
     assert.deepEqual(demandees(t.logiciel.appels), ['c1', 'c2', 'c3']);
+  });
+  for (const [nom, reponse] of [['refus du logiciel', () => new Response('{}')], ['429', () => new Response('x', { status: 429 })]]) {
+    test(`${nom} sur un chantier fini : une note, l'étape s'arrête, la copie reste réussie ; la suivante repart après lui`, async () => {
+      const t = service({ logiciel: fauxLogiciel({ chantiers: TROIS, taches: uneTache(TROIS), panne: (appel, corps) => (appel === TACHES && corps.chantier_id === 'c2' ? reponse() : null) }) });
+      assert.equal((await t.s.passage()).motif, 'reussi');
+      assert.deepEqual(demandees(t.logiciel.appels), ['c1', 'c2']);
+      assert.deepEqual(portees(t.base), ['c1']);
+      assert.deepEqual([fin(t.base).resultat, fin(t.base).raison], ['reussi', null]);
+      assert.ok(fin(t.base).detail.notes.some((n) => n.includes('c2') && n.includes('terminé ou archivé')));
+      assert.ok(t.journal.every((j) => j.severity !== 'ERROR'));
+      t.logiciel.appels.length = 0;
+      await t.s.passage();
+      assert.deepEqual(demandees(t.logiciel.appels), ['c1', 'c3', 'c2']);
+      assert.equal(fin(t.base).resultat, 'reussi');
+    });
+  }
+  test('le même raté sur un chantier en cours reste un échec partiel', async () => {
+    const t = service({ logiciel: fauxLogiciel({ chantiers: TROIS, panne: (appel, corps) => (appel === TACHES && corps.chantier_id === 'c1' ? new Response('{}') : null) }) });
+    await t.s.passage();
     assert.equal(fin(t.base).resultat, 'partiel');
   });
 });
@@ -56,9 +75,11 @@ describe('les bornes', () => {
     assert.equal(new Set([...premiere, ...seconde]).size, 400);
   });
   test('les nouveaux essais comptent aussi : une panne répétée ne fait pas dépasser la borne', async () => {
-    const t = service({ logiciel: fauxLogiciel({ chantiers: finis(200), panne: (nom) => (nom === TACHES ? new Response('x', { status: 503 }) : null) }) });
+    // Chaque chantier ne répond qu'au troisième essai.
+    let essais = 0;
+    const t = service({ logiciel: fauxLogiciel({ chantiers: finis(200), panne: (nom) => (nom === TACHES && (essais += 1) % 3 ? new Response('x', { status: 503 }) : null) }) });
     await t.s.passage();
-    assert.ok(t.logiciel.appels.length <= APPELS_MAX);
+    assert.ok(t.logiciel.appels.length > APPELS_MAX - 3 && t.logiciel.appels.length <= APPELS_MAX);
     assert.notEqual(fin(t.base).raison, 'trop_d_appels');
   });
   for (const [action, budget] of [['nuit', 510_000], ['mise_a_jour', 90_000]]) {

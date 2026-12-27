@@ -360,13 +360,13 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
         }
       }
       // 3. Les tâches, un appel par chantier : d'abord ceux ni terminés ni archivés.
-      const lireTachesDe = (ref) => etape(async () => {
+      const lireTachesDe = async (ref) => {
         const taches = await connecteur.lireTaches(ref);
         nombres.nb_lus += taches.length;
         if (taches.length) await ranger('taches', ref, taches, true);
-      }, { quoi: 'taches', chantier: ref });
+      };
       const fini = (c) => c.statut === 'termine' || c.statut === 'archive';
-      for (const c of lus.chantiers.filter((x) => !fini(x))) await lireTachesDe(c.ref);
+      for (const c of lus.chantiers.filter((x) => !fini(x))) await etape(() => lireTachesDe(c.ref), { quoi: 'taches', chantier: c.ref });
       // 4. L'historique (la nuit seulement, tant qu'il n'est pas complet, puis une fois par mois) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
       if (mode === 'nuit' && !aJour && recentesLues && lus.complet && lus.chantiers.length) {
         const plancherMax = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
@@ -387,20 +387,28 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
         }
         historiqueComplet = entier && !videsNotes;
       }
-      // 5. Les tâches des chantiers terminés ou archivés, EN DERNIER : elles ne prennent que ce qui reste d'appels et de temps (la suite au passage suivant, sans échec). Leur nombre ne fait que grandir.
+      // 5. Les tâches des chantiers terminés ou archivés, EN DERNIER : elles ne prennent que ce qui reste d'appels et de temps (la suite au passage suivant). Leur nombre ne fait que grandir.
+      // Ici un raté n'est PAS un échec de la copie (sinon une alerte chaque nuit pour un vieux chantier) : une note, l'étape s'arrête, et la copie suivante repart après ce chantier.
       const refsFinies = lus.chantiers.filter(fini).map((c) => c.ref).sort();
       if (refsFinies.length) {
         const apres = await robot(config, (cx) => un(cx, SQL_REPRISE_TACHES, [connecteur.code], 'ref'), true);
         const i = apres ? refsFinies.findIndex((ref) => ref > apres) : 0;
         const ordre = i > 0 ? [...refsFinies.slice(i), ...refsFinies.slice(0, i)] : refsFinies;
         let demandees = 0;
+        let rateFini = null;
         for (const ref of ordre) {
           if (transport.nbAppels + ESSAIS_MAX > APPELS_MAX || echeance - maintenant() < RESERVE_TACHES_FINIES_MS) break;
-          await lireTachesDe(ref);
           repriseTaches = ref;
           demandees += 1;
+          try { await lireTachesDe(ref); } catch (e) {
+            // La base en panne ou le temps épuisé restent traités comme ailleurs.
+            if (!(e instanceof ErreurAppel) && !(e?.code === 'P0001' && e?.detail === 'lignes_invalides')) throw e;
+            rateFini = `tâches du chantier terminé ou archivé ${ref} non lues (${e.raison ?? 'base'}) : ${ordre.length - demandees} autres remises à la copie suivante`;
+            break;
+          }
         }
-        if (demandees < ordre.length) notes.unshift(`tâches de ${ordre.length - demandees} chantiers terminés ou archivés remises à la copie suivante (limite d’appels ou de temps)`);
+        if (rateFini) notes.unshift(nettoyer(rateFini));
+        else if (demandees < ordre.length) notes.unshift(`tâches de ${ordre.length - demandees} chantiers terminés ou archivés remises à la copie suivante (limite d’appels ou de temps)`);
       }
     } catch (e) {
       // Temps ou appels épuisés : arrêt propre. Toute autre erreur vient de la base ou du code.
