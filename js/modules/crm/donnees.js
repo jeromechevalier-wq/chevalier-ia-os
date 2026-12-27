@@ -79,6 +79,9 @@ export const chemin = (nom) => cheminCollection(cheminBase, nom);
 let desabonnements = [];
 const abonnes = new Set();
 let initialisation = false;
+/** Change à chaque arrêt : un travail lancé tout seul avant (valeurs de départ) s'arrête au lieu de continuer après un changement de compte. */
+let seance = 0;
+export const seanceCourante = () => seance;
 
 /** Écouteurs du socle commun (toujours présent, invisible) et du CRM complet (module Affaires). */
 export const CLES_NOYAU = Object.freeze(['personnes', 'organisations']);
@@ -273,6 +276,7 @@ export function arreter() {
   for (const cle of Object.keys(etat.pret)) etat.pret[cle] = false;
   for (const cle of Object.keys(signatures)) delete signatures[cle];
   initialisation = false;
+  seance += 1;
   migrationRolesLancee = false;
   parametresCrees = false;
   compte = null;
@@ -309,17 +313,24 @@ async function initialiserParametres(existants) {
   const reglagesIncomplets = existants.reglages && L.CLES_OPTIONS.some((k) => typeof existants.reglages[k] !== 'boolean');
   if ((!manquants.length && !reglagesIncomplets) || initialisation) return;
   initialisation = true;
+  // Déconnexion ou changement de compte en cours de route : arreter() vide le chemin de base, chemin() viserait alors la racine (refusée chez un client).
+  // Le dossier est donc figé au départ, et tout s'arrête dès que la séance est close (rien n'est écrit après).
+  const maSeance = seance;
+  const dossier = chemin('crm_parametres');
   for (const id of manquants) {
-    const ref = doc(db, chemin('crm_parametres'), id);
+    if (maSeance !== seance) return;
+    const ref = doc(db, dossier, id);
     await runTransaction(db, async (t) => {
       const s = await t.get(ref);
+      if (maSeance !== seance) throw new Error('Séance close'); // pas de validation après la déconnexion
       if (!s.exists() || (id === 'filtres' && s.data().version !== 2)) t.set(ref, depart[id]);
-    }).catch((e) => console.warn('Initialisation des paramètres', e.code));
+    }).catch((e) => console.warn('Initialisation des paramètres', e.code ?? e.message));
   }
+  if (maSeance !== seance) return;
   if (reglagesIncomplets) {
     const manque = Object.fromEntries(Object.entries({ ...Object.fromEntries(L.CLES_OPTIONS.map((k) => [k, depart.reglages[k]])), prenomCelebration: depart.reglages.prenomCelebration, imageCelebration: depart.reglages.imageCelebration })
       .filter(([k]) => existants.reglages[k] === undefined));
-    if (Object.keys(manque).length) await setDoc(doc(db, chemin('crm_parametres'), 'reglages'), manque, { merge: true }).catch((e) => console.warn('Initialisation des options', e.code));
+    if (Object.keys(manque).length) await setDoc(doc(db, dossier, 'reglages'), manque, { merge: true }).catch((e) => console.warn('Initialisation des options', e.code));
   }
 }
 

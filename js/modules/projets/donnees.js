@@ -84,11 +84,13 @@ export function demarrer(base = '') {
 async function initialiserModeles() {
   if (initialisationModeles) return;
   initialisationModeles = true;
+  const maSeance = CRM.seanceCourante(); // déconnexion ou changement de compte pendant les attentes : on s'arrête (chemin() viserait la racine)
+  const seanceClose = () => maSeance !== CRM.seanceCourante();
   try {
     // Tout premier lancement : le CRM écrit ses propres paramètres de départ au même moment (dans la même collection) ; on attend qu'il ait fini
     // (le dernier créé est « reglages ») pour ne pas écrire en même temps que lui. Ensuite (usage normal), ce document existe déjà : aucune attente.
-    for (let i = 0; i < 30 && !(await getDoc(doc(db, chemin('crm_parametres'), 'reglages'))).exists(); i++) await new Promise((r) => setTimeout(r, 400));
-    if ((await getDoc(doc(db, chemin('crm_parametres'), 'modeles_projet'))).exists()) return;
+    for (let i = 0; i < 30 && !seanceClose() && !(await getDoc(doc(db, chemin('crm_parametres'), 'reglages'))).exists(); i++) await new Promise((r) => setTimeout(r, 400));
+    if (seanceClose() || (await getDoc(doc(db, chemin('crm_parametres'), 'modeles_projet'))).exists() || seanceClose()) return;
     const email = CRM.compteCourant()?.email || '';
     const lot = writeBatch(db);
     // Maison neutre (reglages_maison/ecran.configuration_crm === 'neutre') : modèles neutres, jamais ceux de la racine.
