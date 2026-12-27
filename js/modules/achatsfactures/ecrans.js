@@ -2,6 +2,7 @@
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste des factures lue dans la base de l'espace, pastilles de contrôle, rejet
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
 // Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux).
+// achatsfactures/bons : l'écran « Bons de livraison » (235).
 // achatsfactures/pile, tableau et reglages : pages retirées, leurs adresses ouvrent la liste.
 import { oublierComparaison, oublierComparaisons } from './doublon-gestes-logique.js';
 import { noterOrdre, oublierOrdre } from './suite-factures.js';
@@ -11,6 +12,7 @@ export { ouvrirAjoutFacture } from './ajout-facture.js'; // « + Nouveau › Fac
 export { ouvrirAjoutBon } from './ajout-bon.js'; // « + Nouveau › Bon de livraison » du menu (index.js, 233)
 import { rendreExaminer } from './examiner.js';
 import { rendreHistoriqueAchats } from './ecran-historique.js';
+import { rendreListeBons } from './bons-liste.js';
 import { oublierCriteresHistorique } from './etat-historique.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
@@ -122,12 +124,18 @@ export function afficher(conteneur, segs, ctx = {}) {
   const dansArticleSeul = segs[0] === 'article-seul' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
   const historique = segs[0] === 'historique' && segs.length === 1;   // H2 (18/12/2026) : l'écran « Historique » des Achats
+  const bons = segs[0] === 'bons' && segs.length === 1;   // 235 : l'écran « Bons de livraison »
   const vuesPage = segs[0] === 'dev' || segs[0] === 'liste';
-  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique && !bons) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
   if (historique) {
     montee = rendreHistoriqueAchats(conteneur);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (bons) {
+    montee = rendreListeBons(conteneur);
     conteneur.scrollTop = 0;
     return quitter;
   }
