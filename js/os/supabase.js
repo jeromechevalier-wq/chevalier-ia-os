@@ -145,7 +145,7 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // À REVOIR le jour où un écran lira le statut rangé.
 // 209 : les lectures de « Envoyer les achats » (l'état du lot est relu en boucle pendant un envoi).
 const ENVOIS_DE_LECTURE = new Set(['envois_lire', 'envois_recapitulatif', 'envois_etat', 'envois_historique']);
-const ACTION_DE_LECTURE = (nom, corps) => ENVOIS_DE_LECTURE.has(nom) || nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat' || nom === 'personnes_lues_facture' || nom === 'personnes_lues_retenues'
+const ACTION_DE_LECTURE = (nom, corps) => ENVOIS_DE_LECTURE.has(nom) || nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat' || nom === 'personnes_lues_facture' || nom === 'personnes_lues_retenues' || nom === 'courriel_etat'   // courriel_etat (27/12/2026) : l'état de la boîte d'envoi des e-mails, une lecture
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];
