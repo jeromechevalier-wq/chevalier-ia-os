@@ -59,7 +59,7 @@ export function encodageTexte(octets) {
 /** Types annoncés qui ne disent rien (certains navigateurs n'en donnent pas pour .md ou .heic) : l'extension et les premiers octets décident alors. */
 const TYPES_NEUTRES = ['', 'application/octet-stream', 'binary/octet-stream'];
 
-/** Extensions qui ne doivent apparaître NULLE PART dans le nom (« facture.exe.pdf » est refusé aussi). */
+/** Extensions qui ne doivent apparaître NULLE PART dans le nom (« facture.exe.pdf » est refusé aussi) ; seule exception : « com » au milieu (voir `controlerFichier`). */
 const DANGEREUSES = new Set([
   'exe', 'com', 'bat', 'cmd', 'scr', 'msi', 'dll', 'lnk', 'pif', 'jar', 'apk', 'app', 'dmg', 'deb', 'rpm', 'bin', 'cpl', 'gadget', 'hta', 'reg', 'inf', 'msp', 'sys',
   'js', 'mjs', 'cjs', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1', 'sh', 'bash', 'zsh', 'csh', 'py', 'pl', 'rb', 'php', 'phtml', 'asp', 'aspx', 'jsp', 'cgi', 'swf',
@@ -149,8 +149,9 @@ export function controlerFichier({ nom, typeMime, taille }, reglage) {
   if (!propre.ok) return { ok: false, code: 'nom_invalide', erreur: propre.erreur };
   const segments = propre.nom.toLowerCase().split('.');
   const extension = segments[segments.length - 1];
-  // Toute extension dangereuse après le premier morceau est refusée, y compris au milieu (« facture.exe.pdf »).
-  const interdite = segments.slice(1).find((e) => DANGEREUSES.has(e)) ?? null;
+  // Toute extension dangereuse après le premier morceau est refusée, y compris au milieu (« facture.exe.pdf »). Sauf « .com » au milieu : c'est la fin d'une adresse de site
+  // (« Facture exemple.com.pdf »). À la toute fin, « .com » est un programme : refusé.
+  const interdite = segments.slice(1).find((e, i, reste) => DANGEREUSES.has(e) && !(e === 'com' && i < reste.length - 1)) ?? null;
   if (interdite) return { ok: false, code: 'type_refuse', erreur: `Les fichiers « .${interdite} » ne sont pas acceptés (programmes, scripts, pages web et SVG sont refusés).` };
   const regle = TYPES[extension];
   if (!regle) return { ok: false, code: 'type_refuse', erreur: `Ce type de fichier (.${extension}) n'est pas accepté. Types acceptés : ${TYPES_ACCEPTES_TEXTE}.` };

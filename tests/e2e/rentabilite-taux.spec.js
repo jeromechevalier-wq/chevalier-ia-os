@@ -16,15 +16,23 @@ const ENTETES = { 'access-control-allow-origin': '*', 'access-control-allow-head
 /** Le faux répertoire : rend les appels reçus. `doublon` : la première création est refusée. */
 async function fauxRepertoire(page, { doublon = false } = {}) {
   const appels = [];
+  const fiches = [{ id: 'p-paul', nom: 'Camille Exemple', code: 'client_particulier' }, { id: 'p-a', nom: 'Ouvrier A', code: 'salarie' }];
+  const etiquettes = [{ id: 'et-part', nom: 'Client particulier', code: 'client_particulier' }, { id: 'et-salarie', nom: 'Salarié', code: 'salarie' }];
+  const personne = (f) => ({ id: f.id, nom: f.nom, type: etiquettes.find((e) => e.code === f.code) });
   await page.route('**/crmsqlBase', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
     const c = route.request().postDataJSON()?.data ?? {};
     appels.push(c);
     const repondre = (status, corps) => route.fulfill({ status, headers: ENTETES, contentType: 'application/json', body: JSON.stringify(corps) });
-    if (c.action === 'choix_avec_qui') return repondre(200, { result: { ok: true, etiquettes: [{ id: 'et-salarie', nom: 'Salarié', code: 'salarie' }] } });
-    if (doublon && !c.confirmer_doublon) return repondre(409, { error: { status: 'ALREADY_EXISTS', message: 'Une fiche porte déjà ce nom : c\'est peut-être la même.' } });
-    await page.evaluate((o) => { window.__faux.ouvriers.push(o); }, ouvrier(9, c.nom, null));
-    return repondre(200, { result: { ok: true } });
+    if (c.action === 'choix_avec_qui') {
+      const vues = fiches.filter((f) => !c.texte || f.nom.toLowerCase().includes(c.texte.toLowerCase()));
+      return repondre(200, { result: { ok: true, etiquettes, organisations: [{ id: 'o1', nom: 'Société Exemple' }], personnes: vues.map(personne) } });
+    }
+    if (c.action === 'creer_personne' && doublon && !c.confirmer_doublon) return repondre(409, { error: { status: 'ALREADY_EXISTS', message: 'Une fiche porte déjà ce nom : c\'est peut-être la même.', details: { code: 'doublon_nom' } } });
+    const nom = c.action === 'poser_etiquettes' ? fiches.find((f) => f.id === c.id).nom : c.nom;
+    await page.evaluate((o) => { window.__faux.ouvriers.push(o); }, ouvrier(9, nom, null));
+    const id = c.id ?? 'p-neuve';
+    return repondre(200, { result: { ok: true, id, fiche: { genre: 'personne', id, nom } } });
   });
   return appels;
 }
@@ -100,18 +108,46 @@ test('L2-B4 taux refusé par le serveur : la phrase en rouge dans la fenêtre, q
   await expect(fenetre.getByRole('alert')).toHaveCSS('color', await couleurTheme(page, '--retard'));
 });
 
-test('L2-B5 et B25 « + Ajouter une personne déjà en fiche » : elle apparaît sans taux ; doublon : la phrase et « Créer quand même »', ATTENDUES, async ({ page }) => {
+const ouvrirAjout = async (page) => {
+  await carte(page).locator('[data-action="ajouter-personne"]').click();
+  return page.getByRole('dialog', { name: 'Ajouter une personne déjà en fiche' });
+};
+
+test('L2-B5 et B25 « + Ajouter une personne déjà en fiche » : on choisit la fiche, elle devient salariée, aucune fiche n’est créée', async ({ page }) => {
+  const appels = await fauxRepertoire(page);
+  await ouvrir(page);
+  const fenetre = await ouvrirAjout(page);
+  const ajouter = fenetre.getByRole('button', { name: 'Ajouter', exact: true });
+  await expect(ajouter).toBeDisabled();
+  await fenetre.locator('[data-role="saisie-avec-qui"]').click();
+  await expect(fenetre.locator('[data-role="option-avec-qui"]')).toHaveCount(2); // les personnes seulement
+  await capturer(page, '3-ajouter-la-liste');
+  await fenetre.locator('[data-role="option-avec-qui"]').filter({ hasText: 'Ouvrier A' }).click();
+  await expect(fenetre.locator('[data-role="effet"]')).toHaveText('Cette personne est déjà salariée.');
+  await expect(ajouter).toBeDisabled();
+  await fenetre.locator('[data-role="saisie-avec-qui"]').fill('Camille');
+  await fenetre.locator('[data-role="option-avec-qui"]').filter({ hasText: 'Camille Exemple' }).click();
+  await expect(fenetre.locator('[data-role="effet"]')).toHaveText('Sa fiche est « Client particulier ». Une fiche n’a qu’un seul type : elle passera en « Salarié ».');
+  await capturer(page, '3-ajouter-fiche-choisie');
+  await ajouter.click();
+  await expect(fenetre).toHaveCount(0);
+  await expect(rangee(page, 'Camille Exemple').getByRole('button', { name: 'Donner un taux' })).toBeVisible();
+  expect(appels.filter((a) => a.action === 'creer_personne')).toEqual([]);
+  expect(appels.at(-1)).toEqual({ action: 'poser_etiquettes', genre: 'personne', id: 'p-paul', etiquettes: ['et-salarie'] });
+});
+
+test('L2-B5 nom absent de la liste : « + Créer » ; doublon : la phrase et « Créer quand même »', ATTENDUES, async ({ page }) => {
   const appels = await fauxRepertoire(page, { doublon: true });
   await ouvrir(page);
-  await carte(page).locator('[data-action="ajouter-personne"]').click();
-  const fenetre = page.getByRole('dialog', { name: 'Ajouter une personne déjà en fiche' });
-  await fenetre.locator('[data-champ="nom"]').fill('Ouvrier E');
+  const fenetre = await ouvrirAjout(page);
+  await fenetre.locator('[data-role="saisie-avec-qui"]').fill('Ouvrier E');
+  await fenetre.locator('[data-role="creer"]').click();
+  await capturer(page, '3-ajouter-creer');
   await fenetre.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await expect(fenetre.getByRole('alert')).toContainText('Une fiche porte déjà ce nom');
+  await expect(fenetre.locator('[data-role="doublon"]')).toContainText('Une fiche porte déjà ce nom');
   await fenetre.getByRole('button', { name: 'Créer quand même' }).click();
   await expect(fenetre).toHaveCount(0);
   await expect(rangee(page, 'Ouvrier E').getByRole('button', { name: 'Donner un taux' })).toBeVisible();
-  expect(appels.map((a) => a.action)).toEqual(['choix_avec_qui', 'creer_personne', 'choix_avec_qui', 'creer_personne']);
   expect(appels.at(-1)).toEqual({ action: 'creer_personne', nom: 'Ouvrier E', etiquettes: ['et-salarie'], confirmer_doublon: true });
 });
 

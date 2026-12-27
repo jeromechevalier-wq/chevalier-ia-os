@@ -818,8 +818,10 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       },
       ajouter: (choisis) => {
         // La ligne à remplacer a pu être supprimée depuis (le devis reste modifiable à côté du panneau) : les articles s'ajoutent alors comme d'habitude, aucun n'est perdu.
-        if (remplacer && Ed.trouverLigne(travail.sections, remplacer)) {
-          const [nouvelle, ...suite] = choisis.map((a, i) => Ed.ligneDepuisArticle(a, { id: i ? nouvelId() : remplacer, articles: D.etat.articles, devis: travail }));
+        const ancienne = remplacer ? Ed.trouverLigne(travail.sections, remplacer)?.ligne : null;
+        if (ancienne) {
+          const [premiere, ...suite] = choisis.map((a, i) => Ed.ligneDepuisArticle(a, { id: i ? nouvelId() : remplacer, articles: D.etat.articles, devis: travail }));
+          const nouvelle = Ed.avecQuantiteDe(premiere, ancienne); // la quantité déjà tapée reste
           delete nouvelle.genre;
           let sections = travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) }));
           let precedente = remplacer;

@@ -2152,9 +2152,9 @@ export function objectifsActifsTries(objectifs, config) {
 
 // ---------------------------------------------------------------- statistiques et graphique
 
-/** Affaires par étape active, dans l'ordre des étapes (une étape vide compte zéro). */
+/** Affaires par étape active, dans l'ordre des étapes (une étape vide compte zéro). Les archivées ne comptent pas ; les perdues restent comptées. */
 export function compterParEtape(affaires, config) {
-  return etapesActives(config).map((e) => ({ ...e, nombre: sansTests(affaires).filter((a) => a.etape === e.id).length }));
+  return etapesActives(config).map((e) => ({ ...e, nombre: sansTests(affaires).filter((a) => !a.archive && a.etape === e.id).length }));
 }
 
 /**

@@ -20,8 +20,8 @@ test('L2-B4 le taux tapé : virgule ou point, plus grand que 0, plus petit que 1
   for (const v of ['', '0', '-1', '1000', '38,255', 'abc']) assert.equal(L.lireTaux(v), null, v);
 });
 
-test('L2-B25 seules `choix_avec_qui` et `creer_personne` partent vers le répertoire ; le type vient de la réponse ; introuvable : rien n’est créé', async () => {
-  assert.deepEqual([...L.ACTIONS_REPERTOIRE], ['choix_avec_qui', 'creer_personne']);
+test('L2-B25 la liste fermée des actions envoyées au répertoire ; le type vient de la réponse ; introuvable : rien n’est créé', async () => {
+  assert.deepEqual([...L.ACTIONS_REPERTOIRE], ['choix_avec_qui', 'creer_personne', 'lire_fiche', 'poser_etiquettes']);
   const appels = [];
   const appeler = async (d) => { appels.push(d); return d.action === 'choix_avec_qui' ? { etiquettes: [{ id: 'et-1', code: 'fournisseur' }, { id: 'et-2', code: 'salarie' }] } : { ok: true }; };
   await assert.rejects(() => L.appelerRepertoire({ action: 'modifier_fiche' }, appeler), /refusée/);
@@ -34,6 +34,27 @@ test('L2-B25 seules `choix_avec_qui` et `creer_personne` partent vers le répert
   assert.deepEqual(sansType, ['choix_avec_qui']);
   assert.equal(L.estDoublon({ code: 'functions/already-exists' }), true);
   assert.equal(L.estDoublon({ code: 'functions/internal' }), false);
+});
+
+test('L2-B26 la case cherche parmi les personnes seulement (une organisation ne peut pas être salariée)', async () => {
+  const appels = [];
+  const reponse = { fournisseurs: [{ id: 'f1', nom: 'F' }], organisations: [{ id: 'o1', nom: 'O' }], personnes: [{ id: 'p1', nom: 'P' }], etiquettes: [{ id: 'et-2', code: 'salarie' }], plus: { organisations: true, personnes: false } };
+  const d = L.donneesSalaries(async (x) => { appels.push(x); return x.action === 'lire_fiche' ? { fiche: { genre: x.genre, id: x.id } } : reponse; });
+  const r = await d.choisir('  pa ', null);
+  assert.deepEqual(r, { personnes: reponse.personnes, etiquettes: reponse.etiquettes, plus: { personnes: false } });
+  await d.choisir('', 'salarie');
+  assert.deepEqual(appels, [{ action: 'choix_avec_qui', texte: 'pa' }, { action: 'choix_avec_qui', etiquette_code: 'salarie' }]);
+  assert.equal(d.etiquetteSalarie(), 'et-2');
+  assert.equal((await d.lireFiche('personne', 'p1')).fiche.id, 'p1');
+  await assert.rejects(() => d.lireFiche('organisation', 'o1'), (e) => e.messageCase === L.TEXTES_TAUX.organisation);
+});
+
+test('L2-B27 la fiche choisie reçoit le type « salarié » : aucune fiche n’est créée ; type introuvable : rien ne part', async () => {
+  const appels = [];
+  await L.poserSalarie('p1', 'et-2', async (x) => { appels.push(x); return { ok: true }; });
+  assert.deepEqual(appels, [{ action: 'poser_etiquettes', genre: 'personne', id: 'p1', etiquettes: ['et-2'] }]);
+  await assert.rejects(() => L.poserSalarie('p1', '', async (x) => { appels.push(x); }), { message: L.TEXTES_TAUX.typeIntrouvable });
+  assert.equal(appels.length, 1);
 });
 
 test('L2-B20 et B23 la phrase « pas encore comptée » a disparu ; aucun nom de logiciel ou d’outil dans les sources et les textes du module', () => {

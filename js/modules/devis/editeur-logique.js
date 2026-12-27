@@ -150,6 +150,13 @@ export function ligneDepuisArticle(article, { id, articles = [], devis = {} } = 
   return ligne;
 }
 
+/** La ligne `neuve` (reprise d'un article) garde la quantité déjà tapée sur la ligne qu'elle remplace ; la description d'un ouvrage suit. */
+export function avecQuantiteDe(neuve, ancienne) {
+  if (neuve.type === TYPE_TEXTE || !estNombre(ancienne?.quantite)) return neuve;
+  const ligne = { ...neuve, quantite: ancienne.quantite };
+  return neuve.ouvrage ? { ...ligne, description: descriptionDeLigne(ligne) } : ligne;
+}
+
 // ---------------------------------------------------------------- opérations sur la liste (chacune rend une NOUVELLE liste de sections)
 const surElements = (sections, f) => assembler(f(aplatir(sections)));
 
@@ -554,9 +561,7 @@ export function repriserSections(sections, articles, devis = {}) {
       const article = l.articleId ? parId.get(l.articleId) : null;
       if (!article || article.actif === false) { disparues.push({ sectionId: s.id, ligneId: l.id, libelle: l.libelle ?? '' }); return l; }
       const { genre: _g, ...neuve } = ligneDepuisArticle(article, { id: l.id, articles, devis });
-      const quantite = estNombre(l.quantite) ? l.quantite : neuve.quantite;
-      const avecQuantite = { ...neuve, quantite };
-      return neuve.ouvrage ? { ...avecQuantite, description: descriptionDeLigne(avecQuantite) } : avecQuantite;
+      return avecQuantiteDe(neuve, l);
     }),
   }));
   return { sections: refaites, disparues };

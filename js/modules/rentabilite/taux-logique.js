@@ -21,9 +21,11 @@ export const TEXTES_TAUX = Object.freeze({
   inchange: 'Rien n\'a changé.',
   ajouter: '+ Ajouter une personne déjà en fiche',
   ajouterTitre: 'Ajouter une personne déjà en fiche',
-  nom: 'Nom',
   creer: 'Ajouter',
-  creerQuandMeme: 'Créer quand même',
+  listeVide: 'Aucune personne en fiche pour l\'instant : tape un nom pour créer la sienne.',
+  dejaSalarie: 'Cette personne est déjà salariée.',
+  change: (type) => `Sa fiche est « ${type} ». Une fiche n’a qu’un seul type : elle passera en « Salarié ».`,
+  organisation: 'C\'est une organisation : elle ne peut pas être salariée.',
   ajoutee: 'Personne ajoutée',
   typeIntrouvable: 'Le type « salarié » n\'a pas été trouvé dans les fiches.',
   vide: 'Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne déjà en fiche ».',
@@ -54,7 +56,7 @@ export function rangeeTaux(o) {
 }
 
 /** Les seules actions que ce module envoie aux fiches. */
-export const ACTIONS_REPERTOIRE = Object.freeze(['choix_avec_qui', 'creer_personne']);
+export const ACTIONS_REPERTOIRE = Object.freeze(['choix_avec_qui', 'creer_personne', 'lire_fiche', 'poser_etiquettes']);
 export async function appelerRepertoire(demande, appeler = appelerCrmsql) {
   if (!ACTIONS_REPERTOIRE.includes(demande?.action)) throw new Error('Action refusée par l’écran.');
   return appeler(demande);
@@ -69,3 +71,27 @@ export async function creerSalarie(nom, { confirmer = false, appeler } = {}) {
 }
 /** Le refus « une fiche porte déjà ce nom ». */
 export const estDoublon = (e) => String(e?.code ?? '').endsWith('already-exists');
+
+/** Les lectures de la case « fiche » : les PERSONNES seulement (une organisation ne peut pas être salariée). `etiquetteSalarie()` : le type lu à la dernière réponse, ou ''. */
+export function donneesSalaries(appeler) {
+  let etiquette = '';
+  return {
+    async choisir(texte = '', type = null) {
+      const t = String(texte ?? '').trim().slice(0, 100);
+      const r = await appelerRepertoire({ action: 'choix_avec_qui', ...(t ? { texte: t } : {}), ...(type ? { etiquette_code: type } : {}) }, appeler);
+      etiquette = (r?.etiquettes ?? []).find((e) => e?.code === 'salarie')?.id ?? etiquette;
+      return { personnes: r?.personnes ?? [], etiquettes: r?.etiquettes ?? [], plus: { personnes: r?.plus?.personnes === true } };
+    },
+    async lireFiche(genre, id) {
+      if (genre !== 'personne') throw Object.assign(new Error(TEXTES_TAUX.organisation), { messageCase: TEXTES_TAUX.organisation });
+      return appelerRepertoire({ action: 'lire_fiche', genre, id }, appeler);
+    },
+    etiquetteSalarie: () => etiquette,
+  };
+}
+
+/** Donne le type « salarié » à une fiche de personne déjà là (une fiche n'a qu'un type : il remplace le précédent). */
+export async function poserSalarie(id, etiquetteId, appeler) {
+  if (!etiquetteId) throw new Error(TEXTES_TAUX.typeIntrouvable);
+  return appelerRepertoire({ action: 'poser_etiquettes', genre: 'personne', id, etiquettes: [etiquetteId] }, appeler);
+}
