@@ -297,8 +297,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_chantiers_recus', 'v_rentabilite_depuis',
   // 213 (bloc Client) : la fiche du client de chaque chantier relié et son contact. Ouverte AVANT l'écran ; base sans 213 : l'écran garde le nom seul. Pas à l'assistant, jamais n8n.
   'v_chantiers_fiche_client',
-  // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
+  // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` : pas encore d'écran.
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+  // 207 : les tâches d'un chantier, pour la fiche d'une facture. Ouverte AVANT l'écran ; pas à l'assistant, jamais n8n.
+  'v_taches_tiers',
   // 224 : les achats du logiciel de chantier (la source en vigueur par chantier relié, et ses lignes). La table achats_tiers n'est jamais ouverte en direct.
   'v_achats_tiers_chantier', 'v_achats_chantier_en_vigueur',
   // 208 (mode autonome) : les salariés et leur taux, les heures saisies. Ouvertes AVANT l'écran (L2-B) ; pas à l'assistant, jamais n8n. Les tables ne s'ouvrent pas.
