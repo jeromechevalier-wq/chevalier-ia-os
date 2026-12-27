@@ -1,6 +1,6 @@
 // Code partagé des modules Achats (N2, 24/12/2026, spec « liste à onglets » validée) : l'AFFICHAGE du corps du cadre « Négociations chez ce fournisseur » : la ligne du haut (compteur, « Contacter le
-// fournisseur »), quatre onglets (À décider, En cours, Terminées, Historique) avec un tableau chacun, la fiche d'un article en volet, et les fenêtres « Contacter » (contacts, « Pour toi seulement »,
-// message à copier) et « Noter un appel » (une note, un prix par article). Plus de ronds, de bandeau ni de tiroirs. « Avoir demandé » et « Enjeu par an (estimation) » viennent des carnets de la base
+// fournisseur »), quatre onglets (À décider, En cours, Terminées, Historique) avec un tableau chacun, la fiche d'un article en volet, et les fenêtres « Contacter » (« À : »,
+// message à copier, factures, puis « Pour toi seulement » et les contacts repliés) et « Noter un appel » (une note, un prix par article). Plus de ronds, de bandeau ni de tiroirs. « Avoir demandé » et « Enjeu par an (estimation) » viennent des carnets de la base
 // (negociation-carnets-ecran.js), la date et le prix de référence se règlent sous chaque article du message (reglage-reference.js). Aucun calcul : la date de relance vient de la porte (`a_relancer_le`),
 // les chiffres de la base, les mots de negociation-fournisseur-simple.js ; la partie pure des onglets est dans negociation-onglets.js, le volet dans negociation-volet.js.
 // L'état (brouillon de la note et des prix, panneau ouvert, bandeau « C'est noté ») vit ici, par fournisseur : le cadre peut se redessiner sans rien perdre ; un brouillon n'est effacé
@@ -72,6 +72,7 @@ export function creerCorpsSimple(ctx) {
     recherche: '', choix: 'tout', tri: {}, // la liste de l'onglet : recherche, choix de « En cours », tri par onglet
     fenetres: {}, volet: null, preselection: null, // fenêtres « Contacter » / « Noter un appel » ouvertes, fiche d'article ouverte
     ajout: false, edition: null, saisie: { nom: '', telephone: '', email: '', principal: false }, saisieEdition: null, erreurContact: '', // la saisie d'un contact vit ici, à chaque frappe (ajout ET modification)
+    replis: new Set(), // les blocs repliés de la fenêtre « Contacter » que la personne a ouverts (oubliés à la prochaine ouverture)
     message: null, // { cle, phase: 'preparation' | 'pret', texte, articles }
     copie: null, // { appelId, ids } : le bandeau « C'est noté » (avec « Annuler » seulement s'il y a un appelId)
     copieImpossible: false, resume: null, erreurAppel: '',
@@ -205,9 +206,41 @@ export function creerCorpsSimple(ctx) {
     formulaire.noValidate = true; // C6 : la porte contrôle l'adresse et dit pourquoi, pas une bulle du navigateur
     return formulaire;
   }
-  function blocContacts(r) {
+  /** « À : » en tête de la fenêtre « Contacter » : le contact principal, sinon le premier de la liste (parcours hausse → message, 27/12/2026). Tous les gestes restent dans « Tous les contacts ». */
+  function ligneDestinataire(m) {
+    const c = m.lu ? m.contacts.find((x) => x.principal) ?? m.contacts[0] : null;
+    const morceaux = [];
+    if (c) {
+      if (c.principal) morceaux.push(h('span', { class: 'ct-pastille ct-pastille-acceptee' }, `★ ${TEXTES_SIMPLE.principal}`));
+      morceaux.push(h('b', {}, c.nom ?? 'Sans nom'));
+      if (c.email) morceaux.push(' · ', lienMail(c.email) ? h('a', { class: 'ct-lien', href: lienMail(c.email), dataset: { role: 'a-email' } }, c.email) : h('span', { dataset: { role: 'a-email' } }, c.email));
+      if (c.telephone) morceaux.push(' · ', lienTel(c.telephone) ? h('a', { class: 'ct-lien', href: lienTel(c.telephone), dataset: { role: 'a-tel' } }, c.telephone) : h('span', { dataset: { role: 'a-tel' } }, c.telephone));
+      if (!c.email) morceaux.push(' · ', valeurManquante('Pas d’adresse e-mail pour ce contact.', 'E-mail'));
+    }
+    return h('div', { class: 'nf-contact-ligne', dataset: { role: 'destinataire' } }, h('span', { class: 'nf-sous' }, 'À :'), c ? morceaux : valeurManquante(m.raison, 'Contacts'));
+  }
+  /** Un bloc replié de la fenêtre : il garde son état tant que la fenêtre est ouverte, même quand elle se redessine. */
+  function repli(cle, titre, contenu) {
+    const d = h('details', { class: 'nf-repli', open: ui.replis.has(cle), dataset: { role: `repli-${cle}` } }, h('summary', {}, titre), contenu);
+    d.addEventListener('toggle', () => { if (d.open) ui.replis.add(cle); else ui.replis.delete(cle); });
+    return d;
+  }
+  /** La fenêtre « Contacter », de haut en bas : à qui, le message et ses factures, puis le reste replié. Sans aucun contact : la liste (et son formulaire) reste en haut. */
+  function contenuContacter(r, modele, enCours, rien, nom) {
+    if (rien) return [blocContacts(r)];
     const m = modeleContacts(r.contacts);
-    const titre = h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.contactsTitre);
+    const illisible = r.contacts?.lecture === 'absente' ? TEXTES_SIMPLE.pasDisponible : TEXTES_SIMPLE.contactsIllisibles;
+    const vide = m.lu && !m.contacts.length;
+    return [
+      vide ? blocContacts(r) : ligneDestinataire({ ...m, raison: illisible }),
+      blocMessage(r, articlesDuMessage(enCours), nom),
+      repli('pour-toi', TEXTES_SIMPLE.pourToi, blocPourToi(r, modele, enCours, { sansTitre: true })),
+      vide || !m.lu ? null : repli('contacts', 'Tous les contacts', blocContacts(r, { sansTitre: true })),
+    ];
+  }
+  function blocContacts(r, { sansTitre = false } = {}) {
+    const m = modeleContacts(r.contacts);
+    const titre = sansTitre ? null : h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.contactsTitre);
     if (!m.lu) {
       const absente = r.contacts?.lecture === 'absente';
       return h('div', { class: 'nf-contacts', dataset: { role: 'contacts' } }, titre, h('p', { dataset: { role: 'contacts-illisibles' } }, valeurManquante(absente ? TEXTES_SIMPLE.pasDisponible : TEXTES_SIMPLE.contactsIllisibles, 'Contacts')));
@@ -261,7 +294,7 @@ export function creerCorpsSimple(ctx) {
     });
     return boutonVoirCalcul({ role: 'voir-calcul-avoir', contenu: [h('p', { class: 'cs-note' }, TEXTES_CARNETS_ECRAN.bulleAvoir), ...lignes] });
   }
-  function blocPourToi(r, modele, enCours) {
+  function blocPourToi(r, modele, enCours, { sansTitre = false } = {}) {
     const avoir = totauxEnCours(r.carnets, enCours.map((x) => x.id)).montant;
     // Une cause = UN seul « – ⓘ » : quand tous les articles manquent pour la même raison, une seule ligne le dit ; sinon une ligne par article.
     const mcs = enCours.map((x) => x.r.moinsCher.dernier);
@@ -276,7 +309,7 @@ export function creerCorpsSimple(ctx) {
     const autres = modele.autres ?? [];
     const texte = () => texteAppel(modele, { nom: r.nom, montantsDe: (id) => ({ avoir: avoirDe(r.carnets, id), enjeu: enjeuDe(r.carnets, id) }) });
     return h('div', { class: 'nf-pour-toi', dataset: { role: 'pour-toi' } },
-      h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.pourToi),
+      sansTitre ? null : h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.pourToi),
       h('p', { dataset: { role: 'pour-toi-avoir' } }, `${TEXTES_CARNETS_ECRAN.avoir} : `, avoir.texte === null ? valeurManquante(avoir.raison, TEXTES_CARNETS_ECRAN.avoir)
         : [h('strong', {}, avoir.texte), avoir.sans ? ` · ${avoir.sans} sans calcul` : null, enCours.length ? [' ', detailAvoir(r, enCours)] : null]),
       moinsCher.length ? h('ul', { class: 'nf-encart-articles' }, moinsCher) : null,
@@ -420,7 +453,7 @@ export function creerCorpsSimple(ctx) {
       const aRelire = o.fichiers && o.fichiers.etat !== 'lecture' && factures.some((f) => f.factureId && !cheminConnu(f.factureId) && (o.fichiers.etat === 'echec' || !o.fichiers.demandes.has(f.factureId)));
       bloc.hidden = !factures.length;
       bloc.replaceChildren(...(factures.length ? [
-        h('p', { class: 'aide' }, TEXTES_FACTURES_CITEES.titre),
+        h('p', { class: 'aide' }, `${TEXTES_FACTURES_CITEES.titre} (${factures.length})`),
         h('ul', { class: 'nf-factures-liste' }, factures.map((f) => h('li', { dataset: { role: 'facture-citee', facture: f.factureId ?? '' } }, h('span', {}, libelleFacture(f)), fichierDeFacture(o, f)))),
         ...(aRelire ? [h('div', {}, bouton('bouton-secondaire', 'reessayer-fichiers', TEXTES_FACTURES_CITEES.reessayer, () => { void lireFichiers(o); }))] : []),
       ] : []));
@@ -797,9 +830,12 @@ export function creerCorpsSimple(ctx) {
       if (voulus.size !== o.coches.size || [...voulus].some((id) => !o.coches.has(id))) { o.coches = voulus; o.retouche = false; }
     }
     ui.ajout = false; ui.edition = null; ui.saisieEdition = null; ui.erreurContact = '';
+    ui.replis.clear();
+    const m = modeleContacts(vue.r.contacts);
+    if (m.lu && !m.contacts.length && !vue.rien) ui.ajout = true; // personne à qui écrire : le formulaire est déjà ouvert, en haut
     ouvrirFenetre('contacter', `${TEXTES_ONGLETS.contacter} ${vue.nom || nomDonne || 'le fournisseur'}`.trim(), () => {
       const { r, modele, enCours, rien, nom } = vue;
-      return h('div', { class: 'nf-encart', dataset: { role: 'encart-contact' } }, [blocContacts(r), ...(rien ? [] : [blocPourToi(r, modele, enCours), blocMessage(r, articlesDuMessage(enCours), nom)])]);
+      return h('div', { class: 'nf-encart', dataset: { role: 'encart-contact' } }, contenuContacter(r, modele, enCours, rien, nom));
     });
   }
   function ouvrirNoter(ids = null) {
