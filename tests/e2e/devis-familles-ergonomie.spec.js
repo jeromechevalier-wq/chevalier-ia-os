@@ -108,6 +108,8 @@ test('P3 Réglages > Familles d’articles : les sept familles avec leurs bouton
   await fournitures.locator('[data-action="ajouter-sous-famille"]').click();
   await expect(fournitures.locator('[data-niveau="2"] input').last()).toHaveValue('Zinguerie');
   await expect.poll(async () => (await lireDocument('devis_parametres/familles'))?.liste.find((f) => f.nom === 'Zinguerie')).toMatchObject({ parentId: 'famille-1', actif: true }); // M6 : attendre l'écriture
+  await expect(page.locator('.toast', { hasText: 'Sous-famille « Zinguerie » ajoutée' })).toBeVisible();
+  await expect(fournitures.locator('[data-champ="nouvelle-sous-famille"]')).toHaveValue(''); // ajoutée au bouton : le champ se vide, comme avec Entrée
   // Doublon (sans accents ni casse) : message sous la famille, rien d'écrit.
   await fournitures.locator('[data-champ="nouvelle-sous-famille"]').fill('ELECTRICITE');
   await fournitures.locator('[data-action="ajouter-sous-famille"]').click();
