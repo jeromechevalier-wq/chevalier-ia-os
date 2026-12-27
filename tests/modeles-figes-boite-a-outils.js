@@ -53,3 +53,40 @@ export const feuilleEcheances = (adresse) => function ajouterFeuille() {
   l.dataset.echeances = '1';
   document.head.append(l);
 };
+
+// ---- PR 1C : modèles d'écrans passés à leur tour sur la brique (recopiés tels quels de l'origine, commit 829139a10).
+
+/** L'attente en forme « page » de js/modules/crm/affaires.js. */
+export const chargementPage = (h) => h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }));
+
+/** `ajouterFeuille(nom)` de js/modules/reseauxsociaux/ecrans.js : repère commun, la valeur porte le nom de la feuille. */
+export const feuilleReseaux = (adresse) => function ajouterFeuille(nom) {
+  if (document.querySelector(`link[data-reseauxsociaux="${nom}"]`)) return;
+  const l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = new URL(`../../../css/${nom}.css`, adresse).href;
+  l.dataset.reseauxsociaux = nom;
+  document.head.append(l);
+};
+
+/** `ajouterFeuille()` de js/modules/courrier/ecrans.js : deux feuilles sous un même repère. */
+export const feuilleCourrier = (adresse) => function ajouterFeuille() {
+  if (document.querySelector('link[data-courrier]')) return;
+  for (const nom of ['achatsfournisseurs', 'courrier']) {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = new URL(`../../../css/${nom}.css`, adresse).href;
+    l.dataset.courrier = nom;
+    document.head.append(l);
+  }
+};
+
+/** `ajouterFeuilleHistorique()` de js/os/historique-gabarit.js : le repère et sa valeur ne sont pas le nom de la feuille. */
+export const feuilleHistorique = (adresse) => function ajouterFeuilleHistorique() {
+  if (document.querySelector('link[data-feuille-historique]')) return;
+  const l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = new URL('../../css/historique-gabarit.css', adresse).href;
+  l.dataset.feuilleHistorique = 'historique';
+  document.head.append(l);
+};
