@@ -152,6 +152,12 @@ test('E4-5 refus : OVH refuse le mot de passe → la phrase sous le champ, rien 
   await expect(b.bloc.locator('[data-erreur="mot-de-passe-boite"]')).toBeHidden();
   await expect(b.etat).toHaveText('Pas encore branchée.');
   await expect(b.motDePasse).toHaveValue('');
+  // Base sans la migration 231 : l'écran dit que ce n'est pas installé.
+  await page.evaluate(() => { window.__faux.refus.courriel_regler = { statut: 409, code: 'pas_installe', message: '' }; });
+  await b.motDePasse.fill(MOT_DE_PASSE);
+  await b.tester.click();
+  await expect(page.locator('.toast-erreur').filter({ hasText: 'L’envoi d’e-mails n’est pas encore installé dans cet espace. Rien n’a été enregistré.' })).toBeVisible();
+  await expect(b.etat).toHaveText('Pas encore branchée.');
 });
 
 test('E4-6 la boîte est branchée mais l’e-mail d’essai n’est pas parti : une phrase orange le dit, la boîte reste branchée', async ({ page }) => {

@@ -22,6 +22,7 @@ const REFUS = Object.freeze({
   reglage_refuse: 'Vérifie le type de boîte, le numéro du serveur, l’adresse e-mail et le mot de passe. Rien n’a été enregistré.',
   boite_refusee: 'OVH refuse cette adresse ou ce mot de passe. Rien n’a été enregistré.',
   boite_injoignable: 'OVH ne répond pas pour l’instant. Rien n’a été enregistré : réessaie dans un moment.',
+  pas_installe: 'L’envoi d’e-mails n’est pas encore installé dans cet espace. Rien n’a été enregistré.',
   pas_possible: PHRASE_PAS_POSSIBLE,
 });
 /** Ce que l'e-mail d'essai est devenu quand il n'est pas parti : une phrase orange, la boîte reste branchée. */

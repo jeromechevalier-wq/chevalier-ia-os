@@ -130,7 +130,7 @@ describe('E4 le service : quatre actions, liste fermée, forme de la demande', (
     await code(monter().service.executer(NAV(), { action: 'courriel_lire_secret' }), 'action_inconnue', 404);
   });
   test('les refus du réglage : liste fermée, phrases fixes ; « pas possible » dit exactement « Pas possible pour l’instant. » et rien d’autre', () => {
-    assert.deepEqual([...CODES_REFUS_REGLAGE], ['reglage_refuse', 'boite_refusee', 'boite_injoignable', 'pas_possible']);
+    assert.deepEqual([...CODES_REFUS_REGLAGE], ['reglage_refuse', 'boite_refusee', 'boite_injoignable', 'pas_installe', 'pas_possible']);
     assert.deepEqual([refusReglage('pas_possible').message, refusReglage('pas_possible').statut, refusReglage('pas_possible').code], ['Pas possible pour l’instant.', 409, 'pas_possible']);
     assert.deepEqual([refusReglage('reglage_refuse').statut, refusReglage('boite_refusee').statut, refusReglage('boite_injoignable').statut], [400, 409, 409]);
     assert.equal(refusReglage('n’importe quoi').code, 'pas_possible', 'un code inconnu ne sort jamais');
@@ -211,7 +211,7 @@ describe('E4 critères 26 à 29 de la spec', () => {
     // Mot de passe refusé dès le premier port : on n'essaie pas l'autre (il le refuserait aussi).
     const refuse = monter({ verif: [{ erreur: erreurBib('EAUTH', 'AUTH PLAIN') }] });
     await code(refuse.regler(), 'boite_refusee', 409);
-    assert.deepEqual([refuse.bib.verifications().length, refuse.ecritures.length, refuse.bib.envois().length, refuse.base.ouvertures(), refuse.coffre.size], [1, 0, 0, 0, 0]);
+    assert.deepEqual([refuse.bib.verifications().length, refuse.ecritures.length, refuse.bib.envois().length, refuse.base.ouvertures(), refuse.coffre.size], [1, 0, 0, 1, 0]);   // la base : la seule lecture « est-ce installé ? »
     // Un refus du serveur d'envoi pendant la vérification (réponse 5xx) : pareil.
     const refuse5 = monter({ verif: [{ erreur: Object.assign(new Error(TEXTE_BIB), { responseCode: 535 }) }] });
     await code(refuse5.regler(), 'boite_refusee', 409);
@@ -219,7 +219,7 @@ describe('E4 critères 26 à 29 de la spec', () => {
     // Aucun des deux ports ne répond.
     const muet = monter({ verif: [{ erreur: erreurBib('ECONNECTION', 'CONN') }, { erreur: erreurBib('ETIMEDOUT', 'CONN') }] });
     await code(muet.regler(), 'boite_injoignable', 409);
-    assert.deepEqual([muet.bib.verifications().map((x) => x.o.port), muet.ecritures.length, muet.bib.envois().length, muet.base.ouvertures()], [[465, 587], 0, 0, 0]);
+    assert.deepEqual([muet.bib.verifications().map((x) => x.o.port), muet.ecritures.length, muet.bib.envois().length, muet.base.ouvertures()], [[465, 587], 0, 0, 1]);
     // Une panne qu'on ne sait pas lire : rien d'écrit.
     const panne = monter({ verif: [{ erreur: new Error(TEXTE_BIB) }, { erreur: new Error(TEXTE_BIB) }] });
     await code(panne.regler(), 'boite_injoignable', 409);
@@ -401,13 +401,21 @@ describe('E4 « Tester et enregistrer » : vérifier, ranger le secret, PUIS l�
     assert.deepEqual([(await plein.regler()).essai, plein.ecritures.length, plein.bib.envois().length], ['plafond', 1, 0]);
     const refuse = monter({ envoi: [{ erreur: erreurBib('EENVELOPE', 'RCPT TO') }] });
     assert.deepEqual([(await refuse.regler()).essai, refuse.ecritures.length, refuse.base.envois()[0].issue.issue], ['echec', 1, 'echec']);
-    const sans231 = monter({ pasInstallee: true });
-    assert.deepEqual([(await sans231.regler()).essai, sans231.ecritures.length, sans231.bib.envois().length], ['echec', 1, 0]);
     const coupe = monter({ envoi: [{ erreur: erreurBib('ESOCKET', 'DATA') }] });
     const r = await coupe.regler();
     assert.deepEqual([r.essai, r.branche, r.de, coupe.base.envois()[0].issue], ['incertain', true, BOITE, null]);
     assert.deepEqual(coupe.journal.at(-1).essai, 'incertain');
     for (const p of [plein, refuse, coupe]) assert.equal((await p.etat()).branche, true);
+  });
+  test('base SANS la migration 231 : « Tester et enregistrer » dit que ce n’est pas installé ; aucune connexion, aucun e-mail, rien de rangé', async () => {
+    const p = monter({ pasInstallee: true });
+    await assert.rejects(p.regler(), (e) => {
+      assert.deepEqual([e.code, e.statut], ['pas_installe', 409]);
+      assert.match(e.message, /pas encore installé dans cet espace\. Rien n’a été enregistré\./);
+      return true;
+    });
+    assert.deepEqual([p.fil, p.ecritures, p.coffre.size], [[], [], 0]);
+    assert.equal((await p.etat()).branche, false);
   });
   test('durée bornée sous les 120 s de la porte : vérification 40 s, écriture 20 s, et l’e-mail d’essai ne part que s’il reste du temps', async () => {
     assert.ok(BUDGET_VERIFICATION_MS + BUDGET_ECRITURE_MS + RESTE_MIN_ESSAI_MS <= BUDGET_ENVOI_MS && BUDGET_ENVOI_MS < LIMITE_PORTE_MS);
@@ -431,7 +439,7 @@ describe('E4 l’écriture du secret', () => {
       const p = monter({ ecrire });
       const refus = await refusEntier(p.regler());
       assert.deepEqual([refus.message, refus.code, refus.statut], ['Pas possible pour l’instant.', 'pas_possible', 409]);
-      assert.deepEqual([p.bib.verifications().length, p.bib.envois().length, p.base.ouvertures()], [1, 0, 0], 'la connexion a été vérifiée, puis rien');
+      assert.deepEqual([p.bib.verifications().length, p.bib.envois().length, p.base.ouvertures()], [1, 0, 1], 'la base est lue (installée ?), la connexion vérifiée, puis rien');
       assert.deepEqual(await p.etat(), { branche: false, de: null, restant_aujourd_hui: null, branche_le: null });
       const refusDebrancher = await refusEntier(p.debrancher());
       assert.deepEqual([refusDebrancher.message, refusDebrancher.code], ['Pas possible pour l’instant.', 'pas_possible']);
