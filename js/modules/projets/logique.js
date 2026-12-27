@@ -71,7 +71,12 @@ export function assigneParDefaut(config, auteur = '') {
 
 export const libelleStatutProjet = (id) => STATUTS_PROJET.find((s) => s.id === (id === 'en_pause' ? 'actif' : id))?.libelle ?? id ?? '';
 
-const estJour = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !Number.isNaN(Date.parse(`${v}T12:00:00Z`));
+/** Un jour « AAAA-MM-JJ » qui existe : le 30 février n'est pas accepté (le navigateur et le serveur le liraient comme le 2 mars). */
+const estJour = (v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return false;
+  const t = Date.parse(`${v}T12:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v;
+};
 
 // ---------------------------------------------------------------- création
 
