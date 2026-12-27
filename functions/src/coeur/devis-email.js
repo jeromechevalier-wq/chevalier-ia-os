@@ -217,10 +217,12 @@ export async function noterEmailPrepare({ donnees, ctx, devisId, demandeId, stat
       throw new ErreurDevis('demande_close', 'Cette demande est déjà terminée.');
     }
     const emailPrepare = { le: ctx.maintenant, demandeId, canal: 'n8n', statut };
-    const changement = modifier(devis, { emailPrepare });
-    const j = journal({ donnees, ctx, outil: 'porteDevisNoterEmailPrepare', parametres: { devisId, demandeId, statut }, changements: [changement] });
+    // Réponse tardive d'une demande déjà remplacée par une plus récente : sa ligne est close, le devis garde l'état de la plus récente (comme dans `clore`).
+    const depassee = !!devis.emailPrepare?.demandeId && devis.emailPrepare.demandeId !== demandeId;
+    const changement = depassee ? null : modifier(devis, { emailPrepare });
+    const j = changement ? journal({ donnees, ctx, outil: 'porteDevisNoterEmailPrepare', parametres: { devisId, demandeId, statut }, changements: [changement] }) : null;
     tx.ecrire([
-      changement.ecriture,
+      ...(changement ? [changement.ecriture] : []),
       {
         type: 'update', collection: C.actionsLancements, id: demandeId,
         donnees: {
@@ -229,9 +231,9 @@ export async function noterEmailPrepare({ donnees, ctx, devisId, demandeId, stat
         },
       },
       ...(dernier?.demandeId === demandeId ? [{ type: 'update', collection: C.actionsLancements, id: idDernier(devisId), donnees: { statut } }] : []),
-      ...j.ecritures,
+      ...(j?.ecritures ?? []),
     ]);
-    return { ok: true, deja: false, operationId: j.operationId };
+    return { ok: true, deja: false, ...(j ? { operationId: j.operationId } : {}) };
   });
 }
 

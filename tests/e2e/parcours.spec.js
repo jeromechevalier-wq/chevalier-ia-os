@@ -724,15 +724,17 @@ test('C19 export : JSON complet de toutes les collections, contacts .vcf ; le ra
   await creerPersonne('p2', { nom: 'Paul Martin' });
   await creerAffaire('a1', { titre: 'Atelier', personneId: 'p1', organisationId: 'o1' });
   await ecrireDocument('crm_notes/n1', { texte: 'Une note', personneId: 'p1', organisationId: 'o1', affaireId: 'a1', auteur: JEROME, creeLe: new Date(), modifieLe: new Date() });
+  await ecrireDocument('reseauxsociaux_mesures/m1', { semaine: '2026-12-21', vues: 120 }); // relevé écrit par le serveur seul : Buffer ne le redonne pas
   await connecter(page);
   await expect(page.locator('.rappel-export')).toBeVisible();
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('.rappel-export [data-action="exporter-tout"]').click()]);
   expect(telechargement.suggestedFilename()).toMatch(/^chevalier-ia-os-\d{4}-\d{2}-\d{2}\.json$/);
   const json = JSON.parse(await readFile(await telechargement.path(), 'utf8'));
   expect(json.version).toBe('2.0.0');
-  expect(Object.keys(json.collections).sort()).toEqual(['crm_activites', 'crm_affaires', 'crm_evenements', 'crm_notes', 'crm_organisations', 'crm_parametres', 'crm_personnes', 'devis_articles', 'devis_devis', 'devis_parametres', 'devis_usage_articles', 'devis_vocabulaire', 'documents_stockes', 'projets_modeles', 'projets_projets', 'projets_taches', 'rdv_messages', 'rdv_parametres', 'rdv_participants', 'rdv_rendezvous', 'reseauxsociaux_exemples', 'reseauxsociaux_idees', 'reseauxsociaux_imports', 'reseauxsociaux_inspirations', 'reseauxsociaux_pistes', 'reseauxsociaux_posts', 'veille_contenus', 'veille_pages', 'veille_resumes', 'veille_sources']);
+  expect(Object.keys(json.collections).sort()).toEqual(['crm_activites', 'crm_affaires', 'crm_evenements', 'crm_notes', 'crm_organisations', 'crm_parametres', 'crm_personnes', 'devis_articles', 'devis_devis', 'devis_parametres', 'devis_usage_articles', 'devis_vocabulaire', 'documents_stockes', 'projets_modeles', 'projets_projets', 'projets_taches', 'rdv_messages', 'rdv_parametres', 'rdv_participants', 'rdv_rendezvous', 'reseauxsociaux_exemples', 'reseauxsociaux_idees', 'reseauxsociaux_imports', 'reseauxsociaux_inspirations', 'reseauxsociaux_mesures', 'reseauxsociaux_pistes', 'reseauxsociaux_posts', 'veille_contenus', 'veille_pages', 'veille_resumes', 'veille_sources']);
   expect(json.collections.crm_personnes.map((p) => p.id).sort()).toEqual(['p1', 'p2']);
   expect(json.collections.crm_notes).toHaveLength(1);
+  expect(json.collections.reseauxsociaux_mesures.map((m) => m.id)).toEqual(['m1']);
   expect(json.collections.crm_affaires[0].id).toBe('a1');
   await expect(page.locator('.rappel-export')).toHaveCount(0);
   await expect.poll(async () => (await lireDocument('crm_parametres/reglages'))?.dernierExport ?? null).not.toBeNull();

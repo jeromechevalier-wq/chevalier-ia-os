@@ -152,9 +152,10 @@ function editeurEmplacements({ genre, visible = true }) {
     if (Object.keys(erreurs).length) { afficherErreurs(erreurs); toast('Corrige les erreurs avant d’enregistrer', { type: 'erreur' }); return; }
     enCours = true;
     majBoutons();
+    const envoye = empreinte(); // ce qui part : ce qui est retapé pendant l’envoi reste à enregistrer
     try {
       if (etape) await D.enregistrerEtapes(brouillon, role); else await D.enregistrerPhases(brouillon, role);
-      reference = empreinte();
+      reference = envoye;
       toast(etape ? 'Étapes enregistrées' : 'Phases enregistrées');
     } catch (e) { console.warn(e); toast('Enregistrement impossible', { type: 'erreur' }); } // le brouillon reste modifié : le bouton reste jaune
     finally { enCours = false; majBoutons(); }
