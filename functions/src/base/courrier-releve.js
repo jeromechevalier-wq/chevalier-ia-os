@@ -34,6 +34,29 @@ export function estCourrielTresorerie({ source, tropLourd, messageId, inReplyTo,
   if (!tropLourd && PREFIXES_ID_ECARTES.some((pf) => new RegExp(`message-id:\\s*<${pf}`, 'i').test(String(source ?? '')))) return true;
   return sansRe(objet) === sansRe(OBJET_ECARTE) || OBJET_ECARTE_ECHEANCES.test(sansRe(objet));
 }
+/**
+ * LISTE À PART (gabarit « fenêtre e-mail », 27/12/2026) : les e-mails qu'une PERSONNE envoie depuis l'écran (identifiant `courriel-app-…`, voir base/tresorerie-courriel-envoi.js).
+ * Quand la boîte d'envoi est aussi une boîte relevée, la copie reçue porte les factures jointes : le Courrier ne doit pas les prendre pour des factures neuves.
+ * À la différence de PREFIXES_ID_ECARTES, une RÉPONSE à ces e-mails est LUE (la réponse d'un fournisseur peut porter un avoir) : on ne regarde donc ni « en réponse à » ni « références », ni l'objet.
+ */
+export const PREFIXES_ID_COPIES_ECARTEES = Object.freeze(['courriel-app-']);
+const ENTETES_AVIS = [/^content-type:\s*multipart\/report/im, /^from:.*\b(mailer-daemon|postmaster)\b/im, /^auto-submitted:\s*auto-(replied|generated)/im, /^return-path:\s*<>/im, /^x-failed-recipients:/im];
+/** Vrai si les en-têtes du message (avant la première ligne vide) sont ceux d'un avis de non-remise. */
+function estAvisDeNonRemise(source) {
+  const texte = String(source ?? '');
+  const fin = texte.search(/\r?\n\r?\n/);
+  const entetes = fin === -1 ? texte : texte.slice(0, fin);
+  return ENTETES_AVIS.some((r) => r.test(entetes));
+}
+/**
+ * Vrai si ce message est NOTRE copie d'un e-mail envoyé depuis l'écran (son propre identifiant), ou un avis de non-remise qui l'embarque (source brute : l'avis recopie l'original, factures comprises).
+ * Faux pour une réponse qui le cite : elle est lue comme tout autre e-mail.
+ */
+export function estCopieEnvoiApp({ source, tropLourd, messageId }) {
+  if (typeof messageId === 'string' && PREFIXES_ID_COPIES_ECARTEES.some((pf) => messageId.trim().startsWith(`<${pf}`))) return true;
+  if (tropLourd || !estAvisDeNonRemise(source)) return false;
+  return PREFIXES_ID_COPIES_ECARTEES.some((pf) => new RegExp(`message-id:\\s*<${pf}`, 'i').test(String(source ?? '')));
+}
 export const OBJET_ABANDON = 'E-mail non lu, à ouvrir dans la boîte';
 const RESTE_MIN_MS = 10_000;
 const DELAI_FERMETURE_MS = 5_000;
@@ -165,7 +188,8 @@ export async function traduire(source, { tropLourd = false, uid, uidvalidity, re
   return {
     ...base,
     messageId: m.messageId,
-    aEcarter: estCourrielTresorerie({ source, tropLourd, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, objet: m.subject }),
+    aEcarter: estCourrielTresorerie({ source, tropLourd, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, objet: m.subject })
+      || estCopieEnvoiApp({ source, tropLourd, messageId: m.messageId }),
     objet: m.subject ?? '',
     expediteurBrut: m.from?.text,
     expediteurNom: m.from?.value?.[0]?.name,
@@ -266,7 +290,7 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
           const courriel = await traduire(source, {
             tropLourd, uid: m.uid, uidvalidity, recuLe: m.date, adresseBoite: boite.adresse, serveurAuth: reglage.serveur_auth,
           });
-          if (courriel.aEcarter) { await tracer('vu'); deSuite = 0; continue; }   // une réponse à l'un de nos e-mails automatiques : jamais déposée, jamais lue par une IA
+          if (courriel.aEcarter) { await tracer('vu'); deSuite = 0; continue; }   // une réponse à l'un de nos e-mails automatiques, ou notre copie d'un e-mail envoyé depuis l'écran : jamais déposée, jamais lue par une IA
           await borner(deposer(courriel));
           deSuite = 0;
         } catch {

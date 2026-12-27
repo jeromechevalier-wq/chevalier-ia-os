@@ -48,7 +48,7 @@ export const VUE_PERIODE = 'v_reglages_achats';
 export const MESSAGE_ARTICLE_INTROUVABLE = 'Article introuvable.';
 export const MESSAGE_ARTICLE_INTERNE_INTROUVABLE = 'Article interne introuvable.';
 export const RAISONS_ARTICLES = Object.freeze({
-  trop_long: 'Liste trop longue pour être lue en entier : précise un filtre.',
+  trop_long: 'Liste trop longue pour être lue en entier : les filtres ne réduisent pas la lecture ; le total est un minimum et des articles peuvent manquer.',
   trop_long_avance: 'Liste trop longue pour être lue en entier : les filtres ne réduisent pas la lecture ; le total est un minimum et le tri ne porte que sur les 10 000 premiers articles lus.',
   pages: 'Il reste des pages : demande la page suivante.',
   poids_absent: 'Poids pas encore possible avec cette base.',
