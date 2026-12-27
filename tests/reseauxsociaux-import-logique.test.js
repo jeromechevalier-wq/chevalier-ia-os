@@ -102,6 +102,21 @@ test('G2 deux homonymes dans la MÊME archive, une seule fiche sans adresse : le
   assert.equal(fiche.linkedin, '', 'la fiche donnée par l’appelant n’est pas modifiée');
 });
 
+test('G2 une fiche créée pendant l’import est connue des conversations suivantes : import d’une traite = import coupé puis repris', () => {
+  const conv = (id, adresse) => ({ id, participants: new Map([['moi', { nom: 'Moi', url: '' }], ['dominique neuf', { nom: 'Dominique Neuf', url: adresse }]]), ecrits: new Map([['moi', 1], ['dominique neuf', 1]]), nbMessages: 2, dernierLe: MAINTENANT, dernierPar: 'moi', spam: false });
+  const archive = { messagesLus: 4, connexions: [], profil: 'Moi', conversations: new Map([['c1', conv('c1', 'https://www.linkedin.com/in/dominique-neuf')], ['c2', conv('c2', '')]]) };
+  const lancer = (personnes, activites = []) => I.construirePlan({ archive, proprietaire: 'moi', personnes, activites, etiquetteId: null, fichier: 'export.zip', octets: 1, empreinte: 'h' }, contexte());
+
+  const traite = lancer([]);
+  const [fiche] = parCollection(traite, 'crm_personnes').filter((e) => e.type === 'creer');
+  assert.deepEqual(parCollection(traite, 'crm_activites').map((a) => a.donnees.personneId), [fiche.id, fiche.id]);
+  assert.deepEqual([traite.resultat.personnesCreees, traite.resultat.personnesRattachees, traite.resultat.ignoreesSansProfil], [1, 0, 0]);
+
+  // Coupé après la première conversation : la fiche et sa première activité sont déjà écrites.
+  const repris = lancer([{ id: fiche.id, nom: 'Dominique Neuf', linkedin: 'https://www.linkedin.com/in/dominique-neuf' }], [{ cleImport: I.cleImport('c1', 2) }]);
+  assert.deepEqual(parCollection(repris, 'crm_activites').map((a) => a.donnees.personneId), [fiche.id]);
+});
+
 test('G3 deux candidats pour le même nom : aucune écriture, ignoreesAmbigues = 1', async () => {
   const messages = messagesFictifs().filter((m) => m.conv === 'conv-alice');
   const archive = I.lireArchive({ messagesCsv: csvMessages(messages), profilCsv: csvProfil() });

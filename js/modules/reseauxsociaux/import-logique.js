@@ -244,8 +244,8 @@ export function construirePlan({ archive, proprietaire, personnes, activites = [
   const dejaVues = new Set(activites.map((a) => a.cleImport).filter(Boolean));
   const ecritures = [];
   const rattachees = new Set();
-  let connues = personnes; // copie tenue à jour : une adresse posée par cet import empêche un homonyme de rejoindre la même fiche
-  const creeesParProfil = new Map(); // cleUrl -> id d'une personne créée dans CET import
+  let connues = personnes; // copie tenue à jour (adresses posées, fiches créées) : la suite de l'import voit ce qu'une reprise après coupure lirait
+  const creees = new Set(); // personnes créées dans CET import : pas comptées aussi « rattachées »
   for (const conv of retenues) {
     const cle = cleImport(conv.id, conv.nbMessages);
     if (dejaVues.has(cle)) { resultat.ignoreesDejaVues++; continue; }
@@ -258,15 +258,14 @@ export function construirePlan({ archive, proprietaire, personnes, activites = [
         connues = connues.map((x) => (x.id === personneId ? { ...x, linkedin: conv.autre.url } : x));
         ecritures.push(...L.planMajPersonne(personneId, { linkedin: conv.autre.url }).ecritures);
       }
-      rattachees.add(personneId);
-    } else if (conv.autre.cleUrl && creeesParProfil.has(conv.autre.cleUrl)) {
-      personneId = creeesParProfil.get(conv.autre.cleUrl);
+      if (!creees.has(personneId)) rattachees.add(personneId);
     } else if (conv.autre.url) {
       // Deux écritures (`nouvellePersonne` impose un champ LinkedIn vide) : création, puis adresse de profil.
       const creation = L.planCreerPersonne({ nom: conv.autre.nom, source: SOURCE_LINKEDIN, etiquettes: etiquetteId ? [etiquetteId] : [] }, ctx);
       personneId = creation.id;
       ecritures.push(...creation.ecritures, ...L.planMajPersonne(personneId, { linkedin: conv.autre.url }).ecritures);
-      creeesParProfil.set(conv.autre.cleUrl, personneId);
+      creees.add(personneId);
+      connues = [...connues, { id: personneId, nom: conv.autre.nom, linkedin: conv.autre.url }];
       resultat.personnesCreees++;
     } else { resultat.ignoreesSansProfil++; continue; }
     const titre = resumeEchange(conv);
