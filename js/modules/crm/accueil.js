@@ -6,7 +6,7 @@ import * as D from './donnees.js';
 import * as L from './logique.js';
 import { etatVide, lienAffaire, lienPersonne, pastilleEtape, boutonEtoile, lien, cheminAffaire } from './composants.js';
 import { devisDesModules, surChangementPastilles } from './pastilles-externes.js';
-import { ligneActivite, faireActivite, dialogueActivite } from './activites.js';
+import { ligneActivite, faireActivite, dialogueActivite, titreEnSaisie, SAISIE_TITRE_FINIE } from './activites.js';
 import { exporterToutesLesDonnees } from './export.js';
 import { estChezClient } from '../../os/contexte.js';
 import { maisonNeutre } from '../../os/identite-maison.js';
@@ -37,6 +37,7 @@ export function rendreAccueil(conteneur, { compte, objectifs = true }) {
   const suivant = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Mois suivant', onclick: () => changerMois(1) }, icone('chevron-right'));
   const zoneFavoris = h('div', { class: 'zone-favoris' });
   const zonePoints = h('div', { class: 'zone-a-faire' });
+  zonePoints.addEventListener(SAISIE_TITRE_FINIE, () => { if (D.estPret()) rendrePointsCles(zonePoints); });
   const zoneRelancer = h('div', { class: 'zone-a-relancer' });
   const sectionRelancer = h('section', { class: 'carte-section section-a-relancer', 'aria-labelledby': 'titre-a-relancer', hidden: true },
     h('div', { class: 'section-tete' }, h('h2', { id: 'titre-a-relancer' }, icone('mail', { taille: 18 }), 'À relancer')),
@@ -183,6 +184,7 @@ function groupe(titre, cle, nombre, contenu, classe = '') {
 }
 
 function rendrePointsCles(zone) {
+  if (titreEnSaisie(zone)) return; // redessiné dès que la saisie est finie
   vider(zone);
   const aujourdhui = D.ctx().aujourdhui;
   const pc = L.pointsCles({ activites: D.etat.activites, affaires: D.etat.affaires }, aujourdhui);

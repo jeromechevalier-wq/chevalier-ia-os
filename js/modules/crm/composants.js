@@ -764,7 +764,8 @@ export function champAdresses({ valeurs = [], surEnregistrer, lireActuelles = nu
     champ.value = courant.adresse;
     const defaut = h('input', { type: 'checkbox', checked: courant.parDefaut, 'aria-label': 'Adresse par défaut' });
     const erreur = h('p', { class: 'erreur', role: 'alert' });
-    const bloc = h('div', { class: 'contact-edition' }, libelle, champ, h('label', { class: 'adresse-defaut' }, defaut, 'Adresse par défaut'), erreur);
+    // `data-saisie` : la case « par défaut » a le focus après un clic, la fiche ne doit pas se refaire pour autant (l'adresse tapée serait perdue).
+    const bloc = h('div', { class: 'contact-edition', 'data-saisie': '' }, libelle, champ, h('label', { class: 'adresse-defaut' }, defaut, 'Adresse par défaut'), erreur);
     let fini = false;
     const apres = index >= 0 ? { modifier: index } : { ajouter: true };
     const valider = async (sortie) => {
