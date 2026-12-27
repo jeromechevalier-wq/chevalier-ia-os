@@ -77,7 +77,7 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
       const serie = a ? seriesGroupe(achats, [a], new Map())[0] : null;
       const carte = chiffresDeLaBase((donnees.hausses ?? []).find((x) => x.article_fournisseur_id === m.id) ?? null, donnees.cartes?.get(m.id) ?? null, serie?.unite ?? '')
         ?? (a ? chiffresCarte(a, serie, achats, fenetre) : null);
-      const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null, nom: a ? articleAvecReference(a) : m.nom ?? '', fournisseur: m.fournisseur ?? a?.fournisseur ?? '',
+      const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null, nom: a ? articleAvecReference(a) : m.nom ?? '', fournisseur: m.fournisseur ?? a?.fournisseur ?? '', contacterApres: true,
         negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])),
         surDecision: () => { recompter(); void lireNegociations(donnees); surChange(); },
         surPerime: () => { toast('Le prix a changé : la fiche est relue.'); void charger(); } });

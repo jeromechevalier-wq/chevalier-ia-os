@@ -372,3 +372,6 @@
 .page-rapport .rap-raison { display: block; color: var(--texte2); font-size: var(--fs-petit); }
 .page-rapport .rap-factures .rap-total th, .page-rapport .rap-factures .rap-total td { font-weight: var(--poids-moyen); border-top: 2px solid var(--texte); border-bottom: 0; }
 .page-rapport .rap-bandeau p { margin: var(--esp-2) 0; }
+/* Parcours « hausse → message » (27/12/2026) : « Négocier » · « Ne pas négocier » dans la case « État » d'une ligne à décider. */
+.page-tableauachats .ta-decision-ligne { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.page-tableauachats .ta-decision-ligne .bouton { white-space: nowrap; }
