@@ -130,10 +130,24 @@ export function rendreReglagesCrm(page, ctx = {}) {
 
   // Date du dernier export des contacts : modifiable (reculer pour renvoyer des contacts, vider pour tout renvoyer).
   const dateContacts = h('input', { type: 'date', class: 'champ', 'aria-label': 'Date du dernier export des contacts', 'data-role': 'date-export-contacts',
-    onchange: async (e) => {
-      await D.enregistrerReglages({ dernierExportContacts: e.target.value ? new Date(`${e.target.value}T00:00:00`) : null });
-      toast(e.target.value ? 'Date enregistrée' : 'Date effacée : le prochain export renverra tous les contacts');
+    onchange: (e) => { if (!e.target.validity.badInput) enregistrerDateContacts(e.target.value); },
+    // Vidée case après case, la date passe de « à moitié écrite » à « vide » sans « change » : on le voit à la touche d'effacement. Jamais sur un champ resté vide tout seul.
+    onkeydown: (e) => { if ((e.key === 'Backspace' || e.key === 'Delete') && (e.target.value || e.target.validity.badInput)) dateEnCoursDEffacement = true; },
+    onkeyup: (e) => { if (dateEnCoursDEffacement && !e.target.value && !e.target.validity.badInput) { dateEnCoursDEffacement = false; enregistrerDateContacts(''); } },
+    onblur: (e) => {
+      dateEnCoursDEffacement = false;
+      if (e.target.validity.badInput) e.target.value = dateContactsEnregistree(); // quittée à moitié écrite : la date enregistrée revient
     } });
+  let dateEnCoursDEffacement = false;
+  const dateContactsEnregistree = () => {
+    const d = L.versDate(D.etat.reglages.dernierExportContacts);
+    return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+  };
+  async function enregistrerDateContacts(valeur) {
+    if (valeur === dateContactsEnregistree()) return;
+    await D.enregistrerReglages({ dernierExportContacts: valeur ? new Date(`${valeur}T00:00:00`) : null });
+    toast(valeur ? 'Date enregistrée' : 'Date effacée : le prochain export renverra tous les contacts');
+  }
   const viderDateContacts = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'data-action': 'vider-date-export-contacts',
     onclick: async () => { await D.enregistrerReglages({ dernierExportContacts: null }); toast('Date effacée : le prochain export renverra tous les contacts'); } }, 'Tout renvoyer');
   sExport.append(
@@ -252,8 +266,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
     if (!mesFiltres.length) listeFiltres.append(h('p', { class: 'vide-discret' }, 'Aucun filtre enregistré.'));
     if (document.activeElement !== champTaille) { champTaille.value = String(valeurTaille()).replace('.', ','); majAideTaille(); }
     if (document.activeElement !== debut) debut.value = D.etat.reglages.debutActivite || '';
-    const dc = L.versDate(D.etat.reglages.dernierExportContacts);
-    if (document.activeElement !== dateContacts) dateContacts.value = dc ? `${dc.getFullYear()}-${String(dc.getMonth() + 1).padStart(2, '0')}-${String(dc.getDate()).padStart(2, '0')}` : '';
+    if (document.activeElement !== dateContacts) dateContacts.value = dateContactsEnregistree();
     infoExport.textContent = D.etat.reglages.dernierExport ? `Dernier export : ${L.formatDateHeure(D.etat.reglages.dernierExport)}` : 'Aucun export pour le moment.';
   }
   rafraichir();
