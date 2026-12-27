@@ -14,6 +14,7 @@ export const IMAGES = Object.freeze({
   'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], 'repetitions-v2': [1000, 333], 'solde-calcule-v2': [1000, 600], 'solde-vide-v2': [1000, 350], 'test-menu': [209, 80],
   'article-fiche': [800, 515], 'article-groupe': [800, 292], 'article-rapprochement': [800, 498], 'articles-coches': [800, 262], 'articles-liste': [800, 458], 'fournisseur-fiche': [800, 400],
   'fournisseur-nouveau': [572, 417], 'fournisseur-resume': [588, 625], 'fournisseurs-liste': [800, 339], 'tdb-detail': [800, 307], 'tdb-page': [800, 487],
+  'email-contacter': [800, 101], 'email-pret': [640, 519], 'email-pieces': [620, 159], 'email-envoye': [640, 128], 'email-copier': [620, 139], 'boite-remplie': [620, 348], 'boite-branchee': [620, 56],
 });
 
 export const SECTIONS = Object.freeze([
@@ -212,7 +213,50 @@ export const ARTICLES = Object.freeze([
       ['Ouvre **Résumé** : nom, SIREN, SIRET, agences, contacts et IBAN. Le crayon corrige, **+ Ajouter** ajoute une agence.', 'fournisseur-resume'],
       ['Ouvre **Détails** : nombre de factures, dernière facture et dépense.'],
     ], savoir: 'Dans **Résumé**, **Ce fournisseur vend** dit si ses lignes de facture sont **Des articles** ou **Autre chose**. Avec **Autre chose**, elles n’apparaissent pas dans les articles.' }],
-    lies: ['retrouver-un-fournisseur', 'suivre-le-prix-dun-article'],
+    lies: ['retrouver-un-fournisseur', 'envoyer-un-email-au-fournisseur', 'suivre-le-prix-dun-article'],
+  },
+  {
+    id: 'envoyer-un-email-au-fournisseur', section: 'achats', module: 'achatsfournisseurs', titre: 'Envoyer un e-mail au fournisseur sur une hausse',
+    intro: 'Le message est prêt. Tu le relis, tu changes ce que tu veux, et il part de la boîte de ton entreprise, avec les factures jointes.',
+    parties: [
+      { titre: 'Envoyer', etapes: [
+        ['Dans **Achats**, clique sur **Négociations**, puis sur le fournisseur. Clique sur **Contacter le fournisseur**.', 'email-contacter'],
+        ['Coche les articles dont tu veux parler. Vérifie **À**, **Objet** et le message : tu peux tout changer. **De :** est la boîte de ton entreprise.', 'email-pret'],
+        ['Dans **Pièces jointes**, **voir** télécharge une facture et la croix la retire (**remettre** la fait revenir). **+ Ajouter un fichier** en ajoute une autre : 10 pièces et 10 Mo au plus.', 'email-pieces'],
+        ['Clique sur **Envoyer**.'],
+      ], savoir: 'Rien ne part sans ton clic sur **Envoyer**. Avec **M’envoyer une copie**, l’e-mail arrive aussi dans ta boîte, avec ses pièces.' },
+      { titre: 'Après l’envoi', etapes: [
+        ['**E-mail envoyé** s’affiche et la ligne passe à **Réponse attendue**. Pour une adresse nouvelle, clique sur **Garder** pour la retrouver la prochaine fois, ou sur **Non merci**.', 'email-envoye'],
+        ['La ligne ne devait pas changer ? Clique sur **Remettre à « À contacter »**. L’e-mail, lui, est déjà parti.'],
+      ] },
+      { titre: 'Si ça ne marche pas', etapes: [
+        ['La boîte d’envoi n’est pas branchée : clique sur **Copier**, colle le message dans ta messagerie, et joins les factures avec **↓ télécharger**.', 'email-copier'],
+        ['**Envoyer** reste gris : lis la raison écrite dessous (une adresse, un objet ou un article coché manque).'],
+        ['**On ne sait pas si l’e-mail est parti** : regarde dans ta boîte si tu as reçu la copie avant de renvoyer.'],
+        ['La boîte refuse la connexion : le mot de passe a peut-être changé. Il faut la brancher à nouveau dans les **Réglages**.'],
+        ['Le maximum d’e-mails du jour est atteint (50) : utilise **Copier**, ou réessaie demain.'],
+      ] },
+    ],
+    lies: ['brancher-la-boite-denvoi', 'lire-la-fiche-fournisseur'],
+  },
+  {
+    id: 'brancher-la-boite-denvoi', section: 'achats', module: 'achatsfournisseurs', titre: 'Brancher la boîte d’envoi des e-mails',
+    intro: 'Pour que le bouton « Envoyer » parte de la boîte de ton entreprise, chez OVH. Une seule boîte pour tout l’espace, réglée par le compte titulaire.',
+    parties: [
+      { titre: 'Brancher', etapes: [
+        ['Ouvre les **Réglages**, puis **Mon espace**, et le bloc **Boîte d’envoi des e-mails**.'],
+        ['Choisis le **Type de boîte**. Pour **E-mail Pro** et **Exchange**, écris aussi le **Numéro du serveur**, lu dans ton espace client OVH.'],
+        ['Écris l’**Adresse e-mail** et le **Mot de passe**, puis clique sur **Tester et enregistrer**.', 'boite-remplie'],
+        ['Le bloc dit **Branchée**, et un e-mail d’essai arrive dans la boîte.', 'boite-branchee'],
+      ], savoir: 'Le mot de passe n’est jamais ré-affiché. Pour le changer, retape tout et clique à nouveau sur **Tester et enregistrer**.' },
+      { titre: 'Débrancher', etapes: [['Clique sur **Débrancher**, puis confirme. Les e-mails ne partent plus de l’appli : tu les copies dans ta messagerie.']] },
+      { titre: 'Si ça ne marche pas', etapes: [
+        ['**OVH refuse cette adresse ou ce mot de passe** : vérifie-les et recommence. Rien n’a été enregistré.'],
+        ['**OVH ne répond pas** : réessaie dans un moment.'],
+        ['L’e-mail d’essai n’est pas parti : lis la phrase orange. La boîte reste branchée.'],
+      ] },
+    ],
+    lies: ['envoyer-un-email-au-fournisseur'],
   },
   {
     id: 'suivre-le-prix-dun-article', section: 'achats', module: 'achatsarticles', titre: 'Suivre le prix d’un article',
