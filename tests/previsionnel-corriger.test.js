@@ -86,8 +86,15 @@ describe('7.7 dates de la base', () => {
     assert.equal(jourMoisHeure('2026-12-12 10:11:12.123456+00').slice(0, 5), '12/12');
     assert.notEqual(jourMois('2026-12-12 10:11:12.123456+00'), '');
     const csv = fichiersCsvExport({ lignes: [{ id: 'l', libelle: 'Produit 1' }], rubriques: [], cases: [], changements: [{ id: 'c1', ligne_id: 'l', mois: 3, ancienne: 100, nouvelle: 200, genre: 'correction', origine: 'main', cree_le: '2026-12-12 10:11:12.123456+00', cree_par: 'a@x.test', par_ou: 'ecran' }], confirmations: [], mois: [] })[1].contenu;
-    assert.ok(csv.includes('2026-12-12 10:11:12'), 'la date du CSV est lisible');
+    assert.ok(csv.includes('2026-12-12 11:11:12'), 'la date du CSV est lisible, à l\'heure de Paris');
     assert.doesNotMatch(csv, /\+00/);
+  });
+
+  test('7.7 dates du CSV : la base écrit en temps universel, le fichier donne le jour et l\'heure de Paris (été comme hiver)', () => {
+    const t = { mois: [{ annee: 2026, mois: 6, etat: 'valide', valide_le: '2026-06-30 22:30:00+00', valide_par: 'a@x.test' }, { annee: 2026, mois: 12, etat: 'valide', valide_le: '2026-12-31 23:05:09.5+00:00', valide_par: 'a@x.test' }, { annee: 2026, mois: 11, etat: 'ouvert', valide_le: null }] };
+    const csv = fichiersCsvExport(t)[3].contenu;
+    assert.ok(csv.includes('2026-07-01 00:30:00'), 'été : + 2 heures, le jour change');
+    assert.ok(csv.includes('2027-01-01 00:05:09'), 'hiver : + 1 heure, l\'année change');
   });
 });
 
