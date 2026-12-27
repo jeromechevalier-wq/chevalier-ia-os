@@ -12,18 +12,12 @@ import { rendreTri } from './ecran-tri.js';
 import { reglagesCourrier } from './reglages.js';
 import { creerDonnees } from './donnees.js';
 import { ROUTE_LISTE } from './logique.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé). Le bandeau « boîte non lue » réutilise le cadre de css/achatsfournisseurs.css (même composant).
-export function ajouterFeuille() {
-  if (document.querySelector('link[data-courrier]')) return;
-  for (const nom of ['achatsfournisseurs', 'courrier']) {
-    const l = document.createElement('link');
-    l.rel = 'stylesheet';
-    l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
-    l.dataset.courrier = nom;
-    document.head.append(l);
-  }
-}
+export const ajouterFeuille = () => {
+  for (const nom of ['achatsfournisseurs', 'courrier']) chargerFeuille(nom, { repere: 'courrier', valeur: nom });
+};
 
 let montee = null;
 

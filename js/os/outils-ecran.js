@@ -10,14 +10,15 @@ const cleDeRepere = (repere) => repere.replace(/-([a-z0-9])/g, (_, lettre) => le
 /**
  * Charge une fois la feuille `css/<nom>.css` : la balise porte le repère `data-<nom>="1"`, et un second appel ne fait rien.
  * `repere` : pour les feuilles dont le repère n'est pas leur nom (par exemple `echeances-fiche` pour la feuille `achatsfactures-appli`).
+ * `valeur` : quand plusieurs feuilles partagent un repère, c'est lui qui les distingue : la balise porte `data-<repere>="<valeur>"` et c'est ce couple qu'on cherche.
  * Modèle : `ajouterFeuille()` de visites/ecrans.js. L'adresse part d'ici (js/os/) : deux dossiers à remonter, là où un module en remonte trois.
  */
-export function chargerFeuille(nom, { repere = nom } = {}) {
-  if (document.querySelector(`link[data-${repere}]`)) return;
+export function chargerFeuille(nom, { repere = nom, valeur } = {}) {
+  if (document.querySelector(valeur === undefined ? `link[data-${repere}]` : `link[data-${repere}="${valeur}"]`)) return;
   const l = document.createElement('link');
   l.rel = 'stylesheet';
   l.href = new URL(`../../css/${nom}.css`, import.meta.url).href;
-  l.dataset[cleDeRepere(repere)] = '1';
+  l.dataset[cleDeRepere(repere)] = valeur ?? '1';
   document.head.append(l);
 }
 

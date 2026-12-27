@@ -19,6 +19,7 @@ import {
   CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET, ROUTE_SECTION_FAMILLES,
   classerErreurAppel, preparerArticle, preparerFamille, filtrerArticles, trierArticles, optionsFamilles, texteCompteur, euros, pourcent, texteMarge, cheminDe,
 } from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 export const TITRE = 'Catalogue';
 const MESSAGE_SANS_ACTIF = 'Aucun article actif : les articles désactivés sont dans Archives.';
@@ -150,7 +151,7 @@ export function rendreEcran(conteneur) {
     if (!donnees) {
       remplir(compteur, '');
       remplir(zone, erreur ? boiteErreur(erreur, actions)
-        : h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement du catalogue…')));
+        : chargement({ texte: 'Chargement du catalogue…' }));
       return;
     }
     const { articles, familles } = donnees;

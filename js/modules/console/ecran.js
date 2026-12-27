@@ -9,6 +9,7 @@ import * as L from './logique.js';
 import { schemaArchitecture, remplacerDessins } from './schema.js';
 import { blocBatiments } from './detail.js';
 import { TITRES_ELEMENTS } from './conformite-statuts.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const onglets = (actif) => barreOnglets({ onglets: ongletsDuModule('console'), actif, etiquette: 'Écrans de la Console' });
 
@@ -29,7 +30,7 @@ export function rendreVue(conteneur, segs = []) {
   conteneur.append(onglets('console/vue'), h('div', { class: 'page' }, h('header', { class: 'page-tete' }, h('h1', {}, 'Console')), selecteur, zone, schema, versions.element, versions.elementModules, serveur));
 
   function dessiner() {
-    if (!D.etat.pret) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement'))); return; }
+    if (!D.etat.pret) { remplir(zone, chargement({ forme: 'page', texte: 'Chargement' })); return; }
     if (D.etat.erreur) { remplir(zone, erreur(() => D.reessayer())); return; }
     const r = L.resumeFilet(L.lignesAvecEtat(D.etat.filet));
     remplir(zone, h('section', { class: 'carte-section', dataset: { bloc: 'resume-filet' } },
@@ -95,9 +96,9 @@ function blocVersions() {
     return [tableau, cartes, t.vide ? h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_MODULES_VIDE) : null];
   }
   function charger() {
-    remplir(corps, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement des versions')));
+    remplir(corps, chargement({ forme: 'page', texte: 'Chargement des versions' }));
     elementModules.hidden = false;
-    remplir(corpsModules, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement des versions des modules')));
+    remplir(corpsModules, chargement({ forme: 'page', texte: 'Chargement des versions des modules' }));
     D.lireVersions().then((r) => {
       if (annule) return;
       const lignes = L.lignesVersions(r);
@@ -167,7 +168,7 @@ export function rendreConformite(conteneur) {
   }
 
   function charger() {
-    remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement du tableau de conformité')));
+    remplir(zone, chargement({ forme: 'page', texte: 'Chargement du tableau de conformité' }));
     D.lireConformite().then((r) => {
       if (annule) return;
       const lignes = L.lignesConformite(r);
@@ -198,7 +199,7 @@ export function rendreFilet(conteneur) {
     try { await D.verifierLigne(id); toast('Vérification enregistrée'); } catch (e) { toast(e.message, { type: 'erreur' }); bouton.disabled = false; }
   }
   function dessiner() {
-    if (!D.etat.pret) { remplir(liste, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement'))); return; }
+    if (!D.etat.pret) { remplir(liste, chargement({ forme: 'page', texte: 'Chargement' })); return; }
     if (D.etat.erreur) { remplir(liste, erreur(() => D.reessayer())); return; }
     const lignes = L.lignesAvecEtat(D.etat.filet);
     remplir(liste, ...(D.etat.filet.length === 0 ? [h('p', { class: 'aide', dataset: { vide: '1' } }, 'Aucune vérification enregistrée.')] : []), ...lignes.map((l) => h('section', { class: 'carte-section', dataset: { ligne: l.id, etat: l.etat } },
