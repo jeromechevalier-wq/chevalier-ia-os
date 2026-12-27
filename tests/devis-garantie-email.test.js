@@ -490,7 +490,7 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
     assert.deepEqual(cles, ['from', 'to', 'cc', 'subject', 'text', 'html', 'attachments', 'messageId']);
     assert.match(appels[0][1], /^\s*from: r\.de,$/m);
     // Le service de l'écran reçoit l'envoi par injection : il ne cite ni la bibliothèque, ni le protocole d'envoi suivi d'un point ou de deux-points.
-    for (const f of ['functions/src/base/courriel-app.js', 'functions/src/base/courriel-usages.js', 'functions/src/base/courriel-usage-essai.js']) {
+    for (const f of ['functions/src/base/courriel-app.js', 'functions/src/base/courriel-usages.js', 'functions/src/base/courriel-usage-essai.js', 'functions/src/base/courriel-reglage.js']) {
       assert.ok(!ENVOI_GMAIL.test(readFileSync(join(racine, f), 'utf8')), `${f} : ne parle à aucun serveur d'envoi`);
     }
     assert.match(envoi, /import\('nodemailer'\)/);

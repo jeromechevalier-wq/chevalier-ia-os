@@ -7,7 +7,7 @@ set lock_timeout = '20s';
 create or replace view pg_temp.regles as
   select p.polrelid::regclass::text as t, p.polname::text as regle, pg_get_expr(p.polqual, p.polrelid) as lecture,
          pg_get_expr(p.polwithcheck, p.polrelid) as ecriture, obj_description(p.oid, 'pg_policy') as note,
-         (p.polcmd = '*' and p.polroles = '{0}'::oid[]) as acces
+         (p.polcmd = '*' and p.polroles = '{0}'::oid[]) as acces, p.polroles as roles, p.polrelid as tab
     from pg_policy p join pg_class c on c.oid = p.polrelid
    where c.relnamespace = 'public'::regnamespace and not p.polpermissive;
 create temp table avec as select * from pg_temp.regles;
@@ -20,16 +20,53 @@ begin
   if v is not null then raise exception 'C0-1 : règle restrictive qui cacherait des lignes à la sauvegarde (rejouer 240) : %', v; end if;
   perform pg_temp.egal((select string_agg(t || '.' || regle, ', ' order by t) from avec where not acces),
     'factures_meme_confirmes.factures_meme_confirmes_defaits, factures_scans.factures_scans_defaits, lignes_facture_lues.lignes_facture_lues_defaites',
-    'C0-1 : règles restrictives de lecture seule, non ouvertes (saisies défaites)');
+    'C0-1 : règles restrictives de lecture seule (saisies défaites), une nouvelle est à classer');
+  -- Aucune ne s'applique à la sauvegarde ; et tout rôle qui a un droit sur la table y reste soumis (sinon il verrait les saisies défaites).
+  select string_agg(t || '.' || regle, ', ') into v from avec where not acces
+     and (0 = any (roles) or (select oid from pg_roles where rolname = 'robot_sauvegarde') = any (roles));
+  if v is not null then raise exception 'C0-1 : règle de lecture seule qui cache encore des lignes à la sauvegarde (rejouer 240) : %', v; end if;
+  -- lignes_facture_lues_defaites vise robot_lecture seul depuis 198 : elle n'est pas concernée.
   select string_agg(t || '.' || regle, ', ') into v from avec where position('robot_sauvegarde' in coalesce(ecriture, '')) > 0;
   if v is not null then raise exception 'C0-1 : le rôle de sauvegarde apparaît dans une règle d''écriture : %', v; end if;
 end $$;
 
+-- Les rôles qui lisent une table des saisies défaites SANS être soumis à sa règle. Droits RÉELS (table ou colonne, hérités compris) ; couvert = il hérite d'un
+-- des rôles visés. Superutilisateurs et « bypassrls » passent au-dessus de toute règle : hors sujet.
+create or replace view pg_temp.sortis as
+  select r.t || ' : ' || g.rolname as qui
+    from pg_temp.regles r cross join pg_roles g
+   where not r.acces and r.regle <> 'lignes_facture_lues_defaites'   -- elle vise robot_lecture seul depuis 198
+     and g.rolname <> 'robot_sauvegarde' and g.rolname not like 'pg\_%' and not g.rolsuper and not g.rolbypassrls
+     and (has_table_privilege(g.oid, r.tab, 'select') or has_any_column_privilege(g.oid, r.tab, 'select'))
+     and not exists (select 1 from unnest(r.roles) x where pg_has_role(g.oid, x, 'usage'));
+do $$
+declare v text;
+begin
+  select string_agg(qui, ', ') into v from pg_temp.sortis;
+  if v is not null then raise exception 'C0-1 : rôle avec un droit, sorti de la règle des saisies défaites (rejouer 240) : %', v; end if;
+end $$;
+-- Le contrôle voit bien un droit d'UNE colonne donné après coup.
+begin;
+grant select (id) on public.factures_scans to robot_tiers;
+do $$ begin
+  perform pg_temp.egal((select string_agg(qui, ', ') from pg_temp.sortis), 'factures_scans : robot_tiers', 'C0-1 : un droit d''une colonne est vu');
+end $$;
+rollback;
+
 -- C0-2 : le retour arrière rend chaque règle MOT POUR MOT ; 240 n'ajoute que « robot_sauvegarde ou (le texte d'avant) » ; rejouée deux fois, rien ne change.
+-- Une règle reposée après 240 (son commentaire resté là) n'est pas écrasée par le retour arrière.
+create table public.essai_240r (id int);
+create policy essai_240r on public.essai_240r as restrictive using (false);
+comment on policy essai_240r on public.essai_240r is 'avant 240 : true';
 \ir ../scripts/240-revenir.sql
 \ir ../scripts/240-revenir.sql
+do $$ begin
+  perform pg_temp.egal((select pg_get_expr(polqual, polrelid) from pg_policy where polname = 'essai_240r'), 'false', 'C0-2 : une règle plus récente n''est pas écrasée');
+end $$;
+drop table public.essai_240r;
 create temp table sans as select * from pg_temp.regles;
 do $$ begin
+  perform pg_temp.egal((select count(*)::int from sans where not acces and 0 = any (roles)), 2, 'C0-2 : les deux règles de lecture redeviennent pour tous');
   perform pg_temp.egal((select count(*)::int from sans where coalesce(lecture, '') || coalesce(ecriture, '') like '%robot_sauvegarde%' or note like 'avant 240%'), 0, 'C0-2 : plus aucune trace');
   perform pg_temp.egal(has_table_privilege('robot_sauvegarde', 'public.fournisseurs', 'select'), false, 'C0-2 : droit de lecture retiré');
   perform pg_temp.egal(has_schema_privilege('robot_sauvegarde', 'public', 'usage') and has_table_privilege('robot_sauvegarde', 'public.factures_identite', 'select'), false, 'C0-2 : schéma et tables');
@@ -40,6 +77,7 @@ do $$
 declare v text;
 begin
   perform pg_temp.egal((select count(*)::int from pg_temp.regles), (select count(*)::int from sans), 'C0-2 : aucune règle ajoutée ni retirée');
+  perform pg_temp.egal((select count(*)::int from pg_temp.regles r join avec a using (t, regle) where r.roles is distinct from a.roles or r.note is distinct from a.note), 0, 'C0-2 : rejouée, mêmes rôles et mêmes notes');
   select string_agg(s.t || '.' || s.regle, ', ') into v from sans s join pg_temp.regles r using (t, regle)
    where r.ecriture is distinct from s.ecriture
       or case when s.acces then r.note is distinct from 'avant 240 : ' || s.lecture or position('(CURRENT_USER = ''robot_sauvegarde''::name) OR ' in r.lecture) <> 2
@@ -85,9 +123,14 @@ begin
   select string_agg(a.attrelid::regclass::text || '.' || a.attname, ', ' order by 1) into v
     from pg_attribute a join pg_class c on c.oid = a.attrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
-     and a.attname ~* '(secret|jeton|token|mdp|mot_de_passe|password|passwd|api_?key|cle_api|cle_privee)'
+     and a.attname ~* '(secret|jeton|token|mdp|mot_de_passe|password|passwd|api_?key|(^|_)cle_)'
      and a.attname not in ('nom_secret', 'nouveau_nom_secret',   -- des NOMS de secrets, jamais une valeur
-                           'jetons_entree', 'jetons_sortie');   -- des comptes de « tokens » d'IA, des nombres
+                           'jetons_entree', 'jetons_sortie',    -- des comptes de « tokens » d'IA, des nombres
+                           'cle_openrouter',                    -- couts_ia : le LIBELLÉ de la clé utilisée (« <espace> - achats »), jamais sa valeur
+                           'cle_nom',                           -- openrouter_cles_releves : le nom de la clé relevée, jamais sa valeur
+                           -- des clés de MÉTIER (rapprochement, unicité, classement), aucun secret
+                           'cle_facture_vue', 'cle_bl_vue', 'cle_unicite', 'cle_type', 'cle_fiche', 'cle_depart', 'malgre_cle_fausse', 'cle_metier',
+                           'raison_sans_cle_metier', 'cle_reprise');
   if v is not null then raise exception 'C0-5 : colonne au nom suspect, à classer : %', v; end if;
 end $$;
 

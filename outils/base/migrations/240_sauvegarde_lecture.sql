@@ -4,8 +4,10 @@
 --   La sécurité par ligne s'applique : un espace posé, ses lignes seulement. Sans espace : rien.
 -- Les règles restrictives D'ACCÈS (Trésorerie, Prévisionnel, visites, échéances, heures, e-mails : « for all », pour tous les rôles) le laissent LIRE : chacune
 --   reçoit « ou robot_sauvegarde » dans son « using » seulement (jamais dans son « with check »). Le texte d'avant est rangé en commentaire de la règle.
---   Les règles restrictives de LECTURE seule (198 : saisies défaites) ne sont PAS touchées : y ajouter un « ou » casse leur réglage de vitesse pour tout le
---   monde. La sauvegarde ne voit donc pas, comme l'écran, les scans et confirmations d'une saisie « même facture » défaite.
+--   Les règles restrictives de LECTURE seule (198 : saisies défaites) gardent leur TEXTE (y ajouter un « ou » casse leur réglage de vitesse pour tout le
+--   monde) : au lieu de « pour tous les rôles », elles visent nommément chaque rôle qui a un droit sur la table (et son propriétaire), sauf robot_sauvegarde.
+--   La sauvegarde copie donc aussi les scans et confirmations d'une saisie « même facture » défaite ; personne d'autre ne voit rien de plus.
+--   Un rôle qui reçoit PLUS TARD un droit de lecture sur ces tables : REJOUER 240 (le test 240 le rappelle).
 --   APRÈS une migration qui pose ou repose une règle restrictive (082 à 085, 099, 101, 125 rejouées, ou une nouvelle) : REJOUER 240 (le test 240 le rappelle).
 -- Les colonnes secrètes ne sont pas écartées ici : la base ne range aucun secret (seulement des NOMS de secrets) ; le test 240 échoue si une colonne au nom suspect apparaît.
 -- GESTE HORS MIGRATION, au branchement d'un client seulement : grant robot_sauvegarde to <compte de connexion de la sauvegarde> with inherit false, set true.
@@ -54,6 +56,27 @@ begin
     v_avant := r.expr;
     execute format('alter policy %I on %s using (current_user = ''robot_sauvegarde'' or (%s))', r.polname, r.t, v_avant);
     execute format('comment on policy %I on %s is %L', r.polname, r.t, 'avant 240 : ' || v_avant);
+  end loop;
+end $$;
+
+-- Les règles restrictives de lecture seule posées pour tous les rôles (ou déjà passées par ici) : la liste des rôles remplace « tous », le texte ne bouge pas.
+do $$
+declare r record; v_roles text;
+begin
+  for r in select p.polname, p.polrelid, p.polrelid::regclass as t
+             from pg_policy p join pg_class c on c.oid = p.polrelid
+            where c.relnamespace = 'public'::regnamespace and not p.polpermissive and p.polcmd = 'r'
+              and (p.polroles = '{0}'::oid[] or obj_description(p.oid, 'pg_policy') = 'avant 240, rôles : tous')
+            order by 3::text, 1 loop
+    -- Un droit donné à « public » ne se traduit pas en liste : la règle reste telle quelle (le test 240 échoue et le dit).
+    continue when exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = r.polrelid and a.grantee = 0);
+    select string_agg(quote_ident(g.rolname), ', ' order by g.rolname) into v_roles from pg_roles g
+     where g.rolname <> 'robot_sauvegarde' and g.oid in (
+       select c.relowner from pg_class c where c.oid = r.polrelid
+       union select a.grantee from pg_class c, aclexplode(c.relacl) a where c.oid = r.polrelid
+       union select a.grantee from pg_attribute t, aclexplode(t.attacl) a where t.attrelid = r.polrelid and not t.attisdropped);
+    execute format('alter policy %I on %s to %s', r.polname, r.t, v_roles);
+    execute format('comment on policy %I on %s is %L', r.polname, r.t, 'avant 240, rôles : tous');
   end loop;
 end $$;
 
