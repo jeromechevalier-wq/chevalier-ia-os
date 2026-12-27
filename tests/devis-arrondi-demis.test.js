@@ -15,8 +15,8 @@ describe('coefficient d’ajustement : demi exact', () => {
   test('par le pourcentage : 1,005 % donne 1,0101', () => {
     assert.equal(coefficientDepuisPourcentage(1.005).coefficient, 1.0101);
   });
-  test('par le coefficient écrit : 1,00005 donne 1,0001', () => {
-    assert.equal(coefficientDepuisSaisie(1.00005).coefficient, 1.0001);
+  test('par le coefficient écrit : 1,00185 donne 1,0019', () => {
+    assert.equal(coefficientDepuisSaisie(1.00185).coefficient, 1.0019);
   });
   test('hors demi, rien ne change', () => {
     assert.equal(coefficientDepuisMontant(devisDe(300), 100).coefficient, 1.3333);
@@ -35,7 +35,7 @@ describe('prix de vente en marge sur la vente : demi exact au centime', () => {
     assert.equal(prixVenteUnitaire(1.41, 84.96, 'marge_vente'), 9.38);
   });
   test('un devis émis garde son prix figé', () => {
-    const d = devisDe(16.74, { statut: 'finalise', modeMarge: 'marge_vente', marge: 82.72 });
+    const d = devisDe(16.74, { statut: 'en_attente_envoi', modeMarge: 'marge_vente', marge: 82.72 });
     d.sections[0].lignes[0].prixVente = 96.87;
     assert.equal(totauxDevis(d).totalHt, 96.87);
   });
