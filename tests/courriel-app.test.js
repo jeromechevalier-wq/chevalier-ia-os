@@ -419,7 +419,7 @@ describe('E3 critères 17 à 25 de la spec', () => {
     const importeurs = fichiers.filter((f) => lire(`functions/src/${f}`).includes("import('./base/tresorerie-courriel-envoi.js')"));
     assert.deepEqual(importeurs, ['index.js']);
     const service = lire('functions/src/base/courriel-app.js');
-    assert.match(service, /import \{ lireReglageEnvoi, CODES_ENVOI, PREFIXE_ID_APP \} from '\.\/tresorerie-courriel-envoi\.js';/);
+    assert.match(service, /import \{ lireReglageEnvoi, typeDeBoite, CODES_ENVOI, PREFIXE_ID_APP \} from '\.\/tresorerie-courriel-envoi\.js';/);
     assert.ok(!/import[^;]*envoyerCourriel|createTransport|await import\(/.test(service), 'le service n’importe pas la fonction d’envoi : elle lui est donnée');
     assert.ok(!/process\.env|console\./.test(service), 'aucune variable d’environnement, aucune écriture hors du journal injecté');
   });
