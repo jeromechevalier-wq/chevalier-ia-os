@@ -545,3 +545,13 @@ test('VB-19 localisation illisible : la ligne sans lien ; seule, le compte rendu
   await expect(lieu.getByRole('link')).toHaveCount(0);
   await expect(page.locator('[data-etat="vide"]')).toHaveCount(0);
 });
+
+test('VB-E5 adresse refusée après avoir quitté l’écran : le refus est dit', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { modifier_demande: true }, retard: { modifier_demande: 1500 } });
+  await page.locator('[data-action="modifier-adresse"]').click();
+  await page.getByRole('textbox', { name: 'Adresse de la visite' }).fill('Adresse jamais prise');
+  await page.getByRole('textbox', { name: 'Adresse de la visite' }).press('Enter');
+  await page.locator('[data-action="retour"]').click();
+  await expect(lignes(page)).toHaveCount(3);
+  await expect(page.locator('.toast').filter({ hasText: 'Adresse pas enregistrée.' })).toBeVisible();
+});
