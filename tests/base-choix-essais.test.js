@@ -6,8 +6,9 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { decider } from './niveau-de-test.js';
 
-const { COPIES, LONGS, PAR_PART, sources, choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
+const { COPIES, DECOUPES, LONGS, PAR_PART, sources, choisir, repartir, lectures, tousLesEssais, DE_NUIT, ANCIENNE_BASE, PARTS_MAX } = createRequire(import.meta.url)('../outils/base/choisir-essais.js');
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const { lirePartie, maPart } = createRequire(import.meta.url)('../outils/base/part-essai.js');
 const essais = tousLesEssais();
 const dePr = essais.filter((e) => !DE_NUIT.includes(e));
 const M = (...fichiers) => fichiers.map((fichier) => ({ statut: 'M', fichier }));
@@ -77,9 +78,15 @@ describe('choix des essais de la base', () => {
     for (const c of [M('outils/base/migrations/001_x.sql'), M('functions/package-lock.json'), M('.github/workflows/base-essais.yml'),
       [{ statut: 'D', fichier: 'functions/src/base/x.js' }], [{ statut: 'D', fichier: 'outils/base/tests/x.sql' }]]) assert.deepEqual(choisir(c).essais, dePr, c[0].fichier);
   });
-  test('chaque essai est dans une part exactement, avec des délais qui tiennent dans celui du job', () => {
+  test('chaque essai est dans une part exactement (un essai découpé : ses morceaux 1 à n), avec des délais qui tiennent dans celui du job', () => {
     const parts = repartir(dePr);
-    assert.deepEqual(parts.flatMap((p) => p.essais.split(' ')).sort(), [...dePr].sort());
+    const entiers = parts.filter((p) => !(p.essais in DECOUPES));
+    assert.deepEqual(entiers.flatMap((p) => p.essais.split(' ')).sort(), dePr.filter((e) => !(e in DECOUPES)).sort());
+    assert.ok(entiers.every((p) => p.args === ''));
+    for (const [essai, n] of Object.entries(DECOUPES)) {
+      assert.ok(LONGS.includes(essai) && n > 1, essai);
+      assert.deepEqual(parts.filter((p) => p.essais === essai).map((p) => p.args), Array.from({ length: n }, (_, i) => `--partie ${i + 1}/${n}`), essai);
+    }
     for (const p of parts) {
       const noms = p.essais.split(' ');
       assert.ok(noms.length <= PAR_PART && (noms.length === 1 || !noms.some((e) => LONGS.includes(e))), p.essais);
@@ -89,7 +96,28 @@ describe('choix des essais de la base', () => {
     assert.deepEqual(repartir([]), []);
     const yml = lire('.github/workflows/base-essais.yml');
     assert.match(yml, /timeout-minutes: \$\{\{ matrix\.limite \}\}/);
-    assert.match(yml, /timeout "\$DELAI" node/);
+    assert.match(yml, /ARGS: \$\{\{ matrix\.args \}\}/);
+    assert.match(yml, /timeout "\$DELAI" node "outils\/base\/\$e" \$ARGS /);
+  });
+});
+
+describe('essais découpés : la liste des fichiers de tests jouée reste la même', () => {
+  const fichiers = readdirSync(new URL('../outils/base/tests/', import.meta.url)).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();
+  for (const [essai, n] of Object.entries(DECOUPES)) {
+    test(`${essai} : les ${n} parts réunies = tous les fichiers, chacun une fois`, () => {
+      const parts = repartir([essai]).map((p) => maPart(fichiers, lirePartie(p.args.split(' '))));
+      assert.equal(parts.length, n);
+      assert.deepEqual(parts.flat().sort(), fichiers);
+      // La liste répartie est bien celle que l'essai construit, et lui seul la filtre : sans --partie, tout est joué.
+      const texte = lire(`outils/base/${essai}`);
+      assert.match(texte, /const tests = fs\.readdirSync\(dossierTests\)\.filter\(\(f\) => f\.endsWith\('\.sql'\) && !f\.startsWith\('15_'\) && !f\.startsWith\('51_'\)\)\.sort\(\);/);
+      assert.match(texte, /partEssai\.maPart\(tests, PARTIE\)/);
+      assert.equal(maPart(fichiers, lirePartie(['node', essai])), fichiers);
+    });
+  }
+  test('--partie mal écrit ou part vide : refus, jamais « rien à jouer » en silence', () => {
+    for (const x of [['--partie'], ['--partie', '0/4'], ['--partie', '5/4'], ['--partie', 'a']]) assert.throws(() => lirePartie(x), /--partie/, x.join(' '));
+    assert.throws(() => maPart(['a.sql'], lirePartie(['--partie', '2/2'])), /aucun fichier/);
   });
 });
 
