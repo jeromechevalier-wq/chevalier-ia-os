@@ -70,6 +70,10 @@ export const SOCLE = geler({
  *                même pour le titulaire (js/os/maison-modules.js) ; miroir du serveur (devisBaseAllume rend faux quand le champ est absent). Devis 0.2.0, 28/11/2026 ;
  *  incompatibles : identifiants de modules (déclarés AVANT celui-ci) qui ne s'allument jamais avec lui dans un même espace : si l'un d'eux est déjà actif,
  *                ce module est refusé par `verifierActivation` (l'ancien module continue de marcher). Devis 0.2.0 et Devis 0.1.0, décision de Jérôme du 28/11/2026.
+ *  gabarit     : `true` = module d'EXEMPLE (le module témoin, modèle des modules neufs, 27/12/2026) : il n'est JAMAIS visible chez un client. Toujours avec `seulJerome` ET `surReglage`
+ *                (un test le refuse sinon). `verifierActivation` le refuse partout, même dans une maison qui le nomme, SAUF avec l'option de mode d'essai, que seul js/main.js
+ *                passe, et seulement quand l'appli tourne sur l'ordinateur du codeur (MODE_EMULATEURS de js/os/firebase.js). Le serveur ne passe jamais cette option.
+ *                Un module `gabarit` n'est dans aucun groupe du menu, ni dans IDS_MODULES, ni dans « Modules actifs ».
  */
 export const MODULES_DECLARES = geler([
   {
@@ -564,6 +568,29 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // MODULE TÉMOIN (27/12/2026, spec « gabarits et briques ») : un petit module d'exemple, sans métier (des « fiches témoin » : un nom, une date, un montant, un état), qui montre
+    // UNE seule bonne façon de faire chaque chose et sert de modèle aux modules neufs. `gabarit` : jamais visible chez un client (voir le champ plus haut) ; données lues par les
+    // actions `temoin_*` de la porte commune de la base. Aucun groupe du menu ne le contient : en mode d'essai, il forme son propre bloc.
+    id: 'temoin',
+    nom: 'Fiches témoin',
+    version: '0.1.0',
+    libelleMenu: 'Fiches témoin',
+    iconeMenu: 'list',
+    prefixe: 'temoin',
+    seulJerome: true,
+    surReglage: true,
+    gabarit: true,
+    reglages: { sections: [{ id: 'reglages-temoin-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Les fiches témoin se lisent dans la base de l’espace.' },
+    entreeMenu: 'temoin/liste',
+    ecrans: [
+      { route: 'temoin/liste', libelle: 'Fiches témoin', icone: 'list' },
+      { route: 'temoin/fiche', libelle: 'Fiche témoin', icone: 'file-text' }, // temoin/fiche/<identifiant> : hors menu
+    ],
+    collections: [], // données dans la base de l'espace
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
     // Accès MCP (chantier 9 et 11) : un assistant (Claude, ChatGPT) se connecte à l'espace du client par un lien (…/mcp/<client>) et ses outils sont ceux des
     // modules actifs. Allumé ou éteint par client comme les autres modules ; éteint = le lien ne répond plus. Le module n'a qu'une page d'information
     // (lien à copier, mode d'emploi, membres et rôles, lien vers le Journal des modifications) : aucun réglage, aucune donnée à lui. Chez Jérôme (racine) la page
@@ -608,8 +635,8 @@ export const MODULES_DECLARES = geler([
   },
 ]);
 
-// Les modules `seulJerome` (Console) n'y figurent pas : un client ne peut ni les activer ni les nommer (« Module inconnu »).
-export const IDS_MODULES = geler(MODULES_DECLARES.filter((m) => !m.seulJerome).map((m) => m.id));
+// Les modules `seulJerome` (Console) n'y figurent pas : un client ne peut ni les activer ni les nommer (« Module inconnu »). Un module `gabarit` non plus, quoi qu'il déclare d'autre.
+export const IDS_MODULES = geler(MODULES_DECLARES.filter((m) => !m.seulJerome && !m.gabarit).map((m) => m.id));
 
 /** Version de chaque module déclaré (Console, 28/11/2026) : { <id>: 'X.Y.Z' }, dans l'ordre de MODULES_DECLARES (modules `seulJerome` compris). Lu par le tampon de version du serveur. */
 export function versionsDesModules() {
@@ -847,13 +874,17 @@ export function lireModulesDemandes(fiche) {
  * Un module dont une dépendance n'est pas active est refusé (et ceux qui en dépendent, en cascade).
  * `maison` (27/11/2026, js/os/maison-modules.js) : réglage `modules` d'une maison (déploiement à part d'un client) ; les modules `seulJerome` y sont permis
  * (modules Achats), SAUF la Console, jamais activable. Sans cette option (plateforme des clients) : rien ne change, tout module `seulJerome` est refusé.
+ * `essai` (27/12/2026, module témoin) : le mode d'essai, faux par défaut. Un module `gabarit` est refusé AVANT toute autre règle, avec ou sans `maison`, tant que `essai` n'est pas
+ * exactement `true`. Ce fichier est copié tel quel vers le serveur : il ne lit lui-même aucun signal, le mode d'essai lui arrive en paramètre (un seul appelant le passe : js/main.js).
+ * Pour tout module qui n'est pas `gabarit`, l'option ne change rien.
  */
-export function verifierActivation(demandes, { maison = false } = {}) {
+export function verifierActivation(demandes, { maison = false, essai = false } = {}) {
   const demandes_ = new Set(demandes);
   const actifs = [];
   const erreurs = [];
   for (const m of MODULES_DECLARES) {
     if (!demandes_.has(m.id)) continue;
+    if (m.gabarit && essai !== true) { erreurs.push(`Le module « ${m.nom} » est un module d'exemple : il ne s'allume dans aucun espace.`); continue; }
     if (m.seulJerome && (!maison || m.id === 'console')) { erreurs.push(`Le module « ${m.nom} » est réservé à Jérôme : il ne peut pas être activé chez un client.`); continue; }
     // Modules qui ne s'allument jamais ensemble (Devis 0.2.0 / Devis 0.1.0, 28/11/2026) : le plus ancien, déjà accepté, gagne.
     const enConflit = (m.incompatibles ?? []).filter((d) => actifs.includes(d));
@@ -1059,7 +1090,7 @@ export function interrupteursDuClient(actifs) {
   const vus = new Set();
   const lignes = [];
   for (const m of MODULES_DECLARES) {
-    if (m.seulJerome) continue; // jamais un interrupteur : la Console n'est pas activable chez un client
+    if (m.seulJerome || m.gabarit) continue; // jamais un interrupteur : la Console n'est pas activable chez un client ; un module d'exemple (`gabarit`) non plus
     const groupe = groupeDuModule(m.id);
     const id = groupe ? groupe.id : m.id;
     if (vus.has(id)) continue;
@@ -1081,7 +1112,7 @@ export function interrupteursDeLaMaison(actifs, { catalogue = false } = {}) {
   const vus = new Set();
   const lignes = [];
   for (const m of MODULES_DECLARES) {
-    if (m.id === 'console') continue;
+    if (m.id === 'console' || m.gabarit) continue; // un module d'exemple (`gabarit`) n'est jamais dans « Modules actifs », même pour le titulaire, même en mode d'essai
     const groupe = groupeDuModule(m.id);
     const id = groupe ? groupe.id : m.id;
     if (vus.has(id)) continue;

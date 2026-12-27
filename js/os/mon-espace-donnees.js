@@ -5,6 +5,7 @@ import { doc, collection, getDocFromServer, getDocsFromServer } from 'https://ww
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { db, app } from './firebase.js';
 import { normaliserMarque } from './marque.js';
+import { sansCodeHttp } from './formats-communs.js';
 
 const fonctions = () => getFunctions(app, 'europe-west9');
 const CODES_LISIBLES = ['permission-denied', 'invalid-argument', 'failed-precondition', 'resource-exhausted', 'already-exists', 'not-found', 'unauthenticated'];
@@ -30,7 +31,7 @@ export async function lireMembresEspace(client) {
 /** Erreur d'appel -> message à afficher. Le SDK Firebase ajoute « [403] » (le statut HTTP) à la fin du message du serveur : on l'enlève. */
 export function messageDErreur(e) {
   const code = String(e?.code ?? '').replace('functions/', '');
-  const message = String(e?.message ?? '').replace(/\s*\[\d{3}\]$/, '').trim();
+  const message = sansCodeHttp(e?.message).trim();
   return CODES_LISIBLES.includes(code) && message && message !== code ? message : MESSAGE_RESEAU;
 }
 

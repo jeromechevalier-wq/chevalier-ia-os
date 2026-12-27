@@ -46,6 +46,8 @@ import { ERREUR_ECRITURE, creerDevisSansAffaire, dupliquerDevis, supprimerBrouil
 import { pastilleStatutDevis, appliquerPastilleStatut } from './pastille-statut.js';
 import { ouvrirPanneauLateral } from './panneau-lateral.js';
 import { contenuHistorique } from './historique-logique.js';
+import { chargement } from '../../os/outils-ecran.js';
+import { dateFr } from '../../os/formats-communs.js';
 
 const ERREUR_LECTURE = 'Les devis n’ont pas pu être lus. Vérifie ta connexion puis recharge la page.';
 const MESSAGE_INTROUVABLE = 'Ce devis est introuvable : il a peut-être été retiré, ou le lien n’est pas le bon.';
@@ -109,7 +111,7 @@ function rendreCreation(conteneur) {
   let fini = false;
   let arret = () => {};
   async function lancer() {
-    remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' })));
+    remplir(zone, chargement({ forme: 'page' }));
     if (!D.estPretDevis()) { arret = D.surChangement(() => { if (D.estPretDevis() && !fini) { arret(); lancer(); } }); return; }
     fini = true;
     if (await creerDevisSansAffaire({ remplacer: true })) return;
@@ -170,11 +172,11 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   function charger() {
     const d = devisCourant();
     // Les réglages en font partie : le mot du métier s'écrit dans les boutons dès le premier affichage.
-    if (!D.estPretDevis() || !D.etat.reglagesPrets || !CRM.estPret()) { remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPretDevis() || !D.etat.reglagesPrets || !CRM.estPret()) { remplir(racine, chargement({ forme: 'page' })); return; }
     if (!d) {
       if (D.etat.erreurLectureDevis) { remplir(racine, h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lecture' } }, ERREUR_LECTURE)); return; }
       if (Date.now() - moment < DELAI_INTROUVABLE_MS) {
-        remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' })));
+        remplir(racine, chargement({ forme: 'page' }));
         if (!delaiIntrouvable) delaiIntrouvable = setTimeout(() => { delaiIntrouvable = null; charger(); }, DELAI_INTROUVABLE_MS - (Date.now() - moment) + 50);
         return;
       }
@@ -834,10 +836,9 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   const champ = (etiquette, controle, { id: idc = null, aide = null } = {}) => h('div', { class: 'bloc-champ' }, h('label', { class: 'etiquette', for: idc }, etiquette), controle, aide);
 
   // ------------------------------------------------ en-tête du document : à gauche les dates, à droite le client et l'affaire
-  const jourFr = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j ?? '') ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : '');
   const jourIso = (fr) => (/^\d{2}\/\d{2}\/\d{4}$/.test(fr) ? `${fr.slice(6)}-${fr.slice(3, 5)}-${fr.slice(0, 2)}` : '');
   function dateDuDevis() {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(travail.dateEmission ?? '')) return jourFr(travail.dateEmission);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(travail.dateEmission ?? '')) return dateFr(travail.dateEmission);
     const v = travail.finaliseLe ?? travail.creeLe;
     const date = v?.toDate ? v.toDate() : v instanceof Date ? v : new Date();
     return date.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -924,10 +925,10 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       h('div', { class: 'bloc-champ' }, h('label', { class: 'etiquette', for: 'devis-nom' }, 'Nom du devis (interne, jamais imprimé)'), ref.nom),
       ref.erreurNom,
       ligne('En date du ', valeurSurPlace({ etiquette: 'En date du ', nom: 'dateEmission', texte: () => dateDuDevis(), champs: champDate('dateEmission', () => travail.dateEmission ?? jourIso(dateDuDevis()), (v) => { travail.dateEmission = v; }, 'Date du devis') })),
-      ligne('Valable jusqu’au ', valeurSurPlace({ etiquette: 'Valable jusqu’au ', nom: 'expireLe', texte: () => jourFr(travail.expireLe), champs: champDate('expireLe', () => travail.expireLe, (v) => { travail.expireLe = v; }, 'Valable jusqu’au') })),
-      ligne('Début des travaux le ', valeurSurPlace({ etiquette: 'Début des travaux le ', nom: 'debutTravaux', texte: () => jourFr(travail.chantier?.debutTravaux), champs: champDate('debutTravaux', () => travail.chantier?.debutTravaux, ecrireChantier('debutTravaux'), 'Début des travaux') })),
+      ligne('Valable jusqu’au ', valeurSurPlace({ etiquette: 'Valable jusqu’au ', nom: 'expireLe', texte: () => dateFr(travail.expireLe), champs: champDate('expireLe', () => travail.expireLe, (v) => { travail.expireLe = v; }, 'Valable jusqu’au') })),
+      ligne('Début des travaux le ', valeurSurPlace({ etiquette: 'Début des travaux le ', nom: 'debutTravaux', texte: () => dateFr(travail.chantier?.debutTravaux), champs: champDate('debutTravaux', () => travail.chantier?.debutTravaux, ecrireChantier('debutTravaux'), 'Début des travaux') })),
       ligne('Durée estimée à ', valeurSurPlace({ etiquette: 'Durée estimée à ', nom: 'duree', texte: () => dureeEnTexte(travail.chantier?.dureeEstimee) ?? '', champs: champsDuree })),
-      ligne('Date limite de fin de chantier le ', valeurSurPlace({ etiquette: 'Date limite de fin de chantier le ', nom: 'finChantierAu', texte: () => jourFr(travail.chantier?.finChantierAu), champs: champDate('finChantierAu', () => travail.chantier?.finChantierAu, ecrireChantier('finChantierAu'), 'Date limite de fin de chantier') })),
+      ligne('Date limite de fin de chantier le ', valeurSurPlace({ etiquette: 'Date limite de fin de chantier le ', nom: 'finChantierAu', texte: () => dateFr(travail.chantier?.finChantierAu), champs: champDate('finChantierAu', () => travail.chantier?.finChantierAu, ecrireChantier('finChantierAu'), 'Date limite de fin de chantier') })),
       ref.erreursChantier,
       ref.lienDescription,
       ref.objet);
