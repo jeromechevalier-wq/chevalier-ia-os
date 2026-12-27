@@ -30,6 +30,20 @@ test('@smoke aide : le bouton « Aide » ouvre la partie de l’écran, un artic
   await page.screenshot({ path: `${DOSSIER}article-echeancier.png` });
 });
 
+test('aide : les mots entre ** de l’introduction d’un article sont en gras', async ({ page }) => {
+  await semerModules(['tresorerie']);
+  // Aucun article n'a de gras dans son introduction : on en pose un à la volée, dans le fichier servi.
+  await page.route('**/js/aide/articles.js', async (route) => {
+    const reponse = await route.fetch();
+    await route.fulfill({ response: reponse, body: (await reponse.text()).replace('Un tableau comme Excel,', 'Un tableau comme **Excel**,') });
+  });
+  await connecter(page, JEROME, { route: 'aide/echeancier' });
+  const intro = aide(page).locator('.aide-intro');
+  await expect(intro).toHaveText('Un tableau comme Excel, avec un onglet par mois.');
+  await expect(intro.locator('strong')).toHaveText('Excel');
+  await page.screenshot({ path: `${DOSSIER}intro-gras.png` });
+});
+
 test('aide : sommaire des trois parties, article des Achats, l’article « Supprimer » présent avec sa fonction, partie d’un module absent invisible', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
   await semerModules(['achatsfactures', 'achatschantiers', 'tresorerie', 'previsionnel']);

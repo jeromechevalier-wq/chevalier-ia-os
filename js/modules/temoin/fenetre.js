@@ -1,7 +1,7 @@
 // Module témoin : la fenêtre « Ajouter une fiche témoin ». La fenêtre commune qui écrit (`fenetreAction`) : elle reste OUVERTE si le serveur refuse (sa phrase est dite, la saisie
 // gardée) et ne se ferme que si l'écriture a réussi. Toute écriture passe par donnees.js.
 import { h } from '../../os/ui.js';
-import { fenetreAction } from '../achatscommun/fenetre-action.js';
+import { fenetreAction } from '../../os/fenetre-action.js';
 import { dateFr } from '../../os/formats-communs.js';
 import { donnees } from './donnees.js';
 import { NOM_MAX, validerSaisie, saisieRemplie } from './logique.js';
