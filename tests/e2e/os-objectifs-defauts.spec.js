@@ -28,6 +28,31 @@ test('OD1 l’appli restée ouverte au changement de mois : de retour sur l’Ac
   await expect.poll(async () => (await listerDocuments('os_kpi_saisies')).map((s) => s.mois)).toEqual([moisDe(suivant)]);
 });
 
+test('OD1b resté sur l’Accueil pendant minuit : « +1 » compte dans le nouveau mois, et l’écran le montre', async ({ page }) => {
+  const depart = new Date();
+  const suivant = new Date(Date.UTC(depart.getUTCFullYear(), depart.getUTCMonth() + 1, 1, 12));
+  await page.clock.setFixedTime(depart);
+  await ouvrir(page);
+  const libelle = page.locator('.mois-libelle');
+  const avant = await libelle.textContent();
+  await page.clock.setFixedTime(suivant);
+  await plusUn(page).click();
+  await expect.poll(async () => (await listerDocuments('os_kpi_saisies')).map((s) => s.mois)).toEqual([moisDe(suivant)]);
+  await expect(libelle).not.toHaveText(avant);
+  await expect(page.locator('.objectif[data-objectif="flyers"]')).toHaveAttribute('data-valeur', '1');
+});
+
+test('OD1c un mois passé choisi aux flèches : « +1 » y reste, même après minuit', async ({ page }) => {
+  const depart = new Date();
+  const precedent = new Date(Date.UTC(depart.getUTCFullYear(), depart.getUTCMonth() - 1, 1, 12));
+  await page.clock.setFixedTime(depart);
+  await ouvrir(page);
+  await page.getByRole('button', { name: 'Mois précédent' }).click();
+  await page.clock.setFixedTime(new Date(Date.UTC(depart.getUTCFullYear(), depart.getUTCMonth() + 1, 1, 12)));
+  await plusUn(page).click();
+  await expect.poll(async () => (await listerDocuments('os_kpi_saisies')).map((s) => s.mois)).toEqual([moisDe(precedent)]);
+});
+
 test('OD2 « +1 » refusé par la base : un message le dit', async ({ page, erreursConsole }) => {
   await ouvrir(page);
   await ecrireDocument('reglages_maison/maison', { comptes_autorises: [] });

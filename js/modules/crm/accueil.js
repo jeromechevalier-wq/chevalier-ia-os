@@ -23,7 +23,7 @@ const relancesEnCours = new Set(); // lignes dont « J'ai relancé » est en tra
 
 // `objectifs: false` (chez un client, chantier 7) : la section « Objectifs du mois » n'est pas montée (les objectifs sortent de la coquille au chantier 8).
 export function rendreAccueil(conteneur, { compte, objectifs = true }) {
-  const moisActuel = moisCourantParis();
+  let moisActuel = moisCourantParis();
   moisAffiche = moisChoisi && moisChoisi < moisActuel ? moisChoisi : moisActuel;
   retires = new Map();
   nomDuCompte = compte.nom;
@@ -69,9 +69,19 @@ export function rendreAccueil(conteneur, { compte, objectifs = true }) {
   function monterObjectifs() {
     libelleMois.textContent = L.libelleMois(moisAffiche);
     suivant.disabled = moisAffiche >= moisActuel;
-    if (objectifs) majObjectifs = rendreObjectifs(zoneObjectifs, { mois: moisAffiche });
+    if (objectifs) majObjectifs = rendreObjectifs(zoneObjectifs, { mois: moisAffiche, moisDuClic });
+  }
+  // Minuit passé sur cet écran : « +1 » suit le mois en cours et l'écran avec lui ; un mois passé choisi aux flèches ne bouge pas.
+  function moisDuClic() {
+    moisActuel = moisCourantParis();
+    if (!moisChoisi && moisAffiche !== moisActuel) {
+      moisAffiche = moisActuel;
+      monterObjectifs();
+    }
+    return moisAffiche;
   }
   function changerMois(n) {
+    moisActuel = moisCourantParis();
     const m = L.decalerMois(moisAffiche, n);
     if (m > moisActuel) return;
     moisAffiche = m;

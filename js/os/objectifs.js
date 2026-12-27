@@ -252,7 +252,8 @@ const valeursAffichees = new Map();
 const refusSaisie = () => toast('Enregistrement impossible', { type: 'erreur' });
 
 /** Grille des objectifs du mois ; renvoie une fonction de mise à jour. */
-export function rendreObjectifs(conteneur, { mois, modifiable = true }) {
+// `moisDuClic` : le mois où comptent « +1 » et « +10 », demandé AU MOMENT du clic (l'écran a pu rester ouvert pendant minuit).
+export function rendreObjectifs(conteneur, { mois, moisDuClic = () => mois, modifiable = true }) {
   vider(conteneur);
   const grille = h('div', { class: 'grille-objectifs' });
   conteneur.append(grille);
@@ -272,8 +273,8 @@ export function rendreObjectifs(conteneur, { mois, modifiable = true }) {
       : null;
     const actions = o.type === 'manuel' && modifiable
       ? h('div', { class: 'objectif-actions' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 1 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, mois, 1).catch(refusSaisie) }, '+1'),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 10 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, mois, 10).catch(refusSaisie) }, '+10'),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 1 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, moisDuClic(), 1).catch(refusSaisie) }, '+1'),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `Ajouter 10 à ${o.libelle}`, onclick: () => ajouterASaisie(o.id, moisDuClic(), 10).catch(refusSaisie) }, '+10'),
         saisie)
       : null;
     const el = h('article', { class: 'objectif', dataset: { objectif: o.id } },
