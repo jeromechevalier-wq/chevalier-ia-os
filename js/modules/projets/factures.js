@@ -156,10 +156,10 @@ async function abandonner(p, f) {
 }
 
 async function retirer(p, f) {
-  const avant = p.factures || [];
+  const position = (p.factures || []).findIndex((x) => x.id === f.id);
   await retirerAvecAnnulation({
     titre: 'Supprimer la facture ?', message: `${P.libelleFacture(f)} (${L.formatEuros(f.montant)}) sera retirée du projet.`, libelleOk: 'Supprimer', danger: true, messageErreur: 'Suppression impossible',
-    faire: () => D.supprimerFacture(p.id, f.id), defaire: () => D.restaurerFactures(p.id, avant), messageFait: 'Facture supprimée',
+    faire: () => D.supprimerFacture(p.id, f.id), defaire: () => D.restaurerFacture(p.id, f, position), messageFait: 'Facture supprimée',
   });
 }
 

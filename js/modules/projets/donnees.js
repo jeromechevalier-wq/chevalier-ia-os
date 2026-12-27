@@ -250,8 +250,9 @@ export const faireTache = (id) => appliquerTache(P.planTacheFaite({ tache: tache
 export const defaireTache = (id) => appliquerTache(P.planTacheNonFaite({ tache: tacheOuErreur(id) }), 'defaireTache');
 /** « Annuler » après une suppression confirmée : le modèle, ses tâches types ou les factures reviennent tels qu'ils étaient. */
 export const restaurerModele = (m) => appliquer(CL.planRestaurerDocument(CL.COLLECTIONS_PLAN.projetsModeles, m), 'restaurerModele');
-export const restaurerTachesModele = (id, taches) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projetsModeles, id, { taches })] }, 'restaurerTachesModele');
-export const restaurerFactures = (projetId, factures) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projets, projetId, { factures })] }, 'restaurerFactures');
+// « Annuler » : seul l'élément retiré revient, dans la liste d'aujourd'hui (un paiement ou un changement fait entre-temps est gardé).
+export const restaurerTacheModele = (id, tache, position) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projetsModeles, id, { taches: CL.remettreDansListe(modeleOuErreur(id).taches, tache, position) })] }, 'restaurerTachesModele');
+export const restaurerFacture = (projetId, facture, position) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projets, projetId, { factures: CL.remettreDansListe(projet(projetId)?.factures, facture, position) })] }, 'restaurerFactures');
 export const restaurerTache = (t) => appliquer(CL.planRestaurerDocument(CL.COLLECTIONS_PLAN.projetsTaches, t), 'restaurerTache');
 export const supprimerTache = (id) => appliquer(P.planSupprimerTache(id), 'supprimerTache');
 /** `sens` : -1 pour monter, +1 pour descendre dans la phase. */
