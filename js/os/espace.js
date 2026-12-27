@@ -150,6 +150,7 @@ export async function demarrerEspace(racine) {
     if (moduleMonte('reseauxsociaux')) import('../modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
     if (moduleMonte('rdv')) import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
     if (moduleMonte('automatisations')) import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+    if (moduleMonte('pilotage')) import('../modules/pilotage/ecran.js').then((m) => m.oublierFiltresPilotage()).catch(() => {});
   };
   surveillerCompte((ev) => {
     if (ev.etat === 'connecte') {

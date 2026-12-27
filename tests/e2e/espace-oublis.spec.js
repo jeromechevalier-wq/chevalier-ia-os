@@ -14,13 +14,14 @@ const OUBLIS = {
   reseauxsociaux: ['modules/reseauxsociaux/index.js', 'export async function oublierFiltres() {'],
   rdv: ['modules/rdv/index.js', 'export async function oublierFiltres() {'],
   automatisations: ['modules/automatisations/ecran.js', 'export function oublierFiltresAutomatisations() {'],
+  pilotage: ['modules/pilotage/ecran.js', 'export function oublierFiltresPilotage() {'],
 };
 const CLIENTS = {
   sansmodule: { modules: {}, oublis: [] },
   affaires: { modules: { affaires: true }, oublis: ['historique'] },
   veilleseule: { modules: { veille: true }, oublis: ['veille'] },
   devisseul: { modules: { devis: true }, oublis: ['historique'] },
-  complet: { modules: { affaires: true, veille: true, reseauxsociaux: true, rdv: true, automatisations: true }, oublis: Object.keys(OUBLIS) },
+  complet: { modules: { affaires: true, veille: true, reseauxsociaux: true, rdv: true, automatisations: true, pilotage: true }, oublis: Object.keys(OUBLIS) },
 };
 /** Fichiers propres à un module que ce client n'a pas (dossier entier ; pour l'historique, le seul fichier : d'autres modules se servent du reste du CRM). */
 function interdits({ oublis }) {
