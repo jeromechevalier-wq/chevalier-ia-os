@@ -80,6 +80,18 @@ describe('1.2 désactiver « Matériels »', () => {
     const ancien = { id: 'a2', libelle: 'Mini-pelle', prixAchat: 9, type: 'materiel' };
     assert.deepEqual(A.planMajArticle('a2', { libelle: 'Mini-pelle 2 t' }, { articles: [ancien], familles: l }).erreurs, {}, 'un article déjà rangé là reste modifiable');
   });
+  test('1.2 changer le seul type d’un article sans famille ne le fait pas entrer dans la famille désactivée (modifier_article)', () => {
+    const l = desactiver(defauts(), 'famille-5');
+    const vis = { id: 'a3', libelle: 'Vis', prixAchat: 1, type: 'fourniture' };
+    const refuse = A.planMajArticle('a3', { type: 'materiel' }, { articles: [vis], familles: l });
+    assert.match(refuse.erreurs.type ?? '', /« Matériels » est désactivée/);
+    assert.deepEqual(refuse.ecritures, []);
+    assert.deepEqual(A.planMajArticle('a3', { type: 'main_oeuvre' }, { articles: [vis], familles: l }).erreurs, {}, 'famille active : rien ne change');
+    const pelle = { id: 'a2', libelle: 'Mini-pelle', prixAchat: 9, type: 'materiel' };
+    assert.deepEqual(A.planMajArticle('a2', { type: 'materiel', libelle: 'Mini-pelle 2 t' }, { articles: [pelle], familles: l }).erreurs, {}, 'déjà dans la famille désactivée : le même type reste permis');
+    const libre = { ...vis, familleId: 'famille-1' };
+    assert.deepEqual(A.planMajArticle('a3', { type: 'fourniture' }, { articles: [libre], familles: l }).erreurs, {}, 'article rangé : sa famille compte, pas le type');
+  });
 });
 
 describe('1.2 suite : sélecteur du Vocabulaire, articles actifs, article déjà rangé', () => {

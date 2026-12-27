@@ -288,11 +288,13 @@ export function validerArticle(saisie, { articles = [], courant = null, familles
   const marque = texte(base.marque);
   if (marque.length > LIMITES.marque) erreurs.marque = `La marque est trop longue (${LIMITES.marque} caractères au plus).`;
   const familleId = typeof base.familleId === 'string' ? base.familleId : '';
-  // Article neuf sans famille mais avec un type : il se rangerait dans la famille de départ du type (familleEffective), contrôlée comme une famille choisie.
-  const departDuType = !courant && !familleId && (familles ?? []).some((f) => f.id === familleDeType(type)) ? familleDeType(type) : '';
-  const erreurFamille = erreurFamilleArticle(familleId, familles, courant ? (courant.familleId || familleEffective(courant) || null) : null) // l'article « déjà rangé » : sa famille, ou celle de son type s'il n'en a pas
-    ?? erreurFamilleArticle(departDuType, familles);
+  // Sans famille, le type range l'article dans sa famille de départ (familleEffective) : y entrer (article neuf, ou type changé) se contrôle comme une famille choisie.
+  const entre = !familleId && (!courant || ('type' in saisie && familleDeType(type) !== familleEffective(courant)));
+  const departDuType = entre && (familles ?? []).some((f) => f.id === familleDeType(type)) ? familleDeType(type) : '';
+  const erreurFamille = erreurFamilleArticle(familleId, familles, courant ? (courant.familleId || familleEffective(courant) || null) : null); // l'article « déjà rangé » : sa famille, ou celle de son type s'il n'en a pas
   if (erreurFamille) erreurs.familleId = erreurFamille;
+  const erreurDepart = erreurFamilleArticle(departDuType, familles);
+  if (erreurDepart) erreurs[courant ? 'type' : 'familleId'] = erreurDepart; // en modification, c'est le type qui a été touché
   return { valeurs: { libelle, unite, prixAchat, code, tauxTva, type, composants, prixVenteForce, marge, reference, marque, familleId }, erreurs };
 }
 
