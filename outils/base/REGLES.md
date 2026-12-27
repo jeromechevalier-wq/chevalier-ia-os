@@ -582,6 +582,9 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `migrations/226_surcout_plus_rapide.sql` | **PAS ENCORE INSTALLÉE** (lecture plus rapide, **mêmes résultats** ; après **047** et **100**, garde en tête). `v_hausses_cartes` et `v_hausses_surcout_lignes` réécrites (« full join » + « offset 0 » : ne pas simplifier) ; `bons_de_extraction` et `bons_de_facture` en plpgsql, arrêt immédiat quand l'analyse n'a aucun bon. |
 | `scripts/226-revenir.sql` | **Retour arrière** de 226 : remet les textes de 046, 047 et 100. Aucune ligne écrite ni effacée ; rejouable. |
 | `tests/226_surcout_plus_rapide.sql`, `tests/226_bons_plus_rapide.sql` | Preuve : mêmes lignes avant et après 226 (surcoût sur un an, bons d'une facture). |
+| `migrations/228_comptage_mensuel.sql` | **PAS ENCORE INSTALLÉE** (27/12/2026 ; après **036**, **057** et **206**, garde en tête). Rôle `robot_comptage` pour la porte `comptageMensuel` du rapport mensuel : lecture des seules colonnes du comptage, aucune table ni donnée touchée. Geste hors migration : `grant robot_comptage to <compte de connexion> with inherit false, set true`. |
+| `scripts/228-revenir.sql` | **Retour arrière** de 228 : retire tous les droits du rôle (le rôle reste, sans droit). Rejouable. |
+| `tests/228_comptage_mensuel.sql` | Preuve : les trois requêtes de la porte (mois de Paris, test, rejetée, supprimée, autre espace), colonnes et écritures refusées. |
 
 ## Les 25 règles de la base, et comment la base les tient
 
