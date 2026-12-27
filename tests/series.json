@@ -288,6 +288,7 @@
     "tresorerie-copie.test.js",
     "tresorerie-courriel.test.js",
     "tresorerie-courriel-logique.test.js",
+    "courriel-coupure.test.js",
     "tresorerie-sauvegarde.test.js",
     "tresorerie-sauvegarde-drive.test.js",
     "previsionnel-balance-pdf.test.js",
