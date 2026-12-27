@@ -154,6 +154,12 @@ describe('Lien d’envoi temporaire (depotdocument)', () => {
     assert.ok(s.journal.some((e) => e.action === 'depot_lien' && e.statut === 'ok'));
   });
 
+  test('7b la page des documents prévient d’un fichier de plus de 10 Mo avant de l’envoyer (au-delà d’environ 32 Mo la plateforme le refuse sans explication)', async () => {
+    const s = await demarrer();
+    const html = await (await s.page(await s.lien())).text();
+    assert.ok(html.includes(`fichier.size > ${TAILLE_DEPOT_MAX_OCTETS}`), 'contrôle de taille dans la page');
+    assert.ok(!html.includes('/*taille*/'));
+  });
   test('8 avec les VRAIS lecteurs de corps de la plateforme : un PDF de 2 Mo plein d’octets « & » passe avec l’en-tête de la commande rendue et celui de la page ; type PDF, image ou inconnu aussi', async () => {
     const s = await demarrer({ lecteursPlateforme: true });
     const gros = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2 * 1024 * 1024, 0x26)]); // 0x26 = « & » : lu comme un formulaire, il dépasserait 1000 paramètres
