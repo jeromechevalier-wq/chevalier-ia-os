@@ -121,12 +121,13 @@ async function reserverSmsManuel({ donnees, ctx, rendezVousId, type, sms }) {
   const recents = (await donnees.liste(T.msg, { champ: 'rendezVousId', valeur: rendezVousId })).filter((m) => m.manuel === true && m.typeMessage === type && ctx.maintenant.getTime() - (m.creeLe?.toMillis?.() ?? new Date(m.creeLe).getTime()) < 120_000);
   if (recents.length) throw new ErreurRdvEnvoi('failed-precondition', 'Ce SMS vient déjà d’être demandé : patiente deux minutes avant de le renvoyer.');
   const suffixe = ctx.maintenant.getTime().toString(36);
+  // Le type entre dans l'identifiant et l'échéance : « pluie » et « annulation » demandés à la même milliseconde ne s'écrasent pas.
   // Un désinscrit (STOP) : le message est créé « bloque » (trace visible dans l'historique), il ne part jamais et ne repart pas après « Réautoriser ».
   const ecritures = participants.map((p, i) => ({
-    type: 'set', collection: T.msg, id: `man_${rendezVousId}_${suffixe}_${i + 1}`,
+    type: 'set', collection: T.msg, id: `man_${rendezVousId}_${type}_${suffixe}_${i + 1}`,
     donnees: {
       rendezVousId, participantId: p.id, tour: rdv.tour ?? 1, sens: 'sortant', manuel: true, typeMessage: type, numero: p.telephone, texte: sms.texte,
-      caracteres: sms.caracteres, segments: sms.segments, etatEnvoi: estBloque(p, desinscrits) ? 'bloque' : 'a_envoyer', essais: 0, echeance: `${rendezVousId}:man:${suffixe}:${p.id}`, creeLe: ctx.maintenant,
+      caracteres: sms.caracteres, segments: sms.segments, etatEnvoi: estBloque(p, desinscrits) ? 'bloque' : 'a_envoyer', essais: 0, echeance: `${rendezVousId}:man:${type}:${suffixe}:${p.id}`, creeLe: ctx.maintenant,
       ...(rdv.test === true ? { test: true } : {}),
     },
   }));
