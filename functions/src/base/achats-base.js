@@ -356,6 +356,32 @@ export const REFUS_SAISIE_MAIN = Object.freeze({
   chantier_ou_agence_avec_pdf: [400, 'Le chantier et l’agence ne se donnent qu’à une facture saisie sans PDF.'],
 });
 /**
+ * 233 : saisir un bon de livraison « à la main » (sans fichier). Il compte comme un bon reçu : proposé à la facture qui cite son numéro, jamais lié sans le geste d'une personne.
+ * Refus de la base en français (aucun code montré). AVERTISSEMENTS_SAISIE_BON : la liste fermée des avertissements rendus.
+ */
+export const MESSAGE_SAISIE_BON_PAS_INSTALLEE = 'La saisie d’un bon de livraison à la main n’est pas encore installée dans la base de cette maison.';
+export const AVERTISSEMENTS_SAISIE_BON = Object.freeze(['doublon_probable']);
+export const REFUS_SAISIE_BON = Object.freeze({
+  voie_refusee: [403, 'Un bon de livraison se saisit à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  bl_voie_refusee: [403, 'Un bon de livraison se saisit à la main par sa fenêtre.'],
+  fournisseur_introuvable: REFUS_SAISIE_MAIN.fournisseur_introuvable,
+  numero_invalide: [400, 'Écris le numéro du bon de livraison : au moins un chiffre, 80 caractères au plus.'],
+  date_obligatoire: [400, 'La date du bon est obligatoire.'],
+  date_invalide: REFUS_SAISIE_MAIN.date_invalide,
+  montant_invalide: REFUS_SAISIE_MAIN.montant_invalide,
+  montant_ht_invalide: REFUS_SAISIE_MAIN.montant_ht_invalide,
+  montant_ht_superieur_ttc: REFUS_SAISIE_MAIN.montant_ht_superieur_ttc,
+  chantier_introuvable: REFUS_SAISIE_MAIN.chantier_introuvable,
+  chantier_termine: REFUS_SAISIE_MAIN.chantier_termine,
+  chantier_suspendu: REFUS_SAISIE_MAIN.chantier_suspendu,
+  chantier_archive: REFUS_SAISIE_MAIN.chantier_archive,
+  agence_introuvable: REFUS_SAISIE_MAIN.agence_introuvable,
+  agence_inactive: REFUS_SAISIE_MAIN.agence_inactive,
+  agence_autre_fournisseur: REFUS_SAISIE_MAIN.agence_autre_fournisseur,
+});
+const REPERE_SAISIE_BON = 'select to_regprocedure(\'public.saisir_bon_main(uuid, text, date, uuid, uuid, numeric, numeric)\') is not null as ok';
+/**
  * 128 (A1b) : « Oui, c'est la même facture » et la comparaison de la saisie avec le PDF. Refus de la base en français (aucun code montré).
  * CHAMPS_ECART_SAISIE et CHOIX_ECART_SAISIE : les listes fermées des deux gestes du ⓘ ; REFUS_MEME_OUI : un code de la 128 (ou de 074 pour la reprise du PDF) = sa phrase.
  */
@@ -604,6 +630,14 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', montant_ht: 'montant_main_ht?', chantier_id: 'uuid?', agence_id: 'uuid?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null,
       ...(d.chantier_id ? { p_chantier_id: d.chantier_id } : {}), ...(d.agence_id ? { p_etablissement_id: d.agence_id } : {}) }),
+  }),
+  // 233 : un bon de livraison saisi à la main (fournisseur, numéro, date ; agence, chantier et montants facultatifs). Une personne seulement, jamais n8n ; la base lit la personne
+  // de la séance (pas de p_qui). Base sans 233 : « pas encore installé ». Réponse en liste blanche (reponseSaisieBon).
+  saisir_bon_main: Object.freeze({
+    fonction: 'saisir_bon_main', personne: true, sansQui: true, rendSaisieBon: true, pasInstalle: MESSAGE_SAISIE_BON_PAS_INSTALLEE, repere: REPERE_SAISIE_BON,
+    cles: Object.freeze({ fournisseur_id: 'uuid', numero: 'court', date_bon: 'date', agence_id: 'uuid?', chantier_id: 'uuid?', montant_ht: 'montant_main_ht?', montant_ttc: 'montant_main?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_numero: d.numero, p_date_bon: d.date_bon, p_etablissement_id: d.agence_id ?? null, p_chantier_id: d.chantier_id ?? null,
+      p_montant_ht: d.montant_ht ?? null, p_montant_ttc: d.montant_ttc ?? null }),
   }),
   refuser_meme_facture: Object.freeze({
     fonction: 'factures_refuser_meme', personne: true, sansQui: true, rendMemeNon: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
@@ -1142,6 +1176,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'phrase_rejet?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 1000 && !v.includes('\u0000'));
   // 121 : un montant saisi à la main : un nombre fini (jamais un texte), au plus deux décimales ; le TTC est supérieur à zéro, le HT facultatif est de zéro ou plus (la base refait tout).
   if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  if (sorte === 'montant_main?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   // 128 : les deux listes fermées du ⓘ d'écart (la base refait le contrôle).
   // 142 : les listes fermées du point acquitté ; le constat (texte reçu de 1 à 4 fois CONSTAT_MAX : il est mis au propre puis coupé), la raison (absente, null, vide, ou un texte borné), l'autre facture (uuid, vide ou null).
@@ -1239,6 +1274,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
+  'saisir_bon_main', // 233
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'defaire_meme_facture', // 198 (R9d)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
@@ -1479,6 +1515,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   poser_agence: REFUS_POSER_AGENCE, retirer_agence: REFUS_POSER_AGENCE, // 175
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
+  saisir_bon_main: REFUS_SAISIE_BON, // 233
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
   defaire_meme_facture: REFUS_DEFAIRE_MEME, // 198
@@ -1776,6 +1813,7 @@ function reponseDe(def, rendu) {
   if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendAgencePosee) return reponseAgencePosee(rendu); // 175
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
+  if (def.rendSaisieBon) return reponseSaisieBon(rendu); // 233
   if (def.rendMemeNon) return { ok: true, ...comptageSaisie(rendu) }; // 189
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
@@ -1944,6 +1982,14 @@ export function reponsePointAcquitte(rendu) {
   if (!objetSimple(rendu)) return r;
   if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
   r.deja_acquitte = rendu.deja_acquitte === true;
+  return r;
+}
+/** 233 : la réponse de saisir_bon_main en LISTE BLANCHE : bl_recu_id (uuid) et avertissements (liste fermée AVERTISSEMENTS_SAISIE_BON, sans doublon). */
+export function reponseSaisieBon(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.bl_recu_id === 'string' && UUID.test(rendu.bl_recu_id)) r.bl_recu_id = rendu.bl_recu_id.toLowerCase();
+  r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => AVERTISSEMENTS_SAISIE_BON.includes(x)))] : [];
   return r;
 }
 /**
@@ -2246,7 +2292,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendSaisieBon || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
         // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
         if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
           return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });

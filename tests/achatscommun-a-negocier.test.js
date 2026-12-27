@@ -1,6 +1,7 @@
 // « À négocier » (PR 2, l'écran d'une facture, 03/12/2026) : la LOGIQUE PURE du bandeau et de la fenêtre « Résultat » (js/modules/achatscommun/a-negocier.js) et les lectures
 // (a-negocier-donnees.js, faux client). Un test par critère du brief : son nom commence par le numéro (F1 à F10). Scénario : Ciment CEM II 35 kg (réf. CIM35) chez A,
 // prix de référence 95,00 €, facture FA-1042 du 04/12 à 100,00 € les 10 palettes : +5,00 € par palette, +50,00 €. Aucune donnée réelle : fournisseurs et adresses inventés.
+import { hausseUtilisable as hausseDemi } from '../js/modules/achatscommun/a-negocier.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -221,4 +222,8 @@ test('EP8-1 prix convenu dépassé : titre et bulle du dessin validé ; un prix 
   assert.equal(sp(bulleConvenu(bande([dep({ ...x, fixe_le: null, quantite_facturee: null, date_fin: '2026-11-30' })], []).alarme)), 'Prix convenu après négociation. Soit 400,00 € de plus sur cette facture. Accord valable jusqu’au 30/11/26.');
   assert.equal(estConvenuDepasse(bande([dep({ ...x, genre: 'accepte' })], [])), false);
   assert.equal(estConvenuDepasse(bande([dep(x)], [disc()])), false);
+});
+
+test('arrondi des demis : la hausse de 0,16 € à 0,21 € s’écrit 31,3 %', () => {
+  assert.equal(hausseDemi({ prix_premier: '0.16', prix_dernier: '0.21', date_premier: '2026-01-05', date_dernier: '2026-03-05' }).pct, 31.3);
 });

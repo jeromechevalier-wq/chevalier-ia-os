@@ -1,6 +1,7 @@
 // « Envoyer les achats » : la logique sans écran (arbre, cases, compteurs, phrases). Aucun appel réseau, aucun élément de page : testé seul.
 import { euros } from './fiche-logique.js';
 import { dateFr as dateFrCommune } from '../../os/formats-communs.js';
+import { dateFr as dateDeParis } from '../achatscommun/dates.js';
 import { achatCorrespond } from '../achatscommun/clients-chantiers.js';
 
 export const CATEGORIES = Object.freeze({ materiaux: 'Matériaux', fournitures: 'Fournitures', outils: 'Outils', equipements: 'Équipements', engins: 'Engins', locations: 'Locations', sous_traitants: 'Sous-traitants', autres: 'Autres' });
@@ -31,6 +32,8 @@ export const TEXTES = Object.freeze({
 export const clePart = (p) => `${p.objet_id}|${p.cle}`;
 export const pluriel = (n, mot, mots = `${mot}s`) => `${n} ${n > 1 ? mots : mot}`;
 export const dateFr = (j) => (typeof j === 'string' ? dateFrCommune(j) : '');
+/** Le jour, à Paris, d'un horodatage du serveur (rendu en temps universel : le couper donnerait la veille autour de minuit). */
+export const jourDe = (quand) => (quand ? dateDeParis(quand) : '');
 const somme = (parts) => parts.reduce((s, p) => s + Math.round(Number(p.montant_ht) * 100), 0) / 100;
 export const total = somme;
 
@@ -90,7 +93,7 @@ export function pasProposees(lignes) {
 
 /** Ce qu'on dit d'un envoi : { genre, etat, quoi }. genre : refuse | different | sans_reponse | introuvable | non_parti | en_cours | envoyee. */
 export function issue(e) {
-  const jour = dateFr(String(e.verifie_le ?? e.quand ?? '').slice(0, 10));
+  const jour = jourDe(e.verifie_le ?? e.quand);
   if (e.etat === 'refuse') return { genre: 'refuse', etat: 'Envoi refusé', quoi: `${e.message ? `« ${e.message} » ` : ''}${TEXTES.refuse}` };
   if (e.etat === 'non_parti') return { genre: 'non_parti', etat: 'Pas partie', quoi: TEXTES.pasPartie };
   if (e.etat === 'remplace') return { genre: 'remplace', etat: 'Remplacé par un nouvel essai', quoi: '' };

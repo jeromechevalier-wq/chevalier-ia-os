@@ -3,6 +3,7 @@
 // (tests/achatscommun-a-negocier.test.js). Aucune règle métier n'est recalculée ici : l'état d'une négociation vient de la vue v_discussions, le dépassement de la vue
 // v_lignes_prix_reference ; ce fichier range et met en mots. La fenêtre « Résultat » est COMMUNE (elle sert aussi à la table des négociations, PR 3).
 import { formater, nombre } from './formats-prix.js';
+import { variationAuDixieme } from './ecarts.js';
 import { jjmm, jjmmaa, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
 import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
@@ -395,7 +396,7 @@ export function hausseUtilisable(hausse) {
   const premier = nombreOuNull(hausse.prix_premier), dernier = nombreOuNull(hausse.prix_dernier);
   if (premier === null || dernier === null || arrondi2(premier) === arrondi2(dernier) || !jourSeul(hausse.date_premier) || !jourSeul(hausse.date_dernier)) return null;
   const pct = nombreOuNull(hausse.variation_pct);
-  return { premier, dernier, datePremier: hausse.date_premier, dateDernier: hausse.date_dernier, pct: pct !== null ? pct : Math.round(((dernier - premier) / premier) * 1000) / 10 };
+  return { premier, dernier, datePremier: hausse.date_premier, dateDernier: hausse.date_dernier, pct: pct !== null ? pct : variationAuDixieme(premier, dernier) };
 }
 const pourcentSigne = (v) => `${v > 0 ? '+' : ''}${formater(v, 'pourcent1')}`;
 const euroHt = (v, unite) => `${prix(v)} HT ${articleUnite(unite)}`;

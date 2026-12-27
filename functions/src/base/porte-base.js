@@ -124,7 +124,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   // 187 (rentabilité) : le mode en service (autonome ou relie), lu par les Réglages du module. Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
   'rentabilite_mode',
   // 210 (rentabilité) : les parts de factures d'un chantier (la part et le total). Lecture seule ; ouverte AVANT l'écran.
-  'rentabilite_parts_chantier']);
+  'rentabilite_parts_chantier',
+  // 235 (bons de livraison) : la liste de l'écran « Bons de livraison », en un appel (la vue v_bl_liste, triée). Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
+  'bl_liste']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -437,6 +439,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'choisir_bl', 'choisir_bl_bon', // 222 : le choix « BL » d'une ligne : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
+  'saisir_bon_main', // 233 : un bon de livraison saisi à la main : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
@@ -447,6 +450,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'changer_vendu_chantier', 'regler_mode_rentabilite', 'rentabilite_factures_chantier', 'rentabilite_mode', // 187 (rentabilité) : gestes d'une personne et lecture de l'écran
   'poser_taux_personne', 'enregistrer_heures_semaine', // 208 : taux et heures (sensibles), gestes d'une personne ; fermées aussi à n8n par la base
   'rentabilite_parts_chantier', // 210 : les parts de factures, lecture de l'écran
+  'bl_liste', // 235 : la liste des bons de livraison, lecture de l'écran
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
@@ -489,6 +493,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_categories_auto', // 197
   'v_bl_habitudes_facture', 'v_carnet_pas_de_bl', 'carnet_pas_de_bl', 'carnet_pas_de_bl_verdicts', // 225
   'v_bl_auto', // 227
+  'v_bl_liste', // 235 : lue par la fonction bl_liste() seulement ; ni le navigateur, ni n8n
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).
@@ -505,7 +510,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */,
   'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
-  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
+  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */, 'achats_bl_saisies_main' /* 233 */,
   'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
   'courriels_envois', 'courriels_envois_issues', 'v_courriels_envois', // 231 : les e-mails envoyés depuis l'écran (adresses des destinataires), jamais n8n
 ]);

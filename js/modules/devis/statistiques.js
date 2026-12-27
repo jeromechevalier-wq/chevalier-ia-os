@@ -85,7 +85,7 @@ export function statistiquesDevis(devis, { aujourdhui, periode = PERIODE_DEFAUT 
     caSigneHt: versEuros(total('centimes')),
     signes,
     sortis,
-    tauxTransformation: sortis ? Math.round((signes / sortis) * 100) : null,
+    tauxTransformation: sortis ? Math.round((signes * 100) / sortis) : null,
     sansDate,
   };
 }

@@ -23,12 +23,16 @@ function boutonIcone(nom, libelle, onclick, disabled = false) {
 
 function formulaireAjout(placeholder, libelleBouton, surAjout) {
   const champ = h('input', { type: 'text', class: 'champ', placeholder, 'aria-label': placeholder });
+  let ajoutEnCours = false; // Entrée ou double clic pendant l'écriture ne doivent pas ajouter deux fois
   return h('form', { class: 'ligne-ajout', onsubmit: async (e) => {
     e.preventDefault();
-    const v = champ.value.trim();
+    const tape = champ.value;
+    const v = tape.trim();
     if (!v) { champ.focus(); return; }
-    await surAjout(v);
-    champ.value = '';
+    if (ajoutEnCours) return;
+    ajoutEnCours = true;
+    try { await surAjout(v); } finally { ajoutEnCours = false; }
+    if (champ.value === tape) champ.value = ''; // la valeur suivante, tapée pendant l’écriture, reste
   } }, champ, h('button', { type: 'submit', class: 'bouton bouton-secondaire' }, icone('plus', { taille: 16 }), libelleBouton));
 }
 
@@ -126,10 +130,24 @@ export function rendreReglagesCrm(page, ctx = {}) {
 
   // Date du dernier export des contacts : modifiable (reculer pour renvoyer des contacts, vider pour tout renvoyer).
   const dateContacts = h('input', { type: 'date', class: 'champ', 'aria-label': 'Date du dernier export des contacts', 'data-role': 'date-export-contacts',
-    onchange: async (e) => {
-      await D.enregistrerReglages({ dernierExportContacts: e.target.value ? new Date(`${e.target.value}T00:00:00`) : null });
-      toast(e.target.value ? 'Date enregistrée' : 'Date effacée : le prochain export renverra tous les contacts');
+    onchange: (e) => { if (!e.target.validity.badInput) enregistrerDateContacts(e.target.value); },
+    // Vidée case après case, la date passe de « à moitié écrite » à « vide » sans « change » : on le voit à la touche d'effacement. Jamais sur un champ resté vide tout seul.
+    onkeydown: (e) => { if ((e.key === 'Backspace' || e.key === 'Delete') && (e.target.value || e.target.validity.badInput)) dateEnCoursDEffacement = true; },
+    onkeyup: (e) => { if (dateEnCoursDEffacement && !e.target.value && !e.target.validity.badInput) { dateEnCoursDEffacement = false; enregistrerDateContacts(''); } },
+    onblur: (e) => {
+      dateEnCoursDEffacement = false;
+      if (e.target.validity.badInput) e.target.value = dateContactsEnregistree(); // quittée à moitié écrite : la date enregistrée revient
     } });
+  let dateEnCoursDEffacement = false;
+  const dateContactsEnregistree = () => {
+    const d = L.versDate(D.etat.reglages.dernierExportContacts);
+    return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+  };
+  async function enregistrerDateContacts(valeur) {
+    if (valeur === dateContactsEnregistree()) return;
+    await D.enregistrerReglages({ dernierExportContacts: valeur ? new Date(`${valeur}T00:00:00`) : null });
+    toast(valeur ? 'Date enregistrée' : 'Date effacée : le prochain export renverra tous les contacts');
+  }
   const viderDateContacts = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'data-action': 'vider-date-export-contacts',
     onclick: async () => { await D.enregistrerReglages({ dernierExportContacts: null }); toast('Date effacée : le prochain export renverra tous les contacts'); } }, 'Tout renvoyer');
   sExport.append(
@@ -138,7 +156,8 @@ export function rendreReglagesCrm(page, ctx = {}) {
 
   const config = sectionsConfiguration({ avecProjets });
 
-  page.append(...config.elements, sOffres, sSecteurs, sSources, sEtiquettes, sFiltres, sDebut, sProjets, sFichiers, sExport);
+  const sections = [...config.elements, sOffres, sSecteurs, sSources, sEtiquettes, sFiltres, sDebut, sProjets, sFichiers, sExport];
+  page.append(...sections);
 
   function ligneOffre(o, i, liste) {
     const nom = h('input', { type: 'text', class: 'champ', value: o.nom, 'aria-label': `Nom de l'offre ${o.nom}`,
@@ -174,7 +193,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
       h('div', { class: 'groupe-boutons' },
         boutonIcone('trash-2', `Retirer ${valeur}`, () => retirerAvecAnnulation({
           titre: 'Retirer de la liste', message: `"${valeur}" ne sera plus proposé. Les fiches existantes gardent leur valeur.`,
-          faire: () => D.enregistrerListes({ [cle]: liste.filter((x) => x !== valeur) }), defaire: () => D.enregistrerListes({ [cle]: liste }), messageFait: `« ${valeur} » retiré` }))));
+          faire: () => D.enregistrerListes({ [cle]: liste.filter((x) => x !== valeur) }), defaire: () => D.enregistrerListes({ [cle]: F.remettreALaPlace(D.etat[cle], valeur, i) }), messageFait: `« ${valeur} » retiré` }))));
   }
 
   function ligneSousDossier(nom, i, liste) {
@@ -191,7 +210,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
         boutonIcone('arrow-down', 'Descendre', () => deplacer(i + 1), i === liste.length - 1),
         boutonIcone('trash-2', `Retirer ${nom}`, () => retirerAvecAnnulation({
           titre: 'Retirer ce sous-dossier ?', message: `« ${nom} » ne sera plus créé dans les prochains dossiers. Les dossiers déjà créés ne changent pas.`,
-          faire: () => enregistrerSousDossiers(liste.filter((_, j) => j !== i)), defaire: () => enregistrerSousDossiers(liste), messageFait: `« ${nom} » retiré` }))));
+          faire: () => enregistrerSousDossiers(liste.filter((_, j) => j !== i)), defaire: () => enregistrerSousDossiers(F.remettreALaPlace(D.etat.reglages.sousDossiersDrive || [], nom, i)), messageFait: `« ${nom} » retiré` }))));
   }
 
   function ligneEtiquette(e, i, liste) {
@@ -207,7 +226,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
       h('div', { class: 'groupe-boutons' },
         boutonIcone('trash-2', `Retirer ${e.nom}`, () => retirerAvecAnnulation({
           titre: 'Retirer l’étiquette', message: `« ${e.nom} » sera retirée de la liste. Les fiches qui l’utilisent n’affichent plus cette étiquette.`,
-          faire: () => D.enregistrerEtiquettes(liste.filter((x) => x.id !== e.id)), defaire: () => D.enregistrerEtiquettes(liste), messageFait: `« ${e.nom} » retirée` }))));
+          faire: () => D.enregistrerEtiquettes(liste.filter((x) => x.id !== e.id)), defaire: () => D.enregistrerEtiquettes(F.remettreALaPlace(D.etat.etiquettes, e, i)), messageFait: `« ${e.nom} » retirée` }))));
   }
 
   function ligneFiltre(f) {
@@ -225,15 +244,59 @@ export function rendreReglagesCrm(page, ctx = {}) {
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'supprimer-filtre' }, onclick: () => {
           const avant = D.etat.filtres;
           return retirerAvecAnnulation({ titre: 'Supprimer le filtre', message: F.messageSuppression(f.nom), libelleOk: 'Supprimer le filtre', danger: true,
-            faire: () => D.enregistrerFiltres(avant.filter((x) => x.id !== f.id)), defaire: () => D.enregistrerFiltres(avant), messageFait: 'Filtre supprimé' });
+            faire: () => D.enregistrerFiltres(avant.filter((x) => x.id !== f.id)), defaire: () => D.enregistrerFiltres(F.remettreALaPlace(D.etat.filtres, f, avant.findIndex((x) => x.id === f.id))), messageFait: 'Filtre supprimé' });
         } }, icone('trash-2', { taille: 14 }), 'Supprimer')));
   }
 
   function rafraichir() {
+    // Chaque liste se réécrit en entier : tant que la base n’a pas répondu avec les réglages enregistrés, on ne peut rien toucher (même apparence), sinon le vide les remplacerait.
+    sections.forEach((s) => { s.inert = !D.etat.parametresLus; });
     sProjets.hidden = !avecProjets || !D.etat.config.options.boutonsDepot;
     config.rafraichir();
     etatGoogle.textContent = googleDisponible() ? 'Google Drive est branché.' : 'Google Drive n’est pas encore branché : l’identifiant client Google manque (guide pas à pas : docs/google-drive.md). Les boutons Google restent cachés sur les fiches.';
-    if (page.contains(document.activeElement) && document.activeElement.matches('.liste-reglages input')) return;
+    redessinerEnGardantLaCase(dessinerListes);
+    if (document.activeElement !== champTaille) { champTaille.value = String(valeurTaille()).replace('.', ','); majAideTaille(); }
+    if (document.activeElement !== debut) debut.value = D.etat.reglages.debutActivite || '';
+    if (document.activeElement !== dateContacts) dateContacts.value = dateContactsEnregistree();
+    infoExport.textContent = D.etat.reglages.dernierExport ? `Dernier export : ${L.formatDateHeure(D.etat.reglages.dernierExport)}` : 'Aucun export pour le moment.';
+  }
+
+  // Les listes se redessinent à chaque retour de la base : la case qui a le curseur le garde, avec ce qu'on est en train d'y taper.
+  // (Les sections sont déplacées dans la page des Réglages par la coque : `page` ne les contient plus.)
+  let enDessin = false;
+  const listes = [listeSousDossiers, listeOffres, listeSecteurs, listeSources, listeEtiquettes];
+  // Retirer du document une case en cours de frappe déclenche « change » : il écrirait la liste d’avant par-dessus la nouvelle. La frappe est reposée ensuite.
+  for (const l of listes) l.addEventListener('change', (e) => { if (enDessin) e.stopPropagation(); }, true);
+  function redessinerEnGardantLaCase(dessiner) {
+    const actif = document.activeElement;
+    const liste = listes.find((l) => l.contains(actif) && actif.matches('input'));
+    const cases = () => [...liste.querySelectorAll('input')];
+    const rang = liste ? cases().indexOf(actif) : -1;
+    const tape = liste && actif.value !== actif.dataset.rendu ? actif.value : null;
+    const selection = liste ? [actif.selectionStart, actif.selectionEnd] : null;
+    enDessin = true;
+    dessiner();
+    for (const l of listes) for (const c of l.querySelectorAll('input')) c.dataset.rendu = c.value;
+    enDessin = false;
+    if (!liste) return;
+    const meme = cases().find((c) => c.type === actif.type && c.getAttribute('aria-label') === actif.getAttribute('aria-label'));
+    const enPlace = cases()[rang]; // ligne renommée (son libellé change) : la même place, si rien n’y est en attente
+    const cible = meme ?? (tape === null || enPlace?.value === tape ? enPlace : null); // ligne disparue avec une frappe en cours : on ne la reporte pas sur une autre
+    if (!cible) return;
+    cible.focus({ preventScroll: true });
+    if (tape !== null && cible.value !== tape) reposer(cible, tape);
+    if (selection[0] !== null) cible.setSelectionRange(...selection);
+  }
+
+  /** Une valeur reposée par le code ne déclenche pas « change » en quittant la case : on le déclenche nous-mêmes. */
+  function reposer(champ, valeur) {
+    champ.value = valeur;
+    let signale = false;
+    champ.addEventListener('change', () => { signale = true; });
+    champ.addEventListener('blur', () => { if (!signale && !enDessin && champ.value !== champ.dataset.rendu) champ.dispatchEvent(new Event('change')); }, { once: true });
+  }
+
+  function dessinerListes() {
     remplir(listeSousDossiers, ...(D.etat.reglages.sousDossiersDrive || []).map((nom, i, liste) => ligneSousDossier(nom, i, liste)));
     if (!(D.etat.reglages.sousDossiersDrive || []).length) listeSousDossiers.append(h('p', { class: 'vide-discret' }, 'Aucun sous-dossier : seul le dossier du projet est créé.'));
     remplir(listeOffres, ...D.etat.offres.map((o, i, l) => ligneOffre(o, i, l)));
@@ -243,11 +306,6 @@ export function rendreReglagesCrm(page, ctx = {}) {
     const mesFiltres = D.etat.filtres.filter((f) => F.estAMoi(f, D.compteCourant()?.email)); // un filtre est à la personne seule (29/11/2026) ; un ancien filtre sans propriétaire reste visible
     remplir(listeFiltres, ...mesFiltres.map(ligneFiltre));
     if (!mesFiltres.length) listeFiltres.append(h('p', { class: 'vide-discret' }, 'Aucun filtre enregistré.'));
-    if (document.activeElement !== champTaille) { champTaille.value = String(valeurTaille()).replace('.', ','); majAideTaille(); }
-    if (document.activeElement !== debut) debut.value = D.etat.reglages.debutActivite || '';
-    const dc = L.versDate(D.etat.reglages.dernierExportContacts);
-    if (document.activeElement !== dateContacts) dateContacts.value = dc ? `${dc.getFullYear()}-${String(dc.getMonth() + 1).padStart(2, '0')}-${String(dc.getDate()).padStart(2, '0')}` : '';
-    infoExport.textContent = D.etat.reglages.dernierExport ? `Dernier export : ${L.formatDateHeure(D.etat.reglages.dernierExport)}` : 'Aucun export pour le moment.';
   }
   rafraichir();
   const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir)];

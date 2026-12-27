@@ -1,7 +1,7 @@
 // « Envoyer les achats » : les fenêtres (récapitulatif, avancement et résultat, historique, date de départ). Les appels sont donnés par l'écran.
 import { h, icone, remplir, dialogue, toast } from '../../os/ui.js';
 import { euros } from './fiche-logique.js';
-import { CATEGORIES, TEXTES, dateFr, etapes, issue, pluriel, titreResultat, trierResultat } from './envoyer-logique.js';
+import { CATEGORIES, TEXTES, dateFr, etapes, issue, jourDe, pluriel, titreResultat, trierResultat } from './envoyer-logique.js';
 
 const message = (e) => (e instanceof Error && e.message ? e.message : 'La base a un souci, réessaie dans un instant.');
 // La couleur de la pastille d'un envoi ; « en cours » et « remplacé » restent neutres.
@@ -106,7 +106,7 @@ export function fenetreHistorique(envois) {
   const lots = new Map();
   for (const e of envois) { if (!lots.has(e.lot_id)) lots.set(e.lot_id, []); lots.get(e.lot_id).push(e); }
   const rangees = [...lots.values()].flatMap((l) => [
-    h('tr', { class: 'envoi-rangee-facture' }, h('td', { colspan: '4' }, h('strong', {}, `${dateFr(String(l[0].quand).slice(0, 10))} · ${l[0].qui}`), ` · ${pluriel(l.length, 'facture')}`)),
+    h('tr', { class: 'envoi-rangee-facture' }, h('td', { colspan: '4' }, h('strong', {}, `${jourDe(l[0].quand)} · ${l[0].qui}`), ` · ${pluriel(l.length, 'facture')}`)),
     ...l.map((e) => h('tr', {}, h('td', {}, `${e.fournisseur} · ${e.numero_envoye}`), h('td', { class: 'montant' }, euros(e.montant_ht)), h('td', {}, issue(e).etat), h('td', {}, (e.parts ?? []).length ? [...new Set(e.parts.map((p) => p.cible_nom))].join(', ') : ''))),
   ]);
   return dialogue({ titre: 'Historique des envois', classe: 'dialogue-formulaire dialogue-envoi', boutons: [{ libelle: 'Fermer', valeur: true }],

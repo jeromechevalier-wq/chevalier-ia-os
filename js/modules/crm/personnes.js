@@ -54,7 +54,8 @@ function cellule(colonne, p) {
     }
     case 'telephone': {
       const t = p.telephones?.[0]?.valeur;
-      return t ? h('a', { href: `tel:${t.replace(/\s+/g, '')}` }, t) : null;
+      const lien = L.lienTel(t);
+      return lien ? h('a', { href: lien }, t) : t || null;
     }
     case 'etiquettes': return pastillesEtiquettes(p.etiquettes);
     case 'ville': return p.ville || null;

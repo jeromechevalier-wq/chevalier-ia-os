@@ -138,6 +138,7 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
   famille.addEventListener('change', majFamille);
   majFamille();
   let cree = null;
+  let familleCreee = null; // { nom, id } : le document refusé après elle, « Créer » la reprend au lieu de se heurter à son propre nom
   const r = await dialogue({
     titre: 'Créer un nouveau document', classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' }, cFam.element, cNouv.element, cNom.element,
@@ -151,7 +152,11 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
       try {
         let idFamille = famille.value;
         let nomDeFamille = familles.find((f) => f.id === idFamille)?.nom;
-        if (idFamille === NOUVELLE) { idFamille = (await donnees.creerFamille(nomFamille.value.trim())).id; nomDeFamille = nomFamille.value.trim(); }
+        if (idFamille === NOUVELLE) {
+          nomDeFamille = nomFamille.value.trim();
+          if (familleCreee?.nom !== nomDeFamille) familleCreee = { nom: nomDeFamille, id: (await donnees.creerFamille(nomDeFamille)).id };
+          idFamille = familleCreee.id;
+        }
         const jours = Number(rappel.value);
         const rep = await donnees.creerDocument({ famille_id: idFamille, nom: nomEntree.value.trim(), sorte, rappel_jours: jours, duree_mois: null, attendu_pour_tous: false });
         cree = { id: rep.id, nom: nomEntree.value.trim(), sorte, rappel_jours: jours, duree_mois: null, actif: true, famille: { id: idFamille, nom: nomDeFamille, active: true, sans_note: Boolean(familles.find((f) => f.id === idFamille)?.sans_note) } };
@@ -162,13 +167,19 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
   return r === 'ok' ? cree : null;
 }
 
+// La fenêtre attend le serveur avant de s'afficher : un second clic pendant ce temps n'en ouvre pas une autre.
+let preparation = false;
+
 /**
  * « Ajouter une échéance » (ou « Renouveler » avec `renouveler` = la fiche). `prerempli` : { documentId, cible: { id, nom } }.
  * Rend l'identifiant de l'échéance enregistrée, ou null.
  */
 export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}) {
+  if (preparation) return null;
+  preparation = true;
   let catalogue;
   try { await verifierAcces(); catalogue = await donnees.catalogue(); } catch (e) { direErreur(e); return null; } // « + Nouveau » depuis un autre écran : la connexion d'abord
+  finally { preparation = false; }
   const tous = () => aplatir(catalogue).filter((d) => !prerempli.cible?.sorte || d.sorte === prerempli.cible.sorte);
   let doc = null;
   let cible = null;

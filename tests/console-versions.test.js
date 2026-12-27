@@ -283,6 +283,15 @@ describe('V2 à V4, V8 tampon et lecture sur Firestore (émulateur)', { skip: em
     assert.equal((await fiche(dbOs)).version, '2.61.0');
   });
 
+  test('MV4b tampon muet : les modules ne sont pas annoncés « à jour » (les versions lues restent montrées)', async () => {
+    await tamponner(dbApp, { version: '2.60.0', modules: { devis: '0.1.0' } });
+    const lire = (maintenant) => lireVersionsBatiments({ dbOs: () => dbOs, dbApp: async () => dbApp, reference: '2.60.0', maintenant, modulesReference: { devis: '0.1.0' } });
+    const muet = (await lire(T0 + 4 * HEURE)).batiments[1];
+    assert.equal(muet.etat_version, 'inconnu');
+    assert.deepEqual([muet.modules, muet.etats_modules], [{ devis: '0.1.0' }, { devis: 'inconnu' }]);
+    assert.deepEqual((await lire(T0 + HEURE)).batiments[1].etats_modules, { devis: 'a_jour' });
+  });
+
   test('MV4 lireBatiment rend modules et etats_modules (à jour, en retard, inconnu ; module inconnu du serveur ignoré) ; historique en liste de changements', async () => {
     await tamponner(dbApp, { version: '2.60.0', modules: { devis: '0.1.0', devisbase: '0.1.0', ancien: '1.0.0' } });
     t = T0 + HEURE;

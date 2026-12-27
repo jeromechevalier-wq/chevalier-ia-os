@@ -143,6 +143,20 @@ export function lireAuthentification(ligne, serveurAuth) {
 const imageDuCorps = (a) => String(a.contentType ?? '').startsWith('image/') && (a.related === true || (Boolean(a.cid) && a.contentDisposition !== 'attachment'))
   && Number(a.size ?? a.content?.length ?? 0) <= IMAGE_DU_CORPS_MAX;
 
+// Les caractères écrits en code dans le HTML (« &eacute; », « &#233; ») : les noms des caractères 160 à 255, DANS L'ORDRE, puis les signes courants du français.
+const NOMS_LATINS = ('nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest '
+  + 'Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig '
+  + 'agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml').split(' ');
+const ENTITES = new Map([...NOMS_LATINS.map((nom, i) => [nom, String.fromCodePoint(160 + i)]), ['nbsp', ' '], ['amp', '&'], ['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', '\''],
+  ['euro', '€'], ['OElig', 'Œ'], ['oelig', 'œ'], ['lsquo', '‘'], ['rsquo', '’'], ['ldquo', '“'], ['rdquo', '”'], ['ndash', '–'], ['mdash', '—'], ['hellip', '…']]);
+/** UN SEUL passage (« &amp;eacute; » reste « &eacute; ») ; un nom inconnu ou un numéro impossible reste tel quel. */
+const decoderEntitesHtml = (texte) => texte.replace(/&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,11});/g, (tout, nom) => {
+  if (nom[0] !== '#') return ENTITES.get(nom) ?? tout;
+  const n = /^#x/i.test(nom) ? parseInt(nom.slice(2), 16) : parseInt(nom.slice(1), 10);
+  if (n === 160) return ' ';
+  return n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : tout;
+});
+
 /**
  * Le texte d'un corps écrit seulement en HTML : balises, styles et scripts retirés. UN SEUL PARCOURS vers l'avant (aucune expression qui revient en arrière), sur
  * 200 000 caractères au plus : un HTML piégé ne gèle jamais le serveur.
@@ -167,7 +181,7 @@ export function sansBalises(html) {
     }
     bouts.push(['br', '/p', '/div', '/tr'].includes(nom) ? '\n' : ' ');
   }
-  return bouts.join('').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').trim();
+  return decoderEntitesHtml(bouts.join('')).replace(/[ \t]+/g, ' ').trim();
 }
 
 /** Traduit un e-mail vers ce qu'attend la porte de dépôt. `source` : l'e-mail entier, ou les en-têtes seuls si `tropLourd`. Ne lève jamais : illisible sinon. */
@@ -195,7 +209,8 @@ export async function traduire(source, { tropLourd = false, uid, uidvalidity, re
     expediteurNom: m.from?.value?.[0]?.name,
     destinataire: Array.isArray(m.to) ? m.to[0]?.text : m.to?.text,
     adresseReception: valeur('delivered-to') ?? valeur('x-original-to') ?? adresseBoite,
-    dateCourriel: m.date,
+    // Une date d'en-tête illisible : la bibliothèque met l'heure de LECTURE, qui changerait la clé à chaque relecture (le même e-mail déposé deux fois). Elle reste vide.
+    dateCourriel: Number.isNaN(Date.parse(valeur('date'))) ? null : m.date,
     authentification: lireAuthentification(entete('authentication-results'), serveurAuth),
     corps: tropLourd ? '' : (m.text ? m.text.slice(0, CORPS_ANALYSE_MAX) : (m.html ? sansBalises(m.html) : '')),   // le TEXTE seulement, 200 000 caractères au plus
     illisible: !m.headerLines?.some((l) => ['from', 'subject', 'date', 'message-id'].includes(l.key)),

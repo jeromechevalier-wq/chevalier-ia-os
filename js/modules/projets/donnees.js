@@ -84,11 +84,13 @@ export function demarrer(base = '') {
 async function initialiserModeles() {
   if (initialisationModeles) return;
   initialisationModeles = true;
+  const maSeance = CRM.seanceCourante(); // déconnexion ou changement de compte pendant les attentes : on s'arrête (chemin() viserait la racine)
+  const seanceClose = () => maSeance !== CRM.seanceCourante();
   try {
     // Tout premier lancement : le CRM écrit ses propres paramètres de départ au même moment (dans la même collection) ; on attend qu'il ait fini
     // (le dernier créé est « reglages ») pour ne pas écrire en même temps que lui. Ensuite (usage normal), ce document existe déjà : aucune attente.
-    for (let i = 0; i < 30 && !(await getDoc(doc(db, chemin('crm_parametres'), 'reglages'))).exists(); i++) await new Promise((r) => setTimeout(r, 400));
-    if ((await getDoc(doc(db, chemin('crm_parametres'), 'modeles_projet'))).exists()) return;
+    for (let i = 0; i < 30 && !seanceClose() && !(await getDoc(doc(db, chemin('crm_parametres'), 'reglages'))).exists(); i++) await new Promise((r) => setTimeout(r, 400));
+    if (seanceClose() || (await getDoc(doc(db, chemin('crm_parametres'), 'modeles_projet'))).exists() || seanceClose()) return;
     const email = CRM.compteCourant()?.email || '';
     const lot = writeBatch(db);
     // Maison neutre (reglages_maison/ecran.configuration_crm === 'neutre') : modèles neutres, jamais ceux de la racine.
@@ -250,8 +252,9 @@ export const faireTache = (id) => appliquerTache(P.planTacheFaite({ tache: tache
 export const defaireTache = (id) => appliquerTache(P.planTacheNonFaite({ tache: tacheOuErreur(id) }), 'defaireTache');
 /** « Annuler » après une suppression confirmée : le modèle, ses tâches types ou les factures reviennent tels qu'ils étaient. */
 export const restaurerModele = (m) => appliquer(CL.planRestaurerDocument(CL.COLLECTIONS_PLAN.projetsModeles, m), 'restaurerModele');
-export const restaurerTachesModele = (id, taches) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projetsModeles, id, { taches })] }, 'restaurerTachesModele');
-export const restaurerFactures = (projetId, factures) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projets, projetId, { factures })] }, 'restaurerFactures');
+// « Annuler » : seul l'élément retiré revient, dans la liste d'aujourd'hui (un paiement ou un changement fait entre-temps est gardé).
+export const restaurerTacheModele = (id, tache, position) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projetsModeles, id, { taches: CL.remettreDansListe(modeleOuErreur(id).taches, tache, position) })] }, 'restaurerTachesModele');
+export const restaurerFacture = (projetId, facture, position) => appliquer({ ecritures: [CL.ecritureModifier(CL.COLLECTIONS_PLAN.projets, projetId, { factures: CL.remettreDansListe(projet(projetId)?.factures, facture, position) })] }, 'restaurerFactures');
 export const restaurerTache = (t) => appliquer(CL.planRestaurerDocument(CL.COLLECTIONS_PLAN.projetsTaches, t), 'restaurerTache');
 export const supprimerTache = (id) => appliquer(P.planSupprimerTache(id), 'supprimerTache');
 /** `sens` : -1 pour monter, +1 pour descendre dans la phase. */
