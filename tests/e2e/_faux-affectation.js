@@ -349,4 +349,10 @@ export async function choisir(page, caseOu, texte) {
   await expect(page.locator('[data-role="case-ou"].en-cours, [data-role="case-quoi"].en-cours')).toHaveCount(0);
 }
 export const affectations = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/affecter_facture').map((a) => a.corps));
-export const grisDe = (page, ligneId) => etape(page).locator(`tr[data-etape-cle="ligne:${ligneId}"] .etape-ou`);
+/**
+ * 27/12/2026, UN seul tableau « Les lignes » : la ligne du PDF (`tr.etape-ligne`) et, sous elle, la rangée de ses cases (`tr[data-role="rang-etape"]`, même `data-etape-cle`). Une ligne qui suit son bon
+ * (ou la facture) n'a PAS de rangée de cases : la ligne du bon, au-dessus, dit déjà où elle va (plus de texte « comme le bon : … » répété sur chaque ligne).
+ */
+export const ligneDuPdf = (page, ligneId) => etape(page).locator(`tr.etape-ligne[data-etape-cle="ligne:${ligneId}"]`);
+export const casesDeLigne = (page, ligneId) => etape(page).locator(`tr[data-role="rang-etape"][data-etape-cle="ligne:${ligneId}"]`);
+export const suitLeDessus = (page, ligneId) => expect(casesDeLigne(page, ligneId)).toHaveCount(0);
