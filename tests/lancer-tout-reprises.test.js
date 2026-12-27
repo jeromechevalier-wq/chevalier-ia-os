@@ -4,7 +4,7 @@
 import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -126,5 +126,17 @@ describe('lancer-tout.js : liste des tests passés après reprise', () => {
     const r = lancerAvec(['--e2e', 'e2e/vert', 'e2e/reprise'], { NODE_OPTIONS: `--require ${JSON.stringify(DISQUE_LENT)}` });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout.match(TITRE)?.[2] ?? assert.fail(r.stdout), /passe au deuxième essai/);
+  });
+  test('LT-7 fichier entier en échec : la fin du journal dit pourquoi', () => {
+    writeFileSync(join(copie, 'plante.mjs'), "import { test } from 'node:test';\ntest('vert', () => {});\nprocess.on('exit', () => { console.error('cause du plantage'); process.exitCode = 3; });\n");
+    const paquet = JSON.parse(readFileSync(join(copie, 'package.json'), 'utf8'));
+    paquet.scripts['test:porte'] = 'node --test --test-reporter=tap plante.mjs';
+    writeFileSync(join(copie, 'package.json'), JSON.stringify(paquet));
+    const r = lancerAvec(['--rapide']);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const porte = r.stdout.split('Tests en échec, étape par étape')[1]?.split('noyau › porte :')[1] ?? assert.fail(r.stdout.slice(-3000));
+    assert.match(porte, /plante\.mjs/);
+    assert.match(porte, /# cause du plantage/);
+    assert.match(porte, /exitCode: 3/);
   });
 });
