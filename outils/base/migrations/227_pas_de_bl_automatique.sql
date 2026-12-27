@@ -57,6 +57,33 @@ begin
   return v_numero;
 end $$;
 
+-- ------------------------------------------------------------------ 1 ter. Le libellé « Aucun BL » dans la phrase de la vue de 222 (222 est installée : sa vue est redéfinie ici, mêmes colonnes)
+create or replace view public.v_bl_factures_avancement with (security_invoker = true) as
+select e.espace_id, e.facture_id,
+       count(*)::integer as morceaux,
+       (count(*) filter (where not e.fait))::integer as reste,
+       count(e.montant_ht)::integer as montants,
+       sum(e.montant_ht) as total_ht,
+       sum(e.montant_ht) filter (where e.fait) as fait_ht
+  from public.v_bl_endroits e
+ group by e.espace_id, e.facture_id;
+comment on view public.v_bl_factures_avancement is 'L''avancement des bons de livraison de chaque facture : morceaux, morceaux pas faits, montants HT total et fait.';
+
+create or replace view public.v_bl_facture with (security_invoker = true) as
+select f.id as facture_id, coalesce(e.cites, 0) as cites, coalesce(e.recus, 0) as recus, coalesce(e.a_valider, 0) as a_valider,
+       case when e.cites > 0 then round(100.0 * e.recus / e.cites, 1) end as pct,
+       y.raison, case y.raison when 'tous_sans_bl' then 'Tous les bons de cette facture sont « Aucun BL ».' else public.bl_raison_texte(y.raison) end as raison_texte, coalesce(e.deja_ailleurs, 0) as deja_ailleurs
+  from public.factures f
+  left join (select v.facture_id, (count(*) filter (where v.bon_cite))::integer as cites, (count(*) filter (where v.bon_cite and v.sens = 'lie'))::integer as recus,
+                    (count(*) filter (where v.sens = 'propose'))::integer as a_valider, (count(*) filter (where v.sens = 'lie' and v.alerte is not null))::integer as deja_ailleurs
+               from public.v_bl_rapprochement v where v.facture_id is not null group by v.facture_id) e on e.facture_id = f.id
+ cross join lateral (select case when coalesce(e.cites, 0) > 0 then null
+                                 when jsonb_typeof(f.extraction -> 'bons') = 'array' and f.extraction -> 'bons' <> '[]'::jsonb
+                                   then case when exists (select 1 from public.bons_de_facture(f.id)) then 'tous_sans_bl' else 'bons_non_surs' end
+                                 else 'aucun_bl_cite' end as raison) y
+ where f.statut <> 'refusee' and f.archivee_le is null
+   and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id);
+
 -- ------------------------------------------------------------------ 2. Les lignes d'UNE facture où poser
 -- La règle avait posé « Aucun BL » pour cet article et une personne l'a enlevé : pas de nouvelle pose sur cette facture. La ligne est reconnue par son article (une relecture donne des identifiants neufs).
 create or replace function public.pas_de_bl_auto_defait(p_facture_id uuid, p_cle text) returns boolean
