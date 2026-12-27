@@ -530,10 +530,10 @@ export function creerServiceLecture({
     })));
   }
 
-  /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. */
+  /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. 'decidee' : la facture n'est plus « À valider ». */
   const aFaire = (config, scan) => acces.dansTransaction(config, ROBOT, true, async (cx) => {
     if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return false;
-    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider' && !(await scanDuOui(cx, scan.id))) return false;
+    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider' && !(await scanDuOui(cx, scan.id))) return 'decidee';
     return !(await dernierEssai(cx, config, scan)).attend;
   });
 
@@ -561,9 +561,9 @@ export function creerServiceLecture({
    * La lecture SANS IA (code d'un fournisseur, Factur-X) : { lu, ia } où `ia` dit que l'IA aurait été appelée ; null si rien ne se lit sans elle.
    * `espace` : l'identité de lecture du courrier en cours (une seule par courrier, pour que les IBAN connus ne soient demandés qu'une fois) ; absente : une neuve.
    */
-  async function lireSansIA(config, scan, espace = null) {
+  async function lireSansIA(config, scan, espace = null, dejaPris = null) {
     try {
-      const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
+      const f = dejaPris ?? await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
       if (!f?.contenu?.length) return null;
       let ia = false;
       const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
@@ -584,7 +584,10 @@ export function creerServiceLecture({
     const espace = () => (espaceMemo ??= espaceDeLecture(config));
     const limite = await limiteDuJour();
     const arretLimite = async () => { await prevenirLimite(config, limite); return { resultat: 'limite' }; };
-    if (await aFaire(config, scan)) {
+    const geste = await aFaire(config, scan);
+    // Facture décidée : ses autres documents ne sont cherchés qu'UNE fois. Le fichier est donc pris AVANT la réservation : une réserve de fichiers en panne lève ici (journalisée), rien n'est réservé.
+    const fichierDecidee = geste === 'decidee' ? await stockage.lire(config.bucket, `factures/${scan.fichier_path}`) : null;
+    if (geste === true) {
       // Le code d'abord : ce qui se lit sans IA ne demande ni sonde ni clé.
       const seul = await lireSansIA(config, scan, await espace());
       if (seul && !seul.ia) pret = seul.lu;
@@ -603,7 +606,7 @@ export function creerServiceLecture({
     if (r.etat === 'limite') return arretLimite();
     if (r.etat !== 'reserve') return { resultat: r.etat };
     if (r.decidee) {
-      const lu = (await lireSansIA(config, scan, await espace()))?.lu;
+      const lu = (await lireSansIA(config, scan, await espace(), fichierDecidee))?.lu;
       if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu, declencheur); await ecrire(config, scan, r.essai, lu, declencheur); }
       return { resultat: 'decidee' };
     }
