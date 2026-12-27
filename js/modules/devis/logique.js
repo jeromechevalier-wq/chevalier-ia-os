@@ -78,8 +78,12 @@ export const CLES_INTERDITES_CLIENT = ['prixAchat', 'marge', 'coefficient', 'mod
 const idsModes = MODES_MARGE.map((m) => m.id);
 const estNombre = (v) => typeof v === 'number' && Number.isFinite(v);
 const absent = (v) => v === null || v === undefined;
-const estJour = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
-  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+// Un mois 13 ou un jour 32 donne une date illisible (`toISOString` lève) : la réponse est « non », comme pour le 31 février.
+const estJour = (s) => {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
 
 // ---------------------------------------------------------------- argent
 /** Arrondi à l'entier le plus proche, le demi vers le haut en valeur absolue (symétrique), robuste aux flottants. */

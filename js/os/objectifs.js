@@ -38,7 +38,7 @@ export function moisCourantParis(maintenant = new Date()) {
 export function pourcentage(valeur, cible) {
   const c = Number(cible) || 0;
   if (c <= 0) return valeur > 0 ? 100 : 0;
-  return Math.round((Number(valeur) / c) * 100);
+  return Math.round((Number(valeur) * 100) / c);
 }
 
 export function formatValeur(valeur, unite) {

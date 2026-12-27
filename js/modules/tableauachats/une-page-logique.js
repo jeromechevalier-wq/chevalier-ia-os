@@ -147,6 +147,13 @@ export function jourDe(iso) {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
+/** La part du budget en pour cent entiers. L'arrondi ne franchit jamais les 90 % ni les 100 % : 89,5 % reste 89 (« à surveiller » commence à 90 sur la fiche du chantier), 99,6 % reste 99 (pas encore dépassé). */
+function partDuBudget(depense, budget) {
+  const part = (Math.round(depense * 100) * 100) / Math.round(budget * 100);
+  const seuil = [SEUIL_BUDGET, 100].find((s) => part < s && Math.round(part) >= s);
+  return seuil ? seuil - 1 : Math.round(part);
+}
+
 /**
  * Case « Budgets des chantiers » : les chantiers EN COURS non archivés. Par chantier : part du budget d'achats dépensée (contrôles passés) et part encore à contrôler ;
  * sans budget saisi : `pct` null (« budget à saisir »). Tri : la plus grande part d'abord, les chantiers sans budget à la fin.
@@ -159,7 +166,7 @@ export function calculerBudgets(chantiers, sansChantier = null) {
     const depense = nombre(c.accepte_ht) ?? 0;
     const attente = nombre(c.en_attente_ht) ?? 0;
     return { id: c.chantier_id, nom: c.chantier || 'Chantier sans nom', budget: aBudget ? budget : null, depense, attente,
-      pct: aBudget ? Math.round((depense / budget) * 100) : null, pctAttente: aBudget ? Math.round((attente / budget) * 100) : null };
+      pct: aBudget ? partDuBudget(depense, budget) : null, pctAttente: aBudget ? Math.round((attente / budget) * 100) : null };
   }).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.depense - a.depense || a.nom.localeCompare(b.nom, 'fr'));
   return {
     lignes, nbPlus90: lignes.filter((l) => l.pct !== null && l.pct >= SEUIL_BUDGET).length, nbSansBudget: lignes.filter((l) => l.pct === null).length,
@@ -182,7 +189,7 @@ export function calculerRangement(factures, mois, { avancement = null, bons = nu
   const ids = new Set(duMois.map((f) => String(f.facture_id)));
   const montantDe = new Map(duMois.map((f) => [String(f.facture_id), nombre(f.montant_ht) ?? 0]));
   const taux = (mesurees, restantes) => (mesurees === 0 ? { etat: 'vide', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } }
-    : { etat: 'ok', pct: Math.floor(((mesurees - restantes.nb) / mesurees) * 100), mesurees, restantes });
+    : { etat: 'ok', pct: Math.floor(((mesurees - restantes.nb) * 100) / mesurees), mesurees, restantes });
   let chantier = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
   if (Array.isArray(avancement)) {
     let mesurees = 0, nb = 0, reste = 0;
