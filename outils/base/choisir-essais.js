@@ -113,7 +113,7 @@ function lectures(essai) {
     if (f !== depart) continue;
     for (const m of texte.matchAll(/['"`]((?:functions|tests|scripts|js)\/[A-Za-z0-9_./-]+\.(?:m?js|json))['"`]/g)) file.push(m[1]);
     for (const m of texte.matchAll(/([A-Za-z0-9_.-]+\.(?:sql|inc))\b/g)) {
-      for (const d of ['outils/base', 'outils/base/tests', 'outils/base/scripts', 'outils/base/migrations']) if (existe(`${d}/${m[1]}`)) file.push(`${d}/${m[1]}`);
+      for (const d of ['outils/base', 'outils/base/tests', 'outils/base/scripts', 'outils/base/migrations', 'outils/base/gabarit']) if (existe(`${d}/${m[1]}`)) file.push(`${d}/${m[1]}`);
     }
   }
   return { fichiers, texte: textes.join('\n'), inconnus };

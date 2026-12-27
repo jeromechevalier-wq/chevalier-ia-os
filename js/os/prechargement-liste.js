@@ -1077,6 +1077,7 @@ export const PRECHARGEMENT = {
     'js/os/outils-ecran.js',
   ] },
   temoin: { modules: [
+    'js/modules/temoin/deploiement.js',
     'js/modules/temoin/index.js',
   ], ecrans: [
     'js/modules/achatscommun/cadenas.js',

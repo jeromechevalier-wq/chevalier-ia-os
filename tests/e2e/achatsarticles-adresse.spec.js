@@ -16,11 +16,11 @@ const triee = (page) => page.locator('thead th[aria-sort="ascending"], thead th[
 
 test.beforeEach(({}, info) => { test.skip(info.project.name === 'telephone', 'ordinateur seulement'); });
 
-async function ouvrir(page, route = 'achatsarticles/liste') {
+async function ouvrir(page, route = 'achatsarticles/liste', tables = DONNEES()) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxPreferences(page, { preferences: [] });
-  await installerFausseBase(page, { tables: DONNEES() });
+  await installerFausseBase(page, { tables });
   await connecter(page, undefined, { route });
   await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
   await deplierTout(page);
@@ -91,4 +91,33 @@ test('AM3d-5 les adresses de passage ne changent pas : « liste/suggestions » g
   expect(await hash(page)).toBe('#/achatsarticles/liste/suggestions');
   await page.locator('button.filtre-rapide[data-filtre="suggere"]').click(); // l'éteindre : l'adresse redevient celle de la liste, sans filtre
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste');
+});
+
+// Poids inventés : a1, a3 et a4 en « Fort » (le départ « Poids € » de l'écran se pose alors).
+const AVEC_POIDS = () => ({ ...DONNEES(), v_td_articles_poids: [['a1', 40, 'A'], ['a2', 12, 'B'], ['a3', 30, 'A'], ['a4', 50, 'A']]
+  .map(([id, achete, poids]) => ({ article_fournisseur_id: id, achete_ht_12_mois: achete, nb_factures_12_mois: 1, poids })) });
+
+test('AM3d-6 après le départ « Poids € », revenir à la liste standard (tri Désignation, aucun filtre) tient au rechargement', async ({ page }) => {
+  const poids = page.locator('[data-role="poids-euros"] .poids-euros-texte');
+  await ouvrir(page, 'achatsarticles/liste', AVEC_POIDS());
+  await expect(poids).toHaveText('Poids : Fort');
+  expect(await hash(page)).toBe('#/achatsarticles/liste'); // le départ n'est jamais écrit
+  await page.locator('thead button.tri[data-tri="designation"]').click();
+  await page.locator('[data-action="ouvrir-poids"]').click();
+  await page.locator('input[data-classe="A"]').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(poids).toHaveText('Poids : tous');
+  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste?tri=designation&sens=asc');
+  const verifier = async () => {
+    await expect(page.locator('tr[data-article]').first()).toBeVisible();
+    await expect(poids).toHaveText('Poids : tous');
+    await expect(triee(page)).toHaveAttribute('data-colonne', 'article'); // la colonne « Article » porte le tri par désignation
+    await expect(triee(page)).toHaveAttribute('aria-sort', 'ascending');
+    expect(await hash(page)).toBe('#/achatsarticles/liste?tri=designation&sens=asc');
+  };
+  await page.reload();
+  await verifier();
+  await page.reload(); // l'adresse tient encore au rechargement suivant
+  await verifier();
+  await capture(page, '6-standard-apres-rechargement');
 });
