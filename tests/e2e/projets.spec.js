@@ -1620,3 +1620,19 @@ test('retoucher le texte d’un livrable pendant qu’un autre arrive : la saisi
   await expect(section.locator('.tache[data-tache="t2"]')).toContainText('Rapport');
   await expect(section.locator('.tache[data-tache="t1"]')).toContainText('Interview de M. Carrel');
 });
+
+// La fiche n'est pas reconstruite pendant qu'un champ a le curseur : ce qu'elle montre et contrôle doit quand même suivre le projet d'aujourd'hui.
+test('C29 fiche : la fin prévue se compare au début d’aujourd’hui, même changé pendant la saisie', async ({ page }) => {
+  await creerProjet('pr1', { titre: 'Audit Carrel', dateDebut: '2026-10-10' });
+  await connecter(page);
+  await aller(page, '#/projets/projets/pr1');
+  await page.getByRole('button', { name: 'Ajouter : Fin prévue' }).click();
+  await ecrireDocument('projets_projets/pr1', { ...(await lireDocument('projets_projets/pr1')), dateDebut: '2026-11-20', titre: 'Audit Carrel 2' });
+  await attendreCalme(page);
+  const fin = page.getByLabel('Fin prévue', { exact: true });
+  await expect(fin).toBeFocused();
+  await fin.fill('2026-11-01');
+  await fin.press('Enter');
+  await expect(page.locator('.toast')).toContainText('La fin ne peut pas précéder le début.');
+  expect((await lireDocument('projets_projets/pr1')).dateFin).toBeNull();
+});

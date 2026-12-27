@@ -141,14 +141,14 @@ function lancer(s) {
     { cwd: dossierSerie, env: { ...env, ...s.envPlus, TMPDIR: tmp, TESTS_RANG: String(rang), TESTS_DECALAGE: String(d) } });
   enfant.stdout.pipe(sortie, { end: false });
   enfant.stderr.pipe(sortie, { end: false });
-  return new Promise((ok) => enfant.on('close', (code) => {
-    sortie.end();
+  // end() ne fait que demander la fin : on relit le journal à la fermeture du fichier, sinon (machine chargée) il est incomplet et une série verte passe pour rouge.
+  return new Promise((ok) => enfant.on('close', (code) => sortie.end().on('close', () => {
     const texte = readFileSync(journal, 'utf8');
     const etapes = [...texte.matchAll(/@@ETAPE (\S+) (\d+) s code=(\d+)/g)].map((m) => ({ nom: m[1], secondes: Number(m[2]), code: Number(m[3]) }));
     const echecs = etapes.filter((e) => e.code !== 0).map((e) => e.nom);
     const ok_ = code === 0 && echecs.length === 0 && etapes.length === s.etapes.length;
     ok({ nom: s.nom, ok: ok_, code, duree: Date.now() - debut, etapes, echecs, journal, texte });
-  }));
+  })));
 }
 
 const sansCouleurs = (texte) => texte.replace(/\x1b\[[0-9;]*m/g, '');
@@ -172,10 +172,12 @@ const testsRepris = (texte) => rubriquePlaywright(texte, 'flaky');
 /** « /chemin/tests/x.test.js:12:3 » → « x.test.js:12:3 ». */
 const lieuCourt = (lieu) => lieu.replace(/^(file:\/\/)?.*\/tests\//, '');
 
-/** Tests rouges d'une sortie « node --test » au format TAP (défaut de Node 22 hors terminal, donc sur GitHub) : le chemin complet des tests, sans répéter leurs familles. */
+/** Tests rouges d'une sortie « node --test » au format TAP (défaut de Node 22 hors terminal, donc sur GitHub) : le chemin complet des tests, sans répéter leurs familles.
+ *  Quand c'est un fichier entier qui tombe (aucun test à nommer), on ajoute son erreur : sinon la cause est perdue avec le début du journal. */
 function rougesTap(lignes) {
   const noms = []; // noms des familles ouvertes, rangés par retrait
   const rouges = [];
+  const dits = []; // derniers messages hors tests (« # … »), dont la sortie d'erreur d'un fichier qui plante
   let finBloc = null; // dans le détail YAML d'un résultat : on n'y cherche pas de « not ok » (messages d'erreur)
   for (const ligne of lignes) {
     if (finBloc !== null) {
@@ -184,11 +186,13 @@ function rougesTap(lignes) {
         const lieu = /^\s*location: '(.*)'$/.exec(ligne)?.[1];
         const dernier = rouges.at(-1);
         if (lieu && dernier?.attendLieu) dernier.lieu = lieuCourt(lieu);
+        else if (dernier?.attendLieu && dernier.details && !/^\s*(duration_ms|type|code):/.test(ligne)) dernier.details.push(ligne.trim());
       }
       continue;
     }
     const bloc = /^(\s*)---$/.exec(ligne);
     if (bloc) { finBloc = `${bloc[1]}...`; continue; }
+    if (/^# (?!Subtest:)/.test(ligne)) { dits.push(ligne); if (dits.length > 15) dits.shift(); }
     const m = /^(\s*)(# Subtest:|not ok \d+ -|ok \d+ -) (.*)$/.exec(ligne);
     if (!m) continue;
     const [, retrait, genre, brut] = m;
@@ -199,9 +203,9 @@ function rougesTap(lignes) {
     const chemin = [...noms.slice(0, niveau), brut.replace(/\\([\\#])/g, '$1')];
     const nom = chemin.join(' › ');
     // Une famille est « not ok » après ses enfants : on garde seulement les enfants, déjà nommés.
-    if (!rouges.some((r) => r.nom.startsWith(`${nom} › `))) rouges.push({ nom, attendLieu: true });
+    if (!rouges.some((r) => r.nom.startsWith(`${nom} › `))) rouges.push({ nom, attendLieu: true, details: chemin.length === 1 && /\.[cm]?js$/.test(nom) ? [...dits] : null });
   }
-  return rouges.map((r) => (r.lieu ? `${r.nom} (${r.lieu})` : r.nom));
+  return rouges.map((r) => [r.lieu ? `${r.nom} (${r.lieu})` : r.nom, ...(r.details ?? [])].join('\n      '));
 }
 
 /** Tests rouges d'une sortie au format « spec » (défaut de Node 24, sur le Mac) : la rubrique « ✖ failing tests: » de la fin. */
