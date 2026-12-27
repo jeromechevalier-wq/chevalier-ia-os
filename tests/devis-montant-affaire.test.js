@@ -67,6 +67,18 @@ describe('N1 montantDesDevis : la règle pure', () => {
     assert.equal(montantDesDevis([d('a', 'envoye', 1, { finaliseLe: t }), d('b', 'envoye', 2, { finaliseLe: '2026-10-22T10:00:00Z', version: 2 })]).montant, 2);
     assert.equal(montantDesDevis([d('a', 'envoye', 1), d('b', 'envoye', 2)]).montant, 2); // même date, même version : id le plus grand
   });
+  test('N1 (24) un devis signé en plusieurs versions ne compte qu’une fois : la dernière version signée du même devis', () => {
+    const v1 = d('v1', 'accepte', 1000, { numero: 'DEV-7', finaliseLe: new Date('2026-10-20T10:00:00Z') });
+    const v2 = d('v2', 'accepte', 1300, { numero: 'DEV-7', racineId: 'v1', version: 2, finaliseLe: new Date('2026-10-22T10:00:00Z') });
+    const r = montantDesDevis([v1, v2, d('autre', 'accepte', 50)]);
+    assert.deepEqual([r.montant, r.nature], [1350, 'accepte']);
+    assert.deepEqual(r.detail.map((l) => [l.numero, l.version, l.compte]), [['DEV-7', 2, true], ['DEV-autre', 1, true], ['DEV-7', 1, false]]);
+    assert.equal(montantAccepteHt([v1, v2]), 1300);
+    // « Dernière » = le numéro de version le plus haut, quel que soit l'ordre d'arrivée des devis.
+    assert.equal(montantDesDevis([v2, { ...v1, finaliseLe: new Date('2026-10-25T10:00:00Z') }]).montant, 1300);
+    // Une version plus récente mais pas signée ne change rien au signé.
+    assert.equal(montantDesDevis([v1, { ...v2, statut: 'envoye' }]).montant, 1000);
+  });
   test('N1 montantAccepteHt reste la somme HT des acceptés seulement', () => {
     assert.equal(montantAccepteHt([d('a', 'envoye', 100), d('b', 'accepte', 40)]), 40);
     assert.equal(montantAccepteHt([d('a', 'envoye', 100)]), null);
@@ -105,6 +117,17 @@ describe('N2 chaque transition d’un devis met le montant de l’affaire à jou
     await statut(m, 'd1', 'marquer_envoye');
     await statut(m, 'd1', 'accepter');
     assert.deepEqual([affaireDe(m).montantDevisHt, affaireDe(m).montantDevisNature], [1200, 'accepte']);
+  });
+  test('N2 (24) v1 signée alors que la v2 était en préparation, puis v2 signée : l’affaire ne compte que la v2', async () => {
+    const m = monde({ devis: [brouillon('d1', 100)] });
+    await S.finaliser({ donnees: m.donnees, ctx: ctx(), devisId: 'd1' });
+    const v2 = (await S.nouvelleVersion({ donnees: m.donnees, ctx: ctx(), devisId: 'd1' })).devis.id;
+    await statut(m, 'd1', 'accepter');
+    await S.finaliser({ donnees: m.donnees, ctx: ctx(), devisId: v2 });
+    await statut(m, v2, 'accepter');
+    assert.deepEqual([leDevis(m, 'd1').statut, leDevis(m, v2).statut], ['accepte', 'accepte']);
+    assert.deepEqual([affaireDe(m).montantDevisHt, affaireDe(m).montantDevisNature], [1200, 'accepte']);
+    assert.deepEqual(affaireDe(m).montantDevisDetail.map((l) => [l.version, l.compte]), [[2, true], [1, false]]);
   });
   test('N2 deux devis acceptés (deux racines) : la somme', async () => {
     const m = monde({ affaire: { id: 'aff1', titre: 'Rénovation' }, devis: [brouillon('d1', 100), brouillon('d2', 50)] });
@@ -490,5 +513,14 @@ describe('N15 choisir l’affaire d’un devis finalisé sans affaire (08/11/202
     assert.equal(affaireDe(m).montantDevisHt ?? null, null, 'après la restauration : la v1 « Remplacée » ne compte pas');
     assert.equal(leDevis(m, nv.devis.id).affaireId ?? null, null);
     assert.equal(leDevis(m, 'v1').affaireId, 'aff1');
+  });
+});
+
+describe('N9 (24) l’infobulle d’un montant signé dit quelle ancienne version n’est pas comptée', () => {
+  test('N9 (24) seule la version comptée est additionnée, l’autre est listée « non comptée »', async () => {
+    const { detailMontant } = await import('../js/modules/crm/logique.js');
+    const texte = detailMontant({ montantDevisHt: 1300, montantDevisNature: 'accepte', montantDevisDetail: [{ numero: 'DEV-7', version: 2, ht: 1300, compte: true }, { numero: 'DEV-7', version: 1, ht: 1000, compte: false }] });
+    assert.match(texte, /^Devis acceptés : DEV-7 v2 : 1.300.€ HT\./);
+    assert.match(texte, /Non compté \(ancienne version d’un devis signé\) : DEV-7 : 1.000.€ HT\./);
   });
 });
