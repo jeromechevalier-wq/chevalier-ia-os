@@ -28,6 +28,9 @@ async function ouvrir(page, email = CHARLES) {
   await connecter(page, email, { attendreAccueil: false, route: '' });
   await expect(page.locator('.coquille')).toBeVisible();
   await expect(page.locator('[data-role="village"]')).toBeVisible();
+  // Le village est d'abord dessiné sans maison, puis REDESSINÉ quand le rangement de la personne est lu : un élément pris trop tôt est remplacé
+  // (boundingBox() rend alors null). On attend l'état posé par js/os/village-ecran.js : plus aucune lecture ni redessin en attente.
+  await expect(page.locator('[data-role="page-village"]')).toHaveAttribute('data-petites-lues', 'oui');
 }
 const batiments = (page) => page.locator('[data-role="village"] [data-role="batiment"]');
 // Les 4 places d'office (haut, gauche, droite, bas) sont les cases 3-3, 3-7, 7-3, 7-7 : celles d'avant le damier 12 x 12 (1-1, 1-5, 5-1, 5-5) décalées de 2 (27/11/2026).
@@ -238,6 +241,7 @@ test.describe('accueil village d’une maison', () => {
     test(`V21 sans défilement de la page (ordinateur 1440 x 900 et téléphone) ; sur ordinateur le terrain entier tient dans l’écran, avec ${nombre} besoin${nombre > 1 ? 's' : ''}`, async ({ page }) => {
       await semer({ besoins });
       await ouvrir(page);
+      await expect(batiments(page)).toHaveCount(nombre); // on mesure le village avec ses maisons, pas le terrain vide du premier dessin
       const d = await defilements(page);
       expect(d.horizontal).toBe(false);
       expect(d.vertical).toBe(false);
