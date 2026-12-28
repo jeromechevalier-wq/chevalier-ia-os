@@ -179,6 +179,15 @@ reset role;
 create temp table avant246 as select (select count(*) from public.achats_bl_lectures) as l, (select count(*) from public.achats_bl_corrections) as c, (select md5(string_agg(to_jsonb(v)::text, '' order by v.bl_recu_id)) from public.v_bl_liste v) as liste;
 \ir ../migrations/246_fiche_bon.sql
 \ir ../migrations/246_fiche_bon.sql
+-- 242-revenir joué SEUL est refusé tant que 246 est là : il retirerait v_bl_rejets_courants, que la correction d'un bon lit (corriger_numero_bl de 246).
+begin;
+\set ON_ERROR_STOP off
+\ir ../scripts/242-revenir.sql
+select 1;
+\set refuse :ERROR
+rollback;
+\set ON_ERROR_STOP on
+select pg_temp.egal(:'refuse'::boolean, true, 'F8 : 242-revenir seul est refusé');
 \ir ../scripts/246-revenir.sql
 \ir ../scripts/246-revenir.sql
 do $$ begin

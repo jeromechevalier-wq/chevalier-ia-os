@@ -148,6 +148,7 @@ select pg_temp.entrer('espace-a', 'migration');
 create temp table avant_c9 as select (select count(*)::int from public.achats_bl_recus) as n, (select count(*)::int from public.achats_bl_liens) as l, (select count(*)::int from public.achats_bl_rejets) as r;
 \ir ../migrations/242_bons_en_double.sql
 \ir ../migrations/242_bons_en_double.sql
+\ir ../scripts/246-revenir.sql   -- 246 lit les rejets : son retour arrière se joue avant (242-revenir le refuse sinon)
 \ir ../scripts/242-revenir.sql
 \ir ../scripts/242-revenir.sql
 do $$ begin
