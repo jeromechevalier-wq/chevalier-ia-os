@@ -609,3 +609,13 @@ Un devis finalisé peut exister sans affaire (PR 1, 07/11). On peut lui en chois
 - Avec un risque, le premier clic déplie **dans la ligne** (jamais une fenêtre) une phrase courte qui dit le risque et ce qui sera fait, suivie de deux boutons : « Accepter quand même » et « Annuler ». « Annuler » remet le bouton, rien n'est envoyé.
 - Le seul cas sans bouton : accepter serait une erreur certaine (le nom est celui du fournisseur de la facture, ou la lecture est inversée). La case montre « – ⓘ » et la bulle dit pourquoi ; même forme pour un compte qui n'a pas le droit.
 - L'historique dit qui a accepté, sur quelle facture et malgré quel avertissement ; il n'a pas de bouton « défaire » (on supprime dans la carte des Réglages).
+
+## Seule exception à « ordinateur seulement » : la saisie d'une visite (téléphone et tablette)
+
+Validée le 27/12/2026. Elle ne s'étend à aucun autre écran sans un nouvel accord écrit.
+
+- Routes `visites/saisie…` seulement : page étroite (largeur de l'appareil, thème clair, ni menu ni barre ni bandeau), tout revient comme avant en la quittant (`js/modules/visites/page-etroite.js`).
+- Une colonne, 760 px au plus au centre ; zones tactiles de 44 px au moins ; texte de 16 px au moins ; aucun défilement horizontal à 390 px.
+- Champ de saisie : gabarit commun `js/os/champ-saisie.js` (texte, « + », micro, flèche). Seul bouton jaune : la flèche (ou « Nouvelle visite » sur la page « Visites »).
+- Dictée du navigateur (`js/os/dictee.js`). Position et micro ouverts à notre seule page (`firebase.json`) ; la caméra reste fermée (photos par le sélecteur de l'appareil).
+- Liste, corrections et PDF restent sur ordinateur.

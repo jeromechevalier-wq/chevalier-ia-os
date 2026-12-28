@@ -129,3 +129,51 @@ test('9 Échap ou « Annuler » ferme la fenêtre sans rien télécharger', asyn
   await expect(fenetre(page)).toHaveCount(0);
   expect(telecharge).toBe(false);
 });
+
+const champDate = (page) => page.locator('[data-role="date-export-contacts"]');
+const dateEnregistree = async () => (await lireDocument('crm_parametres/reglages'))?.dernierExportContacts ?? null;
+async function ouvrirReglagesDate(page) {
+  await reglerDernierExport(new Date('2026-11-15T00:00:00'));
+  await connecter(page);
+  await aller(page, '#/reglages/crm');
+  await expect(champDate(page)).toHaveValue('2026-11-15');
+}
+
+test('10 Réglages : pendant qu\'on retape la date du dernier export, la date enregistrée n\'est pas effacée ; la nouvelle date s\'enregistre', async ({ page }) => {
+  await ouvrirReglagesDate(page);
+  const avant = await dateEnregistree();
+  await champDate(page).focus(); // le curseur est sur la première case (le mois dans le navigateur de test)
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => champDate(page).evaluate((c) => c.validity.badInput)).toBe(true); // date à moitié écrite
+  await page.waitForTimeout(800); // une écriture partie à tort aurait le temps d'arriver
+  expect(await dateEnregistree()).toEqual(avant);
+  await expect(page.locator('#toasts .toast', { hasText: 'Date effacée' })).toHaveCount(0);
+  await page.keyboard.type('03');
+  await expect.poll(async () => new Date(await dateEnregistree()).getTime()).toBe(new Date('2026-03-15T00:00:00+01:00').getTime());
+});
+
+test('11 Réglages : vider toute la date, case après case, l\'efface ; une date quittée à moitié écrite revient à la date enregistrée', async ({ page }) => {
+  await ouvrirReglagesDate(page);
+  await champDate(page).focus();
+  await page.keyboard.press('Backspace');
+  await champDate(page).blur();
+  await expect(champDate(page)).toHaveValue('2026-11-15');
+  expect(await dateEnregistree()).not.toBeNull();
+  await champDate(page).focus();
+  for (let i = 0; i < 3; i += 1) { await page.keyboard.press('Backspace'); if (i < 2) await page.keyboard.press('ArrowRight'); }
+  await expect.poll(dateEnregistree).toBeNull();
+  await expect(page.locator('#toasts')).toContainText('Date effacée : le prochain export renverra tous les contacts');
+});
+
+test('12 Réglages : une date arrivée pendant que le champ vide a le curseur n\'est pas effacée en le quittant', async ({ page }) => {
+  await reglerDernierExport(null);
+  await connecter(page);
+  await aller(page, '#/reglages/crm');
+  await champDate(page).focus();
+  await reglerDernierExport(new Date('2026-11-15T00:00:00'));
+  await page.waitForTimeout(800); // le réglage arrive dans l'écran, le champ garde le curseur
+  await page.keyboard.press('Backspace');
+  await champDate(page).blur();
+  await page.waitForTimeout(800);
+  expect(await dateEnregistree()).not.toBeNull();
+});

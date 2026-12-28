@@ -613,7 +613,7 @@ describe('E3 durée bornée (la porte coupe à 120 s)', () => {
     const index = lire('functions/src/index.js');
     const porte = index.slice(index.indexOf('export const basePorte = onRequest('), index.indexOf('avecOrigineProductionHttp(creerGestionnaireBasePorte({'));
     assert.match(porte, /timeoutSeconds: 120,/, 'la coupure de la porte : si elle change, LIMITE_PORTE_MS change avec elle');
-    assert.match(porte, /memory: '512MiB',/, 'réglage de la fonction inchangé par cette PR');
+    assert.match(porte, /memory: '1GiB',/, 'la porte qui envoie : de la place pour plusieurs envois de 10 Mo en même temps');
     assert.ok(BUDGET_ENVOI_MS <= LIMITE_PORTE_MS - 30_000 && RESTE_MIN_ESSAI_MS >= 10_000);
     assert.ok(DELAIS_ESSAI.connexion + DELAIS_ESSAI.accueil + DELAIS_ESSAI.inactivite < BUDGET_ENVOI_MS);
     for (const k of ['connexion', 'accueil', 'inactivite']) assert.ok(DELAIS_ESSAI[k] < DELAIS_ENVOI[k] || DELAIS_ESSAI[k] === DELAIS_ENVOI[k]);

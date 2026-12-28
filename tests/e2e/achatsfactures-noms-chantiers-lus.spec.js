@@ -262,9 +262,10 @@ test('MC-14 l’étoile d’un lien : trois réglages, « automatique » et sa p
   await ouvrir(page, { liens: LIENS });
   await etoile(page, 1).click();
   const cadre = section(page).locator('[data-role="cadre-reglage"]');
-  await expect(cadre).toContainText('Quand « Arthur » est lu :');
+  await expect(cadre).toContainText(/Les prochaines fois qu’une facture (de |d’)\S.* porte «\sArthur\s», pour le chantier :/);
   await expect(cadre.locator('input[value="auto"]')).toBeEnabled();
   await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('Tu n’as rien à faire.');
+  await expect(cadre.locator('[data-role="choix-actuel"]')).toHaveText('✓ choix actuel');
   await expect(cadre.locator('input[value="manuel"]')).toBeChecked();
   await capturer(page, 'MC-14-etoile-ouverte');
   await cadre.locator('input[value="manuel"]').press('Escape');

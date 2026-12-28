@@ -118,16 +118,14 @@ test.describe('chez un client de la plateforme', () => {
     await connecterCompte(page, ALICE);
   };
 
-  // La page de connexion d'un client charge en arrière-plan les modules dont elle « oublie les filtres » (js/os/espace.js, compte déconnecté), et les écrans des réseaux
-  // sociaux arrivent l'un après l'autre. Se connecter avant la fin de cette chaîne faisait varier le compte d'un lancement à l'autre (180, 174, 155 sur le même code) : un plafond
-  // dépassé passait à la reprise (« flaky »). On attend donc la fin de la chaîne AVANT de se connecter : l'application l'a lancée (demande vue), puis on redemande les
-  // mêmes modules et le même « oublier » (mêmes instances : la promesse se résout quand leurs fichiers sont là). Si l'application ne les charge plus, la première attente échoue.
+  // La page de connexion d'un client charge en arrière-plan de quoi « oublier les filtres » (js/os/espace.js, compte déconnecté) : depuis la PR 1657, seulement les fichiers
+  // de la coque (journal, sources d'export), plus les écrans des modules (aucun n'est encore monté). Se connecter avant leur arrivée ferait varier le compte d'un
+  // lancement à l'autre. On attend donc la fin AVANT de se connecter : l'application les a demandés (demande vue), puis on redemande les mêmes fichiers (mêmes instances :
+  // la promesse se résout quand ils sont là). Si l'application ne les charge plus, la première attente échoue.
   const attendreFondDeConnexion = async (page, scripts) => {
-    await expect.poll(() => scripts.includes('/js/modules/reseauxsociaux/index.js'), { message: 'la page de connexion charge les modules dont elle oublie les filtres' }).toBe(true);
+    await expect.poll(() => scripts.includes('/js/os/sources-export.js'), { message: 'la page de connexion charge les fichiers dont elle oublie les filtres' }).toBe(true);
     await page.evaluate(async () => {
-      const charger = (f) => import(`/js/${f}`);
-      await Promise.all(['modules/crm/activites.js', 'os/journal.js', 'os/sources-export.js', 'modules/veille/ecran.js', 'modules/rdv/liste.js', 'modules/automatisations/ecran.js'].map(charger));
-      await (await charger('modules/reseauxsociaux/index.js')).oublierFiltres();
+      await Promise.all(['os/journal.js', 'os/sources-export.js'].map((f) => import(`/js/${f}`)));
     });
   };
 

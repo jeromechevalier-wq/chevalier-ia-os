@@ -31,7 +31,7 @@ const photo = (n) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, n]);
 const net = (t) => String(t).replace(/^ +| +$/g, '');
 
 /** Faux `pg` qui tient les règles utiles de la migration : renvoi sans effet, texte d'origine, transaction annulée. */
-function fausseBase({ avecVisite = true } = {}) {
+function fausseBase({ avecVisite = true, clients = [{ genre: 'personne', id: CLIENT, nom: 'Client A' }] } = {}) {
   let etat = {
     demandes: avecVisite ? [{ demande_id: D, client_id: CLIENT, adresse: '12 rue Essai', etat: 'en_cours' }] : [],
     visites: avecVisite ? [{ visite_id: V, demande_id: D, numero: 1, etat: 'a_relire' }] : [],
@@ -47,9 +47,9 @@ function fausseBase({ avecVisite = true } = {}) {
     if (sql === 'rollback') { if (avant) etat = avant; return { rows: [] }; }
     const el = () => etat.elements.find((x) => x.element_id === p[0] && !x.retire);
     switch (sql) {
-      case SQL_VISITES.lister_clients: return { rows: p[2] && p[2] !== CLIENT ? [] : [{ genre: 'personne', id: CLIENT, nom: 'Client A' }] };
+      case SQL_VISITES.lister_clients: return { rows: (p[2] && p[2] !== CLIENT ? [] : clients).slice(0, p[1]) };
       case SQL_VISITES.lister_demandes: return { rows: etat.demandes.filter((d) => d.client_id === p[1] && d.etat === 'en_cours').map((d) => ({ demande_id: d.demande_id, adresse: d.adresse, etat: d.etat, nb_visites: etat.visites.filter((v) => v.demande_id === d.demande_id).length })) };
-      case SQL_VISITES.lister_visites: return { rows: etat.visites.map((v) => ({ ...vue(v), total: etat.visites.length })) };
+      case SQL_VISITES.lister_visites: return { rows: etat.visites.map((v) => ({ ...vue(v), total: etat.visites.length })).slice(p[4], p[4] + p[3]) };
       case SQL_VISITES.visite: return { rows: etat.visites.filter((v) => v.visite_id === p[0]).map(vue) };
       case SQL_VISITES.elements: return { rows: etat.elements.filter((x) => x.visite_id === p[0] && !x.retire).map((x) => ({ element_id: x.element_id, genre: x.genre, texte: x.texte ?? null, corrige: x.texte_origine != null && x.texte_origine !== x.texte, cree_le: null })) };
       case SQL_VISITES.photo: return { rows: etat.elements.filter((x) => x.element_id === p[0] && x.genre === 'photo' && !x.retire).map((x) => ({ chemin: x.chemin, type_mime: 'image/jpeg' })) };
@@ -405,6 +405,21 @@ describe('Visites par l\'assistant', () => {
     horlogePorte += 11 * 60_000;
     await porte({ method: 'GET', url: u.pathname + u.search, originalUrl: u.pathname + u.search, path: u.pathname, headers: {}, get: () => undefined }, res);
     assert.equal(statut, 400);
+  });
+
+  test('VA-11 liste des clients coupée : dite (tronque), sinon rien de plus', async () => {
+    const clients = Array.from({ length: 21 }, (_, i) => ({ genre: 'personne', id: CLIENT, nom: `Client ${i + 1}` }));
+    const s = await demarrer({ pg: fausseBase({ clients }) });
+    const r = await s.ok('lister_clients_visites', {});
+    assert.deepEqual([r.clients.length, r.tronque], [20, true]);
+    const tout = await s.ok('lister_clients_visites', { limite: 21 });
+    assert.deepEqual([tout.clients.length, 'tronque' in tout], [21, false]);
+  });
+
+  test('VA-12 une page après la dernière : le total des visites reste juste', async () => {
+    const s = await demarrer();
+    const r = await s.ok('lister_visites', { decalage: 50 });
+    assert.deepEqual([r.visites, r.total], [[], 1]);
   });
 
   test('VA-10 sans service branché : la liste des autres outils ne change pas, et un outil répond « pas branché »', async () => {

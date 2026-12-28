@@ -143,7 +143,7 @@ test('H2-19 et H2-28 deux articles à décider sur une ligne : la pastille, les 
   await expect(liste(page).locator('[data-action="decider-hausse-ligne"]')).toHaveCount(0);
 });
 
-test('LECT-1 fiche d’un article : un compte lecteur voit l’état de la hausse, aucun bouton « À négocier » ni « Accepter la hausse du prix »', async ({ page }) => {
+test('LECT-1 fiche d’un article : un compte lecteur voit l’état de la hausse, aucun bouton « À négocier » ni « Ne pas négocier »', async ({ page }) => {
   await demarrer(page);
   await ligne(page).locator('td').nth(1).click();
   const zone = page.locator('[data-role="onglet-article"] [data-role="decision-prix"] section[data-article="art-rond"]');

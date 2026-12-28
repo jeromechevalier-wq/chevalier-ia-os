@@ -54,7 +54,7 @@ export function idsDeLaVue(v, ids, lectures = {}) {
     const liste = [...(ids ?? [])];
     if (!vv) return new Set();
     if (vv.id === 'tous') return new Set(liste);
-    if (vv.id === 'a-traiter') { const t = aTraiter(lectures?.aTraiter ?? null, lectures?.hausses ?? null, lectures?.negociations ?? null); return new Set(liste.filter((id) => t.has(id))); }
+    if (vv.id === 'a-traiter') { const t = aTraiter(lectures?.aTraiter ?? null, lectures?.hausses ?? null, lectures?.negociations ?? null); const v2 = new Set((lectures?.hausses ?? []).filter((x) => x.a_verifier?.etait_a_traiter).map((x) => x.article_fournisseur_id)); return new Set(liste.filter((id) => t.has(id) || v2.has(id))); }   // 229 : la liste montre aussi les hausses à vérifier, sans les compter
     const etats = etatsDesArticles(liste, lectures?.hausses ?? null, lectures?.negociations ?? null);
     const cibles = [vv.criteres.etat]; // « À négocier » = 'a_negocier', « En discussion » = 'en_discussion'
     return new Set(liste.filter((id) => cibles.includes(etats.get(id))));

@@ -136,7 +136,7 @@ export async function demanderSuppressionOrganisation(o) {
   try {
     await D.supprimerOrganisation(o.id);
     toast('Organisation supprimée');
-    naviguer('crm/organisations');
+    if (location.hash.includes(o.id)) naviguer('crm/organisations'); // parti ailleurs pendant la suppression : on n'y est pas ramené
     return true;
   } catch (e) {
     toast(e.message || 'Suppression impossible', { type: 'erreur' });

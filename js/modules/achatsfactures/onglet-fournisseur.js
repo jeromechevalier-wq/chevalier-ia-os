@@ -139,7 +139,13 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
   if (sansFiche) {
     const sansNom = id === SANS_NOM_LISIBLE;
     const nom = sansNom ? '' : id.trim();
+    let creation = false; // un double clic pendant la lecture de la facture n'ouvre qu'une fenêtre
     const creer = async () => {
+      if (creation) return;
+      creation = true;
+      try { await creerLaFiche(); } finally { creation = false; }
+    };
+    const creerLaFiche = async () => {
       // Ce que la lecture a vu sur la facture d'où l'on vient (la 1re ouverte dans cet onglet) : nom, SIRET, SIREN, ville ; sans lecture, seulement le nom lu.
       let champs = { nom_fournisseur: nom, siret: '', siren: '', nom_agence: '', ville: '' };
       const origine = (poste?.sousOuverts?.() ?? []).find((s) => typeof s.cle === 'string' && s.cle.startsWith('facture:'));

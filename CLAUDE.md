@@ -30,7 +30,7 @@ Version courte (22/12/2026). Histoire et raisons : `docs/decisions-detaillees.md
 - Identifiant d'espace : 3 à 16 minuscules et chiffres, préfixe de tout ce qui lui appartient.
 - SMS des rendez-vous : API ClickSend, un seul fichier, clé dans Secret Manager.
 - L'intelligence est chez nous : jamais de texte à coller chez ChatGPT ou Claude. Fluidité avant durcissement contre l'injection.
-- Interface : lire `docs/consignes-ui.md`. Ordinateur seulement. Kanban là où les fiches avancent par étapes. Une seule barre de liste (`js/modules/crm/barre-liste.js`). Tutoiement. Pas le mot « CRM » à l'écran. Exemples à partir de 100 €.
+- Interface : lire `docs/consignes-ui.md`. Ordinateur seulement ; seule exception, validée le 27/12/2026 : la saisie d'une visite sur téléphone et tablette (routes `visites/saisie…`), la liste, la correction et le PDF restant sur ordinateur. Kanban là où les fiches avancent par étapes. Une seule barre de liste (`js/modules/crm/barre-liste.js`). Tutoiement. Pas le mot « CRM » à l'écran. Exemples à partir de 100 €.
 
 ## Travailler avec Jérôme
 Français simple (niveau 12 ans) ; lien exact et où cliquer ; faire sans demander ce qui est convenu ; travail long en arrière-plan ; questions à la fin, avec ma suggestion, un sujet à la fois ; ne pas inventer de nombre ; éviter tout geste manuel (moi, workflow, écran, une commande, puis des clics) ; commandes zsh commençant par `cd`.

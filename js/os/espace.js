@@ -12,7 +12,7 @@ import { ouvrirEspaceModules } from './espace-modules.js';
 import { blocEchecMontage, EchecMontage, moduleMonte } from './montage.js';
 import { appliquerIdentite } from './identite.js';
 import { titreOnglet } from './serveur.js';
-import { h, icone, remplir } from './ui.js';
+import { h, icone, remplir, toast } from './ui.js';
 import { oublierSourcesJournal } from './sources-journal.js';
 import { routeDansEspace, normaliserMarque, styleMarque, MARQUE_NEUTRE, MESSAGE_REFUS_ESPACE } from './marque.js';
 import { chargement } from './outils-ecran.js';
@@ -118,25 +118,28 @@ export async function demarrerEspace(racine) {
   appliquerIdentite(marque, client);
   let fermer = null; // arrête les modules montés (déconnexion, changement de compte)
   let emailOuvert = null;
+  let ouverture = 0; // +1 à chaque ouverture et à chaque déconnexion : une ouverture dépassée pendant une attente ne monte plus rien
   const ouvrir = async (compte) => {
+    const numero = ++ouverture;
+    const depassee = () => numero !== ouverture;
     emailOuvert = compte.email;
     remplir(racine, chargement({ forme: 'page', texte: 'Chargement' }));
     const lu = await lireFicheClient(client);
-    if (emailOuvert !== compte.email) return; // déconnecté pendant la lecture
+    if (depassee()) return; // déconnecté pendant la lecture
     if (lu.erreur) { pageIndisponible(racine, { reessayer: () => ouvrir(compte) }); return; }
     const { actifs, erreurs } = modulesActifsDuClient(lu.fiche);
     for (const e of erreurs) console.warn('Modules du client :', e);
     if (!actifs.length) { pageAccueil(racine, marque, compte); return; }
     let f;
     try {
-      f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter() });
+      f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter(), depassee });
     } catch (e) {
       if (!(e instanceof EchecMontage)) throw e;
       console.warn('Chargement des modules impossible', e.cause);
-      if (emailOuvert === compte.email) remplir(racine, blocEchecMontage()); // un module ne se charge pas : message et « Réessayer », aucun module démarré
+      if (!depassee()) remplir(racine, blocEchecMontage()); // un module ne se charge pas : message et « Réessayer », aucun module démarré
       return;
     }
-    if (emailOuvert === compte.email) fermer = f; else f();
+    if (depassee()) f(); else fermer = f;
   };
   // Oublie ce que le compte précédent a laissé (filtres, sources) : à la déconnexion et au passage direct à un autre compte.
   const oublier = () => {
@@ -159,7 +162,7 @@ export async function demarrerEspace(racine) {
       if (emailOuvert) oublier(); // un autre compte remplace le précédent sans état « déconnecté » entre les deux
       ouvrir(ev.compte);
     } else {
-      fermer?.(); fermer = null; emailOuvert = null;
+      fermer?.(); fermer = null; emailOuvert = null; ouverture += 1;
       oublier();
       document.body.classList.add('page-espace');
       const refus = ev.utiliserLien ? MESSAGE_UTILISER_LIEN : MESSAGE_REFUS_ESPACE;
@@ -170,5 +173,8 @@ export async function demarrerEspace(racine) {
 }
 
 async function seConnecter() {
-  try { await connecter(); } catch (e) { console.warn('Connexion impossible', e?.code); }
+  try { await connecter(); } catch (e) {
+    console.warn('Connexion impossible', e?.code);
+    toast('La connexion a échoué, réessaie.', { type: 'erreur' }); // même message que la page de connexion de la racine (js/main.js)
+  }
 }

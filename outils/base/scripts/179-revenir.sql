@@ -3,6 +3,12 @@
 -- et le déclencheur vers la file des contrôles. N'EFFACE AUCUNE LIGNE : la colonne type_bon et les acquittements « bons_deja_factures » restent ; les listes fermées et les deux fonctions
 -- de 142 gardent leur version de 179 (sans effet : plus rien n'écrit ce point). Un lien fait grâce au suffixe reste validé. À jouer AVANT 157-revenir.sql, 142-revenir.sql et 139-revenir.sql.
 -- Depuis 222 (choix « BL » par ligne) : son retour arrière est joué D'ABORD, sinon la protection de ces choix à la relecture partirait sans le dire.
+-- Depuis 242 (bons en double) : de même, son retour arrière est joué D'ABORD, sinon le blocage des doubles partirait sans le dire.
+do $$ begin
+  if to_regclass('public.v_bl_doublons') is not null then
+    raise exception '179-revenir : la migration 242 est installée, joue d''abord scripts/242-revenir.sql';
+  end if;
+end $$;
 do $$ begin
   if to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is not null then
     raise exception '179-revenir : la migration 222 est installée, joue d''abord scripts/222-revenir.sql';

@@ -502,6 +502,7 @@ end $$;
 \ir ../migrations/165_vitesse_negociation.sql
 \ir ../migrations/169_plancher_sans_carnet.sql
 \ir ../migrations/173_prix_de_reference_negocie.sql   -- 173 redéfinit la proposition et le réglage : toujours rejouée après 163 et 165
+\ir ../migrations/229_prix_vrais_achats.sql   -- 229 redéfinit negociation_achats_article (et d'autres lecteurs de prix) : toujours rejouée après 164
 select pg_temp.entrer('espace-a', 'migration');
 do $$
 begin

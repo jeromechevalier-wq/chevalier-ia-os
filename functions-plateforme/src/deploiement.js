@@ -3,6 +3,7 @@
 // Pas de condition de module : la page existe chez un client sans Devis. Rien n'est écrit ; aucun secret ; la réponse ne contient que des états fixes et la version.
 import { verifierDeploiement, membresCoherents, stockageRepond } from '../serveur/src/coeur/deploiement.js';
 import { Refus } from './appels.js';
+import { clientActif } from './client-actif.js';
 import { MOTIF_IDENTIFIANT_CLIENT } from './etiquettes.js';
 
 const REFUS_NEUTRE = () => new Refus('permission-denied', 'Action non autorisée.');
@@ -23,6 +24,7 @@ export async function verifierDeploiementClient({ db, auth, donnees, version, pd
   if (typeof client !== 'string' || !MOTIF_IDENTIFIANT_CLIENT.test(client)) throw new Refus('invalid-argument', 'Demande invalide.');
   const membre = await db.doc(`clients/${client}/membres/${email}`).get();
   if (!membre.exists || membre.get('role') !== 'editeur') throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   return verifierDeploiement({
     version,
     controles: {

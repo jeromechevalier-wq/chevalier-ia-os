@@ -4,7 +4,7 @@
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete, verifierAcces } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { lireDestinations, VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, enLignePrix, enAttributs, enPont, enEtatHausse, lireAvant, joindreAvant, enDecisionHausse, enFactureTableau, motCompte, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
+import { lireDestinations, VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, enLignePrix, enAttributs, enPont, enEtatHausse, lireAvant, joindreAvant, lireAVerifier, marquerHausses, enDecisionHausse, enFactureTableau, motCompte, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { attendreNomsCourts, surNomsCourtsChanges } from '../achatscommun/noms-courts.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
@@ -135,7 +135,7 @@ export async function compterHaussesATraiter() {
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p, r, hausses, cartes, aTraiter] = await Promise.all([
+  const [l, a, p, r, etatsHausses, cartes, aTraiter, aVerifier] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
@@ -143,9 +143,11 @@ export async function lirePrix() {
     lireHausses(base),
     lireCartes(base),
     lireATraiter(base),
+    lireAVerifier(base.lire.bind(base)), // 229 : ne lève pas (vue absente : rien)
   ]);
+  const hausses = marquerHausses(etatsHausses, aVerifier);
   const etats = r ? etatsRapprochements(r.lignes) : null;
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter, calculs: undefined,
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, aVerifier, cartes, aTraiter, calculs: undefined,
     tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 

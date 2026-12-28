@@ -328,7 +328,12 @@ describe('I11. Écran : le titre d\'un bloc', () => {
     assert.ok(!FOURNISSEURS_AVEC_BONS.regles.includes('interim'));
     assert.equal(aDesBonsLisibles({ fournisseur: 'Exemple', extraction: { regle_fournisseur: 'interim' } }), false);
     assert.deepEqual([...intertitres(bonsDe({ bons: [b] }, 2), 2)], [[1, ['DUPONT MARTIN · semaine 2026.11 · Chantier : CHANTIER INVENTE']]]);
-    assert.match(readFileSync(new URL('../js/modules/achatsfactures/affectation-etape.js', import.meta.url), 'utf8'), /titreBon\(g\.bon\)/);
+    // 27/12/2026 (tableau unique) : l'étape n'écrit plus le titre d'un bon elle-même ; c'est le tableau « Les lignes » (ce même titre) qui le dessine à toutes les étapes.
+    const lire = (f) => readFileSync(new URL(`../js/modules/achatsfactures/${f}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(lire('affectation-etape.js'), /titreBon\(/);
+    assert.match(lire('affectation-etape.js'), /function extension\(d\)/);
+    assert.match(lire('examiner.js'), /const titres = intertitres\(bons, \(lignes \?\? \[\]\)\.length\);/);
+    assert.match(lire('examiner.js'), /blocLignes\(etape\.ouverte\(\) \? etape\.extension\(d\) : null\)/);
   });
   test('I11.3 la lecture n\'enregistre aucun chantier : seul le texte est dans l\'analyse', async () => {
     const lu = await lireTexte(LU());

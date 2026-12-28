@@ -333,6 +333,9 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'essayer_refaire_cadres_achat', 'lancer_refaire_cadres_achat',
       // 140 (B6b) : relire par le code toute facture (trois outils, Jérôme seul).
       'essayer_relire_par_code_achat', 'lancer_relire_par_code_achat', 'lire_relectures_par_code_achat',
+      // 232 : la passe qui propose les comptes (deux outils ; piloter et l'échantillon : le propriétaire seul).
+      'lire_comptes_a_proposer_achat', 'deposer_comptes_proposes_achat', // 28/12 : l'assistant répartit lui-même
+      'lire_suggestions_comptes_achat', 'piloter_suggestions_comptes_achat',
       // AF6 (18/12/2026) : lire et affecter une facture (deux outils), avant les contacts.
       'lire_bl_facture_achat', 'choisir_bl_achat', 'lien_bl_achat', 'corriger_numero_bl_achat', // 222
       'lire_affectation_facture_achat', 'affecter_lignes_facture_achat',

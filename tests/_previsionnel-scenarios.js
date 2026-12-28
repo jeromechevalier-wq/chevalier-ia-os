@@ -28,6 +28,14 @@ function retoucher(octets, retouches) {
   return o;
 }
 /** Le fichier avec un texte partagé changé (renommer une rubrique). */
+/** Le fichier où les postes des rangs `a` et `b` ont échangé leur place (libellé, compte, montants), et où un libellé change de nom. */
+const permuter = (octets, a, b, de, vers) => retoucherXml(octets, (nom, texte) => {
+  if (nom === 'xl/sharedStrings.xml') return texte.replace(`<t>${de}</t>`, `<t>${vers}</t>`);
+  if (nom !== 'xl/worksheets/sheet1.xml') return undefined;
+  const cases = (r) => [...texte.matchAll(new RegExp(`<c r="([A-N])${r}"[^>]*?(?:/>|>[\\s\\S]*?</c>)`, 'g'))];
+  const deLaLigne = new Map([...cases(a).map((m) => [`${m[1]}${b}`, m[0].replace(`r="${m[1]}${a}"`, `r="${m[1]}${b}"`)]), ...cases(b).map((m) => [`${m[1]}${a}`, m[0].replace(`r="${m[1]}${b}"`, `r="${m[1]}${a}"`)])]);
+  return texte.replace(/<c r="([A-N]\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (x, ref) => deLaLigne.get(ref) ?? x);
+});
 const retoucher_xml = (octets, de, vers) => retoucherXml(octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace(`<t>${de}</t>`, `<t>${vers}</t>`) : undefined));
 /** Le même fichier pour une autre année (le titre « PRÉVISIONNEL 2026 » de la première ligne). */
 const fichier2027 = (annee = '2027', base = F.octets) => retoucherXml(base, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('PRÉVISIONNEL 2026', `PRÉVISIONNEL ${annee}`) : undefined));
@@ -786,4 +794,73 @@ export const scenarios = [
       assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2028, mois: 1 })).questions.some((x) => x.type === 'roles' && x.annee === 2028), false);
     },
   },
+  {
+    nom: '9.9 deux années : déposer ou répondre sur une année ne ferme jamais la question d\'une autre année',
+    async essai(ctx) {
+      const renommee = (o) => retoucher_xml(o, 'Achat 1', 'Achat un');
+      const mêmeLigne = async () => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.filter((q) => q.type === 'meme-ligne');
+      const libelle = async (an) => (await ctx.appeler('previsionnel_exporter', {})).lignes.filter((l) => l.annee === an).map((l) => l.libelle);
+      // L'année 2026 a une question ouverte (« Achat un » est-elle « Achat 1 » ?).
+      await ctx.deposer(F.octets);
+      await ctx.deposer(renommee(F.octets), 'prevision-2026-bis.xlsx');
+      const q26 = await mêmeLigne();
+      assert.equal(q26.length, 1);
+      // Puis le fichier de 2025 est redéposé : la question de 2026 reste posée.
+      await ctx.deposer(fichier2027('2025'), 'prevision-2025.xlsx');
+      assert.deepEqual((await mêmeLigne()).map((q) => q.id), [q26[0].id], 'le dépôt de 2025 ne ferme pas la question de 2026');
+      // Une question de 2025, alors que 2026 est la dernière année : elle s'applique à 2025.
+      await ctx.deposer(fichier2027('2025', renommee(F.octets)), 'prevision-2025-bis.xlsx');
+      const q25 = (await mêmeLigne()).filter((q) => q.id !== q26[0].id);
+      assert.equal(q25.length, 1, 'une question pour 2025');
+      const r = await ctx.appeler('previsionnel_repondre_question', { question_id: q25[0].id, reponse: 'oui' });
+      assert.deepEqual(r.avertissements, [], 'la réponse est prise en compte');
+      assert.ok((await libelle(2025)).includes('Achat un'), 'la ligne de 2025 prend son nouveau nom');
+      assert.ok((await libelle(2026)).includes('Achat 1'), '2026 attend toujours sa réponse');
+      assert.deepEqual((await mêmeLigne()).map((q) => q.id), [q26[0].id]);
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q26[0].id, reponse: 'oui' });
+      assert.ok((await libelle(2026)).includes('Achat un'));
+    },
+  },
+  {
+    nom: '9.10 ligne en attente de réponse : son ancien rang occupé par une autre ligne, aucun montant ne passe de l\'une à l\'autre',
+    async essai(ctx) {
+      const [a, b] = F.repere.rubriques[1].lignes;
+      await ctx.deposer(F.octets);
+      const [attente, autre] = [await ligneId(ctx, a, 2), await ligneId(ctx, b, 2)];
+      // « Achat 1 » est renommé ET échange sa place avec « Achat 2 » : la question reste ouverte.
+      await ctx.deposer(permuter(F.octets, a, b, 'Achat 1', 'Achat un'), 'prevision-2026-bis.xlsx');
+      const etat = async () => ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 });
+      let e = await etat();
+      const rang = (l) => e.lignes.find((x) => x.ligne === l);
+      assert.deepEqual([rang(a).libelle, rang(a).ligne_id], ['Achat 2', autre], '« Achat 2 » garde son identité à sa nouvelle place');
+      assert.deepEqual([rang(b).libelle, rang(b).ligne_id], ['Achat un', null], 'la ligne en attente n\'emprunte pas celle d\'une autre');
+      const q = e.questions.filter((x) => x.type === 'meme-ligne');
+      assert.equal(q.length, 1);
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q[0].id, reponse: 'oui' });
+      e = await etat();
+      assert.deepEqual([rang(a).ligne_id, rang(b).ligne_id], [autre, attente], 'après la réponse, chacune à sa place');
+    },
+  },
+  ...['oui', 'non'].map((reponse) => ({
+    nom: `9.11 ligne en attente, rapprochée par les SEULS montants (renommée, compte changé, déplacée) : la réponse « ${reponse} » est prise en compte`,
+    async essai(ctx) {
+      const [a, b] = F.repere.rubriques[1].lignes;
+      await ctx.deposer(F.octets);
+      const [un, deux] = [await ligneId(ctx, a, 1), await ligneId(ctx, b, 1)];
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 1 });
+      // Les deux premiers postes d'achats changent de nom ET de compte, et échangent leur place.
+      let v2 = permuter(F.octets, a, b, 'Achat 1', 'Transport');
+      for (const [de, vers] of [['Achat 2', 'Gardiennage'], ['601000', '609991'], ['601001', '609992']]) v2 = retoucher_xml(v2, de, vers);
+      await ctx.deposer(v2, 'prevision-2026-bis.xlsx');
+      const questions = async () => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.filter((q) => q.type === 'meme-ligne');
+      const qs = await questions();
+      assert.equal(qs.length, 2);
+      for (const q of qs) assert.deepEqual((await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse })).avertissements, []);
+      assert.equal((await questions()).length, 0);
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const rang = (l) => e.lignes.find((x) => x.ligne === l);
+      if (reponse === 'oui') assert.deepEqual([rang(b).ligne_id, rang(a).ligne_id], [un, deux], 'chaque ligne suit son nouveau nom');
+      else for (const l of [a, b]) assert.ok(rang(l).ligne_id && ![un, deux].includes(rang(l).ligne_id), 'deux lignes neuves');
+    },
+  })),
 ];

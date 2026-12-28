@@ -81,8 +81,9 @@ export function lireArchive({ messagesCsv, connexionsCsv = null, profilCsv = nul
       return cle;
     };
     const expediteur = ajouter(m.de, m.urlDe);
-    const destinataires = listeVirgules(m.vers);
     const urls = listeVirgules(m.urlVers);
+    // Une seule adresse de profil = une seule personne, même si son nom contient une virgule (« Nom, MBA »).
+    const destinataires = urls.length === 1 && !/\s/.test(urls[0]) ? [String(m.vers ?? '').trim()] : listeVirgules(m.vers);
     destinataires.forEach((nom, i) => ajouter(nom, urls.length === destinataires.length ? urls[i] : ''));
     if (expediteur) {
       c.ecrits.set(expediteur, (c.ecrits.get(expediteur) ?? 0) + 1);
@@ -243,29 +244,28 @@ export function construirePlan({ archive, proprietaire, personnes, activites = [
   const dejaVues = new Set(activites.map((a) => a.cleImport).filter(Boolean));
   const ecritures = [];
   const rattachees = new Set();
-  const completees = new Set(); // personnes dont on a rempli l'adresse de profil (une seule fois)
-  const creeesParProfil = new Map(); // cleUrl -> id d'une personne créée dans CET import
+  let connues = personnes; // copie tenue à jour (adresses posées, fiches créées) : la suite de l'import voit ce qu'une reprise après coupure lirait
+  const creees = new Set(); // personnes créées dans CET import : pas comptées aussi « rattachées »
   for (const conv of retenues) {
     const cle = cleImport(conv.id, conv.nbMessages);
     if (dejaVues.has(cle)) { resultat.ignoreesDejaVues++; continue; }
     let personneId = null;
-    const m = apparier(conv.autre, personnes);
+    const m = apparier(conv.autre, connues);
     if (m.genre === 'ambigue') { resultat.ignoreesAmbigues++; continue; }
     if (m.genre === 'existante') {
       personneId = m.personne.id;
-      if (conv.autre.url && !String(m.personne.linkedin ?? '').trim() && !completees.has(personneId)) {
-        completees.add(personneId);
+      if (conv.autre.url && !String(m.personne.linkedin ?? '').trim()) {
+        connues = connues.map((x) => (x.id === personneId ? { ...x, linkedin: conv.autre.url } : x));
         ecritures.push(...L.planMajPersonne(personneId, { linkedin: conv.autre.url }).ecritures);
       }
-      rattachees.add(personneId);
-    } else if (conv.autre.cleUrl && creeesParProfil.has(conv.autre.cleUrl)) {
-      personneId = creeesParProfil.get(conv.autre.cleUrl);
+      if (!creees.has(personneId)) rattachees.add(personneId);
     } else if (conv.autre.url) {
       // Deux écritures (`nouvellePersonne` impose un champ LinkedIn vide) : création, puis adresse de profil.
       const creation = L.planCreerPersonne({ nom: conv.autre.nom, source: SOURCE_LINKEDIN, etiquettes: etiquetteId ? [etiquetteId] : [] }, ctx);
       personneId = creation.id;
       ecritures.push(...creation.ecritures, ...L.planMajPersonne(personneId, { linkedin: conv.autre.url }).ecritures);
-      creeesParProfil.set(conv.autre.cleUrl, personneId);
+      creees.add(personneId);
+      connues = [...connues, { id: personneId, nom: conv.autre.nom, linkedin: conv.autre.url }];
       resultat.personnesCreees++;
     } else { resultat.ignoreesSansProfil++; continue; }
     const titre = resumeEchange(conv);

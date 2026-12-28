@@ -11,7 +11,7 @@
 | Situation de l'affaire | Libellé | Chiffre | Modifiable ? |
 |---|---|---|---|
 | Aucun devis qui compte (module Devis absent, aucun devis finalisé, ou tous refusés ou remplacés) | **Montant estimé** | ce qui a été tapé à la main ; un bouton « + Montant estimé » si rien n'a été tapé (le libellé n'apparaît qu'avec un chiffre) | **Oui** (crayon) |
-| Au moins un devis **accepté** (Signé), archivé ou non | **Montant accepté HT** | la **somme HT** des devis acceptés | Non (calculé) |
+| Au moins un devis **accepté** (Signé), archivé ou non | **Montant accepté HT** | la **somme HT** des devis acceptés (une seule version par devis) | Non (calculé) |
 | Pas de devis accepté, mais au moins un devis **proposé** (Finalisé ou Envoyé) | **Montant proposé HT** | le HT du devis proposé **le plus récent, seul** | Non (calculé) |
 
 Les devis acceptés passent **avant** les devis proposés : dès qu'un devis est signé, les offres proposées ne comptent plus.
@@ -23,6 +23,9 @@ Les devis acceptés passent **avant** les devis proposés : dès qu'un devis est
 
 ### Archiver = ranger
 **Archiver ne change aucun chiffre** (décision de Jérôme, 04/11/2026, qui remplace celle du 29/10) : archiver = ranger. Un devis archivé compte comme avant dans le montant de l'affaire et dans le chiffre d'affaires. Pour le retirer du calcul : le passer à « Refusé », ou le supprimer.
+
+### Un devis signé en plusieurs versions ne compte qu'une fois
+C'est **la dernière version signée** du même devis qui compte (numéro de version le plus haut). Exemple : la version 1 (1 000 € HT) puis la version 2 (1 300 € HT) du même devis sont signées : le montant est **1 300 € HT**, et l'infobulle dit que la version 1 n'est pas comptée. Les affaires calculées avant cette règle se rattrapent avec `recalculer_montants_affaires`.
 
 ### Pourquoi « le plus récent, seul » pour les devis proposés ?
 Deux offres envoyées au même client (une « basique », une « premium ») sont des **alternatives**, pas une addition. Si on les additionnait, le total serait faux. Le plus récent est celui sur lequel on travaille. Les devis acceptés, eux, s'additionnent : ce sont des commandes qui s'ajoutent.

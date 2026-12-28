@@ -58,7 +58,7 @@ function formulaire(valeurs, { modifiable, etat, enregistrer }) {
     try {
       await enregistrer(verdict.valeurs);
       if (!etat.vivant) return;
-      for (const c of CHAMPS) entrees[c.cle].value = verdict.valeurs[c.cle]; // les valeurs rangées (SIREN en 9 chiffres collés)
+      for (const c of CHAMPS) if (entrees[c.cle].value === saisie[c.cle]) entrees[c.cle].value = verdict.valeurs[c.cle]; // les valeurs rangées (SIREN en 9 chiffres collés), sans écraser ce qui a été tapé pendant l’envoi
       vide.hidden = !identiteLegaleVide(verdict.valeurs);
       montrer(message, 'Enregistré.');
       toast('Enregistré');

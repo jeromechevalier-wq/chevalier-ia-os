@@ -1,6 +1,6 @@
 // Module Trésorerie, PR 7 : LE fabricant du fichier Excel (le seul). Utilisé par le bouton « Excel » de l'écran et par la section « Sauvegarde » (action `tresorerie_exporter_excel`) ; la copie de nuit
 // vers OneDrive (PR 8) l'appellera telle quelle. FONCTION PURE : des lignes et une prévision en entrée, les octets d'un .xlsx en sortie ; aucune base, aucun réseau, aucune horloge (« aujourd'hui » est
-// donné). Le classeur est fabriqué ICI à partir de rien (jamais le fichier du client) : un onglet par mois, de janvier de l'année en cours au mois de la dernière échéance connue, puis « Solde à venir ».
+// donné). Le classeur est fabriqué ICI à partir de rien (jamais le fichier du client) : un onglet par mois, de janvier de l'année en cours (sauvegarde complète : depuis le premier mois) au mois de la dernière échéance connue, puis « Solde à venir ».
 // Des VALEURS, jamais de formule. Les lignes de chaque mois viennent de `construireTousLesMois` (tresorerie-onglets.js) : la même règle que l'écran, écrite une seule fois ; un test compare les deux.
 // Aucune dépendance de plus : l'écrivain de zip et les outils XML sont ceux du noyau commun (functions/src/excel-commun/). Les textes (états, moyens, bulles) sont les mêmes que ceux de l'écran
 // (js/modules/tresorerie/logique.js) : un test les compare mot pour mot, le serveur ne peut pas importer le dossier js/.
@@ -479,8 +479,9 @@ export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui, lig
   const st = fabriquerStyles();
   const tous = construireTousLesMois(lignes, { aujourdhui });
   if (tous.mois.reduce((n, m) => n + m.lignes.length, 0) > lignesMax) throw Object.assign(new Error('trop_de_lignes'), { code: 'trop_de_lignes' });   // avant de fabriquer quoi que ce soit
+  // La sauvegarde complète (`complements`) garde TOUS les mois : après le 1er janvier, une facture payée l'an passé ne serait dans aucun autre onglet. Le fichier « Excel » garde l'année en cours.
   const debutAnnee = `${aujourdhui.slice(0, 4)}-01`;
-  let retenus = tous.mois.filter((m) => m.mois >= debutAnnee);
+  let retenus = complements !== undefined && complements !== null ? tous.mois : tous.mois.filter((m) => m.mois >= debutAnnee);
   if (!retenus.length) retenus = tous.mois.filter((m) => m.mois === tous.mois_courant);
   const onglets = [...retenus.map((m) => ongletMois(m, { st, aujourdhui })), ongletPrevision(prevision, { st, aujourdhui })];
   if (complements !== undefined && complements !== null) onglets.push(...ongletsSauvegarde(complements, { st, aujourdhui }));

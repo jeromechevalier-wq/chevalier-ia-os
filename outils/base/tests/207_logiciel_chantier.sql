@@ -119,6 +119,19 @@ begin
   perform pg_temp.lot('A2');
   perform public.tiers_finir_echange(pg_temp.id('A2'), 'reussi');
   reset role;
+  -- Tâches des chantiers finis (tiers-copie.js) : le robot relit, dans l'historique, le dernier chantier demandé (une copie sans la clé ne l'efface pas).
+  begin
+    perform pg_temp.voie_robot('espace-a');
+    perform pg_temp.lot('R1');
+    perform public.tiers_finir_echange(pg_temp.id('R1'), 'reussi', null, '{}', '{"taches_finies_reprise":"c7"}');
+    perform pg_temp.lot('R2');
+    perform public.tiers_finir_echange(pg_temp.id('R2'), 'reussi');
+    perform pg_temp.egal((select detail ->> 'taches_finies_reprise' from public.tiers_echanges where systeme = 'essai' and detail ? 'taches_finies_reprise' order by ordre desc limit 1), 'c7', 'reprise des tâches finies');
+    raise exception 'annuler_reprise';
+  exception when raise_exception then
+    if sqlerrm <> 'annuler_reprise' then raise; end if;
+  end;
+  reset role;
   -- La porte (écran, assistant) et n8n : ni les fonctions, ni un ajout direct.
   foreach v_role in array array['porte', 'robot_reflets'] loop
     execute format('set role %I', v_role);

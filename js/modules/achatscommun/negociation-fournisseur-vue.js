@@ -169,6 +169,7 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
   const bloc = forme === 'carte' ? creerCarteNegociations({ fournisseurId }) : creerBlocNegociation({ ecran, ouvertParDefaut });
   let numero = 0;
   let dernier = null; // la dernière lecture réussie
+  let libere = false;
   const enCours = new Set(); // décisions dont un geste est déjà ouvert (double clic)
   // « Dépensé sur N mois » (la dépense de CE fournisseur, avant dans la légende du cadre) : la fiche la pose dans son bloc « Détails », le cadre la remplit à chaque lecture.
   const depense = h('span', { dataset: { role: 'depense-fournisseur' } }, '…');
@@ -216,14 +217,31 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
   /** `silencieux` (après un geste) : le cadre reste affiché pendant la relecture ; rend false si elle échoue. */
   async function recharger({ silencieux = false } = {}) {
     const mien = ++numero;
-    if (!silencieux) bloc.dessiner({ etat: 'lecture', fournisseurId });
+    if (!silencieux) { dernier = null; bloc.dessiner({ etat: 'lecture', fournisseurId }); }
     let r = null;
-    try { r = await lire(fournisseurId, { carnets: forme === 'carte' ? 'enjeux' : true }); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
+    // Première lecture de l'écran : le tableau dès que l'essentiel est là, le reste ensuite. Après un geste (silencieux) : tout relu d'un coup, comme avant.
+    try { r = await lire(fournisseurId, { carnets: forme === 'carte' ? 'enjeux' : true, ...(forme !== 'carte' && !silencieux ? { progressif: true } : {}) }); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
     if (!vivant() || mien !== numero) return true;
     if (!r) { if (!silencieux) { remplirDepense(null); remplirContacts(null); bloc.dessiner({ etat: 'echec', fournisseurId, surReessayer: () => recharger() }); } return false; }
     dernier = r;
     dessinerLecture();
+    completer(r);
     return true;
+  }
+  /** Ajoute à la lecture `r` ce qui arrive après elle, tant que c'est ENCORE elle qui est à l'écran (une lecture plus neuve la remplace). */
+  function completer(r) {
+    for (const suite of r.suites ?? []) {
+      void suite.then(([cle, champs]) => {
+        if (!vivant() || libere || dernier !== r) return;
+        Object.assign(r, champs);
+        delete r.attente[cle];
+        // La ligne mise en évidence (ancienne adresse d'une négociation) le reste quand le complément redessine le tableau.
+        const marquee = bloc.element.querySelector('[data-evidence="1"]')?.dataset.decision;
+        dessinerLecture();
+        const ligne = marquee ? [...bloc.element.querySelectorAll('[data-role="ligne-en-cours"][data-decision], [data-role="negociation-terminee"][data-decision]')].find((l) => l.dataset.decision === marquee) : null;
+        if (ligne) { ligne.dataset.evidence = '1'; ligne.setAttribute('aria-current', 'true'); }
+      }).catch((e) => console.warn('Négociations du fournisseur : complément illisible', e?.code ?? e?.message));
+    }
   }
 
   async function apresGeste(message, recompteurs = []) {
@@ -254,6 +272,6 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
   /** « Changer le prix » d'une négociation terminée : la même fenêtre, pré-remplie. Sans v_discussions (base sans 052), la négociation est reconstruite depuis v_negociations. */
   const changer = (t) => noter(t.ligne, t.discussion ?? discussionDeNegociation({ ...t.ligne, etat_discussion: etatDepuisNegociation(t.ligne), discussion: null }));
   void recharger();
-  return { element: bloc.element, depense, contacts, liberer: () => { numero += 1; corps.fermerTout(); bloc.liberer(); }, recharger: () => recharger(),
+  return { element: bloc.element, depense, contacts, liberer: () => { libere = true; numero += 1; corps.fermerTout(); bloc.liberer(); }, recharger: () => recharger(),
     montrerOnglet: (o) => { corps.choisirOnglet(o); if (dernier && vivant()) dessinerLecture(); } };
 }

@@ -49,7 +49,7 @@ export function reglagesPasDeBl(page, { lecture = false } = {}, { acces = accesP
 
   const etoiles = creerEtoilesLiens({ regler: async (id, mode, modeVu) => { await porte.reglerModePasDeBl(id, mode, modeVu); liens = liens.map((n) => (n.id === id ? { ...n, mode_ia: mode } : n)); }, redessiner: () => rangs(), lecture: () => lecture });
   // Aucune question ici (elle se pose sur la facture) : la suite n'est pas donnée à l'étoile. L'identifiant du lien sert d'endroit.
-  const lirePourEtoile = () => etoiles.mettre(liensDesPasDeBl(liens.map((n) => ({ ligne_id: n.id, cle: n.id, designation: n.designation, lien_id: n.id, mode_ia: n.mode_ia, validations_de_suite: 0 })), { automatique }));
+  const lirePourEtoile = () => etoiles.mettre(liensDesPasDeBl(liens.map((n) => ({ ligne_id: n.id, cle: n.id, designation: n.designation, lien_id: n.id, mode_ia: n.mode_ia, validations_de_suite: 0, fournisseur: fournisseur(n).texte })), { automatique }));
   const fournisseur = (n) => libelleAvecSurvol(nomCourtFournisseur(n.fournisseur_id, courts), n.fournisseur_nom);
   async function supprimer(n) {
     if (!(await demander(T.titreConfirmation, T.confirmation, { libelleOk: T.supprimer, danger: true }))) return;

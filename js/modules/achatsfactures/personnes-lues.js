@@ -21,7 +21,7 @@ export function personnesDeFacture(r) {
 export function liensPersonnes(personnes) {
   if (!personnes) return [];
   const rangees = [...[...personnes.parBon].map(([n, x]) => [`bon:${n}`, x]), ...(personnes.facture ? [['facture', personnes.facture]] : [])];
-  return rangees.map(([endroit, x]) => ({ endroit, texte_lu: x.texte, lien_id: x.lien_id, choix_id: x.personne ? cleDe(x.personne) : null, mode_ia: x.raison === 'sans_ia' ? 'sans_ia' : 'manuel',
+  return rangees.map(([endroit, x]) => ({ endroit, case_code: 'personne', valeur: x.lien_id ? x.personne?.nom ?? null : null, texte_lu: x.texte, lien_id: x.lien_id, choix_id: x.personne ? cleDe(x.personne) : null, mode_ia: x.raison === 'sans_ia' ? 'sans_ia' : 'manuel',
     validations_de_suite: 0, retenable: true, sansAuto: true,
     mots: { choix: { ...TEXTES_LIEN_IA.choix, auto: MOTS_PERSONNE.pasEncore }, aria: (texte, mode) => `« ${texte} », la personne. Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage` } }));
 }

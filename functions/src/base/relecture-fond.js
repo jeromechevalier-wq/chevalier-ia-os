@@ -27,7 +27,7 @@ export const REFUS_FOND = Object.freeze({
   rouverte: [409, 'Facture rouverte (déjà décidée une fois) : elle n\'est pas relue à fond.'],
   corrigee: [409, 'Facture corrigée à la main : elle n\'est pas relue.'],
   corrigee_a_la_main: [409, 'Des lignes de cette facture ont été corrigées à la main : rien n\'a été écrit.'],
-  affectee_a_la_main: [409, 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : rien n\'a été écrit.'], // AF1 (migration 100)
+  affectee_a_la_main: [409, 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie, ou sa propre tâche) : rien n\'a été écrit.'], // AF1 (migration 100)
   ligne_ajoutee: [409, 'Cette facture a une ligne ajoutée à la main : elle n\'est pas relue.'],
   pas_lue: [409, 'Cette facture n\'a pas encore de lecture réussie.'],
   lecture_en_attente: [409, 'La lecture normale de cette facture n\'est pas finie.'],
