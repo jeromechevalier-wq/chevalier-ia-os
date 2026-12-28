@@ -252,6 +252,7 @@ describe('E2 la fonction appelable chez Jérôme : qui peut appeler', () => {
 
 describe('E3 la plateforme clients : un éditeur du client, module « devis » actif, workflow et secret DU CLIENT', () => {
   const FICHES = {
+    'marques/a': { actif: true }, 'marques/b': { actif: true }, 'marques/c': { actif: true },
     'clients/a': { modules: { devis: true } }, 'clients/b': { modules: { devis: true } }, 'clients/c': { modules: {} },
     'clients/a/membres/alice@exemple.test': { role: 'editeur' }, 'clients/a/membres/lea@exemple.test': { role: 'lecteur' },
     'clients/b/membres/bob@exemple.test': { role: 'editeur' }, 'clients/c/membres/zoe@exemple.test': { role: 'editeur' },
@@ -401,6 +402,21 @@ describe('E4 devis.lireEmail : ce que n8n relit, rien de plus', () => {
 });
 
 describe('E5 devis.noterEmailPrepare : le résultat écrit par le serveur', () => {
+  test('E5 réponse tardive d’une ancienne demande : sa ligne se clôt, mais le devis garde l’état de la demande la plus récente', async () => {
+    for (const [recente, tardive] of [['ok', 'echec'], [null, 'ok']]) {
+      const m = monde();
+      const n8n = fauxN8n();
+      const a = await demander(m, n8n, T0);
+      const b = await demander(m, n8n, apres(4)); // n8n muet : on redemande après 3 minutes
+      if (recente) await M.noterEmailPrepare({ donnees: m.donnees, ctx: ctx(apres(5)), devisId: 'dv1', demandeId: b.demandeId, statut: recente });
+      const avant = structuredClone(m.devis().emailPrepare);
+      const r = await M.noterEmailPrepare({ donnees: m.donnees, ctx: ctx(apres(6)), devisId: 'dv1', demandeId: a.demandeId, statut: tardive });
+      assert.equal(r.ok, true);
+      assert.deepEqual(m.devis().emailPrepare, avant);
+      assert.equal(lignes(m).find((l) => l.id === a.demandeId).statut, tardive);
+      assert.equal(m.collections[C.actionsLancements].find((l) => l.id === 'dernier-dv1').demandeId, b.demandeId);
+    }
+  });
   test('E5 « ok » : emailPrepare { le, demandeId, canal, statut } sur le devis, ligne de journal crm_audit, ligne de demande close ; envois et statut INTACTS', async () => {
     const { m, demandeId } = await mondeAvecDemande();
     const avant = structuredClone(m.devis());

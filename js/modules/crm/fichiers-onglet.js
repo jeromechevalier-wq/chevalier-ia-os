@@ -78,10 +78,10 @@ export function creerOngletFichiers({ cibleType, cibleId, surChangement = () => 
 
   async function deposer(fichiers) {
     if (!peutEcrire() || !fichiers.length) return;
+    etat.message = ''; // une fois par envoi : un fichier qui réussit n'efface pas le refus d'un fichier précédent
     for (const fichier of fichiers) {
       const controle = controlerFichier({ nom: fichier.name, typeMime: fichier.type, taille: fichier.size }, reglageTaille());
       if (!controle.ok) { etat.message = `« ${fichier.name} » : ${controle.erreur}`; toast(controle.erreur, { type: 'erreur', duree: 8000 }); dessiner(); continue; }
-      etat.message = '';
       const envoi = { nom: controle.nom, valeur: 0, etape: 'lecture' };
       etat.envois.push(envoi);
       dessiner();

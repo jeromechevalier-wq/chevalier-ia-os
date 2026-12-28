@@ -166,7 +166,7 @@ export function creerCorpsSimple(ctx) {
         }
         // Base pas encore à jour : le geste d'avant, sans fenêtre.
       }
-      const corps = { ...vu, decision };
+      const corps = { ...vu, decision, ...(decision === 'acceptee' && x.etat.decision === 'a_negocier' && x.etat.decision_id ? { negociation_vue: x.etat.decision_id } : {}) };
       await gestes.deciderHausse(corps);
       ui.envoi.hausse.delete(x.articleId);
       await apres(decision === 'a_negocier' ? 'Négociation ouverte.' : 'Nouveau prix accepté.', { recompter: true });
@@ -174,7 +174,7 @@ export function creerCorpsSimple(ctx) {
       ui.envoi.hausse.delete(x.articleId);
       toast(e?.message || 'La décision n’a pas pu être enregistrée.', { type: 'erreur' });
       if (vivant()) repeindre();
-      if (decision === 'a_negocier' && CODES_ECRAN_PERIME.includes(e?.code)) await recharger({ silencieux: true }); // le prix a changé : l'écran est relu
+      if ((decision === 'a_negocier' && CODES_ECRAN_PERIME.includes(e?.code)) || e?.code === 'negociation_ouverte') await recharger({ silencieux: true }); // le prix a changé, ou une négociation a été ouverte : l'écran est relu
     }
   }
 

@@ -124,7 +124,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   // 187 (rentabilité) : le mode en service (autonome ou relie), lu par les Réglages du module. Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
   'rentabilite_mode',
   // 210 (rentabilité) : les parts de factures d'un chantier (la part et le total). Lecture seule ; ouverte AVANT l'écran.
-  'rentabilite_parts_chantier']);
+  'rentabilite_parts_chantier',
+  // 235 (bons de livraison) : la liste de l'écran « Bons de livraison », en un appel (la vue v_bl_liste, triée). Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
+  'bl_liste']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -152,6 +154,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à décider) pour la zone de décision des cartes de
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
+  'v_hausses_a_verifier', // 229 : les hausses dont les libellés n'ont aucun rapport
   // 131 (« en hausse » sans seuil, 19/12/2026) : le prix et la date du jour d'achat d'AVANT le dernier (phrase « Le prix est passé de … à … » de la zone de décision), lus avec v_hausses_etat.
   // 132 (relecture C3) : v_hausses_avant (mêmes 4 colonnes qu'en 131) reste ouverte UNE version de plus : un navigateur qui a encore l'ancien écran lit « Le prix est passé de… » dedans. Ordre d'installation : migration 132 AVANT la mise en ligne du code.
   'v_hausses_avant',
@@ -295,8 +298,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_chantiers_recus', 'v_rentabilite_depuis',
   // 213 (bloc Client) : la fiche du client de chaque chantier relié et son contact. Ouverte AVANT l'écran ; base sans 213 : l'écran garde le nom seul. Pas à l'assistant, jamais n8n.
   'v_chantiers_fiche_client',
-  // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
+  // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` : pas encore d'écran.
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+  // 207 : les tâches d'un chantier, pour la fiche d'une facture. Ouverte AVANT l'écran ; pas à l'assistant, jamais n8n.
+  'v_taches_tiers',
   // 224 : les achats du logiciel de chantier (la source en vigueur par chantier relié, et ses lignes). La table achats_tiers n'est jamais ouverte en direct.
   'v_achats_tiers_chantier', 'v_achats_chantier_en_vigueur',
   // 208 (mode autonome) : les salariés et leur taux, les heures saisies. Ouvertes AVANT l'écran (L2-B) ; pas à l'assistant, jamais n8n. Les tables ne s'ouvrent pas.
@@ -313,7 +318,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'mode_emploi_objets', 'mode_emploi_champs',
-  'v_factures_test', 'v_hausses_etat', 'v_hausses_passage', 'articles_fournisseur', // 132 : v_hausses_passage, le prix d'avant le dernier changement de prix (lister_hausses_achat : prixAvant, dateAvant)
+  'v_factures_test', 'v_hausses_etat', 'v_hausses_passage', 'v_hausses_a_verifier', 'articles_fournisseur', // 132 : v_hausses_passage, le prix d'avant le dernier changement de prix (lister_hausses_achat : prixAvant, dateAvant)
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',
   // 047 (C12) : les chiffres des deux montants et leurs étapes (lister_hausses_achat). PAS les achats un par un (v_hausses_surcout_lignes : décision Q4, pas d'outil).
@@ -437,6 +442,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'choisir_bl', 'choisir_bl_bon', // 222 : le choix « BL » d'une ligne : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
+  'saisir_bon_main', // 233 : un bon de livraison saisi à la main : geste d'une personne ; fermé aussi par la base (revoke, voie, personne)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
@@ -447,6 +453,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'changer_vendu_chantier', 'regler_mode_rentabilite', 'rentabilite_factures_chantier', 'rentabilite_mode', // 187 (rentabilité) : gestes d'une personne et lecture de l'écran
   'poser_taux_personne', 'enregistrer_heures_semaine', // 208 : taux et heures (sensibles), gestes d'une personne ; fermées aussi à n8n par la base
   'rentabilite_parts_chantier', // 210 : les parts de factures, lecture de l'écran
+  'bl_liste', // 235 : la liste des bons de livraison, lecture de l'écran
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
@@ -489,6 +496,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_categories_auto', // 197
   'v_bl_habitudes_facture', 'v_carnet_pas_de_bl', 'carnet_pas_de_bl', 'carnet_pas_de_bl_verdicts', // 225
   'v_bl_auto', // 227
+  'v_bl_liste', // 235 : lue par la fonction bl_liste() seulement ; ni le navigateur, ni n8n
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).
@@ -505,7 +513,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */,
   'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement', 'achats_bl_choix' /* 222 */,
-  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
+  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */, 'achats_bl_saisies_main' /* 233 */,
   'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
   'courriels_envois', 'courriels_envois_issues', 'v_courriels_envois', // 231 : les e-mails envoyés depuis l'écran (adresses des destinataires), jamais n8n
 ]);

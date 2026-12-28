@@ -221,7 +221,7 @@ const fauxClient = (reponses, appels = []) => ({ lire: async (vue, options) => {
 
 test('lecture : vues existantes filtrées sur les articles de la fiche, v_discussions seulement s’il y a une négociation, sans étoile ni vue nouvelle', async () => {
   // 131 : v_hausses_passage (le prix d'avant le dernier jour) est lue AVEC v_hausses_etat (même filtre sur les articles de la fiche) ; sans elle, les états restent sans prix d'avant.
-  const VUES = ['v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_discussions', 'v_discussions_suivi'];
+  const VUES = ['v_hausses_etat', 'v_hausses_passage', 'v_hausses_a_verifier' /* 229 */, 'v_negociations', 'v_discussions', 'v_discussions_suivi'];
   const appels = [];
   const c = fauxClient({ v_hausses_etat: { lignes: [{ article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true }] }, v_hausses_passage: { lignes: [{ article_fournisseur_id: 'a1', prix_avant: '0.38', date_avant: '2026-07-31', date_passage: '2026-09-30' }] }, v_negociations: { lignes: [] }, v_discussions: { lignes: [] } }, appels);
   const r = await lireEtatsArticles(['a1', 'a1', ' ', 'a2'], c);
@@ -231,7 +231,7 @@ test('lecture : vues existantes filtrées sur les articles de la fiche, v_discus
   assert.equal(r.hausses[0].date_passage, '2026-09-30'); // 132 : le premier achat au nouveau prix
   assert.deepEqual(r.negociations, []);
   // Aucune négociation (cas courant) : ni v_discussions ni v_discussions_suivi ne sont lues.
-  assert.deepEqual(appels.map((a) => a.vue).sort(), ['v_hausses_etat', 'v_hausses_passage', 'v_negociations']);
+  assert.deepEqual(appels.map((a) => a.vue).sort(), ['v_hausses_a_verifier', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations']);
   // Avec une négociation : les discussions et leurs notes de suivi sont lues aussi.
   const avec = [];
   const c2 = fauxClient({ v_hausses_etat: { lignes: [] }, v_hausses_passage: { lignes: [] }, v_negociations: { lignes: [{ decision_id: 'd1', article_fournisseur_id: 'a1', etat: 'a_negocier' }] }, v_discussions: { lignes: [] } }, avec);

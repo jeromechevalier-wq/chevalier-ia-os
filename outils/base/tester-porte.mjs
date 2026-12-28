@@ -397,6 +397,24 @@ try {
     await assert.rejects(agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' }), (e) => e.code === 'deja_rangee_bl');
     await propre();
   });
+  await verifier("C4.2 bis le MÊME fichier dans deux e-mails, rangé comme BL au même instant (deux connexions réelles) : une seule ligne dans achats_bl_recus, l'autre répond « Déjà dans les bons »", async () => {
+    const stockageMeme = { ...stockage4, async memeContenu(bucket, prefixe, contenu) {
+      return [...fichiersCourrier].filter(([k, v]) => k.startsWith(`${bucket}/${prefixe}`) && v.equals(contenu)).map(([k]) => k.slice(bucket.length + 1));
+    } };
+    const actionsMeme = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3, stockage: stockageMeme });
+    const contenu = Buffer.from('%PDF-1.7 bon C4 meme fichier (inventé)');   // à part : les autres pièces d'essai ont toutes le même contenu
+    const pieces = [];
+    for (const n of [1, 2]) {
+      await courrier3.deposer('1', courrierEmail({ messageId: `<c4-meme-${n}@exemple.test>`, objet: `C4 meme ${n}`, pieces: [{ nom: 'bon.pdf', type: 'application/pdf', contenu, taille: contenu.length }] }));
+      pieces.push(pieceDe(`C4 meme ${n}`));
+    }
+    const avant = adminCourrier('select count(*) from public.achats_bl_recus');
+    const rs = await Promise.all(pieces.map((piece_id) => actionsMeme.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'courrier_trier', piece_id, etiquette: 'bl' })));
+    assert.deepEqual(rs.map((r) => r.rangement.texte).sort(), ['Déjà dans les bons : rien n’a été créé en double', 'Rangé comme BL']);
+    assert.equal(rs[0].rangement.id, rs[1].rangement.id);
+    assert.equal(Number(adminCourrier('select count(*) from public.achats_bl_recus')), Number(avant) + 1);
+    await propre();
+  });
   await verifier("C4.3 Achats échoue (fichier introuvable) : le tri est gardé, le rangement porte l'erreur (v_courrier : à valider) ; « Réessayer » au même instant qu'un nouveau tri (deux connexions) : UN seul gagne, jamais de scan sans rangement", async () => {
     const piece = await deposer4('C4 reessai', 3);
     ac.panne = true;
@@ -1310,6 +1328,18 @@ try {
     const apres = await appel('GET', `/rest/v1/v_negociations?select=etat,prix_obtenu,note&decision_id=eq.${decision}&order=decision_id`, NAV('lea'));
     assert.deepEqual(apres.json, [{ etat: 'negociee', prix_obtenu: 90, note: 'Accord par téléphone' }], JSON.stringify(apres.json));
     ng = { decision, resultat: r.json.resultat_id };
+    await propre();
+  });
+  await verifier('NG-P2b accepter une hausse sans avoir vu la négociation ouverte → 409 negociation_ouverte (verrou et lecture sous le rôle porte) ; avec negociation_vue, la fonction de la base répond ; rien n’est écrit', async () => {
+    const avant = admin('select count(*) from public.decisions_hausses where archive_le is null');
+    const corps = { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 };
+    const r = await appel('POST', '/action/decider_hausse', NAV('lea'), corps);
+    assert.deepEqual([r.statut, r.json.code], [409, 'negociation_ouverte'], JSON.stringify(r.json));
+    const lot = await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [{ article_fournisseur_id: a1.art, date_prix_dernier: '2026-11-20', prix_dernier: 1 }] });
+    assert.deepEqual([lot.statut, lot.json.code, lot.json.details], [409, 'negociation_ouverte', { article_fournisseur_id: a1.art }], JSON.stringify(lot.json));
+    const vu = await appel('POST', '/action/decider_hausse', NAV('lea'), { ...corps, negociation_vue: ng.decision });
+    assert.ok(['pas_en_hausse', 'aucun_achat', 'prix_change'].includes(vu.json.code), JSON.stringify(vu.json));
+    assert.equal(admin('select count(*) from public.decisions_hausses where archive_le is null'), avant, 'rien n’est écrit');
     await propre();
   });
   await verifier('NG-P3 n8n : /action/noter_resultat_decision 403 personne_obligatoire avant la base, /rpc 403, rien n’est écrit', async () => {

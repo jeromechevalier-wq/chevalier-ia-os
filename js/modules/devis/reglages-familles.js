@@ -86,7 +86,14 @@ export function reglagesFamilles(page) {
       e.preventDefault();
       const v = champ.value.trim();
       if (!v) { champ.focus(); return; }
-      if (await ecrire(parent.id, () => D.creerFamille(v, parent.id))) { champ.value = ''; saisies.delete(parent.id); toast(`Sous-famille « ${v} » ajoutée`); }
+      if (!await ecrire(parent.id, () => D.creerFamille(v, parent.id))) return;
+      // La liste a pu être redessinée pendant l'écriture (clic sur le bouton) : on vide le champ affiché maintenant, sauf si un autre nom y a été tapé entre-temps.
+      if ((saisies.get(parent.id) ?? '').trim() === v) {
+        saisies.delete(parent.id);
+        const affiche = zone.querySelector(`[data-groupe="${parent.id}"] [data-champ="nouvelle-sous-famille"]`);
+        if (affiche) affiche.value = '';
+      }
+      toast(`Sous-famille « ${v} » ajoutée`);
     } }, champ, h('button', { type: 'submit', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-sous-famille' } }, icone('plus', { taille: 16 }), 'Sous-famille'));
   }
 

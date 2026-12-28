@@ -66,17 +66,19 @@ export function sectionMonEspaceMaison(ctx, etat) {
     e.preventDefault();
     montrer(erreurNom, '');
     montrer(message, '');
-    const nomPropre = nomRange(nom.value);
+    const nomSaisi = nom.value;
+    const logoEnvoye = logoChoisi; // ce qui part : la personne peut retaper ou rechoisir pendant l’envoi
+    const nomPropre = nomRange(nomSaisi);
     if (!nomPropre) { montrer(erreurNom, 'Écris un nom : il est affiché en haut à gauche et sur la page de connexion.'); nom.focus(); return; }
     boutonEnregistrer.disabled = true;
     try {
-      await enregistrerIdentiteMaison({ nom: nomPropre, logo: logoChoisi });
-      if (logoChoisi !== undefined) logoCourant = logoChoisi || '';
-      logoChoisi = undefined;
+      await enregistrerIdentiteMaison({ nom: nomPropre, logo: logoEnvoye });
+      if (logoEnvoye !== undefined) logoCourant = logoEnvoye || '';
+      if (logoChoisi === logoEnvoye) logoChoisi = undefined;
       retenirPublic({ nom_espace: nomPropre, connexion_neutre: connexionNeutreDemandee(), logo: logoCourant || undefined }); // la mémoire de la page suit ce qui vient d'être enregistré
       ctx.surMarque?.({ nom: nomAfficheMaison(), logo: logoMaison() });
       if (!etat.vivant) return;
-      nom.value = nomPropre;
+      if (nom.value === nomSaisi) nom.value = nomPropre;
       majLogo();
       montrer(message, 'Enregistré. Les autres appareils le verront au prochain chargement de la page.');
       toast('Enregistré');

@@ -242,6 +242,24 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     if (!creation) { modification = false; enEdition = null; dessiner(); }
   }
 
+  /** Stylos : la saisie en cours (ligne, texte tapé, phrase d'un refus, curseur), ou null. À lire AVANT que l'appelant remplace la fiche par une neuve. */
+  function saisieEnCours() {
+    const c = stylos && enEdition !== null ? champs.get(enEdition) : null;
+    if (!c || c.editeur) return null; // une saisie propre à un écran (`editeur`) ne se recopie pas d'ici
+    return { cle: enEdition, valeur: c.value, refus: erreur.textContent, avaitLeFocus: document.activeElement === c, debut: c.selectionStart, fin: c.selectionEnd };
+  }
+  /** Sur la fiche neuve : remet la ligne en saisie avec le texte tapé. Le focus revient après le redessin de l'écran (qui le pose sur le titre). */
+  function reprendreSaisie(s) {
+    if (!s || modification) return;
+    void modifierChamp(s.cle); // sans lecture préalable (`ouvrir`), le champ est posé tout de suite
+    const c = enEdition === s.cle ? champs.get(s.cle) : null;
+    if (!c) return;
+    c.value = s.valeur;
+    c.dispatchEvent(new Event('input')); // le compteur et l'avertissement suivent le texte remis
+    montrerErreur(s.refus);
+    if (s.avaitLeFocus) queueMicrotask(() => { c.focus(); c.setSelectionRange?.(s.debut, s.fin); });
+  }
+
   dessiner();
-  return { element, modifier, modifierChamp, montrerErreur, enModification: () => modification || ouverture };
+  return { element, modifier, modifierChamp, montrerErreur, saisieEnCours, reprendreSaisie, enModification: () => modification || ouverture };
 }

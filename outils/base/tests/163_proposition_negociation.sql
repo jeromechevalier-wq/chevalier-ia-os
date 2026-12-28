@@ -434,6 +434,8 @@ select pg_temp.egal(public.negociation_date_plancher(article), null::date, 'ON-1
 -- ------------------------------------------------------------------ ON-17 : droits, rejeu, retour arrière
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
+-- 229 d abord : elle reecrit des lecteurs de prix que ce fichier rejoue ou compare.
+\ir ../scripts/229-revenir.sql
 \ir ../scripts/169-revenir.sql   -- 169 d'abord : elle réécrit une fonction de 163
 \ir ../scripts/165-revenir.sql   -- 165 d'abord : la fin de ce fichier rejoue et compare les textes d'avant elle
 create temp table avant163 as select pg_temp.fonctions() as f, pg_temp.compter() as c, pg_temp.rangees() as r;

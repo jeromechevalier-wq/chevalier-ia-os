@@ -476,3 +476,14 @@ test('M.9 cas vide (sans proposition) et cas d’erreur (lecture en panne) : com
   await expect(page.getByText('Impossible de charger le courrier.')).toBeVisible();
   await capturer(page, 'M.9-cas-erreur');
 });
+
+test('8.27 lien mal encodé (« % » seul dans l’adresse) : l’écran de tri s’affiche quand même, jamais un écran vide', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  for (const adresse of ['100%25', 'abc%']) {
+    await page.evaluate((a) => { location.hash = `#/courrier/tri/${a}`; }, adresse);
+    await expect(page.locator('[data-role="de-proposition"]')).toHaveCount(0);
+    await expect(page.locator('[data-ecran="tri"]')).toContainText(/\p{L}/u); // pièce inconnue : le message de l'écran, avec « Réessayer »
+    await page.evaluate(() => { location.hash = '#/courrier/tri/p1'; });
+    await expect(page.locator('[data-role="de-proposition"]')).toBeVisible();
+  }
+});

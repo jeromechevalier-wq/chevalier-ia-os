@@ -196,6 +196,7 @@ describe('Listes', () => {
     assert.deepEqual(tous.documents[0], { affaireId: 'a1', titreAffaire: 'Site vitrine Atelier des Lilas', index: 0, libelle: 'Devis', url: 'https://exemple.test/devis', favori: false });
     assert.equal((await lecture.listerDocuments(donnees, { affaireId: 'a2' })).total, 0);
     assert.equal((await lecture.listerDocuments(donnees, { projetId: 'inconnu' })).total, 0, 'un projet inconnu ne renvoie rien');
+    await assert.rejects(() => lecture.listerDocuments(donnees, { affaireId: 'a2', projetId: 'pr1' }), /un seul des deux/, 'les deux à la fois : refus, jamais une liste vide');
   });
   test('I10 lister_documents renvoie la date d’ajout (ajouteLe) quand elle existe, et rien pour un ancien document', async () => {
     const faux = { liste: async () => [{ id: 'a9', titre: 'Essai', documents: [{ libelle: 'Neuf', url: 'https://exemple.test/n', ajouteLe: '2026-10-21T20:30:00.000Z' }, { libelle: 'Ancien', url: 'https://exemple.test/a' }] }], document: async () => null };

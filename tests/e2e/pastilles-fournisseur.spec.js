@@ -96,7 +96,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
     const f = window.__accesBase.fetchImpl;
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
-    const PROPRES = new Set(['articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'lignes_facture', 'v_td_prix_lignes', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes', 'v_td_articles_poids', 'v_hausses_etat', 'v_negociations', 'v_discussions', 'v_discussions_suivi', 'v_refus_rapprochements', 'v_reglages_achats']);
+    const PROPRES = new Set(['articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'lignes_facture', 'v_td_prix_lignes', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes', 'v_td_articles_poids', 'v_hausses_etat', 'v_negociations', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_verifier', 'v_refus_rapprochements', 'v_reglages_achats']);
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const nom = u.pathname.replace('/rest/v1/', '');

@@ -13,6 +13,7 @@ import { LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-ar
 import { demanderContacter, demanderEvidence } from '../achatscommun/negociation-evidence.js';
 import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { naviguer } from '../../os/router.js';
+import { TEXTES_A_VERIFIER, detailAVerifier } from '../achatscommun/a-verifier.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { TEXTES as TEXTES_NEGOCIER, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -28,9 +29,9 @@ export async function chargerMoi() {
 
 // Lot 2 de la simplification de la fiche (19/12/2026) : la négociation (contacter, texte à copier, noter le résultat) vit sur l'écran Négociations ; ici, seulement « À négocier » et le lien « Voir la négociation → ».
 
-async function decider(hausse, decision) {
+async function decider(hausse, decision, neg) {
   await connexionPrete();
-  return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision));
+  return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision, neg));
 }
 
 /** L'écran des négociations d'un fournisseur, onglet « En cours ». */
@@ -65,7 +66,7 @@ export async function envoyerDecision({ decision, hausse, neg, articleId, nom, f
     // Base pas encore à jour : le geste d'avant, sans fenêtre.
     if (negociationFinie(neg) && !remplaceNegociation(hausse, neg)) { toast(TEXTES_OUVRIR.pasEncore); return null; } // l'ancienne porte rendrait la négociation terminée sans rien ouvrir
   }
-  return { r: await decider(hausse, decision), fenetre: false };
+  return { r: await decider(hausse, decision, neg), fenetre: false };
 }
 
 /** Range dans le tableau lu (`hausses`) la décision qu'on vient d'écrire, sans relire la base. */
@@ -80,7 +81,7 @@ export function noterDecision(hausses, articleId, decision, r) {
  * de l'onglet ; `carte` : les chiffres affichés sur la carte (date et prix du dernier achat) ; `filtres` : les filtres du haut. Rend null s'il n'y a rien à montrer.
  */
 /** Refus de la porte qui disent que la carte n'est plus à jour : l'écran relit alors les prix (surPerime). */
-export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat']);
+export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat', 'negociation_ouverte']);
 export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, dernierAchat = null, fournisseurId = null, nom = '', fournisseur = '', contacterApres = false }) {
   const index = () => (hausses ?? []).findIndex((x) => x.article_fournisseur_id === articleId);
   // Vue absente ou illisible (043 pas installée, panne) : pas de zone, comme avant. Vue lue mais article sans ligne (aucun achat sur la période) : la zone reste, « – ⓘ » (060).
@@ -110,6 +111,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     poserPied(ouverte, neg);
     // Négociation déjà lancée (état lu dans la base, ou décision « À négocier » en cours) : un seul lien mène à l'écran Négociations, où l'on contacte et note le résultat.
     const aNegocier = Boolean(hausse) && (Boolean(neg) || (hausse.decision === 'a_negocier' && !hausse.a_traiter));
+    // 229 : hausse à vérifier sans négociation : les deux libellés (la pastille est à la place du pourcentage), les deux factures, pas de surcoût ; aucune décision proposée.
+    if (hausse?.a_verifier && !neg && !hausse.decision) {
+      racine.hidden = false;
+      remplir(racine, detailAVerifier(hausse.a_verifier), h('p', { class: 'ta-hausse-phrase' }, TEXTES_A_VERIFIER.surcout));
+      return;
+    }
     const chez = fournisseurId ?? neg?.fournisseur_id ?? null; // le lien mène chez CE fournisseur, la ligne de l'article en évidence
     const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(chez ? adresseEnCours(chez) : LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' },
       onclick: () => { if (chez) demanderEvidence(hausse.decision_id ?? neg?.decision_id ?? null); } }, TEXTE_VOIR_NEGOCIATION) : null;

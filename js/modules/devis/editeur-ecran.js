@@ -25,6 +25,7 @@ import { ouvrirCreationOrganisation } from '../crm/organisations.js';
 import {
   TYPE_SAUT, totauxDevis, erreursFinalisation, decisionChampFinalisation, erreursChantier, estExpire, UNITES_DUREE, MOMENTS_ACOMPTE, TYPES_ACOMPTE, detailAcomptes, erreursAcomptes, listeAcomptes, TAUX_TVA_DEFAUT, niveauSection, dureeEnTexte,
   affichageDe, gestionDechetsActive, ajustementActif, valeursAjustement, margeEffective, vueClient, MAX_COPIE, MAX_DESTINATAIRES, transitionPossible, TYPES_DECHETS, NOM_DEVIS_MAX, nettoyerNomDevis, emetteurImprime, estErreurEntreprise, ROUTE_MON_ENTREPRISE, sansAffaire,
+  arrondiCentime,
 } from './logique.js';
 import { formaterMontant } from './document.js';
 import { menuUnite } from './menu-unite.js';
@@ -527,8 +528,8 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       apresSuppression,
       surcharges: {
         supprimer: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le brouillon n’a pas été supprimé.`, { type: 'erreur', duree: 8000 }); return; } supprimerBrouillon(x, apresSuppression); }, // attend l'écriture en cours avant de supprimer
-        dupliquer: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x); },
-        dupliquer_prix_du_jour: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { prixDuJour: true }); },
+        dupliquer: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { depart }); },
+        dupliquer_prix_du_jour: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { prixDuJour: true, depart }); },
       },
     }));
     ouvrirMenu(ancre, entrees);
@@ -816,10 +817,16 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         return pv === null ? '' : `${euros(pv)} / ${a.unite || 'u'}`;
       },
       ajouter: (choisis) => {
-        if (remplacer) {
-          const nouvelle = Ed.ligneDepuisArticle(choisis[0], { id: remplacer, articles: D.etat.articles, devis: travail });
+        // La ligne à remplacer a pu être supprimée depuis (le devis reste modifiable à côté du panneau) : les articles s'ajoutent alors comme d'habitude, aucun n'est perdu.
+        const ancienne = remplacer ? Ed.trouverLigne(travail.sections, remplacer)?.ligne : null;
+        if (ancienne) {
+          const [premiere, ...suite] = choisis.map((a, i) => Ed.ligneDepuisArticle(a, { id: i ? nouvelId() : remplacer, articles: D.etat.articles, devis: travail }));
+          const nouvelle = Ed.avecQuantiteDe(premiere, ancienne); // la quantité déjà tapée reste
           delete nouvelle.genre;
-          appliquer(travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) })));
+          let sections = travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) }));
+          let precedente = remplacer;
+          for (const l of suite) { sections = Ed.insererAutour(sections, l, precedente, 'apres'); precedente = l.id; } // plusieurs articles cochés : les suivants se posent juste dessous
+          appliquer(sections);
           bibliotheque?.fermer();
           toast('Ligne remplie depuis le catalogue', { duree: 2500 });
           return;
@@ -1638,7 +1645,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       message: lourd ? `La section et ses ${n} ligne${n > 1 ? 's' : ''} seront retirées du devis.` : `Retirer ${nom} du devis.`,
       libelleOk: 'Supprimer', danger: true, messageFait: lourd ? 'Section retirée' : e.type === TYPE_SAUT ? 'Saut de page retiré' : 'Ligne retirée',
       faire: () => { appliquer(Ed.supprimerElement(travail.sections, e.id)); },
-      defaire: () => { appliquer(avant); },
+      defaire: () => { appliquer(Ed.remettreElement(travail.sections, avant, e.id)); }, // seulement ce qui a été retiré : ce qui a été tapé ou ajouté depuis reste
     });
   }
 
@@ -1715,7 +1722,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         ev.target.removeAttribute('title');
         const nouvelle = Ed.avecPrixVente(lig, v, travail.modeMarge);
         changerLigne(l.id, { prixAchat: nouvelle.prixAchat, marge: nouvelle.marge });
-        ev.target.value = saisiePrix(v);
+        ev.target.value = saisiePrix(arrondiCentime(v)); // le prix enregistré (1,005 donne 1,01) : toFixed seul écrirait 1,00
       },
     });
     const taux = [...new Set([...D.etat.reglages.tauxProposes, ...TAUX_TVA_DEFAUT])].sort((a, b) => b - a);

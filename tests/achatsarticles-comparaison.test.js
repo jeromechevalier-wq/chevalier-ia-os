@@ -1,4 +1,6 @@
 // Module Articles : comparaison des prix dans la fenêtre « Association », convertie du dépôt d'origine SANS changer les cas ni les valeurs.
+import { test as demi } from 'node:test'
+import { ecartDe, premierDernier } from '../js/modules/achatsarticles/comparaison-groupe-logique.js'
 import { describe, it } from 'node:test'
 import { expect } from './fixtures/achats/attendre.js'
 import { STATS_VIDES, } from '../js/modules/achatsarticles/logique.js'
@@ -68,4 +70,10 @@ describe('comparaison des prix', () => {
     // Un article sans achat sur 12 mois garde le dernier prix de la liste.
     expect(comparerPrix(xs, s('1', '1'), new Map([['a1', 13]])).moinsChers).toEqual(['a2'])
   })
+})
+
+demi('arrondi des demis : 0,16 € → 0,21 € fait 31,3 %, pas 31,2', () => {
+  expect(ecartDe(0.21, 0.16).pct).toBe(31.3)
+  const points = [{ date: '2026-01-01', prix: 0.16 }, { date: '2026-02-01', prix: 0.21 }]
+  expect(premierDernier([{ id: 'a', lettre: 'A', points }], null)[0].pct).toBe(31.3)
 })

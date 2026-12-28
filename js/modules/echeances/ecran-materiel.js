@@ -105,9 +105,12 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
       l.map((o) => [o.nom, TYPES_OBJETS[o.type], o.plaque ?? '', o.prochaine ? dateFr(o.prochaine.date_fin) : '', texteAFaireObjet(o), o.prochaine ? '' : 'Aucune échéance avec une date'])));
   }
 
+  let lecture = false; // la fenêtre attend le serveur : un double clic en ouvrait deux, la seconde remettait les anciennes valeurs
   async function ouvrirObjet(o) {
+    if (lecture) return;
+    lecture = true;
     let liste = [];
-    try { liste = (await donnees.liste()).fiches.filter((f) => f.concerne.id === o.id && f.etat !== 'retiree' && f.etat !== 'remplacee'); } catch (e) { direErreur(e); return; }
+    try { liste = (await donnees.liste()).fiches.filter((f) => f.concerne.id === o.id && f.etat !== 'retiree' && f.etat !== 'remplacee'); } catch (e) { direErreur(e); return; } finally { lecture = false; }
     const lecteur = compteLecteur();
     const nom = h('input', { type: 'text', class: 'champ', value: o.nom, maxlength: '120', disabled: lecteur, 'aria-label': 'Nom', dataset: { cle: 'nom' } });
     const type = h('select', { class: 'champ', 'aria-label': 'Type', disabled: lecteur }, Object.entries(TYPES_OBJETS).map(([v, t]) => h('option', { value: v }, t)));

@@ -9,7 +9,7 @@ process.env.GCLOUD_PROJECT = 'demo-chevalier-ia-os';
 const requireFn = createRequire(new URL('../functions-plateforme/package.json', import.meta.url));
 const { initializeApp, getApps } = requireFn('firebase-admin/app');
 const { getFirestore } = requireFn('firebase-admin/firestore');
-const { creerLecteurN8n } = await import('../functions-plateforme/src/n8n.js');
+const { creerLecteurN8n, ErreurN8n } = await import('../functions-plateforme/src/n8n.js');
 const { copieHoraire, rafraichir } = await import('../functions-plateforme/src/appels.js');
 const { synchroniserClient, estStale, DELAI_STALE_MS } = await import('../functions-plateforme/src/synchro.js');
 const { classer } = await import('../functions-plateforme/src/etiquettes.js');
@@ -39,6 +39,7 @@ async function installer() {
   faux.vider();
   Object.assign(faux.etat, { panne: false, coupe: false, latenceMs: 0, taillePage: 100 });
   // Deux clients avec le module, un client sans, un membre de chaque.
+  for (const c of ['alma', 'boris', 'carla']) await db.doc(`marques/${c}`).set({ actif: true });
   await db.doc('clients/alma').set({ modules: { automatisations: true } });
   await db.doc('clients/boris').set({ modules: { automatisations: true } });
   await db.doc('clients/carla').set({ modules: { affaires: true } }); // sans le module
@@ -168,7 +169,9 @@ describe('B. Pas de doublon, idempotence, verrou', () => {
     faux.vider();
     await copieHoraire({ db, n8n: n8n(), maintenant: T0 + 10 * MIN });
     const listes = faux.etat.requetes.filter((r) => r.chemin === '/api/v1/executions' && r.params.workflowId === 'wfA1');
-    assert.equal(listes.length, 1, 'une seule page suffit : on s\'arrête à la première exécution déjà copiée');
+    // Deux demandes (la liste, puis sa relecture parce qu'il y a du nouveau), d'UNE page chacune : on s'arrête à la première déjà copiée.
+    assert.deepEqual(listes.map((r) => r.params.cursor), [undefined, undefined]);
+    assert.equal(faux.etat.requetes.filter((r) => r.params.workflowId === 'wfB1').length, 1, 'rien de nouveau : pas de relecture');
     assert.ok(await lire('clients/alma/executions/105'));
   });
 });
@@ -251,6 +254,44 @@ describe('C. États, « à vérifier », erreurs', () => {
     assert.equal((await lire('clients/alma/executions/101')).runGroupId, 'groupe-7');
     assert.ok(await lire('clients/alma/executions/101/steps/etape1'));
   });
+  test('C8 une exécution longue, encore en cours quand une plus récente est déjà finie, n\'est jamais perdue', async () => {
+    faux.etat.executions.push(
+      { id: '210', workflowId: 'wfB1', status: 'running', startedAt: il_y_a(3 * MIN) },
+      { id: '211', workflowId: 'wfB1', status: 'success', startedAt: il_y_a(2 * MIN), stoppedAt: il_y_a(2 * MIN - 1000) },
+    );
+    await copieHoraire({ db, n8n: n8n(), maintenant: T0 });
+    assert.equal((await lire('clients/boris/executions/210'))?.status, 'running', 'vue dès qu\'elle est en cours');
+    Object.assign(faux.etat.executions.find((e) => e.id === '210'), { status: 'error', stoppedAt: il_y_a(0), erreur: { message: 'panne', etape: 'Lire Presences' } });
+    await copieHoraire({ db, n8n: n8n(), maintenant: T0 + 60 * MIN });
+    assert.equal((await lire('clients/boris/executions/210'))?.status, 'error', 'son échec arrive à l\'écran');
+  });
+
+  test('C10 une exécution partie après la demande des « en cours » et finie pendant la copie n\'est pas perdue', async () => {
+    const lecteur = n8n();
+    const reel = lecteur.executionsDuWorkflow;
+    let jouee = false;
+    lecteur.executionsDuWorkflow = async (id, o) => {
+      if (id !== 'wfB1' || jouee) return reel(id, o);
+      jouee = true;
+      const longue = { id: '210', workflowId: 'wfB1', status: 'running', startedAt: il_y_a(MIN) };
+      faux.etat.executions.push(longue, { id: '211', workflowId: 'wfB1', status: 'success', startedAt: il_y_a(MIN), stoppedAt: il_y_a(MIN - 1000) });
+      const liste1 = await reel(id, o); // 210 est en cours : la liste la cache
+      Object.assign(longue, { status: 'error', stoppedAt: il_y_a(0), erreur: { message: 'panne', etape: 'Lire Presences' } });
+      return liste1;
+    };
+    await copieHoraire({ db, n8n: lecteur, maintenant: T0 });
+    assert.equal((await lire('clients/boris/executions/210'))?.status, 'error');
+    assert.equal((await lire('clients/boris/sync/state')).curseurs.wfB1, '211');
+  });
+
+  test('C9 un n8n qui refuse la demande des exécutions « en cours » n\'arrête pas la copie', async () => {
+    const lecteur = n8n();
+    lecteur.executionsEnCours = () => Promise.reject(new ErreurN8n('injoignable', 'n8n ne répond pas (HTTP 400)'));
+    const r = await copieHoraire({ db, n8n: lecteur, maintenant: T0 });
+    assert.equal(r.clients.alma.resultat, 'mis-a-jour');
+    assert.ok(await lire('clients/alma/executions/102'));
+  });
+
 });
 
 describe('D. Aucun contenu, aucune définition, aucun secret dans Firebase', () => {

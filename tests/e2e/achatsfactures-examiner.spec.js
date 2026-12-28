@@ -541,6 +541,21 @@ test('E7 cas vides et cas d\'erreur : facture introuvable, lecture en panne puis
   await capturer(page, info, 'E7-introuvable');
 });
 
+test('E7m lien mal encodé (« % » seul dans l\'adresse) : « introuvable » ou la page visée, jamais un écran vide', async ({ page }) => {
+  await ouvrirListe(page);
+  for (const adresse of ['examiner/100%25', 'examiner/abc%']) { // le premier passe le routeur et arrive « 100% » à l'écran ; le second casse dès le routeur
+    await page.evaluate((a) => { location.hash = `#/achatsfactures/${a}`; }, adresse);
+    await expect(page.locator('[data-role="examiner"] [data-etat="vide"]')).toContainText('introuvable');
+    await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+    await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  }
+  // Adresses sans facture : elles renvoient vers la fiche (chantier, article jamais rapproché).
+  for (const [adresse, cible] of [['chantier/100%25', /#\/achatschantiers\/chantier\//], ['article-seul/100%25', /#\/achatsarticles\/seul\//]]) {
+    await page.evaluate((a) => { location.hash = `#/achatsfactures/${a}`; }, adresse);
+    await expect(page).toHaveURL(cible);
+  }
+});
+
 test('E7a lecture en panne : message clair, puis « Réessayer » une fois la panne finie', async ({ page }, info) => {
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.lectureEnPanne = true; });

@@ -49,12 +49,24 @@ Tous les ports (émulateurs, serveur de test, hub) sont décalés de `1000 × nu
 
 `tests/.config-ports/` : copies de `firebase.json` / `firebase.plateforme.json` avec les ports décalés, et journal de chaque série (`<décalage>-<série>.log`). Ignoré par git. Les fichiers `firebase*.json` d'origine ne changent pas.
 
+## Captures d'écran
+
+Sur un poste, lancer les parcours ne modifie aucun fichier suivi par git (`e2e/captures-locales.js`) :
+
+| Capture | Où la regarder après la série |
+|---|---|
+| nouvelle | `tests/e2e/captures/…` (ignoré par git ; l'ajouter au dépôt exprès : `git add -f`) |
+| déjà suivie par git, réécrite | `tests/captures-locales/e2e/captures/…` (ignoré par git) ; le fichier suivi est remis comme avant |
+
+Pour mettre à jour les captures du dépôt : `CAPTURES_SUIVIES=1 npm run test:module <nom>`. Sur GitHub (`CI`), rien ne change. Une série tuée de force ne range rien.
+
 ## Variables
 
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `TESTS_DECALAGE` | décalage des ports (entier 0 à 40) | `0` |
 | `TESTS_WORKERS` | nombre de navigateurs en parallèle | moitié des cœurs, 3 au plus |
+| `CAPTURES_SUIVIES` | `1` : les captures suivies par git restent réécrites | non posée |
 
 ## Lancer à la main
 

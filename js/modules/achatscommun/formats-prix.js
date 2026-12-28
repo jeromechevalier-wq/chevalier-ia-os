@@ -15,6 +15,16 @@ export function nombre(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Dans un FICHIER, un prix non nul qui s'écrirait « 0,00 » garde 4 décimales (la même règle que le format « prix » à l'écran). */
+export const prixCsv = (n) => (typeof n === 'number' && n !== 0 && Math.abs(n) < 0.005 ? { nombre: n, decimales: 4 } : n);
+/** Coefficient ou contenu dans un fichier : 2 décimales, ou autant qu'il en faut pour ne pas changer la valeur (6 au plus). */
+export const sansPerteCsv = (n) => {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return n;
+  let d = 2;
+  while (d < 6 && Math.abs(n - Number(n.toFixed(d))) > 1e-12) d += 1;
+  return d === 2 ? n : { nombre: n, decimales: d };
+};
+
 /** Les abréviations des mois, les mêmes partout (format `mois_court`, axes des graphiques) : « janv. », « févr. », « sept. »… jamais un nom coupé à 3 lettres. */
 export const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const MOIS_LONGS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];

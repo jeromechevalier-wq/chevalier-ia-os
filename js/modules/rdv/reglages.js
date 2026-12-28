@@ -35,14 +35,13 @@ export function aideClickSend(adresse = '', peutConfigurer = true, connexionEnre
   return bloc;
 }
 
-/** Une seule fenêtre « Nom + Numéro de mobile » : une erreur de numéro s'écrit dans la fenêtre, qui reste ouverte. Un numéro déjà dans la liste est refusé de la même façon. Rend { libelle, numero } ou null (annulé). */
-async function fenetreAjoutNumero(existants = []) {
+/** Une seule fenêtre « Nom + Numéro de mobile » : une erreur de numéro s'écrit dans la fenêtre, qui reste ouverte. Un numéro déjà dans la liste est refusé de la même façon. `garder({ libelle, numero })` rend false si l'enregistrement est refusé : la fenêtre reste ouverte avec la saisie. */
+async function fenetreAjoutNumero(existants, garder) {
   const nom = h('input', { type: 'text', class: 'champ', 'aria-label': 'Nom (ex. Mon mobile, Collègue)', maxlength: '40', autocomplete: 'off', autofocus: true });
   const tel = h('input', { type: 'tel', class: 'champ', 'aria-label': 'Numéro de mobile', placeholder: '06 00 00 00 00', autocomplete: 'off' });
   const erreur = h('p', { class: 'erreur', role: 'alert' });
   const effacer = () => { erreur.textContent = ''; };
   nom.addEventListener('input', effacer); tel.addEventListener('input', effacer);
-  let resultat = null;
   await dialogue({
     titre: 'Ajouter un numéro', classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' },
@@ -58,13 +57,11 @@ async function fenetreAjoutNumero(existants = []) {
         if (!t.ok) { erreur.textContent = t.message; tel.focus(); return false; }
         const deja = existants.find((n) => n && R.normaliserTelephone(n.numero).telephone === t.telephone); // le numéro déjà rangé est normalisé comme la saisie (06, +33, 0033…)
         if (deja) { erreur.textContent = `Ce numéro est déjà dans la liste${deja.libelle ? ` (${deja.libelle})` : ''}.`; tel.focus(); return false; }
-        resultat = { libelle, numero: t.telephone };
-        return true;
+        return garder({ libelle, numero: t.telephone });
       } },
     ],
     auMontage: ({ boutons }) => { [nom, tel].forEach((c) => c.addEventListener('keydown', (e) => { if (e.key === 'Enter') boutons.at(-1).click(); })); },
   });
-  return resultat;
 }
 
 async function enregistrer(patch, message = 'Enregistré') {
@@ -181,7 +178,11 @@ export function reglages(page) {
   redessins.push(carte(page, 'reglages-rdv-rappel', 'Rappel la veille', () => {
     const p = D.parametres();
     const heure = h('input', { class: 'champ rdv-champ-heure', type: 'time', value: p.rappel.heure, disabled: !p.rappel.actif, 'aria-label': 'Heure du rappel',
-      onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) enregistrer({ rappel: { ...D.parametres().rappel, heure: e.target.value } }); } });
+      onchange: async (e) => {
+        const champ = e.target;
+        if (!/^\d{2}:\d{2}$/.test(champ.value)) return;
+        if (!(await enregistrer({ rappel: { ...D.parametres().rappel, heure: champ.value } }))) champ.value = D.parametres().rappel.heure; // refusé : l'heure d'avant
+      } });
     const ligneHeure = ligne('Heure du rappel', heure);
     ligneHeure.classList.toggle('grisee', !p.rappel.actif);
     const montrer = (actif) => { heure.disabled = !actif; ligneHeure.classList.toggle('grisee', !actif); }; // tout de suite, sans attendre la base
@@ -200,7 +201,8 @@ export function reglages(page) {
       onchange: (e) => {
         const prochain = { ...D.parametres().plage, [cle]: e.target.value };
         if (!/^\d{2}:\d{2}$/.test(prochain.debut) || !/^\d{2}:\d{2}$/.test(prochain.fin) || prochain.fin <= prochain.debut) { toast('La fin doit être après le début.', { type: 'erreur' }); e.target.value = p.plage[cle]; return; }
-        enregistrer({ plage: prochain });
+        const champModifie = e.target;
+        enregistrer({ plage: prochain }).then((ok) => { if (!ok) champModifie.value = D.parametres().plage[cle]; });
       } });
     return [ligne('Pas de SMS avant', champ('debut', 'Début de la plage d’envoi')), ligne('Pas de SMS après', champ('fin', 'Fin de la plage d’envoi')),
       h('p', { class: 'aide' }, 'Un SMS qui tombe en dehors de cette plage (heure de Paris) attend l’ouverture suivante. La confirmation et les SMS écrits à la main partent tout de suite.')];
@@ -221,10 +223,9 @@ export function reglages(page) {
     const choix = h('select', { class: 'champ', 'aria-label': 'Numéro donné aux participants', onchange: (e) => enregistrer({ numeroAffiche: e.target.value }) },
       h('option', { value: '' }, numeros.length ? 'Le premier numéro actif' : 'Ajoute d’abord un numéro'),
       numeros.map((n) => h('option', { value: n.id, selected: n.id === p.numeroAffiche }, `${n.libelle || 'Numéro'} · ${R.afficherTelephone(n.numero)}`)));
-    const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'ajouter-numero', onclick: async () => {
-      const ajout = await fenetreAjoutNumero(frais());
-      if (!ajout) return;
-      maj([...frais(), { id: L.idAleatoire().slice(0, 6), libelle: ajout.libelle, numero: ajout.numero, actif: true }]);
+    const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'ajouter-numero', onclick: () => {
+      const id = L.idAleatoire().slice(0, 6);
+      return fenetreAjoutNumero(frais(), ({ libelle, numero }) => maj([...frais().filter((x) => x.id !== id), { id, libelle, numero, actif: true }]));
     } }, icone('plus', { taille: 16 }), 'Ajouter un numéro');
     return [numeros.length ? h('div', { class: 'pile' }, lignes) : h('p', { class: 'aide', dataset: { role: 'aucun-numero' } }, 'Aucun numéro pour l’instant : tu ne recevras aucune alerte.'),
       ajouter, ligne('Numéro donné aux participants', choix),
@@ -378,10 +379,11 @@ export function reglages(page) {
           } }, icone('x', { taille: 16 })));
     });
     const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'ajouter-role', onclick: async () => {
-      const nom = await demanderTexte('Ajouter un rôle', { libelle: 'Nom du rôle' });
-      if (!nom) return;
-      const res = R.ajouterRole(D.parametres().roles, nom);
-      if (!res.ok) toast(res.message, { type: 'erreur' }); else enregistrer({ roles: res.roles }, 'Rôle ajouté');
+      await demanderTexte('Ajouter un rôle', { libelle: 'Nom du rôle', enregistrer: (nom) => {
+        const res = R.ajouterRole(D.parametres().roles, nom);
+        if (!res.ok) { toast(res.message, { type: 'erreur' }); return false; }
+        return enregistrer({ roles: res.roles }, 'Rôle ajouté');
+      } });
     } }, icone('plus', { taille: 16 }), 'Ajouter un rôle');
     return [h('div', { class: 'pile' }, lignes), ajouter, h('p', { class: 'aide' }, 'Un rôle ne peut être supprimé que si aucun participant ne l’utilise, rendez-vous archivés compris (cadenas).')];
   }));
@@ -441,14 +443,17 @@ export function reglages(page) {
     };
     champ.addEventListener('input', maj);
     maj();
-    const r = await dialogue({
+    await dialogue({
       titre: R.libelleModele(type), classe: 'dialogue-formulaire',
       contenu: h('div', { class: 'pile' }, champ, compteur.element, sansLien, cout, h('p', { class: 'aide' }, `Variables : ${variables.map((v) => `{${v}}`).join(', ')}.`), h('p', { class: 'aide' }, EXPLICATION_ACCENTS)),
-      boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Rétablir le modèle de départ', valeur: 'defaut' }, { libelle: 'Enregistrer', valeur: true, style: 'principal',
-        avantFermeture: () => { const v = R.validerModele(champ.value, type); if (!v.ok) toast(v.message, { type: 'erreur' }); return v.ok; } }],
+      boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Rétablir le modèle de départ', valeur: 'defaut',
+        avantFermeture: () => { const m = { ...D.parametres().modeles }; delete m[type]; return enregistrer({ modeles: m }, 'Modèle rétabli'); } }, { libelle: 'Enregistrer', valeur: true, style: 'principal',
+        avantFermeture: () => {
+          const v = R.validerModele(champ.value, type);
+          if (!v.ok) { toast(v.message, { type: 'erreur' }); return false; }
+          return enregistrer({ modeles: { ...D.parametres().modeles, [type]: R.normaliserSms(champ.value) } });
+        } }],
     });
-    if (r === true) await enregistrer({ modeles: { ...D.parametres().modeles, [type]: R.normaliserSms(champ.value) } });
-    if (r === 'defaut') { const m = { ...D.parametres().modeles }; delete m[type]; await enregistrer({ modeles: m }, 'Modèle rétabli'); }
   }
 
   reglagesExportRdv(page);
