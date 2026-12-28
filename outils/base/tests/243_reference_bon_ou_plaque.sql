@@ -277,8 +277,27 @@ end $$;
 -- ------------------------------------------------------------------ A14 : chaque rôle qui insère un scan ; sans droit, le scan est écrit quand même
 do $$ begin
   perform pg_temp.egal((select count(*)::int from unnest(array['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers']) r
-    where has_any_column_privilege(r, 'public.factures_scans', 'insert') and not has_table_privilege(r, 'public.achats_bons_cites', 'insert')), 0,
+    where has_any_column_privilege(r, 'public.factures_scans', 'insert') and not has_column_privilege(r, 'public.achats_bons_cites', 'cle', 'insert')), 0,
     'A14 : tout rôle qui insère un scan peut noter ses bons');
+end $$;
+-- A14 (relecture) : personne d'autre que le propriétaire ne dit « cette référence n'en est pas une » (origine « proprietaire »), ni n'écrit une ligne déjà défaite.
+do $$
+declare r text; v_q text; v_qui text := current_user; v_refus boolean; v_four uuid := pg_temp.id('F1');
+begin
+  foreach r in array array['porte', 'robot_reflets', 'robot_lecture'] loop
+    foreach v_q in array array[
+      format('insert into public.achats_bons_cites (origine, fournisseur_id, numero, cle) values (''proprietaire'', %L, ''FAUX1'', ''FAUX1'')', v_four),
+      'insert into public.achats_bons_cites (facture_id, numero, cle, defait_le) values (gen_random_uuid(), ''FAUX2'', ''FAUX2'', now())'] loop
+      execute format('set role %I', r);
+      v_refus := false;
+      begin
+        execute v_q;
+      exception when insufficient_privilege then v_refus := true;
+      end;
+      execute format('set role %I', v_qui);
+      perform pg_temp.egal(v_refus, true, 'A14 : écriture refusée sous ' || r);
+    end loop;
+  end loop;
 end $$;
 -- porte (dépôt à la main puis lecture, rôle robot_lecture) : A10. La porte n'écrit que le fichier ; le robot de lecture écrit l'analyse.
 set role porte;
@@ -326,7 +345,7 @@ do $$ begin
 end $$;
 reset role;
 select pg_temp.devant('espace-a');
-grant insert on public.achats_bons_cites to robot_reflets;
+grant insert (facture_id, numero, cle) on public.achats_bons_cites to robot_reflets;
 
 -- ------------------------------------------------------------------ A10 : la relecture par le code (le bon arrive APRÈS le premier lien)
 set role porte;

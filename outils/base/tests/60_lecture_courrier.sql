@@ -297,7 +297,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'scans_rattaches_aux_saisies()',
       -- 243 : noter les numéros de bons d'une analyse (déclencheur de factures_scans, droits de l'appelant) et la comparaison de texte qu'il traverse.
       'noter_bons_cites(uuid,jsonb)', 'normaliser_reference(text)']) f
-    union all select 'table:achats_bons_cites:INSERT') s   -- 243 : ajout seul, jamais de lecture
+    union all select 'colonne:achats_bons_cites.' || c || ':INSERT' from unnest(array['facture_id', 'numero', 'cle']) c) s   -- 243 : un bon LU seulement (ni l'origine « propriétaire », ni « défait »), jamais de lecture
 $$;
 do $$
 declare v_en_trop text; v_manque text;
