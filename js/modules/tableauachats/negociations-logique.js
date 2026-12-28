@@ -20,7 +20,7 @@ import { nomArticle, TEXTE_NON_RAPPROCHE_COURT, raisonCourte, enJeuDe, lettresSe
 export { nomArticle, TEXTE_NON_RAPPROCHE_COURT, raisonCourte, enJeuDe, lettresSecours, fichierNegociations };
 
 export const TITRE = 'Négociations';
-export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en négociation ou terminé. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
+export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en négociation ou terminé. Une négociation naît du bouton « Négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
 export const ROUTE_HAUSSES = 'tableauachats/prix-en-hausse';
 /** Le texte des lignes de plus de 3 lignes (affichage seulement : le texte entier reste dans la base et l'export). */
 export const LIGNES_AFFICHEES = 3;
@@ -29,7 +29,7 @@ export const LIGNES_AFFICHEES = 3;
 export const TEXTES = Object.freeze({
   chargement: 'Lecture des négociations…',
   vide: 'Aucune négociation pour l’instant.',
-  videAide: 'Pour en commencer une : menu « Prix en hausse », ouvre un article en hausse, puis clique « À négocier ». Une négociation naît aussi du bouton « À négocier » d’une facture plus chère que le prix de référence.',
+  videAide: 'Pour en commencer une : menu « Prix en hausse », ouvre un article en hausse, puis clique « Négocier ». Une négociation naît aussi du bouton « Négocier » d’une facture plus chère que le prix de référence.',
   videBouton: 'Ouvrir les hausses de prix',
   rienEnCours: 'Aucune négociation en cours.',
   rechercheVide: 'Aucune négociation ne correspond à ta recherche.',

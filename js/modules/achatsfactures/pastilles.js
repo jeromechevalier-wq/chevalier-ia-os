@@ -176,7 +176,7 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `pointsAcquittes` (Acquitter 2) : Map(identifiant → acquittements en vigueur, `indexerPointsAcquittes`), ou null (vue absente ou illisible : les points restent allumés).
  *  `bonsAilleurs` (179) : Map(identifiant → bons déjà sur une autre facture), null (illisible : contrôle non fait) ou absent (vue absente : pas de contrôle).
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined, pointsAcquittes = null, bonsAilleurs = undefined) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined, pointsAcquittes = null, bonsAilleurs = undefined, testsIllisibles = false) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const index = indexerFournisseurs(toutes);
@@ -191,7 +191,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       let raison = 'illisible';
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
-      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f), pointsAcquittes: pointsAcquittes?.get(f.id), bonsAilleurs: bonsAilleurs && (bonsAilleurs.get(f.id) ?? []) };
+      const options = { testsIllisibles, fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f), pointsAcquittes: pointsAcquittes?.get(f.id), bonsAilleurs: bonsAilleurs && (bonsAilleurs.get(f.id) ?? []) };
       if (agences !== undefined) { options.agences = agences; options.agenceChoisie = retenue(f, agences, memes); }
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).
