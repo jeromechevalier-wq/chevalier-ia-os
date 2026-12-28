@@ -29,6 +29,8 @@ export const ETAPES_ECRITURE = Object.freeze(['lancer', 'continuer', 'arreter', 
 export const ETAPES_AVEC_OUI = Object.freeze(['lancer', 'mettre_en_service', 'retirer']);
 export const ETAPES = Object.freeze([...ETAPES_LECTURE, ...ETAPES_ECRITURE]);
 export const VOIES_PERMISES = Object.freeze(['assistant_claude', 'assistant_chatgpt']);
+/** Le modèle d'un dépôt fait par l'assistant lui-même (suggestions-comptes-depot.js) : jamais continué par le modèle payant. */
+export const MODELE_ASSISTANT = 'claude-code-assistant';
 export const BAIL_S = 150;
 export const VAGUE_MS = 25_000;
 export const TOUR_FIN_ATTENDUE_S = 30;
@@ -54,6 +56,7 @@ export const MESSAGES = Object.freeze({
   passe_finie: 'Cette passe est terminée : lance-en une nouvelle.',
   passe_inconnue: 'Cette passe n\'existe pas.',
   passe_retiree: 'Une passe retirée ne revient pas : lance-en une nouvelle.',
+  passe_de_l_assistant: 'Ce dépôt a été fait par l\'assistant : il ne se continue pas avec le modèle payant.',
   plafond_invalide: 'Le plafond de la passe doit être d\'au moins un centime.',
   trop_de_passes: 'Dix passes ont déjà été lancées aujourd\'hui : reprends demain.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
@@ -237,6 +240,8 @@ export function creerServiceSuggestionsComptes({
   }
   async function continuer(appelant, email, passeId, avantEcriture) {
     const config = await configuration();
+    const avant = await transaction(config, appelant, email, true, (cx) => lireEtat(cx, passeId));
+    if (avant.passe?.modele === MODELE_ASSISTANT) throw refus(409, 'passe_de_l_assistant');
     const cle = await cleIA(config);
     await avantEcriture();
     return jouerVague(config, appelant, email, passeId, cle);
