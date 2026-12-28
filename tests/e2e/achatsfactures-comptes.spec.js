@@ -349,3 +349,25 @@ test('PC-E4 « Valider les propositions » avec une suggestion sur une ligne : l
   await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
   await expect(rond(page)).toContainText('100 % ✓');
 });
+
+test('CO-L1 à 1280 px les listes de comptes font 360 px, alignées à droite, étoile visible ; dans une zone étroite elles rétrécissent sans rien déborder (28/12/2026)', async ({ page }) => {
+  await ouvrir(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await entrer(page);
+  const mesures = () => etape(page).evaluate((bloc) => {
+    const droites = [...bloc.querySelectorAll('.compte-droite')].map((d) => d.getBoundingClientRect());
+    const horsCarte = [...bloc.querySelectorAll('.compte-droite [data-role="etoile-lien"]')].some((e) => e.getBoundingClientRect().right > e.closest('.compte-carte').getBoundingClientRect().right + 0.5);
+    return { largeurs: droites.map((d) => Math.round(d.width)), bords: [...new Set(droites.map((d) => Math.round(d.right)))], deborde: bloc.scrollWidth > bloc.clientWidth, horsCarte };
+  });
+  await expect.poll(async () => (await mesures()).largeurs).toEqual([360, 360, 360]);
+  const large = await mesures();
+  expect(large.bords.length, 'la facture et les lignes au même bord droit (à 2 px près : la carte de la facture a une bordure)').toBeLessThanOrEqual(2);
+  expect(Math.max(...large.bords) - Math.min(...large.bords)).toBeLessThanOrEqual(2);
+  expect(large).toMatchObject({ deborde: false, horsCarte: false });
+  await laCase(facture(page)).click();
+  await expect.poll(async () => Math.round((await page.locator('[data-role="menu-case"]').boundingBox()).width)).toBe(360);
+  await page.keyboard.press('Escape');
+  await etape(page).evaluate((bloc) => { bloc.style.width = '420px'; });
+  await expect.poll(async () => Math.max(...(await mesures()).largeurs)).toBeLessThan(360);
+  await expect.poll(mesures).toMatchObject({ deborde: false, horsCarte: false });
+});

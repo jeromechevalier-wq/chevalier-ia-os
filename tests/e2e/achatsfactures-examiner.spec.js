@@ -2306,6 +2306,21 @@ test('DEP-10 cas vide et serveur injoignable : rien de perdu, la ligne dit pourq
   await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée' })).toBeVisible();
 });
 
+// Règle 2 des contrôles verts (28/12/2026) : le nom de l'entreprise écrit autrement, à l'adresse de Mon espace. Identité et noms inventés.
+for (const [nom, etat, capture] of [['Exemple à l’attention de Mme Martin', 'ok', 'R2-12-vert'], ['Exemple - Immobilier', 'alerte', 'R2-12-orange']]) {
+  test(`R2-12 « ${nom} » à l’adresse de Mon espace : ligne « Destinataire » ${etat === 'ok' ? 'verte avec le nom lu' : 'orange comme avant'}`, async ({ page }, info) => {
+    await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Exemple', siren: '900000001', adresse_ligne1: '2 rue des Essais', adresse_ligne2: '', code_postal: '00000', ville: 'Valmoran' });
+    const extraction = { ...listeComplete().find((f) => f.id === 'a2').extraction, destinataire: { nom, adresse: '2 rue des Essais 00000 Valmoran', siren: null, siret: null } };
+    await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction } } });
+    await versVerifications(page);
+    const ligne = bloc(page, 'controles').locator('li.controle', { hasText: 'Destinataire' }).first();
+    await expect(ligne).toHaveAttribute('data-etat', etat);
+    if (etat === 'ok') await expect(ligne).toContainText(`Nom et adresse concordants (nom lu : « ${nom} »)`);
+    await ligne.scrollIntoViewIfNeeded();
+    await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
+  });
+}
+
 // Règle 1 des contrôles verts, cas B (28/12/2026) : SIRET lu faux à la fin, SIREN déjà connu d'une facture comptée du même fournisseur. Données inventées.
 for (const [titre, remplacements, etat, texte, capture] of [
   ['IBAN connu : ligne verte', { a1: { iban_normalise: IBAN_D }, h9: { iban_normalise: IBAN_D } }, 'ok', 'SIREN 500000005 (connu) ; SIRET lu 50000000500009 : faux à la fin, non retenu', 'R1-B1-vert'],

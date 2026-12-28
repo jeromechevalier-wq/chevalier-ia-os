@@ -116,7 +116,7 @@ export async function reglerPeriodeAchats(mois) {
   return poserPeriodeAchats(mois);
 }
 
-// La zone de décision sur le prix (« Ne pas négocier », « À négocier », « Contacter le fournisseur ») montrée sur la fiche d'un article (module Articles).
+// La zone de décision sur le prix (« Ne pas négocier », « Négocier », « Contacter le fournisseur ») montrée sur la fiche d'un article (module Articles).
 // Un module Achats n'en importe pas un autre : le module qui sait décider (tableauachats) pose ici son chargeur, la fiche le lit. Sans ce module : aucune zone.
 let chargeurDecision = null;
 export const fournirDecisionFiche = (f) => { chargeurDecision = typeof f === 'function' ? f : null; };
