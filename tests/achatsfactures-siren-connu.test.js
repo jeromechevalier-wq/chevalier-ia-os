@@ -36,8 +36,8 @@ describe('Règle 1 : SIREN déjà connu (cas B et C)', () => {
     assert.deepEqual([...vue(c), c.preuveId, c.detailConstat], ['ok', PHRASE_B, 'p1', `SIREN ${SIREN}`]);
     assert.equal(f.extraction.fournisseur.siret, FAUX);
   });
-  test('R1-B2 seule autre facture « à valider », rejetée, de test, un avoir ou archivée : rouge comme avant', () => {
-    for (const o of [{ statut: 'a_valider' }, { statut: 'refusee' }, { test: true }, { type_document: 'avoir' }, { archive_le: '2026-12-01' }, { fournisseur_siren: '900000027' }]) assert.deepEqual(vue(siret(facture(), [preuve(o)])), ['anomalie', rouge], JSON.stringify(o));
+  test('R1-B2 seule autre facture « à valider », rejetée, de test ou un avoir : rouge comme avant', () => {
+    for (const o of [{ statut: 'a_valider' }, { statut: 'refusee' }, { test: true }, { type_document: 'avoir' }, { fournisseur_siren: '900000027' }]) assert.deepEqual(vue(siret(facture(), [preuve(o)])), ['anomalie', rouge], JSON.stringify(o));
   });
   test('R1-B3 IBAN valide inconnu : rouge « non repris : IBAN différent », la ligne « IBAN » reste orange ; un IBAN reconnu pour ce fournisseur passe', () => {
     const f = facture({ x: { iban: AUTRE_IBAN } });
@@ -113,5 +113,23 @@ describe('Règle 1 : SIREN déjà connu (cas B et C)', () => {
     const f = facture({ statut: 'acceptee' });
     assert.equal(niveauPastille(controles(f), f).texte, 'Facture déjà décidée : rien à contrôler');
     assert.equal(VERSION_REGLE, 16);
+  });
+  test('R1-B9 SIREN lu à part, différent du début du SIRET faux : jamais de reprise', () => {
+    const avec = (siren) => siret(facture({ x: { fournisseur: { nom: 'MATERIAUX ESSAI SAS', siret: FAUX, siren } } }));
+    assert.equal(avec(SIREN).etat, 'ok');
+    assert.deepEqual(vue(avec('900000027')), ['anomalie', rouge]);
+  });
+  test('R1-13 liste des factures de test illisible : pas de vert, « IBAN » inchangé ; serveur, fiche et liste le disent au contrôle', () => {
+    const f = facture({ x: { iban: IBAN } });
+    assert.deepEqual(vue(siret(f, [preuve()], { testsIllisibles: true })), ['anomalie', rouge]);
+    const ibanDe = (o) => controles(f, [preuve()], o).find((c) => c.id === 'iban');
+    assert.deepEqual(ibanDe({ testsIllisibles: true }), ibanDe({}));
+    const lu = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+    assert.match(lu('functions/src/base/assistant-achats.js'), /catch\(\(\) => \{ testsIllisibles = true;/);
+    assert.equal((lu('functions/src/base/assistant-achats.js').match(/testsIllisibles: (lu\.)?ctx\.testsIllisibles/g) ?? []).length, 2);
+    assert.match(lu('functions/src/base/compter-facture.js'), /testsIllisibles: lu\.ctx\.testsIllisibles/);
+    assert.match(lu('js/modules/achatsfactures/examiner.js'), /testsIllisibles = !testsTous\?\.has;[\s\S]*testsIllisibles: d\.testsIllisibles/);
+    assert.match(lu('js/modules/achatsfactures/ecran.js'), /!lue\.testsLus\);/);
+    assert.match(lu('js/modules/achatsfactures/statut-controles.js'), /!lue\.testsLus\);/);
   });
 });
