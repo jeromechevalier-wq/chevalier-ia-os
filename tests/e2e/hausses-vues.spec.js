@@ -344,7 +344,7 @@ test('P9.18 gestes inchangés : décision par la porte, la phrase et le menu bai
   await chiffreMenu(page, 1);
   await expect(carteA).toBeVisible();
   const carteB = prix(page).locator('.ta-prix-carte[data-article="art-rond-negoce"]');
-  await carteB.getByRole('button', { name: 'À négocier', exact: true }).click();
+  await carteB.getByRole('button', { name: 'Négocier', exact: true }).click();
   await expect(phrase(page)).toContainText('0 ✓ · Rien à décider');
   await expect(lignes(page)).toHaveCount(1);
   await capture(page, 'P9.18-decisions');
