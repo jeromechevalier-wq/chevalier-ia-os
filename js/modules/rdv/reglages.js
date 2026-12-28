@@ -178,7 +178,11 @@ export function reglages(page) {
   redessins.push(carte(page, 'reglages-rdv-rappel', 'Rappel la veille', () => {
     const p = D.parametres();
     const heure = h('input', { class: 'champ rdv-champ-heure', type: 'time', value: p.rappel.heure, disabled: !p.rappel.actif, 'aria-label': 'Heure du rappel',
-      onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) enregistrer({ rappel: { ...D.parametres().rappel, heure: e.target.value } }); } });
+      onchange: async (e) => {
+        const champ = e.target;
+        if (!/^\d{2}:\d{2}$/.test(champ.value)) return;
+        if (!(await enregistrer({ rappel: { ...D.parametres().rappel, heure: champ.value } }))) champ.value = D.parametres().rappel.heure; // refusé : l'heure d'avant
+      } });
     const ligneHeure = ligne('Heure du rappel', heure);
     ligneHeure.classList.toggle('grisee', !p.rappel.actif);
     const montrer = (actif) => { heure.disabled = !actif; ligneHeure.classList.toggle('grisee', !actif); }; // tout de suite, sans attendre la base
@@ -197,7 +201,8 @@ export function reglages(page) {
       onchange: (e) => {
         const prochain = { ...D.parametres().plage, [cle]: e.target.value };
         if (!/^\d{2}:\d{2}$/.test(prochain.debut) || !/^\d{2}:\d{2}$/.test(prochain.fin) || prochain.fin <= prochain.debut) { toast('La fin doit être après le début.', { type: 'erreur' }); e.target.value = p.plage[cle]; return; }
-        enregistrer({ plage: prochain });
+        const champModifie = e.target;
+        enregistrer({ plage: prochain }).then((ok) => { if (!ok) champModifie.value = D.parametres().plage[cle]; });
       } });
     return [ligne('Pas de SMS avant', champ('debut', 'Début de la plage d’envoi')), ligne('Pas de SMS après', champ('fin', 'Fin de la plage d’envoi')),
       h('p', { class: 'aide' }, 'Un SMS qui tombe en dehors de cette plage (heure de Paris) attend l’ouverture suivante. La confirmation et les SMS écrits à la main partent tout de suite.')];

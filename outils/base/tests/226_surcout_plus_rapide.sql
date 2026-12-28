@@ -6,6 +6,8 @@
 -- P-3 : à égalité de prix moyen (espace-t), le même « moins cher » qu'avant ; un article sans groupe et un groupe d'un seul article.
 -- P-4 : sans espace : rien. P-5 : 226 rejouée : identique.
 \ir aides.inc
+-- 229 d abord : elle reecrit les vues de surcout que ce fichier compare.
+\ir ../scripts/229-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '300s';
 

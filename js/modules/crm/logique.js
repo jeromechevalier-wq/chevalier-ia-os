@@ -643,6 +643,7 @@ export function detailMontant(a) {
     // Le total affiché est celui du serveur ; si le détail ne l'explique pas entièrement (plus de 20 devis, donnée modifiée à la main), on le dit au lieu d'afficher une addition fausse.
     const complet = Math.abs(somme - a.montantDevisHt) < 0.005;
     phrases.push(`Devis acceptés : ${compte.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join(' + ')}${complet ? (compte.length > 1 ? ` = ${formatEuros(a.montantDevisHt)} HT` : '') : ` (détail incomplet) ; total : ${formatEuros(a.montantDevisHt)} HT`}.`);
+    if (ignore.length) phrases.push(`Non compté (ancienne version d’un devis signé) : ${ignore.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join(' ; ')}.`);
   } else {
     phrases.push(`Devis proposé le plus récent : ${compte.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join('')}.`);
     if (ignore.length) phrases.push(`Non compté (devis proposé plus ancien) : ${ignore.map((l) => `${nom(l)} : ${formatEuros(l.ht)} HT`).join(' ; ')}.`);
@@ -2151,9 +2152,9 @@ export function objectifsActifsTries(objectifs, config) {
 
 // ---------------------------------------------------------------- statistiques et graphique
 
-/** Affaires par étape active, dans l'ordre des étapes (une étape vide compte zéro). */
+/** Affaires par étape active, dans l'ordre des étapes (une étape vide compte zéro). Les archivées ne comptent pas ; les perdues restent comptées. */
 export function compterParEtape(affaires, config) {
-  return etapesActives(config).map((e) => ({ ...e, nombre: sansTests(affaires).filter((a) => a.etape === e.id).length }));
+  return etapesActives(config).map((e) => ({ ...e, nombre: sansTests(affaires).filter((a) => !a.archive && a.etape === e.id).length }));
 }
 
 /**

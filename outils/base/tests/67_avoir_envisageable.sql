@@ -5,6 +5,8 @@
 --   A5 sans prix de référence : le dernier prix plus bas des factures ; aucun : 'sans_reference' ; A6 résultat noté : plus de ligne ;
 --   A7 espaces et droits ; A8 retour arrière et rejeu.
 \ir aides.inc
+-- 229 d abord : elle reecrit des lecteurs de prix que ce fichier rejoue ou compare.
+\ir ../scripts/229-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

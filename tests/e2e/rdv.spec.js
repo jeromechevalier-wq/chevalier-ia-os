@@ -73,6 +73,22 @@ test('1 vues Kanban | Liste | Archives ; menu « ⋯ » de la carte : Archiver, 
   await expect(page.locator('.carte-rdv')).toHaveCount(1);
 });
 
+test('1b rendez-vous annulé : « Désarchiver » n’est pas proposé (il resterait dans les Archives)', async ({ page }) => {
+  await semer('r1', { annule: true, etat: 'annule', archive: true }, [{ nom: 'M. Durand', role: 'Client' }]);
+  await semer('r2', { client: 'Mme Petit', annule: true, etat: 'annule' }, [{ nom: 'Mme Petit', role: 'Client' }]);
+  await connecter(page);
+  await ouvrirListe(page);
+  await page.locator('.bascule-vue[data-vue="archives"]').click();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await attendreCalme(page);
+  await page.getByRole('button', { name: 'Actions : M. Durand' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir']);
+  await capture(page, '1b-annule-archive');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Actions : Mme Petit' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir', 'Archiver']);
+});
+
 test('2 le Kanban (4 colonnes, carte : client, commune, ligne d’état) et le tableau (Client, Commune, Créneau, Réponses, État)', async ({ page }) => {
   await semer('r1', {}, [{ nom: 'M. Durand', role: 'Client', etatReponse: 'comprise', creneauxOk: [1] }, { nom: 'Terrassier', role: 'Terrassier' }]);
   await semer('r2', { client: 'Mme Petit', commune: 'Annecy', etat: 'a_valider' }, [{ nom: 'Mme Petit', role: 'Client', etatReponse: 'comprise', creneauxOk: [2] }]);
@@ -203,6 +219,40 @@ test('9 « Nombre de relances » est une case avec les deux petites flèches (ha
   await capture(page, '10-rappel-eteint');
   await section.getByRole('switch', { name: 'Envoyer un rappel la veille' }).click();
   await expect(heure).toBeEnabled();
+});
+
+test('25 une heure de rappel en dehors de la plage d’envoi est refusée avec la raison (heure, plage ou rallumage)', async ({ page }) => {
+  await connecter(page);
+  await allerA(page, 'Réglages');
+  await ouvrirSectionReglages(page, 'Rendez-vous');
+  const rappel = page.locator('#reglages-rdv-rappel');
+  const heure = rappel.getByLabel('Heure du rappel');
+  await expect(heure).toHaveValue('19:00');
+  await heure.fill('22:00');
+  await heure.blur();
+  await expect(page.getByText(/22h00.*en dehors de la plage d’envoi \(8h00 à 20h30\)/).first()).toBeVisible();
+  await expect(heure).toHaveValue('19:00');
+  const plage = page.locator('#reglages-rdv-plage');
+  const fin = plage.getByLabel('Fin de la plage d’envoi');
+  await fin.fill('18:00');
+  await fin.blur();
+  await expect(page.getByText(/19h00.*en dehors de la plage d’envoi \(8h00 à 18h00\)/).first()).toBeVisible();
+  await expect(fin).toHaveValue('20:30');
+  expect((await lireDocument('rdv_parametres/reglages'))?.plage?.fin ?? '20:30').toBe('20:30');
+  expect((await lireDocument('rdv_parametres/reglages'))?.rappel?.heure ?? '19:00').toBe('19:00');
+  // Rappel éteint : la plage se change ; le rallumer avec une heure restée dehors est refusé.
+  const bascule = rappel.getByRole('switch', { name: 'Envoyer un rappel la veille' });
+  await bascule.click();
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.rappel?.actif).toBe(false);
+  await fin.fill('18:00');
+  await fin.blur();
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.plage?.fin).toBe('18:00');
+  await bascule.click();
+  await expect(page.getByText(/19h00.*en dehors de la plage d’envoi \(8h00 à 18h00\)/).first()).toBeVisible();
+  await expect(bascule).toHaveAttribute('aria-checked', 'false');
+  await expect(heure).toBeDisabled();
+  expect((await lireDocument('rdv_parametres/reglages')).rappel.actif).toBe(false);
+  await capture(page, '25-rappel-hors-plage');
 });
 
 test('11 plusieurs numéros d’alerte avec un interrupteur par numéro, et le choix du numéro donné aux participants', async ({ page }) => {

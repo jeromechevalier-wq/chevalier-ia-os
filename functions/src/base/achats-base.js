@@ -791,7 +791,9 @@ const DEFINITIONS = Object.freeze({
   // le prix d'aujourd'hui (prix_change) ; le prix, la date, la référence et le coefficient écrits sont lus dans la base. Une personne seulement.
   decider_hausse: Object.freeze({
     fonction: 'decider_hausse', personne: true, rend: 'decision_id',
-    cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
+    // `negociation_vue` : la négociation (identifiant de sa décision « À négocier ») que la personne avait sous les yeux ; voir negociationOuverteDepuis. Jamais passée à la base.
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix', negociation_vue: 'uuid?' }),
+    negociationVue: (d) => (d.decision === 'acceptee' ? [d] : []),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
   }),
   // 118 (NG1, spec « fiche fournisseur et négociation » §7) : accepter d'un coup 1 à 25 hausses, tout ou rien, en appelant decider_hausse(…, 'acceptee', …) pour chaque article (la règle
@@ -806,6 +808,7 @@ const DEFINITIONS = Object.freeze({
       if (new Set(d.hausses.map((x) => x.article_fournisseur_id.toLowerCase())).size !== d.hausses.length) return { statut: 400, code: 'doublon', message: MESSAGE_HAUSSES_DOUBLON };
       return null;
     },
+    negociationVue: (d) => d.hausses,
     args: (d) => ({ p_hausses: d.hausses.map((x) => ({ article_fournisseur_id: x.article_fournisseur_id, date_prix_vu: x.date_prix_dernier, prix_vu: x.prix_dernier })) }),
   }),
   // 048 (négociation des hausses) : noter le résultat d'une décision « À négocier » : obtenu (prix plus bas que le prix de la décision, date de fin
@@ -1232,7 +1235,8 @@ const valeurPermise = (sorte, v) => {
   // 118 : les hausses d'un lot : 0 à 200 objets simples exactement { article_fournisseur_id (uuid), date_prix_dernier (date qui existe), prix_dernier (prix) } : la FORME seulement ;
   // liste vide, plus de 100 et doublon ont leur propre refus (`controle`), la base refait tout.
   if (sorte === 'hausses') return Array.isArray(v) && v.length <= 200
-    && v.every((x) => objetSimple(x) && Object.keys(x).length === 3 && valeurPermise('uuid', x.article_fournisseur_id) && valeurPermise('date', x.date_prix_dernier) && valeurPermise('prix', x.prix_dernier));
+    && v.every((x) => objetSimple(x) && Object.keys(x).every((k) => ['article_fournisseur_id', 'date_prix_dernier', 'prix_dernier', 'negociation_vue'].includes(k))
+      && valeurPermise('uuid', x.article_fournisseur_id) && valeurPermise('date', x.date_prix_dernier) && valeurPermise('prix', x.prix_dernier) && valeurPermise('uuid?', x.negociation_vue));
   if (sorte === 'prix_articles?') return v === undefined || v === null || (Array.isArray(v) && v.length <= 200
     && v.every((x) => objetSimple(x) && Object.keys(x).length === 2 && valeurPermise('uuid', x.decision_id) && valeurPermise('prix', x.prix))
     && new Set(v.map((x) => x.decision_id.toLowerCase())).size === v.length);
@@ -1713,6 +1717,24 @@ const DETAILS_PAR_ACTION = Object.freeze({
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const MESSAGE_NEGOCIATION_OUVERTE_DEPUIS = 'Une négociation a été ouverte sur cet article depuis l’affichage : accepter la clôturerait. Rien n’a été accepté : recharge la page.';
+export const MESSAGE_NEGOCIATION_OUVERTE_LOT = 'Une négociation a été ouverte sur un des articles depuis l’affichage : accepter la clôturerait. Rien n’a été accepté : recharge la page.';
+/**
+ * « Accepter » une hausse clôt la négociation ouverte de l'article : permis seulement si la personne l'a VUE. Pour chaque article (dans l'ordre des identifiants, comme la base), on prend
+ * le verrou de decider_hausse (toute ouverture de négociation le prend aussi), puis on lit la négociation ouverte, dans la MÊME transaction que la fonction. Une négociation ouverte qui
+ * n'est pas celle envoyée par l'écran ou l'assistant : refus, rien n'est écrit.
+ */
+async function negociationOuverteDepuis(cx, articles) {
+  const tries = [...articles].map((a) => ({ id: a.article_fournisseur_id.toLowerCase(), vue: a.negociation_vue?.toLowerCase() ?? null })).sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const { id, vue } of tries) {
+    await cx.interroger("select pg_advisory_xact_lock(hashtextextended('hausse:' || public.espace_obligatoire() || ':' || $1::uuid::text, 0))", [id]);
+    const r = await cx.interroger("select id from public.decisions_hausses where article_fournisseur_id = $1::uuid and archive_le is null and decision = 'a_negocier'", [id]);
+    const ouverte = r?.rows?.[0]?.id;
+    if (ouverte && String(ouverte).toLowerCase() !== vue) return id;
+  }
+  return null;
+}
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
 export const NOMBRES_JOURNAL = Object.freeze(['points', 'avertissements', 'a_traiter', 'passent', 'agence_regle_1', 'agence_regle_2', 'agence_regle_3', 'agence_regle_4', 'agence_aucune',
@@ -2286,6 +2308,15 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         // 234 : l'agence d'un contact demandée à une base qui a les contacts (078) mais pas 234 (repère : sa fonction au nom neuf, vue dans le catalogue) : « pas encore
         // installée », avant toute écriture. Base sans 078 : la phrase des contacts, plus bas, comme avant.
         if (def.agenceContact?.(d) && cat.fonctions.has(def.fonction) && !cat.fonctions.has(FONCTION_CONTACT_AVEC_AGENCE)) throw new RefusComptage(503, 'pas_installe', MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE);
+        // « Accepter » une hausse : refusé si une négociation a été ouverte depuis l'affichage. Fonction absente (base sans 043 ou 118) : la demande échoue plus bas comme avant.
+        const aVerifier = cat.fonctions.has(def.fonction) ? def.negociationVue?.(d) ?? [] : [];
+        const negocie = aVerifier.length ? await negociationOuverteDepuis(cx, aVerifier) : null;
+        if (negocie) {
+          const lot = action === 'accepter_hausses';
+          const refus = new RefusComptage(409, 'negociation_ouverte', lot ? MESSAGE_NEGOCIATION_OUVERTE_LOT : MESSAGE_NEGOCIATION_OUVERTE_DEPUIS);
+          if (lot) refus.details = { article_fournisseur_id: negocie };
+          throw refus;
+        }
         // 149 (code postal) et 177 (agence proposée) : une version de la fonction avec un argument de plus, choisie seulement si la demande le porte ET si la base l'a (sinon l'ancienne, sans lui).
         const plus = def.avecEnPlus && typeof d[def.avecEnPlus.cle] === 'string' && d[def.avecEnPlus.cle].trim() ? d[def.avecEnPlus.cle] : null;
         const r = plus && cat.fonctions.has(def.avecEnPlus.fonction)

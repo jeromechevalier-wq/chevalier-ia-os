@@ -264,10 +264,12 @@ export const VUE_FACTURES_TEST = 'v_factures_test';
 /** 043 (idée 13) : la vue des hausses de prix (sur la période de l'espace depuis 044, 24 mois par défaut), ses colonnes lues par l'assistant, ses filtres.
  *  Sans la vue (043 pas installée) : un message. */
 export const VUE_HAUSSES = 'v_hausses_etat';
-export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
+export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'decision_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
 // « changer_fournisseur » n'est plus proposé (retiré à la demande de Jérôme le 30/11/2026) : une ancienne décision de ce type reste visible avec « toutes ».
 /** 131 (« en hausse » sans seuil) puis 132 : le prix et la date du dernier jour d'achat dont le prix DIFFÈRE du dernier prix (prix d'avant le dernier changement de prix), pour dire d'où vient la hausse ; v_hausses_avant lit v_hausses_passage. Sans la vue (131 pas installée) : pas de prixAvant. */
+export const VUE_HAUSSES_A_VERIFIER = 'v_hausses_a_verifier'; // 229
+export const COLONNES_HAUSSES_A_VERIFIER = Object.freeze(['article_fournisseur_id', 'libelle_avant', 'libelle_dernier', 'facture_avant_id', 'facture_dernier_id']);
 export const VUE_HAUSSES_PASSAGE = 'v_hausses_passage'; // 132 : la source unique du prix d'avant (mêmes colonnes que v_hausses_avant + date_passage)
 export const COLONNES_HAUSSES_AVANT = Object.freeze(['article_fournisseur_id', 'date_avant', 'prix_avant']);
 export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']);
@@ -2201,6 +2203,7 @@ export function creerAssistantAchats({
           unite: a.unite ?? null, rapproche: h.article_reference_id !== null, coefficient: nombre(h.coefficient),
           datePremier: h.date_premier, prixPremier: nombre(h.prix_premier), dateDernier: h.date_dernier, prixDernier: nombre(h.prix_dernier), variationPct: nombre(h.variation_pct),
           ...(avants.has(h.article_fournisseur_id) ? { dateAvant: avants.get(h.article_fournisseur_id).date_avant ?? null, prixAvant: nombre(avants.get(h.article_fournisseur_id).prix_avant) } : {}),
+          ...(h.decision === 'a_negocier' && h.decision_id ? { negociationId: h.decision_id } : {}), // à renvoyer (negociationVue) si la personne accepte et clôt
           aTraiter: h.a_traiter === true, decision: h.decision ?? null, decidePar: h.decide_par ?? null, decideLe: h.decide_le ?? null,
           prixDecision: nombre(h.prix_decision), datePrixDecision: h.date_prix_decision ?? null,
           ...chiffresCarte,
@@ -2209,8 +2212,28 @@ export function creerAssistantAchats({
           ...enjeuAn(h.article_fournisseur_id),
         };
       });
-      const total = r.total ?? hausses.length;
-      return { hausses, total, incomplet: articlesCoupes || total > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.`, avertissement: AVERTISSEMENT };
+      // 229 : une hausse « à vérifier » est montrée, sans pourcentage ni euros, et n'est pas comptée. Lue en tout dernier, dans un try : sans la vue, la réponse d'avant.
+      let aVerifier = new Map();
+      if (ids.length > 0 && lire.aColonne(VUE_HAUSSES_A_VERIFIER, 'libelle_avant')) {
+        try {
+          aVerifier = new Map((await lire(VUE_HAUSSES_A_VERIFIER, { colonnes: [...COLONNES_HAUSSES_A_VERIFIER], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
+            .map((c) => [c.article_fournisseur_id, c]));
+        } catch (err) {
+          if (err instanceof ErreurAchats) throw err;
+          journal({ action: 'lister_hausses', statut: 'erreur', code: 'a_verifier_indisponible' });
+        }
+      }
+      const montrees = hausses.map((h) => {
+        const v = aVerifier.get(h.articleFournisseurId);
+        if (!v) return h;
+        const { variationPct, surcoutAn, surcoutAnMoyen, ecartUnitaire, ecartUnitaireMoyen, ecartMoinsCherPct, calculSurcout, coutHausses: cout, enjeuAn: enjeu, ...reste } = h;
+        return { ...Object.fromEntries(Object.entries(reste).filter(([k]) => !/cout|enjeu|surcout/i.test(k))), aTraiter: false,
+          variation: 'à vérifier', libelleAvant: v.libelle_avant, libelleDernier: v.libelle_dernier, factureAvantId: v.facture_avant_id, factureDernierId: v.facture_dernier_id };
+      });
+      const nbAVerifier = hausses.filter((h) => aVerifier.has(h.articleFournisseurId)).length;
+      const total = (r.total ?? hausses.length) - nbAVerifier;
+      const aPart = nbAVerifier ? ` ${nbAVerifier} à vérifier (libellés sans rapport), non comptée(s).` : '';
+      return { hausses: montrees, total, incomplet: articlesCoupes || (r.total ?? hausses.length) > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.${aPart}`, avertissement: AVERTISSEMENT };
     });
   }
 
@@ -2491,11 +2514,11 @@ export function creerAssistantAchats({
    * 043 (idée 13) : décider d'une hausse par le service des Achats (voie de l'assistant). La date et le prix VUS viennent de lister_hausses_achat : la base refuse si le prix a changé.
    * « a_negocier » : en deux temps (mettreANegocierArticle) ; « acceptee » : inchangé.
    */
-  async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, factureId, dateReference, prixReference, voie = 'assistant', reserver = async () => {} }) {
+  async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, factureId, dateReference, prixReference, negociationVue, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (decision === 'a_negocier') return mettreANegocierArticle({ e, voie, reserver, articleFournisseurId, dateDernier, prixDernier, factureId, dateReference, prixReference });
     if (factureId || dateReference || prixReference) throw new ErreurAchats('La facture, la date et le prix de référence ne servent qu\'avec a_negocier : rien n\'a été enregistré.', 'demande_incoherente');
-    const r = await geste(e, voie, reserver, { action: 'decider_hausse', article_fournisseur_id: articleFournisseurId, decision, date_prix_dernier: dateDernier, prix_dernier: prixDernier }, 'decider_hausse');
+    const r = await geste(e, voie, reserver, { action: 'decider_hausse', article_fournisseur_id: articleFournisseurId, decision, date_prix_dernier: dateDernier, prix_dernier: prixDernier, ...(negociationVue ? { negociation_vue: negociationVue } : {}) }, 'decider_hausse');
     return { ok: true, articleFournisseurId, decision, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
 
@@ -2506,7 +2529,7 @@ export function creerAssistantAchats({
    */
   async function accepterHausses({ email, hausses, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
-    const demande = { action: 'accepter_hausses', hausses: (Array.isArray(hausses) ? hausses : []).map((h) => ({ article_fournisseur_id: h?.articleFournisseurId, date_prix_dernier: h?.dateDernier, prix_dernier: h?.prixDernier })) };
+    const demande = { action: 'accepter_hausses', hausses: (Array.isArray(hausses) ? hausses : []).map((h) => ({ article_fournisseur_id: h?.articleFournisseurId, date_prix_dernier: h?.dateDernier, prix_dernier: h?.prixDernier, ...(h?.negociationVue ? { negociation_vue: h.negociationVue } : {}) })) };
     try {
       const r = await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, demande);
       journal({ action: 'accepter_hausses', statut: 'ok' });

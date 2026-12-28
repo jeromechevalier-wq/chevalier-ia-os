@@ -39,6 +39,7 @@ async function installer() {
   faux.vider();
   Object.assign(faux.etat, { panne: false, coupe: false, latenceMs: 0, taillePage: 100 });
   // Deux clients avec le module, un client sans, un membre de chaque.
+  for (const c of ['alma', 'boris', 'carla']) await db.doc(`marques/${c}`).set({ actif: true });
   await db.doc('clients/alma').set({ modules: { automatisations: true } });
   await db.doc('clients/boris').set({ modules: { automatisations: true } });
   await db.doc('clients/carla').set({ modules: { affaires: true } }); // sans le module

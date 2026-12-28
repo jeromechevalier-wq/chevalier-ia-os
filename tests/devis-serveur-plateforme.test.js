@@ -18,6 +18,10 @@ const ZOE = 'zoe@exemple.test'; // éditrice chez c (module devis INACTIF)
 const MAINTENANT = Date.parse('2026-10-24T10:00:00Z');
 
 const FICHES = {
+  'marques/a': { actif: true },
+  'marques/b': { actif: true },
+  'marques/c': { actif: true },
+  'marques/d': { actif: true },
   'clients/a': { modules: { affaires: true, devis: true } },
   'clients/b': { modules: { affaires: true, devis: true } },
   'clients/c': { modules: { affaires: true } },

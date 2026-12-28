@@ -153,7 +153,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
   // AF2 (103) : les parts des factures affectées à la main (v_td_factures_chantiers, filtre affectee = vrai) : une lecture de plus.
   // 23/12/2026 : sans les onglets Dirigeant et Fournisseurs, plus de lecture de fournisseurs, v_negociations_totaux ni v_td_fournisseurs_* par cet écran.
-  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_negociations_etats', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_a_verifier', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_negociations_etats', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
