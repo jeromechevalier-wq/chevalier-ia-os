@@ -7,7 +7,7 @@
 // Exemple à 100 € : 3 factures de novembre (100 €, 200 € à contrôler, avoir de 50 €) : achats de novembre = 250 €, dont 200 € à contrôler.
 
 import { nomFournisseurParSiren, nomFournisseurParNom } from '../achatscommun/noms-courts.js';
-import { pourcentDeSommes } from '../achatscommun/pourcent.js';
+import { pourcentDeSommes } from '../achatscommun/vues-communes.js';
 
 const nombre = (v) => { const n = typeof v === 'number' ? v : v === null || v === undefined || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
 const somme = (l, champ = 'montant_ht') => l.reduce((t, x) => t + (nombre(x[champ]) ?? 0), 0);

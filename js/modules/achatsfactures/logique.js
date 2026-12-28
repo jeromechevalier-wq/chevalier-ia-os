@@ -1,7 +1,7 @@
 // Logique PURE de l'écran « Factures » du module Achats (25/11/2026, PR 8a) : formats, recherche, filtres, tri, regroupement par statut, compteurs, totaux, pastilles de carte,
 // vues. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
-import { pourcentDeSommes } from '../achatscommun/pourcent.js';
+import { pourcentDeSommes } from '../achatscommun/vues-communes.js';
 
 // ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
 // Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
