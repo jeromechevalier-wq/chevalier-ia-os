@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair,
   ESSAI_SCANS_MAX, COUT_ESPACE_MAX_CENTIMES, MESSAGE_COUT_ESPACE, messageCoutEspace, plafondIaValide, CHAMP_PLAFOND_IA, PLAFOND_IA_MIN_EUR, PLAFOND_IA_MAX_EUR } from '../functions/src/base/factures-reperes-lot.js';
-import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
+import { SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { NATURES_ENTETE, SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
 import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
 import { MOTIF_ECO as MOTIF_ECO_ECRAN, estEcoContribution as estEcoEcran, indexerReperes, reperesLus, cadresDeLigne, cadresDeBon } from '../js/modules/achatsfactures/reperes-facture.js';
@@ -87,7 +87,6 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
         if (e.coutsIaEchoue) throw new Error('écriture refusée');
         e.coutsIa.push(v); return { rows: [] };
       }
-      if (sql === SQL_MOTEUR) return { rows: [{ moteur: e.moteur }] };
       if (sql === S.installe) return { rows: [{ installe: e.installee }] };
       if (sql === SQL_REPERES.installee) return { rows: [{ installe: true }] };
       if (sql === S.cout_possible) { if (e.coutImpossible) throw new Error('refus'); return { rows: [{ ok: 1 }] }; }
@@ -873,7 +872,7 @@ describe('12d.10 rien d\'autre n\'est écrit', () => {
   });
 });
 
-describe('12d.12 sans la migration 130, et moteur n8n', () => {
+describe('12d.12 sans la migration 130', () => {
   test('« non_installe » à l\'état ; les autres actions refusent proprement, rien n\'est écrit', async () => {
     const m = monde({ installee: false });
     const t = service(m);
@@ -886,13 +885,11 @@ describe('12d.12 sans la migration 130, et moteur n8n', () => {
     const src = readFileSync(new URL('functions/src/base/factures-reperes-rattrapage.js', racine), 'utf8');
     assert.ok(src.includes("export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures'"));
   });
-  test('moteur n8n : « moteur_n8n » et rien d\'autre ; les autres actions refusent', async () => {
-    const m = monde({ moteur: 'n8n' });
-    const t = service(m);
+  test('26/12/2026 : le réglage du moteur n\'est plus lu, un ancien « n8n » ne bloque plus rien', async () => {
+    const t = service(monde({ moteur: 'n8n' }));
     const e = await t.appeler('etat');
-    assert.deepEqual(e, { ok: true, moteur: 'moteur_n8n' });
-    await refus(t.appeler('preparer', { etape: 'essai' }), 'moteur_n8n');
-    assert.equal(m.ecritures.length, 0);
+    assert.equal(e.moteur, 'notre_code');
+    assert.equal(typeof e.a_rattraper, 'number');
   });
 });
 

@@ -1,6 +1,7 @@
 // Module Trésorerie (PR 3) : FORMATS et TEXTES seulement (libellés, dates JJ/MM/AA, euros, mois en abrégé, bulles des cases manquantes). AUCUNE règle métier : les onglets, états,
 // étiquettes de retard, boutons et totaux sont calculés par le serveur (functions/src/base/tresorerie-onglets.js) ; l'écran choisit des classes à partir de ce qu'il reçoit.
 // Logique pure : aucun import, aucun réseau, aucune horloge.
+import { cleNom } from '../../os/case-fiche/logique.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 
 export const ROUTE_TABLEAU = 'tresorerie/tableau';
@@ -51,8 +52,8 @@ export function montantCase(centimes) {
 /** Total des boutons, du bandeau et du pied : en euros, sans signe (comme les autres écrans de l'application). */
 export const eurosTotal = (centimes) => `${nombreMilliers(Number.isInteger(centimes) ? centimes : 0, true)}\u00a0€`;
 
-/** Nom sans casse ni accents : deux lignes dont le nom est « le même » se regroupent (l'écran n'écrit le nom que sur la première ligne visible du groupe). */
-export const cleNom = (nom) => String(nom ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+// « Nom sans casse ni accents » : écrit une fois, avec la case commune (js/os/case-fiche/logique.js).
+export { cleNom };
 
 export const MOYENS = Object.freeze([
   { valeur: 'virement', libelle: 'VIR' }, { valeur: 'prelevement', libelle: 'PREL' }, { valeur: 'cb', libelle: 'CB' },

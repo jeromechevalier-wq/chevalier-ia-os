@@ -4,6 +4,11 @@
 /** Vrai si la connexion est une base Supabase : certaines tables et colonnes n'y existent pas (jamais demandées). */
 export const estBaseSupabase = (c) => typeof c?.estSupabase === 'function' && c.estSupabase() === true;
 
+// Ce que les écrans ont appris de la connexion, pour le « + Nouveau » (qui ne lit rien au démarrage) : tant qu'on ne sait pas, rien n'est grisé.
+let supabaseVue = false;
+export const noterBaseSupabase = (v) => { supabaseVue = v === true; };
+export const baseSupabaseConnue = () => supabaseVue;
+
 /** La raison écrite quand un geste n'existe pas avec cette base. */
 export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
 

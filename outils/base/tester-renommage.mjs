@@ -15,13 +15,14 @@
 //      actifs et sécurité par ligne de nouveau forcée ;
 //   5. A2 : empreinte du schéma (outils/base/empreinte-schema.sql) IDENTIQUE à celle d'une base B neuve (migrations d'aujourd'hui, deux passages),
 //      au rang des colonnes des trois tables converties par 050 près (espace_id y est ajoutée en dernier ; voir tester-espace-partout.mjs) ;
-//   6. A5 : le flux rejoué sur la base A déjà installée ne change rien (même empreinte du schéma, mêmes données) ;
+//   6. A5 : le flux rejoué sur la base A déjà installée ne change rien (même empreinte du schéma, mêmes données ; au journal, cinq lignes par rejeu, voir A5.3) ;
 //      Ménage du 05/12/2026 : (a) « aucune ligne perdue » se lit sur les tables d'AVANT (les migrations d'après 018 ajoutent des tables : ce
 //      n'est pas une perte ; une table nouvelle doit exister aussi dans la base B neuve) ; (b) UN écart connu entre « un seul passage » et
 //      « rejoué » (DROITS_AU_REJEU plus bas) : il est nommé, vérifié dans les deux sens, et rien d'autre n'est toléré ;
 //   7. tous les fichiers de tests d'aujourd'hui (sauf 15, qui rejoue 010 à sa façon) passent sur une copie de la base A installée.
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-porte.mjs et tester-devisbase.mjs) :
-//   node outils/base/tester-renommage.mjs [--depuis <sha>] [--garder]
+//   node outils/base/tester-renommage.mjs [--depuis <sha>] [--garder] [--partie i/n]
+// --partie (GitHub) : seuls les fichiers de tests de A5.4 sont répartis (part-essai.js) ; tout le reste est joué par chaque part.
 // <sha> : le commit d'AVANT la PR (défaut 2eb73ef9 : main après la PR 794, migrations 001 à 017).
 // Prudence : refuse PGHOST / PGHOSTADDR / DATABASE_URL ; prise locale seulement (listen_addresses vide) ; arrêt par « pg_ctl stop -D » ;
 // efface seulement le dossier temporaire qu'il a créé. Aucune vraie base, aucun réseau.
@@ -31,7 +32,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scriptDuRejeu } from './liste-migrations.js';
+import { sansCorpsPropre, ecartsDeCorps } from './corps-propre.js';
 import baseJetable from './base-jetable.js';
+import partEssai from './part-essai.js';
+import { sansAutovacuum } from './sans-autovacuum.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -43,6 +47,7 @@ const iDepuis = process.argv.indexOf('--depuis');
 const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : '2eb73ef9';
 if (!/^[0-9a-f]{7,40}$/.test(DEPUIS ?? '')) { console.error('--depuis attend un identifiant de commit (7 à 40 caractères hexadécimaux).'); process.exit(2); }
 const GARDER = process.argv.includes('--garder');
+const PARTIE = partEssai.lirePartie(process.argv);
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
@@ -70,7 +75,9 @@ const git = (args) => {
 };
 const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, '-v', `toutes_migrations=${REJEU}`, ...args],
   { PGOPTIONS: '-c client_min_messages=warning', ...plus });
-const psql = (base, args, plus) => psqlEn(ADMIN, base, args, plus);
+const sqlSuper = (texte) => exiger(psqlEn('plan_admin', 'postgres', ['-At', '-c', texte]), texte);
+// Autovacuum éteint quand le fichier joué rejoue toutes les migrations en une transaction (sans-autovacuum.js).
+const psql = (base, args, plus) => sansAutovacuum(sqlSuper, args.includes('-f') ? args[args.indexOf('-f') + 1] : null, () => psqlEn(ADMIN, base, args, plus));
 const exiger = (r, quoi) => { if (r.status !== 0) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
 const sql = (base, texte) => exiger(psql(base, ['-At', '-c', texte]), texte.slice(0, 80)).trim();
 const jouer = (base, fichier) => exiger(psql(base, ['-f', fichier]), `${base} ${path.basename(fichier)}`);
@@ -288,7 +295,10 @@ function principal() {
       // Courrier PR 2 (055, critère 2.16) : la migration pose les trois étiquettes de départ dans chaque espace qui existe ; leurs lignes de journal (table courrier_etiquettes,
       // action insert) ne sont pas des valeurs converties : seules celles-là sont écartées, toute autre ligne inattendue fait toujours échouer le test.
       const etiquetteDeDepart = (l) => { const [, , table, action] = l.split('|'); return table === 'courrier_etiquettes' && action === 'insert'; };
-      const nouvelles = jb.filter((l) => !anciens.has(l) && !etiquetteDeDepart(l));
+      // Répertoire des fiches (120, puis 129) : les étiquettes de départ, posées dans chaque espace qui existe. Écartées elles aussi, mais COMPTÉES : exactement dix ajouts par espace.
+      const etiquetteDeFiche = (l) => { const [, , table, action, qui] = l.split('|'); return table === 'crmsql_etiquettes' && action === 'insert' && qui === 'migration'; };
+      egal(jb.filter((l) => !anciens.has(l) && etiquetteDeFiche(l)).length, 10, `${e} : étiquettes de départ des fiches`);
+      const nouvelles = jb.filter((l) => !anciens.has(l) && !etiquetteDeDepart(l) && !etiquetteDeFiche(l));
       const convertis = avant[e].filter((l) => l.startsWith('type|') && ANCIENS[l.split('|')[3]]).length;
       egal(nouvelles.length, convertis, `${e} : une ligne de journal par valeur convertie`);
       for (const l of nouvelles) {
@@ -307,8 +317,11 @@ function principal() {
   // ———— A2 : même schéma par les deux chemins.
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
   verifier(`A2 empreinte du schéma identique : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes)`, () => {
-    if (sansRang(sansDroitsAuRejeu(empreinteA)) === sansRang(sansDroitsAuRejeu(empreinteB))) return;
-    const a = new Set(sansRang(sansDroitsAuRejeu(empreinteA)).split('\n')); const b = new Set(sansRang(sansDroitsAuRejeu(empreinteB)).split('\n'));
+    egal(ecartsDeCorps(sql, 'base_a', 'f'), [], 'base A (qui avait des factures) : fonctions propres à la base');
+    egal(ecartsDeCorps(sql, 'base_b', 't'), [], 'base B neuve : fonctions propres à la base');
+    const forme = (x) => sansRang(sansCorpsPropre(sansDroitsAuRejeu(x)));
+    if (forme(empreinteA) === forme(empreinteB)) return;
+    const a = new Set(forme(empreinteA).split('\n')); const b = new Set(forme(empreinteB).split('\n'));
     const seulA = [...a].filter((l) => !b.has(l)).slice(0, 15); const seulB = [...b].filter((l) => !a.has(l)).slice(0, 15);
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
   });
@@ -319,34 +332,67 @@ function principal() {
   });
 
   // ———— A5 : le même flux rejoué sur la base déjà installée ne change rien.
-  verifier('A5.3 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, aucune ligne de journal', () => {
+  verifier('A5.3 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, sauf les cinq lignes de journal des étiquettes reposées à chaque rejeu', () => {
     exiger(psql('base_a', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'second flux');
     const bis = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A bis');
     egal(sansDroitsAuRejeu(bis), sansDroitsAuRejeu(empreinteA), 'schéma (à l\'écart connu des droits au rejeu près)');
     // Après ce rejeu, la base A a exactement le schéma de la base B neuve, écart connu compris (les deux ont vu passer 007 après 027 et 036).
-    egal(sansRang(bis), sansRang(empreinteB), 'schéma après le rejeu = base B neuve');
+    egal(sansRang(sansCorpsPropre(bis)), sansRang(sansCorpsPropre(empreinteB)), 'schéma après le rejeu = base B neuve');
     // Et un rejeu de plus ne change plus RIEN, sans aucune exception.
     exiger(psql('base_a', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'troisième flux');
     egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A ter'), bis, 'schéma au troisième passage');
-    for (const e of ESPACES) egal(releve('base_a', e, false), apres[e], `${e} : données`);
+    // Seule différence de données admise (la même que E12 de tester-espace-partout.mjs) : chaque rejeu de 120 repose cinq anciennes étiquettes que 129 retire aussitôt,
+    // soit exactement cinq lignes de journal par rejeu et par espace ; deux rejeux ici, donc dix. Tout le reste est identique, étiquettes comprises.
+    for (const e of ESPACES) {
+      const plusTard = releve('base_a', e, false);
+      const horsJournal = (x) => x.filter((l) => !l.startsWith('journal|') && !l.startsWith('table|journal_modifications|'));
+      egal(horsJournal(plusTard), horsJournal(apres[e]), `${e} : données`);
+      const avantRejeu = new Set(apres[e].filter((l) => l.startsWith('journal|')));
+      egal([...avantRejeu].filter((l) => !plusTard.includes(l)), [], `${e} : lignes de journal perdues ou changées`);
+      const plus = plusTard.filter((l) => l.startsWith('journal|') && !avantRejeu.has(l));
+      egal(plus.filter((l) => !new RegExp(`^journal\\|\\d+\\|crmsql_etiquettes\\|insert\\|migration\\|\\|${e}$`).test(l)), [], `${e} : lignes de journal en plus d'une autre forme`);
+      egal(plus.length, 10, `${e} : lignes de journal en plus après deux rejeux`);
+    }
   });
 
-  // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55).
-  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
+  // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55) ; robot_tiers : 207 (tester.js).
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers, robot_comptage to current_user with set true, inherit false');
+  // 182 et 146 partent d'une base SANS facture ni achat : ils se jouent sur une base d'avant restée vide, mise à jour par le même flux.
+  sql('postgres', 'create database base_vide');
+  for (let passe = 0; passe < 2; passe += 1) for (const f of anciennes) jouer('base_vide', path.join(ANCIEN, 'migrations', f));
+  exiger(psql('base_vide', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'flux sur la base vide');
   const dossierTests = path.join(ICI, 'tests');
   const dossierMigrations = path.join(ICI, 'migrations');
   fs.writeFileSync(REJEU, scriptDuRejeu(fs.readdirSync(dossierMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => path.join(dossierMigrations, f))));
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
-  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
+  // Deux listes NOMMÉES, les seuls fichiers qui ne se jouent pas sur la base remplie telle qu'installée (interrupteur de 145 éteint) :
+  //  - ceux qui posent « base neuve allumée » (182) ou comptent une facture sans l'allumer : joués sur la base remplie, APRÈS le geste du propriétaire (en-tête de 145) ;
+  //  - 146 et 182, qui comptent sur aucune facture ni achat existants : joués sur la base d'avant vide, mise à jour.
+  // Ces dix fichiers ne sont donc PAS prouvés sur une base remplie interrupteur éteint ; 146 et 182 ne le sont sur aucune base remplie.
+  const SUR_VIDE = ['146_carnets_reprise_par_espace.sql', '182_controles_passes_base_neuve.sql'];
+  const ALLUMES = ['137_carnets_hausses.sql', '189_facture_main_compte.sql', '191_facture_main_oui_comptee.sql', '193_meme_facture_hors_taxe.sql', '194_joindre_pdf_facture_main.sql',
+    '194_joindre_pdf_tresorerie.sql', '196_facture_main_controles.sql', '198_deux_factures_differentes.sql'];
+  let rang = 0;
+  const miens = new Set(partEssai.maPart(tests, PARTIE));
+  if (PARTIE) console.log(`Part ${PARTIE.texte} : ${miens.size} fichiers de tests sur ${tests.length}. ${[...miens].join(' ')}`);
+  const jouerTests = (nom, modele, liste) => verifier(nom, () => {
     const rates = [];
-    tests.forEach((f, i) => {
-      const nom = `essai_t${i}`;
-      copier('base_a', nom);
-      const t = psql(nom, ['-f', path.join(dossierTests, f)]);
+    for (const f of liste) {
+      if (!tests.includes(f)) { rates.push(`${f} : fichier introuvable`); continue; }
+      if (!miens.has(f)) continue;   // joué par une autre part
+      const copie = `essai_t${rang++}`;
+      copier(modele, copie);
+      const t = psql(copie, ['-f', path.join(dossierTests, f)]);
       if (t.status) rates.push(`${f} : ${(t.stderr || t.stdout).split('\n').find((l) => /ERROR|ERREUR/.test(l)) ?? t.stderr.slice(0, 200)}`);
-    });
+    }
     if (rates.length) throw new Error(rates.join('\n  '));
   });
+  const eteints = tests.filter((f) => !SUR_VIDE.includes(f) && !ALLUMES.includes(f));
+  verifier('A5.4 base A (qui avait des factures) : l\'interrupteur de 145 reste éteint après l\'installation', () => egal(sql('base_a', 'select public.sans_validation_actif()'), 'f', 'interrupteur'));
+  jouerTests(`A5.4 les ${eteints.filter((f) => miens.has(f)).length} fichiers de tests passent sur la base A installée, interrupteur éteint`, 'base_a', eteints);
+  jouerTests(`A5.4 les ${SUR_VIDE.filter((f) => miens.has(f)).length} fichiers qui veulent une base sans facture passent sur la base d'avant vide, mise à jour`, 'base_vide', SUR_VIDE);
+  sql('base_a', 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$');
+  jouerTests(`A5.4 les ${ALLUMES.filter((f) => miens.has(f)).length} fichiers qui veulent l'interrupteur allumé passent sur la base A installée`, 'base_a', ALLUMES);
   console.log(`Durée totale de l'essai : ${Math.round((Date.now() - debutTotal) / 1000)} s.`);
 }
 

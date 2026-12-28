@@ -4,6 +4,12 @@
 --   au texte de 100 et de 141. DONC, tant que 181 n'est pas rejouée, une relecture ne voit plus les comptes choisis sur les lignes : une ligne remplacée laisse son compte sur l'ancienne
 --   ligne (archivée, pas perdue). Ne pas lancer de relecture avant d'avoir décidé.
 --   ORDRE : AVANT 178-revenir, 177-revenir et 141-revenir. Un rejeu de 007 redonne les vues à `porte` : rejouer ce script. Pour tout remettre : migrations/181_comptes_achats.sql.
+-- Depuis 222 (choix « BL » par ligne) : son retour arrière est joué D'ABORD, sinon la protection de ces choix à la relecture partirait sans le dire.
+do $$ begin
+  if to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is not null then
+    raise exception '181-revenir : la migration 222 est installée, joue d''abord scripts/222-revenir.sql';
+  end if;
+end $$;
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.comptes_factures') is null then raise exception '181-revenir : la migration 181 n''est pas installée'; end if;

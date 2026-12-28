@@ -2,8 +2,7 @@
 // Les réglages se posent directement en base ; le PDF et l'assistant gardent « ouvrage » (non testé ici : décision écrite dans la PR).
 import { fileURLToPath } from 'node:url';
 import {
-  test, expect, connecter, attendreCalme, allerA, ouvrirSectionReglages, ecrireDocument, lireDocument, creerOrganisation, creerAffaire, JEROME,
-} from './outils.js';
+  test, expect, connecter, attendreCalme, allerA, ouvrirSectionReglages, ecrireDocument, lireDocument, creerOrganisation, creerAffaire, JEROME, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-mot-metier/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -61,6 +60,8 @@ test('M1 Réglages : la liste « Mot du métier » propose les cinq mots et « A
   await enregistrer(page).click();
   await expect.poll(async () => (await lireDocument('devis_parametres/reglages'))?.motOuvrage).toBe('prestation');
   expect((await lireDocument('devis_parametres/reglages')).motOuvrageAutre).toEqual({});
+  // La base a la valeur avant que l'écran ait reçu la réponse : il se redessine à ce moment-là et effacerait une saisie faite trop tôt (bouton alors grisé).
+  await expect(page.getByText('Réglages des devis enregistrés')).toBeVisible();
   await page.locator('#devis-dureeValiditeJours').fill('45');
   await enregistrer(page).click();
   await expect.poll(async () => (await lireDocument('devis_parametres/reglages'))?.dureeValiditeJours).toBe(45);
@@ -93,7 +94,7 @@ test('M2 Bordereau « prestation » : la fenêtre d’un article de la famille O
   await ouvrirBordereau(page);
   // Le mot se lit à l'ouverture de la fenêtre : si le réglage arrive juste après l'écran (premier envoi en cache), on rouvre la fenêtre.
   await expect(async () => {
-    if (!(await dialogue(page).count())) await page.locator('[data-action="nouvel-article"]').click();
+    if (!(await dialogue(page).count())) await creer(page, 'Article');
     await dialogue(page).locator('#article-familleId').fill('Ouvrages');
     await dialogue(page).getByRole('option', { name: /^Ouvrages$/ }).click();
     try { await expect(dialogue(page).locator('.editeur-ouvrage .etiquette').first()).toHaveText('Composants de la prestation', { timeout: 1500 }); } catch (e) { await dialogue(page).getByRole('button', { name: 'Annuler' }).click(); throw e; }

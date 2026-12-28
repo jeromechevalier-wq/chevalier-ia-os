@@ -2,6 +2,7 @@
 // remplacée, la délégation, le doublon et les avertissements sont décidés par la base (fonctions de la migration 082), derrière les portes du serveur. Ici seulement : présenter, lire ce que
 // la personne tape (euros → centimes), proposer des parts égales et dire si leur total tombe juste (affichage seulement : la base compare aussi, et AVERTIT sans bloquer).
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur dans la réponse de la fenêtre).
+import { TEXTES_CASE } from '../../os/case-fiche/textes.js';
 import { cleNom, dateCourte, estMouvementSaisi, eurosTotal, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
 
 export const ACTIONS_ECRITURE = Object.freeze({
@@ -27,7 +28,7 @@ export const TEXTES_FENETRES = Object.freeze({
   question2: 'Quelle facture ? (seulement celles pas payées)',
   question3: 'Que veux-tu faire ?',
   choisirSociete: 'Choisis une société',
-  aucuneSociete: 'Aucune société : crée-la avec « + Ajouter ».',
+  aucuneSociete: 'Aucune société : crée-la avec « + Nouveau », à gauche.',
   rienAPayer: 'Rien à payer pour cette société.',
   nouvelleDate: 'Nouvelle date',
   datePaiement: 'Date du paiement',
@@ -63,34 +64,13 @@ export const TEXTES_FENETRES = Object.freeze({
  * Le décaissement parle d'un Bénéficiaire, l'encaissement d'un Payeur (décision 61) ; seule la case change de libellé.
  */
 export const TEXTES_AJOUT = Object.freeze({
+  ...TEXTES_CASE,   // les mots de la case elle-même (js/os/case-fiche/textes.js), écrits une seule fois
   beneficiaire: 'Bénéficiaire',
   payeur: 'Payeur',
-  tapeUnNom: 'Tape un nom…',
   montant: 'Montant',   // décision 34 : « Montant », pas « Montant TTC »
   echeance: 'Échéance',
-  jeCherche: 'Je cherche un :',
-  tous: 'Tous',
-  chargement: 'Chargement…',
-  erreurListe: 'Impossible de lire la liste. Réessaie dans un instant.',
-  listeVide: 'Aucun fournisseur ni fiche pour l’instant : tape un nom pour en créer une.',
-  tapePourAffiner: 'Tape pour affiner : d’autres fiches correspondent',
-  aideFiltre: 'Taper un nom affine ensuite dans cette liste. Un clic sur « Tous » remet tout.',
-  aucunResultat: (type) => `Aucun résultat pour « ${type} ». Tape un nom pour créer une fiche de ce type.`,
-  creer: (texte) => `+ Créer « ${texte} »`,
-  survolFournisseur: 'Fournisseur des Achats',
-  survolRattachee: (organisation) => `Rattachée à ${organisation}`,
-  creerUneFiche: 'Créer une fiche',
-  nom: 'Nom',
-  type: 'Type',
-  typeUnSeulChoix: '(un seul choix)',
-  sansType: 'Type à choisir : cette fiche n’a pas encore de type.',
   sansTypeAncienModele: 'Mouvement saisi avec une société (ancien modèle) : pas de type de fiche.',
   typeDeLaFiche: 'Type de la fiche',
-  aideType: 'Le type range la fiche : il sert à filtrer la liste.',
-  nomDejaPris: 'Une fiche porte déjà ce nom.',
-  utiliserCelleCi: 'Utiliser celle-ci',
-  creerQuandMeme: 'Créer quand même',
-  fichePerdue: 'Cette fiche n’a pas pu être relue. Cherche-la dans la liste.',
   inconnuEnregistre: 'On ne sait pas si c’est enregistré : regarde le tableau avant de recommencer.',
   changerPersonne: 'Pour changer la personne : retire ce mouvement, puis crée-en un autre.',
   corrigerSaisi: 'Corriger le montant, l’échéance ou le moyen',
@@ -99,7 +79,7 @@ export const TEXTES_AJOUT = Object.freeze({
   changerPayeur: 'Changer de payeur',
   avoir: 'Avoir',
   numeroDateFacture: 'N° / date de facture',
-  depenseQuiRevient: 'Dépense qui revient',
+  depenseQuiRevient: 'Dépense récurrente',
   relier: 'Relier',
   mouvementSaisi: 'mouvement saisi à la main',
 });
@@ -303,10 +283,10 @@ export function resumeHistorique(entree) {
     case 'creer_societe': return 'Société créée';
     case 'modifier_societe': return 'Société modifiée';
     case 'fusionner_societes': return 'Réunie avec une autre société (l’ancien nom est gardé dans l’historique)';
-    case 'repetition': return 'Dépense qui revient créée à partir de cette ligne';
+    case 'repetition': return 'Dépense récurrente créée à partir de cette ligne';
     case 'arreter_repetition': return 'La dépense ne revient plus';
-    case 'modifier_repetition': return 'Dépense qui revient modifiée';
-    case 'generer_ligne': return `Ligne créée à l’avance par la dépense qui revient${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
+    case 'modifier_repetition': return 'Dépense récurrente modifiée';
+    case 'generer_ligne': return `Ligne créée à l’avance par la dépense récurrente${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
     case 'date_lue': return 'Échéance lue sur la facture';
     case 'reprise': return 'Reprise du classeur';
     // T2 (migration 101) : la ligne retirée porte « reliee_a_id » ; la ligne gardée (celle des Achats) reprend le paiement de la ligne saisie.

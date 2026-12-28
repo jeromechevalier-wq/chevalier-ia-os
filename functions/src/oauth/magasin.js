@@ -51,17 +51,20 @@ export const pkceValide = (verifier, challenge) => typeof verifier === 'string' 
  *    un jeton ou une connexion d'un autre client est refusé comme n'importe quel jeton inconnu ;
  *  - `controleCompte(email, { assistant })` : async, rend { acteur, profil, ... } si le compte a (encore) le droit de se connecter à ce client, sinon null.
  *    Appelé à l'échange du code, à chaque renouvellement et à chaque appel : retirer un membre ou éteindre le module coupe l'accès tout de suite.
+ *  - `adresse` (26/12/2026) : null = « /mcp » ; 'assistant' = la seconde adresse. Écrite dans le code, la connexion et les jetons, et revérifiée à CHAQUE lecture :
+ *    un document d'une autre adresse est traité comme inconnu (il n'est ni consommé ni révoqué).
  */
-export function creerMagasinOauth({ donnees, maintenant = () => Date.now(), client = null, controleCompte = null }) {
+export function creerMagasinOauth({ donnees, maintenant = () => Date.now(), client = null, controleCompte = null, adresse = null }) {
   const controle = controleCompte ?? (async (email, doc) => (await compteAutorise(email) ? { acteur: acteurDuCompte(email, doc?.assistant), profil: PROFIL_OAUTH, email: email.toLowerCase() } : null));
-  const marque = client ? { client } : {};
+  const marque = { ...(client ? { client } : {}), ...(adresse ? { adresse } : {}) };
+  const memeAdresse = (doc) => (doc?.adresse ?? null) === adresse;
   const memeClient = (doc) => !client || doc.client === client;
   const ecrire = (ecritures) => donnees.appliquer(ecritures);
   const set = (id, doc) => ({ type: 'set', collection: COL, id, donnees: doc });
 
   /** Marque un document « utilisé » d'un seul coup (lecture-écriture atomique) et dit dans quel état il était. */
   const consommer = (id) => donnees.mettreAJour(COL, id, (cur) => {
-    if (!cur) return { ecrire: false, etat: 'inconnu' };
+    if (!cur || !memeAdresse(cur)) return { ecrire: false, etat: 'inconnu' };
     if (cur.utilise) return { ecrire: false, etat: 'rejoue', connexionId: cur.connexionId ?? null };
     if (cur.expireLe < maintenant()) return { ecrire: false, etat: 'expire' };
     return { ecrire: true, donnees: { ...cur, utilise: true }, etat: 'ok', doc: cur };
@@ -129,7 +132,7 @@ export function creerMagasinOauth({ donnees, maintenant = () => Date.now(), clie
       if (r.etat !== 'ok') throw refuse;
       const connexion = await donnees.document(COL, `connexion_${r.doc.connexionId}`);
       const t = maintenant();
-      if (!connexion || connexion.revoque || connexion.expireLe < t || !memeClient(connexion) || !memeClient(r.doc) || !(await controle(connexion.email, connexion))) throw refuse;
+      if (!connexion || connexion.revoque || connexion.expireLe < t || !memeAdresse(connexion) || !memeClient(connexion) || !memeClient(r.doc) || !(await controle(connexion.email, connexion))) throw refuse;
       if (clientId !== undefined && clientId !== null && !egal(connexion.clientId, clientId)) throw refuse;
       const e = emettre(r.doc.connexionId, connexion.email, connexion.clientId);
       const anciens = [connexion.refreshPrecedent && `refresh_${connexion.refreshPrecedent}`, connexion.accesPrecedent && `acces_${connexion.accesPrecedent}`].filter(Boolean);
@@ -152,9 +155,9 @@ export function creerMagasinOauth({ donnees, maintenant = () => Date.now(), clie
       if (typeof bearer !== 'string' || !FORMATS.acces.test(bearer)) return null;
       const acces = await donnees.document(COL, `acces_${sha(bearer)}`);
       const t = maintenant();
-      if (!acces || acces.expireLe < t) return null;
+      if (!acces || acces.expireLe < t || !memeAdresse(acces)) return null;
       const connexion = await donnees.document(COL, `connexion_${acces.connexionId}`);
-      if (!connexion || connexion.revoque || connexion.expireLe < t || !memeClient(acces) || !memeClient(connexion)) return null;
+      if (!connexion || connexion.revoque || connexion.expireLe < t || !memeAdresse(connexion) || !memeClient(acces) || !memeClient(connexion)) return null;
       const compte = await controle(connexion.email, connexion);
       if (!compte) return null;
       return client ? { ...compte, actif: true } : { jeton: compte.acteur, acteur: compte.acteur, profil: compte.profil, email: compte.email, actif: true };

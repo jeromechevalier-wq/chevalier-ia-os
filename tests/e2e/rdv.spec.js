@@ -1,7 +1,7 @@
 // Module Rendez-vous, PR 2 (14/11/2026) : liste (Kanban | Liste | Archives), création, réglages, export, chez Jérôme (racine). Un test par consigne de Jérôme, nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/rdv/ (« -telephone » sur téléphone). Données fictives uniquement. Aucun SMS ne part : l'envoi n'est pas encore branché.
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, ouvrirSectionReglages, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, creerPersonne } from './outils.js';
+import { test, expect, connecter, allerA, ouvrirSectionReglages, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, creerPersonne, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/rdv';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -37,12 +37,11 @@ test('menu : « Rendez-vous » est dans le menu, un seul écran, route nue vers 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'pas de défilement horizontal').toBe(true);
 });
 
-test('vide : aucun rendez-vous, une phrase simple et UN seul bouton jaune (celui de l’en-tête)', async ({ page }) => {
+test('vide : aucun rendez-vous, une phrase simple et plus de bouton jaune en haut', async ({ page }) => {
   await connecter(page);
   await ouvrirListe(page);
   await expect(page.locator('[data-role="vide-rdv"]')).toContainText('Aucun rendez-vous pour l’instant. Crée le premier pour proposer des créneaux par SMS.');
-  await expect(page.locator('.page-rdv .bouton-principal')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Rendez-vous', exact: true })).toHaveClass(/bouton-principal/);
+  await expect(page.locator('.page-rdv .bouton-principal')).toHaveCount(0); // le jaune est « + Nouveau », à gauche
   await expect(page.locator('.page-rdv [data-action="creer-premier-rdv"]')).toHaveClass(/bouton-secondaire/);
   await capture(page, 'vide');
 });
@@ -74,6 +73,22 @@ test('1 vues Kanban | Liste | Archives ; menu « ⋯ » de la carte : Archiver, 
   await expect(page.locator('.carte-rdv')).toHaveCount(1);
 });
 
+test('1b rendez-vous annulé : « Désarchiver » n’est pas proposé (il resterait dans les Archives)', async ({ page }) => {
+  await semer('r1', { annule: true, etat: 'annule', archive: true }, [{ nom: 'M. Durand', role: 'Client' }]);
+  await semer('r2', { client: 'Mme Petit', annule: true, etat: 'annule' }, [{ nom: 'Mme Petit', role: 'Client' }]);
+  await connecter(page);
+  await ouvrirListe(page);
+  await page.locator('.bascule-vue[data-vue="archives"]').click();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await attendreCalme(page);
+  await page.getByRole('button', { name: 'Actions : M. Durand' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir']);
+  await capture(page, '1b-annule-archive');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Actions : Mme Petit' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir', 'Archiver']);
+});
+
 test('2 le Kanban (4 colonnes, carte : client, commune, ligne d’état) et le tableau (Client, Commune, Créneau, Réponses, État)', async ({ page }) => {
   await semer('r1', {}, [{ nom: 'M. Durand', role: 'Client', etatReponse: 'comprise', creneauxOk: [1] }, { nom: 'Terrassier', role: 'Terrassier' }]);
   await semer('r2', { client: 'Mme Petit', commune: 'Annecy', etat: 'a_valider' }, [{ nom: 'Mme Petit', role: 'Client', etatReponse: 'comprise', creneauxOk: [2] }]);
@@ -103,7 +118,7 @@ test('4 « Adresse du rendez-vous » est un champ multiligne ; la commune est d�
   await creerPersonne('pers1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
   await connecter(page);
   await ouvrirListe(page);
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click();
+  await creer(page, 'Rendez-vous');
   await expect(page).toHaveURL(/#\/rdv\/nouveau$/);
   await expect(page.getByRole('heading', { name: 'Nouveau rendez-vous', level: 1 })).toBeVisible();
   const adresse = page.getByLabel('Adresse du rendez-vous');
@@ -174,7 +189,8 @@ test('3 rôles : de départ, ajout, suppression seulement si aucun participant n
   await expect(section.locator('[data-nom="Maçon"]')).toBeVisible();
   await section.getByRole('button', { name: 'Supprimer le rôle Architecte' }).click();
   await expect(section.locator('[data-nom="Architecte"]')).toHaveCount(0);
-  expect((await lireDocument('rdv_parametres/reglages')).roles).toEqual(['Client', 'Terrassier', 'Géomètre', 'Maçon']);
+  // L'écran se redessine avant que la base ait l'écriture : on attend la valeur au lieu de la lire une fois.
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.roles).toEqual(['Client', 'Terrassier', 'Géomètre', 'Maçon']);
   await capture(page, '3-roles');
 });
 
@@ -205,6 +221,40 @@ test('9 « Nombre de relances » est une case avec les deux petites flèches (ha
   await expect(heure).toBeEnabled();
 });
 
+test('25 une heure de rappel en dehors de la plage d’envoi est refusée avec la raison (heure, plage ou rallumage)', async ({ page }) => {
+  await connecter(page);
+  await allerA(page, 'Réglages');
+  await ouvrirSectionReglages(page, 'Rendez-vous');
+  const rappel = page.locator('#reglages-rdv-rappel');
+  const heure = rappel.getByLabel('Heure du rappel');
+  await expect(heure).toHaveValue('19:00');
+  await heure.fill('22:00');
+  await heure.blur();
+  await expect(page.getByText(/22h00.*en dehors de la plage d’envoi \(8h00 à 20h30\)/).first()).toBeVisible();
+  await expect(heure).toHaveValue('19:00');
+  const plage = page.locator('#reglages-rdv-plage');
+  const fin = plage.getByLabel('Fin de la plage d’envoi');
+  await fin.fill('18:00');
+  await fin.blur();
+  await expect(page.getByText(/19h00.*en dehors de la plage d’envoi \(8h00 à 18h00\)/).first()).toBeVisible();
+  await expect(fin).toHaveValue('20:30');
+  expect((await lireDocument('rdv_parametres/reglages'))?.plage?.fin ?? '20:30').toBe('20:30');
+  expect((await lireDocument('rdv_parametres/reglages'))?.rappel?.heure ?? '19:00').toBe('19:00');
+  // Rappel éteint : la plage se change ; le rallumer avec une heure restée dehors est refusé.
+  const bascule = rappel.getByRole('switch', { name: 'Envoyer un rappel la veille' });
+  await bascule.click();
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.rappel?.actif).toBe(false);
+  await fin.fill('18:00');
+  await fin.blur();
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.plage?.fin).toBe('18:00');
+  await bascule.click();
+  await expect(page.getByText(/19h00.*en dehors de la plage d’envoi \(8h00 à 18h00\)/).first()).toBeVisible();
+  await expect(bascule).toHaveAttribute('aria-checked', 'false');
+  await expect(heure).toBeDisabled();
+  expect((await lireDocument('rdv_parametres/reglages')).rappel.actif).toBe(false);
+  await capture(page, '25-rappel-hors-plage');
+});
+
 test('11 plusieurs numéros d’alerte avec un interrupteur par numéro, et le choix du numéro donné aux participants', async ({ page }) => {
   await connecter(page);
   await allerA(page, 'Réglages');
@@ -232,7 +282,7 @@ test('11 plusieurs numéros d’alerte avec un interrupteur par numéro, et le c
   await capture(page, '11-numeros');
   await section.getByRole('button', { name: 'Supprimer le numéro Collègue' }).click();
   await expect(section.locator('.rdv-numero')).toHaveCount(1);
-  expect((await lireDocument('rdv_parametres/reglages')).numeroAffiche).toBe('');
+  await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.numeroAffiche).toBe(''); // même chose : l'écran précède la base
 });
 
 test('A1 « Ajouter un numéro » : UNE fenêtre avec Nom et Numéro de mobile ; une erreur reste dans la fenêtre, qui reste ouverte et garde ce qui est tapé', async ({ page }) => {
@@ -445,7 +495,7 @@ test('création : changer de contact change le numéro pré-rempli (pas de numé
   await creerPersonne('p2', { nom: 'Mme Petit', telephones: [{ valeur: '07 00 00 00 02', type: 'perso' }] });
   await connecter(page);
   await ouvrirListe(page);
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click(); // par la liste : les fiches sont chargées quand on tape
+  await creer(page, 'Rendez-vous'); // par la liste : les fiches sont chargées quand on tape
   const ligne = page.locator('[data-role="participant"]').first();
   const nom = ligne.getByPlaceholder('Nom (contact existant ou nouveau)');
   await nom.fill('M. Dur');
@@ -584,4 +634,101 @@ test('D2-2 cas d’erreur : le serveur refuse « Réautoriser » : le message es
   await page.getByRole('dialog').getByRole('button', { name: 'Réautoriser' }).click();
   await expect(page.locator('.toast')).toContainText('La liste vient de changer : réessaie.');
   await expect(bouton).toBeEnabled();
+});
+
+test('création : « Enregistrer » avant la fin du chargement des contacts attend les fiches (aucune fiche en double)', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
+  // Connexion lente : la demande de la liste des contacts est retenue tant qu'on ne la relâche pas.
+  let relacher;
+  const retenue = new Promise((ok) => { relacher = ok; });
+  let retenues = 0;
+  await page.route(/Firestore\/Listen/, async (route) => {
+    if (decodeURIComponent(route.request().postData() || '').includes('crm_personnes')) { retenues += 1; await retenue; }
+    await route.continue();
+  });
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('M. Durand');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 01');
+  await remplirCreneau(page);
+  await expect.poll(() => retenues).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Enregistrer sans envoyer' }).click();
+  await page.waitForTimeout(1000); // rien ne doit s'écrire pendant ce temps
+  expect(await listerDocuments('rdv_participants')).toHaveLength(0);
+  relacher();
+  await expect(page).toHaveURL(/#\/rdv\/liste\/.+/);
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+  expect((await listerDocuments('rdv_participants'))[0].personneId).toBe('p1');
+});
+
+/** Remplace l'écoute des seuls contacts (`corps` : JavaScript avec `ref`, `suite` et `lireEnDirect`). */
+async function detournerLesContacts(page, corps) {
+  await page.route((u) => u.pathname.endsWith('/js/modules/crm/donnees.js'), async (route) => {
+    const reponse = await route.fetch();
+    const avant = await reponse.text();
+    const apres = avant.replace(/\bonSnapshot,(?=[^;]*firebase-firestore)/, 'onSnapshot as lireEnDirect, disableNetwork, enableNetwork,');
+    if (apres === avant) throw new Error('détournement impossible');
+    await route.fulfill({ response: reponse, body: `${apres}\nfunction onSnapshot(ref, ...suite) {\n  if (ref.path !== 'crm_personnes') return lireEnDirect(ref, ...suite);\n  ${corps}\n}\n` });
+  });
+}
+const MESSAGE_ECHEC = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.';
+async function remplirDurand(page) {
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('M. Durand');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 01');
+  await remplirCreneau(page);
+}
+
+test('création : connexion coupée avant la lecture des contacts, rien n’est écrit, un message le dit et on peut réessayer', async ({ page }) => {
+  await creerPersonne('p1', { nom: 'M. Durand', telephones: [{ valeur: '06 00 00 00 01', type: 'perso' }] });
+  await detournerLesContacts(page, `let arret = null; let fini = false;
+    window.__retablir = () => enableNetwork(db);
+    disableNetwork(db).then(() => { if (!fini) arret = lireEnDirect(ref, ...suite); });
+    return () => { fini = true; arret?.(); };`);
+  await remplirDurand(page);
+  await expect.poll(() => page.evaluate(async () => (await import('/js/modules/crm/donnees.js')).etat.pret.personnes)).toBeTruthy(); // le « rien » du cache est arrivé (expect.poll : waitForFunction n'attend pas une fonction async)
+  const bouton = page.getByRole('button', { name: 'Enregistrer sans envoyer' });
+  await bouton.click();
+  await expect(page.locator('.rdv-erreurs')).toHaveText(MESSAGE_ECHEC, { timeout: 15_000 });
+  await expect(bouton).toBeEnabled();
+  await page.evaluate(() => window.__retablir());
+  await bouton.click();
+  await expect(page).toHaveURL(/#\/rdv\/liste\/.+/);
+  expect(await listerDocuments('crm_personnes')).toHaveLength(1);
+  expect((await listerDocuments('rdv_participants')).map((p) => p.personneId)).toEqual(['p1']);
+});
+
+test('création : lecture des contacts refusée, le bouton redevient cliquable avec un message et rien n’est écrit', async ({ page }) => {
+  await detournerLesContacts(page, `setTimeout(() => suite.at(-1)({ code: 'permission-denied' }), 0);
+    return () => {};`);
+  await remplirDurand(page);
+  const bouton = page.getByRole('button', { name: 'Enregistrer sans envoyer' });
+  await bouton.click();
+  await expect(page.locator('.rdv-erreurs')).toHaveText(MESSAGE_ECHEC);
+  await expect(bouton).toBeEnabled();
+  expect(await listerDocuments('rdv_participants')).toHaveLength(0);
+});
+
+test('création : parti sur une autre page pendant l’enregistrement, on n’est pas ramené sur la fiche du rendez-vous', async ({ page }) => {
+  // Connexion lente : l'écriture du rendez-vous est retenue tant qu'on ne la relâche pas.
+  let relacher;
+  const retenue = new Promise((ok) => { relacher = ok; });
+  let retenues = 0;
+  await page.route(/Firestore\/Write/, async (route) => {
+    if (decodeURIComponent(route.request().postData() || '').includes('rdv_rendezvous')) { retenues += 1; await retenue; }
+    await route.continue();
+  });
+  await connecter(page, undefined, { route: 'rdv/nouveau' });
+  const ligne = page.locator('[data-role="participant"]').first();
+  await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('Mme Lente');
+  await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 07');
+  await remplirCreneau(page);
+  await page.getByRole('button', { name: 'Enregistrer sans envoyer' }).click();
+  await expect.poll(() => retenues).toBeGreaterThan(0);
+  await page.evaluate(() => { location.hash = '#/rdv/archives'; });
+  await expect(page.locator('.page-rdv .bascule-vue[data-vue="archives"]')).toHaveAttribute('aria-pressed', 'true');
+  relacher();
+  await expect(page.locator('.toast').filter({ hasText: 'Rendez-vous enregistré' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/rdv\/archives$/);
 });

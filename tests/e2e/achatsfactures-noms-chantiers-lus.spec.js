@@ -23,7 +23,7 @@ const DEUX = [
 ];
 
 /** `noms` : les écritures retenues ; `absente` : base sans la migration 136 (404) ; `sans158` : base avec 136 mais sans 158 ; `courts` : les noms courts des fournisseurs ; `panne` : la lecture échoue ; `refus` : la porte refuse « Supprimer ». */
-async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, courts = [], panne = false, refus = '', liens = null, refusEtoile = '', titulaire = true } = {}) {
+async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, courts = [], panne = false, refus = '', liens = null, refusEtoile = '', titulaire = true, personnes = null } = {}) {
   // 177 : l'étoile se règle par le seul titulaire ; `titulaire` faux : une maison dont le titulaire est un autre compte. `liens` : base avec 177 (la vue des liens) ; null : base sans 177.
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, ...(titulaire ? {} : { comptes_jerome_seul: [CHARLES], modules: ['achatsfactures'] }) } });
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -58,11 +58,16 @@ async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, cou
           noms = noms.filter((n) => n.id !== corps.id);
           return rep({ ok: true, nom_chantier_lu_id: corps.id });
         }
+        if (chemin === '/action/personnes_lues_retenues') {
+          if (!o.personnes) return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+          if (o.personnes === 'reserve') return rep({ code: 'personnes_reservees', message: 'Réservé.' }, 403);
+          return rep({ ok: true, liens: o.personnes });
+        }
         if (!chemin.startsWith('/action/')) return rep([]);
         return rep({ message: 'inconnu' }, 404);
       },
     };
-  }, { noms, absente, sans158, courts, panne, refus, liens, refusEtoile });
+  }, { noms, absente, sans158, courts, panne, refus, liens, refusEtoile, personnes });
   await connecter(page, undefined, { route: 'reglages' });
   await ouvrirSectionReglages(page, 'Achats');
   await expect(page.locator('#reglages-export-achatsfactures')).toBeAttached();
@@ -235,17 +240,17 @@ test('MC-13 la table des liens : chantiers et agences, les deux compteurs, l’�
   await ouvrir(page, { liens: LIENS });
   await expect(section(page).locator('h2')).toHaveText('Textes lus et choix proposés');
   expect(await section(page).locator('thead th').allTextContents()).toEqual(['Texte lu', 'Fournisseur', 'Pour', 'Choix proposé', 'Retenu le', 'Proposé', 'Validé', 'Autre choix', 'Supprimer']);
-  expect(await rangs(page).nth(0).locator('td').allTextContents()).toEqual(['12 rue du Dépôt 99001 Villessai', 'Fournisseur A', 'Agence', 'Agence Nord✨', '02/12/2026', '14', '12', '0', 'Supprimer']);
+  expect(await rangs(page).nth(0).locator('td').allTextContents()).toEqual(['12 rue du Dépôt 99001 Villessai', 'Fournisseur A', 'Agence', 'Agence Nord', '02/12/2026', '14', '12', '0', 'Supprimer']);
   await expect(rangs(page).nth(1).locator('[data-role="nom-lu-autres"]')).toContainText('3 Contredit au moins 3 fois : un autre choix a été fait');
   await expect(rangs(page).nth(3)).toContainText('Agence Sud (plus active)');
   expect(await rangs(page).evaluateAll((l) => l.map((t) => t.dataset.contredit))).toEqual(['non', 'oui', 'non', 'non']);
   const fond = (i) => rangs(page).nth(i).locator('td').first().evaluate((e) => getComputedStyle(e).backgroundColor);
   expect(await fond(1)).not.toBe(await fond(0));
   await expect(section(page).locator('[data-role="aide-orange"]')).toBeVisible();
-  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
-  await expect(etoile(page, 3)).toHaveAttribute('data-aspect', 'grise');
-  await expect(etoile(page, 0)).toHaveAttribute('title', 'Valider moi-même');
-  await expect.poll(() => etoile(page, 0).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('dashed');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'contour');
+  await expect(etoile(page, 3)).toHaveAttribute('data-aspect', 'interdit');
+  await expect(etoile(page, 0)).toHaveAttribute('title', 'Remplissage automatique');
+  await expect(etoile(page, 0)).not.toHaveClass(/a-faire/); // un réglage : rien à faire, le signe reste gris
   const nom = await rangs(page).nth(0).locator('.lien-choix > span').first().boundingBox();
   expect((await etoile(page, 0).boundingBox()).x).toBeGreaterThanOrEqual(nom.x + nom.width);
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -257,9 +262,10 @@ test('MC-14 l’étoile d’un lien : trois réglages, « automatique » et sa p
   await ouvrir(page, { liens: LIENS });
   await etoile(page, 1).click();
   const cadre = section(page).locator('[data-role="cadre-reglage"]');
-  await expect(cadre).toContainText('Quand « Arthur » est lu :');
+  await expect(cadre).toContainText(/Les prochaines fois qu’une facture (de |d’)\S.* porte «\sArthur\s», pour le chantier :/);
   await expect(cadre.locator('input[value="auto"]')).toBeEnabled();
-  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('la case est remplie et validée sans toi');
+  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('Tu n’as rien à faire.');
+  await expect(cadre.locator('[data-role="choix-actuel"]')).toHaveText('✓ choix actuel');
   await expect(cadre.locator('input[value="manuel"]')).toBeChecked();
   await capturer(page, 'MC-14-etoile-ouverte');
   await cadre.locator('input[value="manuel"]').press('Escape');
@@ -269,8 +275,8 @@ test('MC-14 l’étoile d’un lien : trois réglages, « automatique » et sa p
   await cadre.locator('input[value="sans_ia"]').check();
   await cadre.locator('[data-action="enregistrer-reglage-ia"]').click();
   await expect(cadre).toHaveCount(0);
-  await expect(etoile(page, 1)).toHaveAttribute('data-aspect', 'grise');
-  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(page, 1)).toHaveAttribute('data-aspect', 'interdit');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'contour');
   expect(await reglages(page)).toEqual([{ id: LIENS[1].id, mode: 'sans_ia', mode_vu: 'manuel' }]);
 });
 
@@ -280,7 +286,7 @@ test('MC-14b un refus de la porte : sa phrase dans le cadre, l’étoile ne boug
   await section(page).locator('input[value="sans_ia"]').check();
   await section(page).locator('[data-action="enregistrer-reglage-ia"]').click();
   await expect(section(page).locator('[data-role="message-reglage-ia"]')).toHaveText('Ce réglage vient de changer. Recharge la page.');
-  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'contour');
 });
 
 test('MC-15 « Supprimer » un lien d’agence : la même action, le seul identifiant ; table vide : sa phrase', async ({ page }) => {
@@ -294,7 +300,7 @@ test('MC-15 « Supprimer » un lien d’agence : la même action, le seul identi
 test('MC-16 un compte qui n’est pas le titulaire : il voit la table règle l’étoile et peut supprimer un lien', async ({ page }) => {
   await ouvrir(page, { liens: LIENS, titulaire: false });
   await expect(rangs(page)).toHaveCount(4);
-  await expect(rangs(page).nth(0).locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(rangs(page).nth(0).locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'contour');
   await etoile(page, 1).click();
   await section(page).locator('input[value="auto"]').check();
   await section(page).locator('[data-action="enregistrer-reglage-ia"]').click();
@@ -306,3 +312,41 @@ test('MC-16 un compte qui n’est pas le titulaire : il voit la table règle l�
   await expect(rangs(page)).toHaveCount(3);
   expect(await retraits(page)).toEqual([{ id: LIENS[1].id }]);
 });
+
+// 220 (26/12/2026) : les liens « texte → personne » dans la même table. Noms inventés.
+const LIEN_CHANTIER = { id: '00000031-0000-4000-8000-00000000000e', case_code: 'chantier', ecrit: 'VILLA PINS', choix_id: 'c1', choix_nom: 'chantier A', choix_ferme: false, mode_ia: 'manuel', retenu_le: '2026-12-02T09:30:00Z', nb_proposes: 3, nb_valides: 9, nb_autres: 1, ...DE_A };
+const LIEN_PERSONNE = { id: '00000032-0000-4000-8000-00000000000e', ecrit: 'PRIS PAR BRUNO', personne: { source: 'tiers', ref: 'p1', nom: 'Bruno Lefèvre' }, mode_ia: 'manuel', retenu_le: '2026-12-20T09:30:00Z', nb_valides: 14, nb_autres: 2, ...DE_A };
+
+test('R2-3 R2-5 le lien « personne » : « veut dire », pastille « personne », étoile « je valide moi-même », validé et autre choix ; « Supprimer » le retire (R2-16)', async ({ page }) => {
+  await ouvrir(page, { liens: [LIEN_CHANTIER], personnes: [LIEN_PERSONNE] });
+  await expect(rangs(page)).toHaveCount(2);
+  const r = rangs(page).filter({ hasText: 'PRIS PAR BRUNO' });
+  await expect(r.locator('[data-role="nom-lu-pour"] .lien-pastille-personne')).toHaveText('personne');
+  await expect(r.locator('[data-role="nom-lu-choix"]')).toContainText('Bruno Lefèvre');
+  await expect(r.locator('[data-role="nom-lu-valides"]')).toHaveText('14');
+  await expect(r.locator('[data-role="nom-lu-autres"]')).toHaveText('2');
+  await expect(r.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'contour');
+  await capturer(page, 'R2-3-reglages');
+  // R2-9 : « automatique » est grisé pour une personne.
+  await r.locator('[data-action="regler-ia"]').click();
+  await expect(section(page).locator('[data-mode="auto"] input')).toBeDisabled();
+  await r.locator('[data-action="regler-ia"]').click();
+  await r.locator('[data-action="supprimer-nom-lu"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(rangs(page)).toHaveCount(1);
+  expect(await retraits(page)).toEqual([{ id: LIEN_PERSONNE.id }]);
+});
+
+test('R2-14 compte sans « Chantier » : aucune ligne « personne » dans les Réglages', async ({ page }) => {
+  await ouvrir(page, { liens: [LIEN_CHANTIER], personnes: 'reserve' });
+  await expect(rangs(page)).toHaveCount(1);
+  await expect(section(page)).not.toContainText('personne');
+});
+
+for (const [cas, personnes] of [['porte sans 220 (404)', null], ['réponse vide', []]]) {
+  test(`R2-14 ${cas} : aucune ligne « personne » et aucun message dans les Réglages`, async ({ page }) => {
+    await ouvrir(page, { liens: [LIEN_CHANTIER], personnes });
+    await expect(rangs(page)).toHaveCount(1);
+    await expect(section(page).locator('[data-role="personnes-illisibles"], .lien-pastille-personne')).toHaveCount(0);
+  });
+}

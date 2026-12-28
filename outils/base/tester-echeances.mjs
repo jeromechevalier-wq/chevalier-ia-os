@@ -68,7 +68,12 @@ try {
   const service = ec.creerServiceEcheances({
     lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, estCompteAutorise: async (e) => e === QUI,
     lireReglageModules: async () => ({ etat: 'present', brut: ['echeances'] }), modulesActifs: (b) => b, journal: (e) => journal.push(e),
+    adresseBase: async () => 'https://porte.exemple.test',
   });
+  // Le compteur du menu, par la vraie porte des compteurs et la vraie vue des états.
+  const cm = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/compteurs-menu.js')));
+  const compteurs = cm.creerServiceCompteursMenu({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, comptesTitulaires: [QUI], lireReglageModules: async () => ({ etat: 'present', brut: ['echeances'] }) });
+  const compteurMenu = async () => (await compteurs.executer({ voie: 'navigateur', email: QUI }, { action: 'compteurs_menu', cles: ['echeances.a-traiter'] })).compteurs['echeances.a-traiter'];
   const appeler = (action, demande = {}, appelant = { voie: 'navigateur', email: QUI }) => service.executer(appelant, { ...demande, action });
   const ecrire = async (action, demande = {}) => { const r = await appeler(action, { ...demande, confirme: true }); assert.equal(r.ecrit, true, `${action} : ${JSON.stringify(r)}`); return r; };
   const refuse = async (promesse, code) => { try { await promesse; } catch (e) { assert.equal(e.code, code, e.message); return; } assert.fail(`refus ${code} attendu`); };
@@ -78,7 +83,9 @@ try {
   r = psql('plan', ['-c', `set role porte; select set_config('app.espace_id','esp-a',false), set_config('app.utilisateur','${QUI}',false), set_config('app.par_ou','ecran',false);
     select public.crmsql_poser_etiquettes_protegees();
     select public.crmsql_creer_personne('Salarié A', null, null, null, null, null, null, null, array[(select id from public.crmsql_etiquettes where code = 'salarie')], false, '${QUI}');
-    insert into public.fournisseurs (siren, nom, statut) values ('732829320', 'Sous-traitant A', 'a_verifier');`]);
+    insert into public.fournisseurs (siren, nom, statut) values ('732829320', 'Sous-traitant A', 'a_verifier');
+    insert into public.fournisseurs (siren, nom, statut) values ('500000005', 'Ancien Fournisseur', 'a_verifier');
+    update public.fournisseurs set archive_le = now() where siren = '500000005';`]);
   if (r.status) throw new Error(r.stderr);
   const ids = {};
   await verifier('les listes se posent à la première lecture du catalogue', async () => {
@@ -97,7 +104,11 @@ try {
     const st = (await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: 'sous-traitant a' })).cibles[0];
     assert.equal(st.sous_traitant, false);
     ids.fournisseur = st.id;
+    const tous = await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: '' });
+    assert.deepEqual([tous.archives, tous.cibles.map((x) => x.nom)], [[], ['Sous-traitant A']]);
+    assert.deepEqual((await appeler('echeances_chercher_cible', { sorte: 'sous_traitant', texte: 'ancien' })).archives, ['Ancien Fournisseur']);
   });
+  await verifier('compteur du menu : aucune échéance, inconnu (jamais 0)', async () => { assert.equal(await compteurMenu(), null); });
   await verifier('E1A-T1 sans « confirme », rien n\'est écrit ; avec, la fiche existe', async () => {
     const demande = { document_id: ids.entreprise, date_fin: jour(10), note: 'Note inventée' };
     const essai = await appeler('echeances_ajouter', demande);
@@ -176,6 +187,8 @@ try {
     assert.equal(c.status, 0, c.stderr);
     const a = await alerte();
     assert.deepEqual([a.sous_traitant, a.expires.length], [true, 1]);
+    const bloc = await appeler('echeances_alerte_fournisseur', { fournisseur_id: ids.fournisseur, avec_fiches: true });
+    assert.deepEqual(bloc.fiches.map((x) => [x.concerne.id, x.etat]), [[ids.fournisseur, 'expire']]);
   });
   await verifier('réglage de l\'e-mail, export sans contenu ni trace d\'ouverture, assistant', async () => {
     await ecrire('echeances_regler_courriel', { actif: true, adresses: [QUI] });
@@ -188,6 +201,55 @@ try {
     assert.equal(typeof (await appeler('echeances_compteur', {}, assistant)).a_traiter, 'number');
     assert.equal((await appeler('echeances_creer_famille', { nom: 'Par l\'assistant', confirme: true }, assistant)).ecrit, true);
     assert.ok(!JSON.stringify(journal).includes('inventé'));
+  });
+  await verifier('E5-3 : par l\'assistant, « qui » = l\'e-mail et « par où » = la voie de l\'assistant', async () => {
+    const assistant = { voie: 'assistant_claude', email: QUI, profil: 'ecriture' };
+    const { id } = await appeler('echeances_creer_famille', { nom: 'Par Claude', confirme: true }, assistant);
+    const lu = psql('plan', ['-A', '-t', '-c', `select cree_par || '|' || par_ou from public.echeances_familles where id = '${id}'`]).stdout.trim();
+    assert.equal(lu, `${QUI}|assistant:claude`);
+  });
+  await verifier('E5-10 : lien d\'un fichier présent ; retiré, aucun lien et aucune trace d\'ouverture de plus', async () => {
+    const assistant = { voie: 'assistant_claude', email: QUI, profil: 'ecriture' };
+    const [fiche] = (await appeler('echeances_lire_liste')).fiches;
+    const { fichier_id: id } = await ecrire('echeances_joindre_fichier', { fiche_id: fiche.id, nom: 'lien.pdf', contenu: Buffer.concat([PDF, Buffer.from('lien')]).toString('base64') });
+    assert.match((await appeler('echeances_lien_fichier', { fichier_id: id }, assistant)).lien, /token=/);
+    await ecrire('echeances_retirer_fichier', { fichier_id: id });
+    const avant = compter('echeances_ouvertures');
+    await refuse(appeler('echeances_lien_fichier', { fichier_id: id }, assistant), 'fichier_introuvable');
+    assert.equal(compter('echeances_ouvertures'), avant);
+  });
+  await verifier('la routine de l\'e-mail sur la vraie base : envoi unique par semaine, aucun salarié, des nombres seulement', async () => {
+    const mail = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/echeances-courriel.js')));
+    await ecrire('echeances_ajouter', { document_id: ids.ct, cible_id: (await ecrire('echeances_creer_objet', { nom: 'Utilitaire 3', type: 'vehicule', plaque: 'BB-000-BB' })).id, date_fin: jour(-2) });
+    const partis = [];
+    const routine = mail.creerServiceCourrielEcheances({
+      lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['echeances'],
+      lireSecret: async () => JSON.stringify({ hote: 'envoi.exemple.fr', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'robot@exemple.fr' }),
+      envoyer: async (x) => { partis.push(x); return { acceptes: 1, rejetes: 0 }; }, maintenant: () => Date.parse('2030-01-07T06:05:00Z'),
+    });
+    const enPanne = mail.creerServiceCourrielEcheances({
+      lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['echeances'],
+      lireSecret: async () => JSON.stringify({ hote: 'envoi.exemple.fr', port: 465, utilisateur: 'u', mot_de_passe: 'm', de: 'robot@exemple.fr' }),
+      envoyer: async () => { throw Object.assign(new Error('refus'), { code: 'smtp_refuse' }); }, maintenant: () => Date.parse('2030-01-07T06:05:00Z'),
+    });
+    assert.equal((await enPanne.passage()).motif, 'echec');
+    assert.equal(compter('echeances_envois'), 0, 'rien parti : aucune trace');
+    assert.deepEqual(await routine.passage(), { motif: 'envoye' });
+    assert.deepEqual(await routine.passage(), { motif: 'deja_envoye' });
+    assert.equal(partis.length, 1);
+    assert.deepEqual(partis[0].a, [QUI]);
+    assert.ok(partis[0].texte.includes('Utilitaire 3'));
+    assert.ok(!partis[0].texte.includes('Salarié A') && !partis[0].objet.includes('Salarié'));
+    assert.equal(compter('echeances_envois'), 1);
+  });
+  await verifier('compteur du menu : le nombre des lignes « à traiter », puis 0 quand il n\'en reste aucune', async () => {
+    const aTraiter = async () => (await appeler('echeances_lire_liste')).fiches.filter((f) => f.a_traiter);
+    const lignes = await aTraiter();
+    assert.ok(lignes.length > 0);
+    assert.equal(await compteurMenu(), lignes.length);
+    for (const f of lignes) await ecrire('echeances_retirer', { fiche_id: f.id });
+    assert.equal((await aTraiter()).length, 0);
+    assert.equal(await compteurMenu(), 0);
   });
   await pool.end();
 } catch (e) {

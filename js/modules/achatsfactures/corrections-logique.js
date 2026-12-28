@@ -153,7 +153,7 @@ export function lectureDeLigne(ligne, champ) {
 // ------------------------------------------------------------------ avertissements (jamais bloquants)
 const centimes = (v) => (vide(v) ? null : Math.round(Number(v) * 100));
 const TEXTES_REPONSE = Object.freeze({
-  facture_refusee_corrigee: 'Cette facture est refusée : la correction est enregistrée, la facture reste refusée.',
+  facture_refusee_corrigee: 'Cette facture est rejetée : la correction est enregistrée, la facture reste rejetée.',
   hausses_et_suivi_recalcules: 'Le prix de cette ligne a déjà été suivi (négociation) : les hausses et le suivi seront recalculés.',
   fiche_sans_cle: 'La facture n’a plus de clé fournisseur (SIREN) : les doublons ne sont plus cherchés par ce numéro.',
   fournisseur_non_recale: 'Le fournisseur rattaché à la facture n’est pas celui de ce SIREN.',
@@ -265,9 +265,14 @@ export function lignesHistorique(historique, lignes = []) {
 export const ENTETES_CORRECTIONS = Object.freeze(['Quand', 'Qui', 'Fournisseur', 'Facture', 'Champ', 'Lu sur la facture', 'Corrigé en', 'En vigueur', 'Par où', 'Remarque']);
 /** L'export « Corrections » (v_corrections_facture, tout l'historique). `numeros` : Map facture_id → numéro de la facture. */
 export function correctionsCsv(rangs, numeros = new Map()) {
+  // La base garde les nombres en texte avec un point (« 12.5 ») : le fichier les écrit avec la virgule, avec les mêmes décimales (un tableur français lirait « 12.5 » comme un texte ou une date).
+  const cellule = (champ, v) => {
+    const n = ['total', 'nombre', 'pourcent'].includes(meta(champ).sorte) ? /^-?\d+(?:\.(\d+))?$/.exec(String(v ?? '')) : null;
+    return n ? { nombre: Number(v), decimales: (n[1] ?? '').length } : v ?? '';
+  };
   return construireCsv(ENTETES_CORRECTIONS, (rangs ?? []).map((x) => [
     x.quand ? dateHeureFr(x.quand) : '', x.qui ?? '', x.fournisseur ?? '', numeros.get(x.facture_id) ?? '', libelleDuChamp(x, []),
-    x.valeur_lue ?? '', x.genre === 'retour_lue' ? 'remis à la valeur lue' : x.genre === 'ajout_ligne' ? 'ligne ajoutée' : x.valeur ?? '',
+    cellule(x.champ, x.valeur_lue), x.genre === 'retour_lue' ? 'remis à la valeur lue' : x.genre === 'ajout_ligne' ? 'ligne ajoutée' : cellule(x.champ, x.valeur),
     x.en_vigueur ? 'Oui' : 'Non', libelleParOu(x.par_ou) ?? '',
     !x.par_ou ? BULLE_NON_CONSERVE : x.valeur_lue === null && x.genre === 'correction' ? 'Aucune valeur lue.' : '',
   ]));

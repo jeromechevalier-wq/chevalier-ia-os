@@ -37,11 +37,16 @@ const FICHIERS_PDFJS_WASM = {
   'assets/vendor/pdfjs/wasm/qcms_bg.wasm': '663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e',
 };
 
+/** Même exception pour libheif (photos HEIC, LGPL 3, 25/12/2026) : fichier d'un tiers copié sans modification du paquet npm « libheif-js@1.23.7 », figé par empreinte. */
+const FICHIER_LIBHEIF = 'assets/vendor/libheif/libheif.js';
+const EMPREINTE_LIBHEIF = 'ec22b8b60ac056c354d476168e5e27e8f7db92250a0b6f607a96e52ff11db926';
+const EMPREINTE_LIBHEIF_WASM = '9bf5bc3831018db9c8a44772afe4bdd4580d958564284178de141985606e3ede';
+
 /** Fichiers de l'appli publiée (hors tests, docs, ressources, dépôt). */
 function fichiersAppli(dossier = '', liste = []) {
   for (const nom of readdirSync(join(RACINE, dossier))) {
     const rel = join(dossier, nom);
-    if (rel.split(sep).join('/') === FICHIER_ECHARTS || Object.hasOwn(FICHIERS_PDFJS, rel.split(sep).join('/'))) continue;
+    if (rel.split(sep).join('/') === FICHIER_ECHARTS || rel.split(sep).join('/') === FICHIER_LIBHEIF || Object.hasOwn(FICHIERS_PDFJS, rel.split(sep).join('/'))) continue;
     if (/^(\.|node_modules$|tests$|docs$|wiki$|ressources$|outils$|scripts$|functions$|functions-plateforme$)/.test(nom)) continue;
     if (statSync(join(RACINE, rel)).isDirectory()) fichiersAppli(rel, liste);
     else liste.push(rel);
@@ -175,6 +180,28 @@ describe('D2d exception pdf.js figée', () => {
   });
 });
 
+describe('D2e exception libheif figée', () => {
+  test('D2e le fichier libheif est exactement celui verrouillé par son empreinte, seul fichier JavaScript de son dossier, avec ses licences et sa note de version', () => {
+    assert.equal(createHash('sha256').update(readFileSync(join(RACINE, FICHIER_LIBHEIF))).digest('hex'), EMPREINTE_LIBHEIF);
+    assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF), 'LISEZMOI.txt doit citer la même empreinte');
+    assert.equal(createHash('sha256').update(readFileSync(join(RACINE, 'assets/vendor/libheif/libheif.wasm'))).digest('hex'), EMPREINTE_LIBHEIF_WASM);
+    assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF_WASM), 'LISEZMOI.txt doit citer l’empreinte du WebAssembly');
+    assert.match(lire('assets/vendor/libheif/LISEZMOI.txt'), /libheif-js@1\.23\.7/);
+    assert.deepEqual(readdirSync(join(RACINE, 'assets/vendor/libheif')).filter((n) => /\.m?js$/.test(n)), ['libheif.js']);
+    for (const f of ['LICENSE', 'LICENSE-libheif-js']) assert.ok(existsSync(join(RACINE, 'assets/vendor/libheif', f)), f);
+    assert.ok(!fichiersAppli().includes(FICHIER_LIBHEIF));
+  });
+  test('D2e le chargement de libheif ne vise que les fichiers de l’appli : un seul fetch, adresse depuis import.meta.url et DOSSIER_LIBHEIF, aucun « http »', () => {
+    const s = lire('js/os/libheif-chargement.js');
+    assert.match(s, /const DOSSIER_LIBHEIF = '\.\.\/\.\.\/assets\/vendor\/libheif\/';/);
+    assert.match(s, /const dossier = new URL\(DOSSIER_LIBHEIF, import\.meta\.url\);/);
+    assert.equal(s.match(/\bfetch\s*\(/g).length, 1);
+    assert.match(s, /fetch\(new URL\('libheif\.wasm', dossier\)\)/);
+    assert.match(s, /chargerScript\(new URL\('libheif\.js', dossier\)\.href\)/);
+    assert.doesNotMatch(s, /http/i);
+  });
+});
+
 describe('D2 Aucune ressource externe hors Google', () => {
   test('D2 exception du lien d’aide ClickSend : l’adresse exacte, dans un seul fichier ; ailleurs ou prolongée, elle reste refusée', () => {
     const lien = 'https://dashboard.clicksend.com/messaging-settings/sms/inbound-sms';
@@ -241,7 +268,8 @@ describe('D3 firebase.json, en têtes, indexation', () => {
     assert.equal(cle('X-Robots-Tag'), 'noindex, nofollow');
     assert.equal(cle('X-Content-Type-Options'), 'nosniff');
     assert.equal(cle('Referrer-Policy'), 'strict-origin-when-cross-origin');
-    assert.match(cle('Permissions-Policy'), /camera=\(\).*geolocation=\(\)/);
+    // Position et micro ouverts à notre seule page depuis la saisie des visites (accord du 25/12/2026) ; la caméra reste fermée (les photos passent par le sélecteur de l'appareil).
+    assert.match(cle('Permissions-Policy'), /camera=\(\).*geolocation=\(self\).*microphone=\(self\)/);
   });
   test('D3 Cache-Control : no-cache pour html, js, css, json, manifeste ; cache long pour polices et images', () => {
     const noCache = fb.hosting.headers.find((h) => /html\|js\|css\|json\|webmanifest/.test(h.source));
@@ -409,7 +437,7 @@ describe('D4 Requêtes Firestore, ancienne collection, règles', () => {
     // Exceptions : le module Devis (quatre fonctions de transition), le module Automatisations (n8n) appelle trois fonctions du serveur (rafraîchir, renommer, décider d'une proposition), et la veille en appelle une seule,
     // `veille` (ajouter un lien collé, lancer un résumé : 2026-10-15), et le tableau de bord en appelle une seule, `tableaudebordSaisir`
     // (saisir une date ou une valeur : le serveur contrôle, écrit et journalise) ; aucun Cloud Storage.
-    const AVEC_FONCTIONS = ['js/modules/automatisations/donnees.js', 'js/modules/veille/donnees.js', 'js/modules/reseauxsociaux/donnees.js', 'js/modules/reseauxsociaux/import-actions.js', 'js/modules/tableaudebord/donnees.js', 'js/os/crmsql-appel.js', 'js/os/mon-espace-donnees.js', 'js/modules/devis/donnees.js', 'js/os/deploiement-ecran.js', 'js/os/mode-test-donnees.js', 'js/modules/crm/fichiers-donnees.js', 'js/modules/rdv/donnees.js', 'js/modules/console/donnees.js', 'js/modules/pilotage/donnees.js', 'js/os/base-reglages-donnees.js', 'js/os/village-or.js', 'js/modules/devisbase/donnees.js'];
+    const AVEC_FONCTIONS = ['js/modules/automatisations/donnees.js', 'js/modules/veille/donnees.js', 'js/modules/reseauxsociaux/donnees.js', 'js/modules/reseauxsociaux/import-actions.js', 'js/modules/tableaudebord/donnees.js', 'js/os/crmsql-appel.js', 'js/os/mon-espace-donnees.js', 'js/modules/devis/donnees.js', 'js/os/deploiement-ecran.js', 'js/os/mode-test-donnees.js', 'js/modules/crm/fichiers-donnees.js', 'js/modules/rdv/donnees.js', 'js/modules/console/donnees.js', 'js/modules/pilotage/donnees.js', 'js/os/base-reglages-donnees.js', 'js/os/village-or.js', 'js/modules/devisbase/donnees.js', 'js/modules/visites/donnees.js'];
     for (const f of fichiersAppli().filter((x) => /\.js$/.test(x))) {
       const t = AVEC_FONCTIONS.includes(f) ? lire(f).replaceAll(/getFunctions|httpsCallable|firebase-functions\.js/g, '') : lire(f);
       assert.doesNotMatch(t, /firebase-functions|firebase-storage|getStorage|httpsCallable/, f);
@@ -417,6 +445,8 @@ describe('D4 Requêtes Firestore, ancienne collection, règles', () => {
     // D2b (19/12/2026) : le répertoire des fiches (case « Bénéficiaire / Payeur » de la Trésorerie) : UNE seule fonction appelable, `crmsqlBase`, appelée d'un seul fichier, js/os/crmsql-appel.js (les modules gardent leur liste fermée d'actions).
     const crmsql = lire('js/os/crmsql-appel.js');
     assert.deepEqual([...crmsql.matchAll(/httpsCallable\(getFunctions\(app, 'europe-west9'\), '([A-Za-z]+)'\)/g)].map((m) => m[1]), ['crmsqlBase']);
+    // Visites (26/12/2026, écrans du bureau) : DEUX fonctions appelables d'un seul fichier, `visitesBase` (liste fermée d'actions dans ce fichier) et `visitesPdf` (le PDF d'une visite, PR B).
+    assert.deepEqual([...lire('js/modules/visites/donnees.js').matchAll(/httpsCallable\(getFunctions\(app, 'europe-west9'\), '([A-Za-z]+)'[,)]/g)].map((m) => m[1]), ['visitesBase', 'visitesPdf']);
     // Onglet « Documents » (28/10/2026) : trois fonctions seulement, jamais Cloud Storage (le navigateur n'y accède pas) ; leur nom est écrit en dur dans le fichier.
     assert.deepEqual([...lire('js/modules/crm/fichiers-donnees.js').matchAll(/appeler\('([A-Za-z]+)'/g)].map((m) => m[1]).sort(), ['documentDeposer', 'documentLien', 'documentRenommer', 'documentSupprimer']);
     const appels = [...lire('js/modules/automatisations/donnees.js').matchAll(/httpsCallable\(fonctions\(\), '([A-Za-z]+)'\)/g)].map((m) => m[1]);
@@ -538,6 +568,9 @@ describe('D5 Serveur MCP (étape 2) : déploiement, versions figées, sécurité
       { source: '/.well-known/oauth-protected-resource/mcp', run: vers },
       { source: '/.well-known/oauth-authorization-server', run: vers },
       { source: '/oauth/**', run: vers },
+      { source: '/assistant', run: vers }, // seconde adresse, en lecture seule (26/12/2026)
+      { source: '/.well-known/oauth-protected-resource/assistant', run: vers },
+      { source: '/.well-known/oauth-authorization-server/assistant', run: vers },
       { source: '/porte', run: { serviceId: 'porte', region: 'europe-west9' } },
       { source: '/depot/**', run: { serviceId: 'depotdocument', region: 'europe-west9' } }, // lien d'envoi temporaire d'un fichier (17/11/2026)
       { source: '/tableau-de-bord', run: { serviceId: 'tableaudebord', region: 'europe-west9' } },
@@ -667,7 +700,7 @@ describe('D5 Serveur MCP (étape 2) : déploiement, versions figées, sécurité
   test('D6 étape 4 : la fonction branche les plafonds de débit (sans eux, aucun frein) et passe par le moteur d’écriture avec audit', () => {
     const index = lire('functions/src/index.js');
     assert.match(index, /creerLimiteur\(\{ donnees \}\)/);
-    assert.match(index, /creerGestionnaire\(\{ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: \(\) => assistantPilotage, achats: \(\) => \(\{ \.\.\.assistantAchats, rechercher: rechercheDeLAssistant\(rechercheAchats\) \}\), outilsAchats: OUTILS_ACHATS, courrier: \(\) => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: \(\) => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: \(\) => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true \}\)/); // stockage : dépôt de texte de l'onglet Documents (28/10/2026) ; supprimer un brouillon ne touche jamais aux fichiers
+    assert.match(index, /creerGestionnaire\(\{ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: \(\) => assistantPilotage, achats: \(\) => \(\{ \.\.\.assistantAchats, rechercher: rechercheDeLAssistant\(rechercheAchats\) \}\), outilsAchats: OUTILS_ACHATS, courrier: \(\) => assistantCourrier, outilsCourrier: OUTILS_COURRIER, tresorerie: \(\) => serviceTresoreriePorte, outilsTresorerie: OUTILS_TRESORERIE, devisBase: \(\) => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, visites: \(\) => assistantVisites, outilsVisites: OUTILS_VISITES, echeances: \(\) => gestesEcheances, outilsEcheances: OUTILS_ECHEANCES, lienDepot: true \}\)/); // stockage : dépôt de texte de l'onglet Documents (28/10/2026) ; supprimer un brouillon ne touche jamais aux fichiers
     assert.match(index, /creerRouteurOauth\(\{ donnees, verifierIdToken: creerVerificateurIdentite\(\) \}\)/);
     const g = lire('functions/src/mcp/gestionnaire.js');
     assert.match(g, /executerEcritures/);

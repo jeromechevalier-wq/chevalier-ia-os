@@ -1,5 +1,5 @@
 // Faux pour les tests de la copie d'un logiciel de chantier (L3-B) : fausse base (les fonctions de la migration 207 en mémoire), faux logiciel (fetch), connecteur factice. Données inventées, aucun réseau.
-import { creerServiceTiers } from '../functions/src/base/tiers-copie.js';
+import { creerServiceTiers, SQL_ADRESSE_RANGEE } from '../functions/src/base/tiers-copie.js';
 import { ErreurAppel, ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -15,8 +15,9 @@ export const CONFIG = validerConfiguration(JSON.stringify({
 }));
 
 /** La fausse base. `ordre` note transactions et appels sortants ; `erreur(sql)` peut faire lever une requête. */
-export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
-  const b = { journal: [], ordre, echanges: [], jours: new Map(), objets: [], heuresAppels: [], ouverte: false, roles: [] };
+export function fausseBase({ erreur = () => null, ordre = [], avec224 = false, premierAchat = null, adresse = false } = {}) {
+  // `avec224` : la base sait ranger les achats ; `achats` : le miroir simplifié (identifiant → ligne), `achatsAppels` : les rangements.
+  const b = { achats: new Map(), achatsAppels: [],  journal: [], ordre, echanges: [], jours: new Map(), objets: [], heuresAppels: [], ouverte: false, roles: [] };
   b.ouvrir = async () => ({
     async interroger(sql, valeurs) {
       b.journal.push({ sql, valeurs });
@@ -36,6 +37,7 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
         Object.assign(b.echanges[id - 1], { resultat, raison, nombres: JSON.parse(nombres), detail: JSON.parse(detail) });
         return { rows: [{}] };
       }
+      if (sql === SQL_ADRESSE_RANGEE) return { rows: [{ oui: adresse }] }; // 223 : la base sait-elle ranger l'adresse ?
       if (sql.includes('tiers_ranger_objets')) {
         const [lot, quoi, portee, lignes, complet] = valeurs;
         const l = JSON.parse(lignes);
@@ -47,14 +49,30 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
         const l = JSON.parse(lignes);
         b.heuresAppels.push({ du, au, lignes: l.length });
         let n = 0;
+        let reecrits = 0;
         for (let j = du; j <= au; j = ajouterJours(j, 1)) {
           const duJour = l.filter((x) => x.jour === j);
+          if (JSON.stringify(b.jours.get(j) ?? []) !== JSON.stringify(duJour)) reecrits += 1;
           if (duJour.length) b.jours.set(j, duJour); else b.jours.delete(j);
           n += duJour.length;
         }
-        return { rows: [{ tiers_ranger_heures: { lignes_rangees: n } }] };
+        return { rows: [{ tiers_ranger_heures: { jours_reecrits: reecrits, lignes_rangees: n } }] };
       }
-      if (sql.includes('historique_complet')) return { rows: [{ fait: b.echanges.some((x) => x.detail?.historique_complet === true) }] };
+      if (sql.includes('to_regprocedure')) return { rows: [{ possibles: avec224 }] };
+      if (sql.includes('min(date_validation)')) return { rows: [{ jour: premierAchat }] };
+      if (sql.includes('tiers_ranger_achats')) {
+        const [, du, au, lignes] = valeurs;
+        const l = JSON.parse(lignes);
+        b.achatsAppels.push({ du, au, lignes: l });
+        const refs = new Set(l.map((x) => x.ref));
+        let retires = 0;
+        for (const [ref, x] of b.achats) if (x.date_validation >= du && x.date_validation <= au && !refs.has(ref)) { b.achats.delete(ref); retires += 1; }
+        let ajoutes = 0;
+        for (const x of l) { if (JSON.stringify(b.achats.get(x.ref)) !== JSON.stringify(x)) ajoutes += 1; b.achats.set(x.ref, x); }
+        return { rows: [{ tiers_ranger_achats: { lus: l.length, ajoutes, retires } }] };
+      }
+      if (sql.includes('taches_finies_reprise')) return { rows: [{ ref: b.echanges.findLast((x) => x.detail?.taches_finies_reprise)?.detail.taches_finies_reprise ?? null }] };
+      if (sql.includes('historique_complet')) { const complets = b.echanges.filter((x) => x.detail?.historique_complet === true); return { rows: [{ fait: complets.length > 0, a_jour: complets.some((x) => !x.vieux) }] }; }
       if (sql.includes('min(jour)')) return { rows: [{ jour: [...b.jours.keys()].sort()[0] ?? null }] };
       if (sql.includes("genre = 'connexion'")) return { rows: [{ recent: false }] };
       if (sql.includes('v_tiers_connexion')) return { rows: [{ etat: 'jamais' }] };
@@ -68,12 +86,14 @@ export function fausseBase({ erreur = () => null, ordre = [] } = {}) {
 }
 
 const fr = (iso) => iso.split('-').reverse().join('/');
+/** La réponse d'une période sans aucune ligne, telle qu'elle arrive. */
+export const AUCUNE_HEURE = Object.freeze({ status: 'success', response: { success: false, error: 'Aucune ligne d\'heures trouvée pour cette plage de date' } });
 const json = (objet, statut = 200) => new Response(typeof objet === 'string' ? objet : JSON.stringify(objet), { status: statut });
 
 /**
- * Le faux logiciel. `heures` : [{ jour, chantier, personne, heures, cout }]. `decalage` : demander J rend J + decalage. `panne(nom, corps)` : rend une Response, lève, ou null.
+ * Le faux logiciel, aux formes du vrai (listes à la racine, « aucune ligne » en refus, tous les champs présents). `heures` : [{ jour, chantier, personne, heures, cout }]. `decalage` : demander J rend J + decalage. `panne(nom, corps)` : rend une Response, lève, ou null.
  */
-export function fauxLogiciel({ chantiers = [], taches = {}, heures = [], decalage = 1, panne = () => null, ordre = [] } = {}) {
+export function fauxLogiciel({ chantiers = [], taches = {}, heures = [], achats = [], decalage = 1, panne = () => null, ordre = [] } = {}) {
   const appels = [];
   const fetch = async (url, options) => {
     const nom = String(url).split('/').at(-1);
@@ -82,16 +102,26 @@ export function fauxLogiciel({ chantiers = [], taches = {}, heures = [], decalag
     ordre.push('appel');
     const p = panne(nom, corps);
     if (p) return p;
-    if (nom === 'get-chantiers-list') return json({ status: 'success', chantiers: chantiers.slice(corps.offset, corps.offset + corps.limit), limit: corps.limit });
-    if (nom === 'get-taches-by-chantier-id') return json({ status: 'success', response: { success: true, taches: taches[corps.chantier_id] ?? [] } });
+    if (nom === 'get-chantiers-list') return json({ chantiers: chantiers.slice(corps.offset, corps.offset + corps.limit), limit: corps.limit, offset: corps.offset });
+    if (nom === 'get-taches-by-chantier-id') return json({ taches: (taches[corps.chantier_id] ?? []).map(tacheTiers) });
+    // Les achats : leur filtre porte sur la date de validation, bornes comprises.
+    if (nom === 'get-achats-affectes-list') return json({ achats_affectes: achats.filter((a) => a.jour >= corps.date_debut && a.jour <= corps.date_fin).map(achatTiers) });
     const du = ajouterJours(corps.date_debut, decalage);
     const au = ajouterJours(corps.date_fin, decalage);
-    return json({ status: 'success', response: { success: true, lignes_heures: heures.filter((l) => l.jour >= du && l.jour <= au).map((l) => ({ date: fr(l.jour), chantier: 'Chantier', chantier_id: l.chantier ?? '', ouvrier: l.nom ?? 'Personne', ouvrier_id: l.personne ?? 'p1', tache_id: '', heures: l.heures, cout: l.cout })) } });
+    const lignes = heures.filter((l) => l.jour >= du && l.jour <= au).map(ligneTiers);
+    return json(lignes.length ? { lignes_heures: lignes } : AUCUNE_HEURE);
   };
   return { fetch, appels, json };
 }
 
-export const chantierTiers = (ref, plus = {}) => ({ chantier_id: ref, chantier_nom: `Chantier ${ref}`, client_nom: 'Client', statut: 'En cours', date_creation: '2026-01-10', montant_vendu: 1000, ...plus });
+export const chantierTiers = (ref, plus = {}) => ({ chantier_id: ref, chantier_nom: `Chantier ${ref}`, client_nom: 'Client', statut: 'En cours', date_debut: '', date_fin: '', date_creation: '2026-01-10', montant_vendu: 1000, ...plus });
+export const tacheTiers = (t) => ({ tache_nom: 'Tâche', statut: 'À faire', date_debut_estimee: '2026-06-01', date_fin_estimee: '2026-06-02', date_debut_reelle: '', date_fin_reelle: '', heures_estimee: 7, ...t });
+/** Un achat tel qu'il arrive : `jour` = date de validation ; `date` peut être le lendemain. */
+export const achatTiers = (a) => ({
+  achat_affecte_id: a.ref, chantier_id: a.chantier ?? 'c1', tache_id: '', date: fr(ajouterJours(a.jour, 1)), date_validation: fr(a.jour), categorie: a.categorie ?? 'Matériaux',
+  designation: a.designation ?? `Article ${a.ref}`, prix_unitaire: a.unitaire ?? 100, quantite: a.quantite ?? 1, prix_total: a.total ?? 100, fournisseur: '', fichier_url: '',
+});
+export const ligneTiers = (l) => ({ date: fr(l.jour), chantier: 'Chantier', chantier_id: l.chantier ?? '', ouvrier: l.nom ?? 'Personne', ouvrier_id: l.personne ?? 'p1', tache: '', tache_id: '', heures: l.heures, cout: l.cout });
 
 /** Un connecteur factice : prouve que la partie commune ne dépend d'aucun logiciel. */
 export function connecteurFactice({ chantiers = [], lignes = [], pannes = {} } = {}) {

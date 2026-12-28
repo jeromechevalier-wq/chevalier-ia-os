@@ -40,12 +40,20 @@ export const PAGES_MAX = 20;
  * Les compteurs connus, dans l'ordre où ils sont calculés (les plus légers d'abord), avec le module qui les porte (registre.js : `compteur` d'une entrée du menu ou
  * `compteurMenu` d'un module ; un test vérifie l'accord). `compter(client, maintenant)` rend un entier >= 0, ou null.
  */
+async function compterEcheances(c) {
+  const { lignes } = await c.lire('v_echeances_etats', { colonnes: ['id'], filtres: [['a_traiter', 'is', true]], tri: ['id'] });
+  if (lignes.length) return lignes.length;
+  return (await c.compter('v_echeances_etats', 'id')) > 0 ? 0 : null;
+}
+
 export const COMPTEURS = Object.freeze([
   Object.freeze({ cle: 'courrier.pieces-a-valider', module: 'courrier', compter: (c) => compterPiecesAValider(c) }),
   Object.freeze({ cle: 'achats.factures-a-examiner', module: 'achatsfactures', compter: (c) => compterAExaminer(c) }),
   Object.freeze({ cle: 'achats.hausses-a-traiter', module: 'tableauachats', compter: (c) => compterHaussesAvec(c) }),
   Object.freeze({ cle: 'achats.articles-suggestions', module: 'achatsarticles', compter: (c) => compterSuggestionsDe(c) }),
   Object.freeze({ cle: 'achats.negociations-fournisseurs', module: 'tableauachats', compter: (c, maintenant) => compterFournisseursEnCours(c, maintenant) }),
+  // Échéances (E1-B) : les lignes « à traiter » de la seule vue des états (lecture bornée à elle, jamais ouverte au navigateur). Aucune échéance du tout : inconnu (null), jamais une coche verte.
+  Object.freeze({ cle: 'echeances.a-traiter', module: 'echeances', lectures: Object.freeze(['v_echeances_etats']), compter: (c) => compterEcheances(c) }),
 ]);
 export const CLES_COMPTEURS = Object.freeze(COMPTEURS.map((x) => x.cle));
 
@@ -203,7 +211,7 @@ export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, 
         for (const x of voulus) {
           // Un point de reprise par compteur : une erreur de la base sur l'un ne fait pas tomber les autres (le compteur vaut alors null : pastille vide).
           await cx.interroger('savepoint compteur_menu');
-          const client = clientServeur(cx, cat); // un client par compteur, fermé avant le point de reprise
+          const client = clientServeur(cx, cat, x.lectures ? { lectures: x.lectures } : {}); // un client par compteur, fermé avant le point de reprise
           let n = null;
           try { n = valide(await x.compter(client, quand)); } catch (e) { codes.push(`${x.cle.split('.').pop()}_${String(e?.code ?? 'erreur')}`); }
           await client.fermer();

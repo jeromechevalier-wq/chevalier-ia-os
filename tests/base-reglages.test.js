@@ -19,7 +19,7 @@ const valides = () => ({
   adresseBase: https('base.exemple.test'),
   clePublique: 'cle-publique-fictive',
   espace: 'espace-essai',
-  webhooks: { validation: https('auto.exemple.test', '/a'), actions: https('auto.exemple.test', '/b'), suggestions: https('auto.exemple.test', '/c'), ajoutFacture: https('auto.exemple.test', '/d') },
+  webhooks: { validation: https('auto.exemple.test', '/a'), actions: https('auto.exemple.test', '/b'), suggestions: https('auto.exemple.test', '/c') },
 });
 
 describe('B1 adresses : https seulement', () => {
@@ -38,7 +38,7 @@ describe('B1 contrôle des réglages', () => {
     assert.deepEqual(r.erreurs, {});
     assert.equal(r.connexion.espace, 'espace-essai');
   });
-  test('B1 cas vide : tout est signalé, sauf les quatre adresses d\'automatisations (facultatives)', () => {
+  test('B1 cas vide : tout est signalé, sauf les trois adresses d\'automatisations (facultatives)', () => {
     const r = controlerConnexion({});
     assert.equal(r.ok, false);
     assert.deepEqual(Object.keys(r.erreurs).sort(), ['adresseBase', 'clePublique', 'espace']);
@@ -54,10 +54,10 @@ describe('B1 contrôle des réglages', () => {
     assert.equal(controlerConnexion({ ...valides(), webhooks: {} }).ok, true);
     assert.equal(controlerConnexion({ ...valides(), webhooks: { validation: 'x' } }).erreurs['webhooks.validation'] !== undefined, true);
   });
-  test('B1 normaliser : types inattendus ignorés, les quatre adresses toujours présentes', () => {
+  test('B1 normaliser : types inattendus ignorés, les trois adresses toujours présentes', () => {
     const n = normaliserConnexion({ adresseBase: 42, clePublique: ['a'], espace: null, webhooks: 'x' });
     assert.deepEqual(n, { adresseBase: '', clePublique: '', espace: '', webhooks: Object.fromEntries(NOMS_WEBHOOKS.map((x) => [x, ''])) });
-    assert.deepEqual([...NOMS_WEBHOOKS], ['validation', 'actions', 'suggestions', 'ajoutFacture']);
+    assert.deepEqual([...NOMS_WEBHOOKS], ['validation', 'actions', 'suggestions']);
   });
 });
 
@@ -71,7 +71,7 @@ describe('B2 contrat de lireConnexion', () => {
     assert.equal(definirConnexion({ ...valides(), modifiePar: 'x', modifieLe: 'y' }), true);
     const c = lireConnexion();
     assert.deepEqual(Object.keys(c).sort(), ['adresseBase', 'clePublique', 'espace', 'webhooks']);
-    assert.deepEqual(Object.keys(c.webhooks).sort(), ['actions', 'ajoutFacture', 'suggestions', 'validation']);
+    assert.deepEqual(Object.keys(c.webhooks).sort(), ['actions', 'suggestions', 'validation']);
     c.espace = 'modifie'; c.webhooks.actions = 'x';
     assert.equal(lireConnexion().espace, 'espace-essai', 'modifier la copie ne change pas la mémoire');
   });
@@ -81,13 +81,16 @@ describe('B2 contrat de lireConnexion', () => {
     assert.throws(() => lireConnexion());
     assert.equal(definirConnexion({ ...valides(), webhooks: { validation: 'x' } }), true);
   });
+  test('RN8N-8 un document qui porte encore l’ancienne adresse d’ajout de facture est accepté : elle est ignorée', () => {
+    assert.equal(definirConnexion({ ...valides(), webhooks: { ...valides().webhooks, ajoutFacture: https('auto.exemple.test', '/d') } }), true);
+    assert.equal('ajoutFacture' in lireConnexion().webhooks, false);
+  });
   test('B2 une adresse d\'automatisation invalide (pas en https) est VIDÉE en mémoire, jamais gardée ; les adresses valables restent', () => {
     assert.equal(definirConnexion({ ...valides(), webhooks: { ...valides().webhooks, validation: 'http://auto.exemple.test/a', actions: 'pas une adresse' } }), true);
     const c = lireConnexion();
     assert.equal(c.webhooks.validation, '');
     assert.equal(c.webhooks.actions, '');
     assert.equal(c.webhooks.suggestions, valides().webhooks.suggestions);
-    assert.equal(c.webhooks.ajoutFacture, valides().webhooks.ajoutFacture);
   });
 });
 
@@ -100,12 +103,12 @@ describe('B2 changement d\'hôte : tout hôte (nom et port) différent de celui 
   test('B2 premier enregistrement : la base et chaque adresse d\'automatisation saisies sont à confirmer (le badge et les tickets partent vers elles)', () => {
     assert.deepEqual(hotesChanges({}, valides()).map((x) => [x.champ, x.avant, x.apres]), [
       ['adresseBase', '', 'base.exemple.test'], ['webhooks.validation', '', 'auto.exemple.test'], ['webhooks.actions', '', 'auto.exemple.test'],
-      ['webhooks.suggestions', '', 'auto.exemple.test'], ['webhooks.ajoutFacture', '', 'auto.exemple.test'],
+      ['webhooks.suggestions', '', 'auto.exemple.test'],
     ]);
     assert.deepEqual(hotesChanges(null, { ...valides(), webhooks: {} }).map((x) => x.champ), ['adresseBase']);
   });
   test('B2 adresse d\'automatisation vidée puis remplie avec un autre hôte : à confirmer', () => {
-    assert.deepEqual(hotesChanges({ ...valides(), webhooks: {} }, valides()).map((x) => x.champ), ['webhooks.validation', 'webhooks.actions', 'webhooks.suggestions', 'webhooks.ajoutFacture']);
+    assert.deepEqual(hotesChanges({ ...valides(), webhooks: {} }, valides()).map((x) => x.champ), ['webhooks.validation', 'webhooks.actions', 'webhooks.suggestions']);
   });
   test('B2 le port compte : même nom d\'hôte, autre port = autre hôte', () => {
     const r = hotesChanges(valides(), { ...valides(), adresseBase: https('base.exemple.test:8443') });

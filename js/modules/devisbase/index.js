@@ -9,7 +9,9 @@ export const afficher = E.afficher;
 export const reglages = E.reglages;
 export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
-export const actionsRapides = []; // rien à créer depuis le menu (la fiche article arrive en PR 3b-2)
+export const actionsRapides = [];
+// « + Nouveau » (spec « bouton unique », 25/12/2026).
+export const creationsDuModule = [{ id: 'article', libelle: 'Article', icone: 'tag', action: E.action((m) => m.creerArticle()) }];
 
 export function demarrer() { /* aucune donnée Firebase à écouter au démarrage : le catalogue se lit à l'ouverture de l'écran */ }
 

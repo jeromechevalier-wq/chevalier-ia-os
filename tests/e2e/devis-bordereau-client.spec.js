@@ -4,8 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   test, expect, ecrireDocument, lireDocument, listerDocuments, estTelephone, ouvrirSectionReglages, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP,
-  connecterCompte, montrerEntree,
-} from './outils.js';
+  connecterCompte, montrerEntree, creer } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
 const LEA = 'lea@exemple.test';
@@ -86,7 +85,7 @@ test('B1 chez un client, « Devis » est au menu quand le module est actif avec 
 test('B2 chez un client, l\'article se crée sous clients/<client>/devis_articles (jamais à la racine), avec sa trace, et un autre client ne le voit pas', { tag: '@sans-telephone' }, async ({ page }) => {
   await ouvrir(page, 'avecdevis', ALICE, 'devis/bordereau');
   await expect(page.locator('.page-devis')).toBeVisible();
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).getByRole('textbox', { name: 'Libellé' }).fill('Peinture blanche');
   await dialogue(page).getByRole('textbox', { name: /Prix d’achat/ }).fill('8,9');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
@@ -125,7 +124,7 @@ test('B10 cas d\'erreur : un lecteur ne peut pas écrire ; le message dit quoi f
   await ouvrir(page, 'avecdevis', LEA, 'devis/bordereau');
   await expect(ligne(page, 'Carrelage')).toBeVisible();
   // création refusée : la fenêtre reste ouverte avec le message
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).getByRole('textbox', { name: 'Libellé' }).fill('Peinture');
   await dialogue(page).getByRole('textbox', { name: /Prix d’achat/ }).fill('5');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();

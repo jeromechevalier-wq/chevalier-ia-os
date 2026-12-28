@@ -6,6 +6,8 @@ set lock_timeout = '20s';
 set statement_timeout = '180s';
 
 \ir aides_bl.inc
+\ir ../scripts/246-revenir.sql   -- 246 lit les vues des bons : son retour arrière se joue avant (fiche d'un bon : test 246_fiche_bon.sql)
+\ir ../scripts/242-revenir.sql   -- ce test vérifie le rapprochement d'avant 242 (bons en double : test 242_bons_en_double.sql)
 
 -- ------------------------------------------------------------------ Mise en place : espace-a, un fournisseur (avec SIREN), le même nom sans ce SIREN plus bas
 select public.preparer_espace('espace-a');
@@ -368,6 +370,11 @@ create or replace function pg_temp.voisines157() returns text language sql as $$
   select md5(string_agg(pg_get_functiondef(p.oid), '|' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('affecter_facture', 'bons_de_facture', 'bons_de_extraction', 'valider_cases_ia', 'decider_facture', 'bl_raison_texte', 'cle_bl', 'module_bl_actif', 'statut_de_facture', 'fournisseur_facture_ia')
 $$;
+-- 222 redéfinit des vues de 157 et 179 : elle est retirée avant la photo, comme avant tout rejeu de 157 ou 179.
+\ir ../scripts/235-revenir.sql   -- 235 lit le rapprochement : son retour arrière se joue avant
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
+\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 create temp table photo_157 as select pg_temp.photo157() as avant, pg_temp.voisines157() as voisines, (select md5(string_agg(to_jsonb(l)::text, '|' order by l.ordre)) from public.achats_bl_liens l) as liens;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/157_bl_liens.sql

@@ -11,6 +11,7 @@ import * as T from './tri.js';
 import { barreFiltres } from './filtres.js';
 import { enteteListe, groupeChoixEtTri } from './barre-liste.js';
 import { demanderSuppressionPersonne } from './fiche-personne.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 // Filtres et tri conservés pendant la session.
 let criteres = L.criteresComplets('personnes', {});
@@ -53,7 +54,8 @@ function cellule(colonne, p) {
     }
     case 'telephone': {
       const t = p.telephones?.[0]?.valeur;
-      return t ? h('a', { href: `tel:${t.replace(/\s+/g, '')}` }, t) : null;
+      const lien = L.lienTel(t);
+      return lien ? h('a', { href: lien }, t) : t || null;
     }
     case 'etiquettes': return pastillesEtiquettes(p.etiquettes);
     case 'ville': return p.ville || null;
@@ -98,7 +100,7 @@ export function rendrePersonnes(conteneur, { clients = false } = {}) { // client
     lignes = T.trierSelon(lignes, tri, CLES_TRI);
     const total = D.etat.personnes.filter((p) => !p.archive).length;
     remplir(compteur, `${lignes.length} ${clients ? (lignes.length > 1 ? 'clients' : 'client') : (lignes.length > 1 ? 'contacts' : 'contact')}`, lignes.length !== total && !criteres.archives ? ` sur ${total}` : '');
-    if (!D.estPret()) { remplir(zoneTableau, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zoneTableau, chargement({ forme: 'page' })); return; }
     if (!lignes.length) {
       remplir(zoneTableau, etatVide(
         D.etat.personnes.length ? (clients ? 'Aucun client ne correspond.' : 'Aucune personne ne correspond.') : (clients ? 'Ajoute ton premier client, il suffit de son nom.' : 'Ajoute ta première personne, il suffit de son nom.'),
@@ -119,8 +121,7 @@ export function rendrePersonnes(conteneur, { clients = false } = {}) { // client
   }
 
   const entete = enteteListe({ titre: clients ? 'Clients' : 'Personnes', compteur, actions: [
-    h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'exporter-personnes', 'aria-label': 'Exporter les contacts', title: 'Exporter les contacts', onclick: ouvrirExportContacts }, icone('download', { taille: 16 })),
-    h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-personne', onclick: () => ouvrirCreationPersonne({ clients }) }, icone('plus', { taille: 16 }), clients ? 'Client' : 'Personne')] });
+    h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'exporter-personnes', 'aria-label': 'Exporter les contacts', title: 'Exporter les contacts', onclick: ouvrirExportContacts }, icone('download', { taille: 16 }))] });
   conteneur.append(h('div', { class: 'page page-liste' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, groupeChoixEtTri(filtres.choixFiltre, choixTri.element)), zoneTableau));
 
   /** Petite fenêtre : tout exporter, ou seulement ce qui a changé depuis le dernier export. */

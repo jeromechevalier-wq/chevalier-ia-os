@@ -136,11 +136,11 @@ async function ouvrirListe(page, route = 'achatsfactures/liste') {
 
 // Spec 10, PR 10d (C12) : la fiche n'a plus « Archiver » (les factures ne s'archivent plus) ; une facture décidée entre-temps se passe avec « Passer ».
 // ------------------------------------------------------------ pile débranchée (30/11/2026) : sans le crochet de test, comme chez Jérôme
-test('P6 (pile débranchée) la liste des factures n\'a plus « Valider à la suite » ; « Exporter » et « + Facture » restent ; aucun lien vers la pile', async ({ page }, info) => {
+test('P6 (pile débranchée) la liste des factures n\'a plus « Valider à la suite » ; « Exporter » reste, « + Facture » est passé dans « + Nouveau » ; aucun lien vers la pile', async ({ page }, info) => {
   await ouvrirListe(page);
   await expect(page.locator('[data-action="valider-a-la-suite"]')).toHaveCount(0);
   await expect(page.getByText('Valider à la suite')).toHaveCount(0);
-  await expect(page.locator('.page-actions [data-action="ajouter-facture"]')).toBeVisible();
+  await expect(page.locator('.page-actions [data-action="ajouter-facture"]')).toHaveCount(0); // « + Nouveau › Facture »
   await expect(page.locator('.page-actions [data-action="exporter-factures"]')).toBeVisible();
   await expect(page.locator('a[href$="#/achatsfactures/pile"]')).toHaveCount(0);
   await capturer(page, info, 'P6-liste-sans-bouton');
@@ -212,7 +212,7 @@ test('2 (vues débranchées) « Tableau de bord des achats » reste au menu (ent
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
-  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports']); // 195
+  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Tableau de bord des achats', 'Rapports']); // L6 ; 195
   const entree = page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]');
   await expect(entree).toBeVisible();
   await entree.click();

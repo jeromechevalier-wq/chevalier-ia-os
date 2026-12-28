@@ -1,11 +1,11 @@
 // Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés, une ligne par GROUPE (article interne ; un article fournisseur sans article interne garde sa ligne),
 // puis, au clic sur une ligne, à droite, la liste des articles du groupe et la courbe de leurs prix en base 100 (le même composant que la fenêtre « Groupe » des Articles,
 // js/modules/achatscommun/courbe-groupe.js), et en dessous le détail des achats. D16 (30/11/2026) : plus de courbe par agence.
-// Lecture seule, sauf la zone de décision des cartes en hausse (043, idée 13 : boutons « Accepter la hausse du prix », « À négocier »), écrite par hausses.js, le seul fichier qui écrit. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
+// Lecture seule, sauf la zone de décision des cartes en hausse (043, idée 13 : boutons « Ne pas négocier », « À négocier »), écrite par hausses.js, le seul fichier qui écrit. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
 // A87 (dessin validé par Jérôme le 30/11/2026) : les mêmes pastilles que l'écran Articles (« À rapprocher », « ✦ Suggestions IA à valider », « Rapprochés », « Poids € : A ▾ »),
 // « Hausses seulement » devient une pastille, « Cacher peu de données » devient un badge « Peu de données » sur la ligne, et trois colonnes Moins cher / Plus cher / Écart
 // (sur le dernier prix de chaque article du groupe).
-import { h, icone, iconeInfo, ouvrirMenu, remplir, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, ouvrirMenu, remplir, toast, valeurManquante } from '../../os/ui.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { carte, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
@@ -13,12 +13,14 @@ import { estFournisseurFavori } from '../achatscommun/favoris-partages.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
 import { FILTRES_ETAT, comparerDerniersPrix, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
+import { detailAVerifier, marquerArticles, pastilleAVerifier } from '../achatscommun/a-verifier.js';
 import { fichierArticles } from './csv.js';
-import { zoneDecision } from './hausses.js';
+import { zoneDecision, confirmerDecision, envoyerDecision, noterDecision, allerContacter, CODES_PERIMES } from './hausses.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { piedCarte } from './carte-article.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
 import { etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
-import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
+import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout, etatZone, TEXTE_RETIRE_FILTRES } from './hausses-logique.js';
 import { articleAvecReference } from '../achatscommun/a-negocier.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -155,8 +157,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   // Plan C8 (décision 2) : avec les filtres par défaut, les chiffres des cartes viennent de la base (v_hausses_etat et v_hausses_cartes) ; sinon (ou sans ligne dans
   // ces vues : base en 043) le calcul d'avant, sur les lignes et la courbe.
   const etatDe = (id) => (donnees.hausses ?? []).find((x) => x.article_fournisseur_id === id) ?? null;
-  const chiffres = g.articles.map((a, i) => (parDefaut ? chiffresDeLaBase(etatDe(a.article_fournisseur_id), donnees.cartes?.get(a.article_fournisseur_id) ?? null, series[i]?.unite ?? '') : null)
-    ?? chiffresCarte(a, series[i], pourCartes, fenetre));
+  const chiffres = g.articles.map((a, i) => ((parDefaut ? chiffresDeLaBase(etatDe(a.article_fournisseur_id), donnees.cartes?.get(a.article_fournisseur_id) ?? null, series[i]?.unite ?? '') : null)
+    ?? chiffresCarte(a, series[i], pourCartes, fenetre))).map((c, i) => (g.articles[i].a_verifier ? { ...c, variation_pct: null, en_hausse: false, a_verifier: g.articles[i].a_verifier } : c));
   // Plan C8 (dessin validé, point 5) : la phrase du surcoût, sous la carte d'un article en hausse (base) quand un article de son groupe est moins cher.
   // C12 (PR 2, dessin validé le 01/12, diapo 1) : sous la 1re phrase, le surcoût en DEUX montants (au dernier prix d'abord, puis au prix moyen) et un seul ⓘ.
   // La boîte reste un <div> (un <p> ne peut contenir ni les puces ni un <details>) ; même classe, même style. Condition d'affichage inchangée (article en hausse).
@@ -322,7 +324,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   const etats = donnees.etats ?? null;
   if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
   const lignes = filtrerLignesPrix(donnees.lignes, filtres);
-  const tous = evolutionArticles(lignes, donnees.attributs);
+  const tous = marquerArticles(evolutionArticles(lignes, donnees.attributs), donnees.aVerifier);
   const sansArticle = lignes.filter((l) => !l.article_fournisseur_id).length;
   const filtreHaut = nbFiltresActifs(filtres) > 0, chantierFiltre = Boolean(filtres.chantier);
   const incomplet = [donnees.tronque ? alerte(AVERTISSEMENT_TRONQUE) : null, donnees.etatsTronques ? alerte(TEXTE_ETATS_TRONQUES) : null];
@@ -421,6 +423,10 @@ export function rendrePrix(ctx, donnees, filtres) {
     const dansVue = (g) => g.articles.filter((a) => membres.has(a.article_fournisseur_id)).length;
     const lignesAffichees = groupes.filter((g) => dansVue(g) > 0);
     const n = lignesAffichees.reduce((t, g) => t + dansVue(g), 0);
+    // 229 : sur « Prix en hausse » (à décider), une hausse à vérifier reste dans la liste mais n'est pas comptée.
+    const horsCompte = etat.vue === 'a-traiter' ? lignesAffichees.map((g) => g.articles.filter((a) => a.a_verifier && membres.has(a.article_fournisseur_id)).length) : [];
+    const nbAVerifier = horsCompte.reduce((t, x) => t + x, 0);
+    const lignesComptees = lignesAffichees.filter((g, i) => !horsCompte[i] || horsCompte[i] < dansVue(g)).length;
     // M7 : « Négociations », « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
     if (n === 0 && !baseVide && donnees.negociations === undefined && (vueDEtatDeNegociation(etat.vue) || etat.discussion)) {
       const chargement = phraseListe({ parties: [{ texte: 'Chargement des négociations…' }] });
@@ -438,7 +444,7 @@ export function rendrePrix(ctx, donnees, filtres) {
       if (quoi === 'tout') { etat.recherche = ''; champRecherche.value = ''; }
       etat.page = 0; agir();
     };
-    return phraseListe(phraseHausses({ vue: etat.vue, articles: n, groupes: lignesAffichees.length, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, filtresAjoutes: filtresAjoutesCourants(), recherche: etat.recherche, lignesVue: membres.size, complete: !donnees.tronque, baseVide, filtreHaut: filtresBloquent(filtres) }),
+    return phraseListe(phraseHausses({ vue: etat.vue, articles: n - nbAVerifier, groupes: lignesComptees, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, filtresAjoutes: filtresAjoutesCourants(), recherche: etat.recherche, lignesVue: membres.size, complete: !donnees.tronque, baseVide, filtreHaut: filtresBloquent(filtres) }),
       { surRetirer: retirer, surBouton: effacer, motsBouton: MOTS_EFFACER });
   }
   const majPhrase = () => { membresMemo = null; remplir(zonePhrase, phraseDeLaVue(groupesAffiches)); };
@@ -472,7 +478,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; if (adr) vues.adr.frappe = true; agir(false); } });
   if (adr) { champRecherche.addEventListener('blur', purgerAdresse); champRecherche.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); }); }
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
-  const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous; };
+  const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? marquerArticles(evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs), donnees.aVerifier) : tous; };
   // Relecture Fable 4 : les filtres EFFECTIFS (une pastille dont la lecture a échoué ou n'est pas finie n'agit pas, et ne s'affiche pas comme allumée).
   const etatEffectif = () => (etats ? etat.filtreEtat : null);
   const poidsEffectif = () => { const p = lirePoidsCourant(); return p.etat === 'ok' && etat.poids ? etat.poids : []; };
@@ -651,14 +657,75 @@ export function rendrePrix(ctx, donnees, filtres) {
   });
   /** La pastille de la colonne « État » : un mot (jamais la couleur seule), « +N » si la ligne regroupe des articles dans un autre état, la bulle (title) qui détaille ; case vide sans état. */
   const pastilleEtatLigne = (e) => (e ? (feuilleCommune(), h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle)) : null);
+  // ---- Parcours « hausse → message » (27/12/2026) : « Négocier » et « Ne pas négocier » sur les lignes à décider de « Prix en hausse ».
+  const envoiLigne = new Set(); // articles dont la décision part : leurs deux boutons restent gris, même redessinés
+  /** La ligne de la base, la négociation et les chiffres d'UN article, comme sa fiche les lit (decision-fiche.js). */
+  function lireArticle(a) {
+    const id = a.article_fournisseur_id;
+    const hausse = (donnees.hausses ?? []).find((x) => x.article_fournisseur_id === id) ?? null;
+    const achats = achatsDe(filtrerLignesPrix(donnees.lignes, { ...filtres, periode: undefined }), id).sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
+    const serie = seriesGroupe(achats, [a], new Map())[0];
+    const carte = chiffresDeLaBase(hausse, donnees.cartes?.get(id) ?? null, serie?.unite ?? '') ?? chiffresCarte(a, serie, achats, fenetrePeriode());
+    const neg = hausse ? negociationDe(donnees.negociations ?? [], id, hausse.decision_id ?? null) : null;
+    return { hausse, neg, carte };
+  }
+  async function deciderLigne(a, decision, groupeDeBoutons) {
+    const id = a.article_fournisseur_id;
+    if (envoiLigne.has(id)) return;
+    const { hausse, neg, carte } = lireArticle(a);
+    if (!hausse) return;
+    envoiLigne.add(id);
+    const geler = (gris) => { for (const b of groupeDeBoutons.querySelectorAll('button')) b.disabled = gris; };
+    geler(true);
+    const liberer = () => { envoiLigne.delete(id); geler(false); majEtatsColonne(); };
+    try {
+      if (!(await confirmerDecision(decision, hausse, neg, carte?.unite ?? ''))) { liberer(); return; }
+      const fait = await envoyerDecision({ decision, hausse, neg, articleId: id, nom: articleAvecReference(a), fournisseur: a.fournisseur, vivant: () => racine.isConnected });
+      if (!fait) { liberer(); return; }
+      envoiLigne.delete(id);
+      noterDecision(donnees.hausses, id, decision, fait.r);
+      if (!fait.fenetre) toast(decision === 'a_negocier' ? 'Négociation ouverte.' : 'Nouveau prix accepté.');
+      majPuce(); majEtatsColonne(); decisionFaite = true; if (vues) majPhrase();
+      ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.();
+      if (fait.fenetre) allerContacter(a.fournisseur_id, fait.r);
+    } catch (e) {
+      liberer();
+      toast(e?.message || 'La décision n’a pas pu être enregistrée.', { type: 'erreur' });
+      if (CODES_PERIMES.includes(e?.code)) ctx.relirePrix?.();
+    }
+  }
+  /**
+   * La case « État » : la pastille ; dans la liste « Prix en hausse », les deux boutons à la place quand UN SEUL article de la ligne est à décider et que sa fiche montrerait les siens (même règle).
+   * Sous un filtre qui empêche de décider : la pastille, la raison dans sa bulle.
+   */
+  function caseEtat(articles) {
+    const etatDe = (liste_) => etatLigneDeLaVue(vues ? etat.vue : null, liste_.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
+    const e = etatDe(articles);
+    if (!liste || compteLecteur() || donnees.negociations === undefined) return pastilleEtatLigne(e);
+    const aDecider = articles.filter((a) => etatDe([a])?.cle === 'a_traiter');
+    if (aDecider.length !== 1) return pastilleEtatLigne(e);
+    const a = aDecider[0];
+    const { hausse, neg, carte } = lireArticle(a);
+    const zone = etatZone({ hausse, carte, filtres, negociation: neg });
+    if (zone.genre === 'filtres') return pastilleEtatLigne({ ...e, bulle: [e.bulle, TEXTE_RETIRE_FILTRES].filter(Boolean).join(' · ') });
+    if (zone.genre !== 'boutons') return pastilleEtatLigne(e);
+    const gris = envoiLigne.has(a.article_fournisseur_id);
+    const boutons = h('span', { class: 'ta-decision-ligne', role: 'group', 'aria-label': `Décision sur la hausse : ${articleAvecReference(a)}`, title: e.bulle || null, dataset: { role: 'decision-ligne', article: a.article_fournisseur_id } });
+    boutons.append(...[['a_negocier', 'Négocier'], ['acceptee', 'Ne pas négocier']].map(([decision, libelle]) => h('button', {
+      type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: gris, dataset: { action: 'decider-hausse-ligne', decision },
+      onclick: (ev) => { ev.stopPropagation(); void deciderLigne(a, decision, boutons); },
+    }, libelle)));
+    return boutons;
+  }
   /** Remet à jour les cases « État » SANS redessiner la liste (le détail ouvert, la courbe et le focus restent) : après une décision, un résultat, ou l'arrivée des négociations lues après l'affichage. */
   function majEtatsColonne() {
     // C4 : les articles de la LIGNE AFFICHÉE (le groupe filtré, comme au premier dessin), jamais ceux du groupe entier : même résultat avant et après l'arrivée des négociations, filtre Fournisseur posé.
     if (etat.tri.cle === 'etat_rang') { dessiner(false); return; } // trié par « État » : l'ordre peut changer, on retrie
-    for (const tr of zoneTable.querySelectorAll('tr[data-groupe]')) {
-      const g = groupesAffiches.find((x) => x.cle === tr.dataset.groupe);
+    for (const tr of zoneTable.querySelectorAll('tr[data-groupe], tr[data-parent]')) {
+      const g = groupesAffiches.find((x) => x.cle === (tr.dataset.groupe ?? tr.dataset.parent));
+      const articles = tr.dataset.article ? g?.articles.filter((a) => a.article_fournisseur_id === tr.dataset.article) : g?.articles;
       const td = tr.querySelector('td[data-role="etat"]');
-      if (g && td) remplir(td, pastilleEtatLigne(etatDuGroupe(g)));
+      if (articles?.length && td) remplir(td, caseEtat(articles));
     }
   }
   let groupesAffiches = [];
@@ -686,10 +753,11 @@ export function rendrePrix(ctx, donnees, filtres) {
       depense: h('td', { class: 'ta-droite' }, formater(a.depense, 'euros0')),
       prix_min: h('td', { class: 'ta-droite ta-prix-cellule' }, celluleLettre(point, RAISONS_VIDE.sans_prix, 'Moins cher', lettre)),
       prix_max: h('td', {}), ecart_pct: h('td', {}),
-      variation_pct: h('td', { class: 'ta-droite' }, variation(a.variation_pct)),
-      etat_rang: h('td', { class: 'ta-prix-etat', dataset: { role: 'etat' } }, pastilleEtatLigne(etatLigneDeLaVue(vues ? etat.vue : null, [a.article_fournisseur_id], donnees.hausses, donnees.negociations))),
+      variation_pct: h('td', { class: 'ta-droite' }, a.a_verifier ? pastilleAVerifier() : variation(a.variation_pct)),
+      etat_rang: h('td', { class: 'ta-prix-etat', dataset: { role: 'etat' } }, caseEtat([a])),
     };
-    return h('tr', { class: 'ta-ligne-cliquable ta-sous-ligne', dataset: { parent: g.cle, article: a.article_fournisseur_id }, onclick: () => { liste.ouvrir(g, a); } }, colonnesAffichees().map((col) => cases[col.cle]));
+    if (a.a_verifier) cases.nom.append(detailAVerifier(a.a_verifier));
+    return h('tr', { class: 'ta-ligne-cliquable ta-sous-ligne', dataset: { parent: g.cle, article: a.article_fournisseur_id }, onclick: (e) => { if (!e.target.closest('[data-role="decision-ligne"]')) liste.ouvrir(g, a); } }, colonnesAffichees().map((col) => cases[col.cle]));
   }
   function dessiner(refaireOutils = true) {
     membresMemo = null; decisionFaite = false;
@@ -735,11 +803,13 @@ export function rendrePrix(ctx, donnees, filtres) {
             prix_min: h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, liste ? celluleLettre(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher', lettreDe(g.moins_cher)) : cellulePrix(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher')),
             prix_max: h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, liste ? celluleLettre(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher', lettreDe(g.plus_cher)) : cellulePrix(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher')),
             ecart_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Écart', role: 'ecart' } }, celluleEcart(g)),
-            variation_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)),
-            etat_rang: h('td', { class: 'ta-prix-etat', dataset: { libelle: 'État', role: 'etat' } }, pastilleEtatLigne(etatDuGroupe(g))),
+            variation_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, g.variation_pct === null && g.articles.some((a) => a.a_verifier) ? pastilleAVerifier() : variation(g.variation_pct)),
+            etat_rang: h('td', { class: 'ta-prix-etat', dataset: { libelle: 'État', role: 'etat' } }, caseEtat(g.articles)),
           };
-          const ligne = h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: (e) => { if (liste) { if (!e.target.closest('details, .ta-triangle') && liste.ouvrir(g)) return; if (e.target.closest('details, .ta-triangle')) return; } etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
+          const ligne = h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: (e) => { if (e.target.closest('[data-role="decision-ligne"]')) return; if (liste) { if (!e.target.closest('details, .ta-triangle') && liste.ouvrir(g)) return; if (e.target.closest('details, .ta-triangle')) return; } etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
             colonnesAffichees().map((col) => cases[col.cle]));
+          // 229 : sous le nom, les deux libellés et les deux factures de chaque article à vérifier de la ligne.
+          for (const a of g.articles) if (a.a_verifier && !deplie) ligne.querySelector('.ta-prix-designation')?.append(detailAVerifier(a.a_verifier));
           return deplie ? [ligne, ...g.articles.map((a) => sousLigne(g, a, lettres))] : ligne;
         })))),
       h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${groupes.length} ${groupes.length === 1 ? 'ligne' : 'lignes'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));

@@ -6,14 +6,19 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { correspondSaisie, exact } from '../js/modules/crm/recherche-texte.js';
+import * as Echeances from '../js/modules/echeances/logique.js';
+import { filtrer as filtrerVisites, FILTRES_VIDES as FILTRES_VISITES } from '../js/modules/visites/logique.js';
+import { filtrerSalaries } from '../js/modules/echeances/salaries-logique.js';
 import * as CRM from '../js/modules/crm/logique.js';
 import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
 import * as Chantiers from '../js/modules/achatschantiers/logique.js';
 import * as Factures from '../js/modules/achatsfactures/logique.js';
 import * as Rentabilite from '../js/modules/rentabilite/liste-logique.js';
+import { chercher as chercherEnvois } from '../js/modules/rentabilite/envoyer-logique.js';
 import { filtrerOptions, decouperSurligne } from '../js/modules/achatsfactures/agences.js';
 import { comptesDuMenu } from '../js/modules/achatsfactures/comptes-logique.js';
 import { chantiersOuverts } from '../js/modules/achatsfactures/affectation-logique.js';
+import { numeroCorrespond } from '../js/modules/achatsfactures/bl-logique.js';
 import * as Fournisseurs from '../js/modules/achatsfournisseurs/logique.js';
 import * as Articles from '../js/modules/achatsarticles/logique.js';
 import { filtrerNegociations } from '../js/modules/tableauachats/negociations-logique.js';
@@ -38,6 +43,8 @@ import { filtrerRendezVous } from '../js/modules/rdv/logique.js';
 import { ligneCorrespond } from '../js/modules/tresorerie/logique.js';
 import { filtrerSocietes, filtrerRepetitions } from '../js/modules/tresorerie/logique-societes.js';
 import { filtreTexte, NOMS_MAX } from '../functions/src/base/filtre-texte.js';
+import { filtrer as filtrerTemoin } from '../js/modules/temoin/logique.js';
+import { filtrer as filtrerBons, rangee as rangeeBon } from '../js/modules/achatsfactures/bons-logique.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -96,6 +103,10 @@ const LISTES = [
   ['Affaires', (n, s) => CRM.filtrerAffaires([{ id: 'a', titre: n, statut: 'ouverte' }], { recherche: s }).length === 1],
   ['Journal', (n, s) => CRM.filtrerJournal([{ acteur: n, lignes: [] }], { texte: s }).length === 1],
   ['Champs à suggestions', (n, s) => CRM.rechercherSuggestions(s, [{ id: 'x', libelle: n }]).resultats.length === 1],
+  ['Échéances', (n, s) => Echeances.filtrer([{ document: { nom: 'Attestation' }, famille: { nom: 'Famille' }, concerne: { sorte: 'sous_traitant', nom: n }, date_fin: null, nb_fichiers: 0 }], Echeances.FILTRES_VIDES, s).length === 1],
+  ['Salariés', (n, s) => filtrerSalaries([{ nom: n, poste: '', manquants: [], renouveler: [] }], {}, s).length === 1],
+  ['Véhicules et matériel', (n, s) => Echeances.filtrerObjets([{ nom: n, plaque: null, type: 'engin', a_traiter: [] }], Echeances.FILTRES_MATERIEL_VIDES, s).length === 1],
+  ['Visites', (n, s) => filtrerVisites([{ client_nom: n, adresse: null, numero: 1, auteur: '', nb_photos: 0, etat: 'a_relire' }], FILTRES_VISITES, s).length === 1],
   ['Projets', (n, s) => filtrerProjets([{ id: 'p', titre: n }], { recherche: s }).length === 1],
   ['Historiques', (n, s) => filtrerEntrees([{ n }], { recherche: s }, { texteRecherche: (e) => e.n }).length === 1],
   ['Chantiers (ancienne liste)', (n, s) => Chantiers.chantiersAffiches([chantier(n)], false, s).length === 1],
@@ -107,6 +118,8 @@ const LISTES = [
   ['Saisie à la main : fournisseur sous son nom court', (n, s) => filtrerOptions([{ id: 'x', libelle: 'Tiers', recherche: n }], s).options.length === 1],
   ['Rentabilité chantier', (n, s) => Rentabilite.filtrer([{ nom: n, code: '', client: '', statut: 'en_cours' }], { recherche: s }).length === 1],
   ['Rentabilité chantier, filtre Client', (n, s) => Rentabilite.filtrer([{ nom: 'Villa', code: '', client: n, statut: 'en_cours' }], { client: s }).length === 1],
+  ['Envoyer les achats', (n, s) => chercherEnvois([{ fournisseur_nom: n }], s).length === 1],
+  ['BL d’une ligne', (n, s) => numeroCorrespond(n, s)],
   ['Affectation : chantiers', (n, s) => chantiersOuverts([chantier(n)], s).length === 1],
   ['Comptes d’une facture', (n, s) => comptesDuMenu([{ id: 'c', numero: '601000', libelle: n, utile: true, archive: false }], { saisie: s }).utiles.length === 1],
   ['Clients proposés', (n, s) => clientsSuggeres([{ client: n }], s).length === 1 || n === s],
@@ -134,6 +147,10 @@ const LISTES = [
   ['Trésorerie', (n, s) => ligneCorrespond({ nom: n }, s)],
   ['Trésorerie, sociétés', (n, s) => filtrerSocietes([{ nom: n }], { texte: s }).length === 1],
   ['Trésorerie, dépenses qui reviennent', (n, s) => filtrerRepetitions([{ societe_nom: n, arretee: false }], { texte: s }).length === 1],
+  ['Bons de livraison', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { recherche: s }).length === 1],
+  ['Bons de livraison, filtre Fournisseur', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { fournisseur: s }).length === 1],
+  ['Bons de livraison, filtre Chantier', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', chantier: n })], { chantier: s }).length === 1],
+  ['Fiches témoin', (n, s) => filtrerTemoin([{ nom: n, jour: '2026-12-27', montant: 100, etat: 'a_faire' }], undefined, s).length === 1],
 ];
 
 describe('RC2 chaque liste, dans les deux sens', () => {
@@ -196,8 +213,9 @@ const PORTE = 'la traduction de l’opérateur, pas une recherche';
 const MOTIF = 'le motif d’avant, passé à filtreTexte (base/filtre-texte.js)';
 const RANG = 'classement des résultats, sur les mêmes formesDeSaisie et sansPoints';
 const PERMIS = [
-  ['js/modules/achatschantiers/logique.js', "includes(norm(ville))", VILLE],
-  ['js/modules/achatschantiers/logique.js', "normaliser(x.code ?? '').includes(code)", NUMERO],
+  ['js/os/dictee.js', 'morceau.toLowerCase().startsWith(t.toLowerCase())', 'dictée : un morceau qui répète le précédent le remplace, pas une recherche'],
+  ['js/modules/achatscommun/chantiers-logique.js', "includes(norm(ville))", VILLE],
+  ['js/modules/achatscommun/chantiers-logique.js', "normaliser(x.code ?? '').includes(code)", NUMERO],
   ['js/modules/achatsfactures/agences.js', "includes(norm(ville))", VILLE],
   ['js/modules/tableauachats/fournisseurs.js', 'includes(normaliser(a.ville))', VILLE],
   ['js/modules/tableauachats/prix.js', 'includes(normaliser(v))', VILLE],
@@ -223,6 +241,7 @@ const PERMIS = [
   ['functions/src/base/assistant-achats.js', 'const motifNomExact =', MEME_NOM],
   ['functions/src/base/assistant-achats.js', 'const motifContient =', MOTIF],
   ['functions/src/base/devis-base.js', 'const motifContient =', MOTIF],
+  ['functions/src/base/tiers-envoi.js', 'comptesTitulaires.map((c) => String(c).toLowerCase()).includes(qui)', 'pas une recherche : la personne est-elle un compte titulaire (adresse entière) ?'],
   ['js/os/supabase.js', "ilike: 'ilike'", PORTE],
   ['js/os/supabase.js', "op === 'ilike'", PORTE],
   ['functions/src/base/relecture-facture.js', 'court.every((m) => long.includes(m))', 'la même ligne de facture lue deux fois (deux libellés comparés), pas une recherche'],
@@ -238,18 +257,24 @@ const MOTIF_SEUL = /'[\w]+', motifContient\(/;
 const CHAMPS = {
   'js/modules/achatsarticles/ecran.js': 'Articles',
   'js/modules/achatschantiers/ecran.js': 'Chantiers',
-  'js/modules/achatschantiers/fenetre.js': 'Clients proposés',
+  'js/modules/achatscommun/creation-tiers.js': 'Clients proposés',
+  'js/modules/achatscommun/fenetre-chantier.js': 'Clients proposés',
   'js/modules/achatscommun/fiche.js': 'Clients proposés',
   'js/modules/achatscommun/negociation-fournisseur-simple-vue.js': 'Négociations d’un fournisseur',
   'js/modules/achatscommun/nouveau-chantier.js': 'Clients proposés',
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
+  'js/modules/achatsfactures/bl-etape.js': 'BL d’une ligne',
+  'js/modules/achatsfactures/bl-habitudes-reglages.js': '= correspondSaisie',
+  'js/modules/achatsfactures/bons-liste.js': 'Bons de livraison',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
   'js/modules/achatsfactures/comptes-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/ecran.js': 'Factures',
   'js/modules/achatsfactures/examiner.js': 'Agences et chantiers d’une facture',
   'js/modules/achatsfactures/fenetres.js': 'Agences et chantiers d’une facture',
+  'js/modules/achatsfactures/fiche-bon.js': 'Saisie à la main : fournisseur sous son nom court', // fiche d'un bon : les mêmes listes et la même comparaison que la saisie à la main (resultats, chantiersProposes)
   'js/modules/achatsfactures/saisie-main.js': 'Saisie à la main : fournisseur sous son nom court', // fournisseur, agence et chantier : tous par filtrerOptions
+  'js/modules/achatsfactures/personnes-lues.js': '=correspondSaisie dans le fichier', // « Qui est-ce ? » (220)
   'js/modules/achatsfournisseurs/ecran.js': 'Fournisseurs',
   'js/modules/courrier/ecran-liste.js': 'Courrier',
   'js/modules/crm/barre-liste.js': '=le composant, sans comparaison',
@@ -261,20 +286,26 @@ const CHAMPS = {
   'js/modules/devis/editeur-ecran.js': 'Champs à suggestions',
   'js/modules/devis/editeur-ouvrage.js': 'Catalogue',
   'js/modules/devis/liste-ecran.js': 'Devis',
-  'js/modules/devis/saisie-adresses.js': '=la liste du navigateur (datalist) : il compare lui-même des adresses e-mail',
+  'js/os/saisie-adresses.js': '=la liste du navigateur (datalist) : il compare lui-même des adresses e-mail',
   'js/modules/devis/selecteur-catalogue.js': 'Catalogue',
   'js/modules/devis/vocabulaire-ecran.js': 'Mots appris',
   'js/modules/devisbase/composition-compose.js': '=la recherche approchée de la base (rechercher_articles, pg_trgm)',
   'js/modules/devisbase/ecran.js': 'Catalogue (Devis 0.2.0)',
   'js/modules/devisbase/fiche-article.js': 'Familles (Devis 0.2.0)',
   'js/modules/devisbase/prix-reels.js': '=lister_references, filtre fait par la base (filtreTexte)',
+  'js/modules/echeances/ecran-liste.js': 'Échéances',
+  'js/modules/echeances/ecran-materiel.js': 'Véhicules et matériel',
+  'js/modules/echeances/fenetres.js': '=correspondSaisie dans le fichier',
+  'js/modules/echeances/salaries.js': 'Salariés',
   'js/modules/pilotage/filtres-ecran.js': '=correspondSaisie dans le fichier',
   'js/modules/projets/projets.js': 'Projets',
   'js/modules/rdv/creation.js': 'Champs à suggestions',
   'js/modules/rdv/liste.js': 'Rendez-vous',
   'js/modules/regles/etoile-lien.js': '=un menu de trois réglages, sans recherche', // 23/12/2026 : l'étoile par texte lu
   'js/modules/regles/liste-choix.js': '=le composant, sans comparaison', // la liste de choix unique : chaque écran qui l'ouvre (`ouvrirListe(zone, …)`) compare, et reste vérifié ci-dessous
+  'js/modules/rentabilite/envoyer.js': 'Envoyer les achats',
   'js/modules/rentabilite/liste.js': 'Rentabilité chantier',
+  'js/modules/rentabilite/reglages-tiers.js': 'Rentabilité chantier',
   'js/modules/reseauxsociaux/idees-ecran.js': 'Idées de posts',
   'js/modules/reseauxsociaux/inspirations-ecran.js': 'Inspirations',
   'js/modules/reseauxsociaux/posts-ecran.js': 'Posts',
@@ -285,12 +316,16 @@ const CHAMPS = {
   'js/modules/tresorerie/ecran-societes.js': 'Trésorerie, sociétés',
   'js/modules/tresorerie/ecran-tableau.js': 'Trésorerie',
   'js/modules/veille/ecran.js': 'Veille',
+  'js/modules/visites/ecran-liste.js': 'Visites',
+  'js/modules/visites/gestes.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // « Changer de client »
+  'js/modules/visites/saisie.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // saisie sur téléphone : « Chez quel client ? »
   'js/os/feuille-excel.js': '=correspondSaisie dans le fichier',
   'js/os/historique-gabarit.js': 'Historiques',
   'js/os/journal.js': 'Journal',
   'js/os/liste-a-cases.js': '=correspondSaisie dans le fichier',
   'js/os/shell.js': '=la barre du haut (PR 1371)',
   'js/os/ui.js': '=le composant, sans comparaison',
+  'js/modules/temoin/ecran-liste.js': 'Fiches témoin',
 };
 
 describe('RC4 le verrou', () => {

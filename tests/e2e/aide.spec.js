@@ -30,6 +30,20 @@ test('@smoke aide : le bouton « Aide » ouvre la partie de l’écran, un artic
   await page.screenshot({ path: `${DOSSIER}article-echeancier.png` });
 });
 
+test('aide : les mots entre ** de l’introduction d’un article sont en gras', async ({ page }) => {
+  await semerModules(['tresorerie']);
+  // Aucun article n'a de gras dans son introduction : on en pose un à la volée, dans le fichier servi.
+  await page.route('**/js/aide/articles.js', async (route) => {
+    const reponse = await route.fetch();
+    await route.fulfill({ response: reponse, body: (await reponse.text()).replace('Un tableau comme Excel,', 'Un tableau comme **Excel**,') });
+  });
+  await connecter(page, JEROME, { route: 'aide/echeancier' });
+  const intro = aide(page).locator('.aide-intro');
+  await expect(intro).toHaveText('Un tableau comme Excel, avec un onglet par mois.');
+  await expect(intro.locator('strong')).toHaveText('Excel');
+  await page.screenshot({ path: `${DOSSIER}intro-gras.png` });
+});
+
 test('aide : sommaire des trois parties, article des Achats, l’article « Supprimer » présent avec sa fonction, partie d’un module absent invisible', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
   await semerModules(['achatsfactures', 'achatschantiers', 'tresorerie', 'previsionnel']);
@@ -53,4 +67,23 @@ test('aide : sans aucun des trois modules, pas de bouton « Aide »', async ({ p
   await semerModules(['affaires']);
   await connecter(page, JEROME);
   await expect(bouton(page)).toHaveCount(0);
+});
+
+test('aide : Fournisseurs, Articles et Tableau de bord ont leurs articles et leurs images ; « Aide » depuis le tableau de bord ouvre les Achats', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
+  await semerModules(['achatsfournisseurs', 'achatsarticles', 'tableauachats']);
+  await connecter(page, JEROME, { route: 'tableauachats/tableau' });
+  await bouton(page).click();
+  await expect(page).toHaveURL(/#\/aide\/achats$/);
+  await expect(aide(page).getByRole('link', { name: 'Retrouver ou ajouter un fournisseur' })).toBeVisible();
+  await expect(aide(page).getByRole('link', { name: 'Ajouter une facture d’achat' })).toHaveCount(0);
+  await aide(page).getByRole('link', { name: 'Rapprocher des articles' }).click();
+  const images = aide(page).locator('img');
+  await expect(images).toHaveCount(3);
+  for (let i = 0; i < 3; i += 1) {
+    await images.nth(i).scrollIntoViewIfNeeded();
+    await expect.poll(() => images.nth(i).evaluate((im) => im.complete && im.naturalWidth > 0)).toBe(true);
+  }
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
+  await page.screenshot({ path: `${DOSSIER}article-rapprocher.png`, fullPage: true, animations: 'disabled' });
 });

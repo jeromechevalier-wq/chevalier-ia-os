@@ -1,6 +1,6 @@
 // Logique pure des champs « Chantier » et « Agence du fournisseur » de l'écran Examiner (PR 8b, portée de l'appli BTP : lib/agences.ts) : aucun appel réseau.
 import { correspondSaisie, formesDeSaisie, motifSigle, sansPoints } from '../crm/recherche-texte.js';
-import { luhnValide, normaliser, sirenDe, siretValide } from './controles.js';
+import { luhnValide, nomsCoherents, normaliser, sirenDe, siretValide } from './controles.js';
 import { libelleAgence } from './logique.js';
 
 export { libelleAgence }; // B1a : écrit dans logique.js (lu aussi par controles.js)
@@ -131,8 +131,31 @@ export function agenceEffective(a, toutes) {
 /** Agences proposées au choix : actives et non fusionnées. */
 export const agencesProposables = (toutes) => toutes.filter((a) => a.actif && !a.fusionne_dans);
 
-export function optionsAgences(toutes) {
+// F1 (26/12/2026) : choisir l'agence d'un AUTRE fournisseur rangeait la facture chez lui sans le dire.
+const sirenDeFacture = (f) => (/^\d{9}$/.test(String(f?.fournisseur_siren ?? '').trim()) ? String(f.fournisseur_siren).trim() : sirenDe(f?.extraction));
+const sirensDeAgence = (a) => [a?.fournisseur?.siren, a?.siret?.slice(0, 9)].filter(Boolean);
+const nomsDe = (f, a) => [String(f?.fournisseur ?? '').trim(), String(a?.fournisseur?.nom ?? '').trim()];
+
+/** L'agence est-elle du fournisseur de la facture ? Même SIREN, ou même nom, ou agence déjà enregistrée ; rien de lu (ni SIREN ni nom) : la personne seule sait. */
+export function agenceDuFournisseur(f, a) {
+  if (!a.fournisseur || (f.etablissement_id && a.id === f.etablissement_id)) return true; // sans fiche : rien ne dit qu'elle est à un autre
+  const siren = sirenDeFacture(f);
+  if (siren && sirensDeAgence(a).includes(siren)) return true;
+  const [lu, nom] = nomsDe(f, a);
+  if (!siren && !lu) return true;
+  return Boolean(lu && nom) && nomsCoherents(lu, nom);
+}
+
+/** Refus du serveur : seulement quand c'est PROUVÉ (deux SIREN différents et deux noms différents) ; un nom différent seul reste un avertissement. */
+export function agenceDUnAutreFournisseur(f, a) {
+  const siren = sirenDeFacture(f);
+  return Boolean(siren) && sirensDeAgence(a).length > 0 && !agenceDuFournisseur(f, a);
+}
+
+/** `facture` (à traiter seulement) : ses agences seulement. */
+export function optionsAgences(toutes, facture = null) {
   return agencesProposables(toutes)
+    .filter((a) => !facture || agenceDuFournisseur(facture, a))
     .map((a) => ({
       id: a.id,
       libelle: libelleAgence(a),

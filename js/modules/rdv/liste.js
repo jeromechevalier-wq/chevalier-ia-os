@@ -9,6 +9,7 @@ import * as CRM from '../crm/donnees.js';
 import * as L from '../crm/logique.js';
 import * as D from './donnees.js';
 import * as R from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 let criteres = R.criteresVides();
 let tri = T.lireTriMemorise('rdv', lirePreference);
@@ -47,8 +48,9 @@ function phraseEtat(r, parts) {
 export function menuRdv(r) {
   return [
     { libelle: 'Ouvrir', icone: 'calendar-check', action: () => naviguer(cheminRdv(r.id)) },
-    { libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive',
-      action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (e) { console.warn(e); toast(D.messageErreur(e, 'Action impossible'), { type: 'erreur' }); } } },
+    // Un rendez-vous annulé reste dans les Archives, désarchivé ou non : « Désarchiver » ne ferait rien de visible, il n'est pas proposé.
+    ...(r.annule && r.archive ? [] : [{ libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive',
+      action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (e) { console.warn(e); toast(D.messageErreur(e, 'Action impossible'), { type: 'erreur' }); } } }]),
   ];
 }
 
@@ -166,13 +168,12 @@ export function rendreListeRdv(conteneur, { archives: surArchives = false } = {}
     remplir(zoneBascule, bascule());
     majFiltres();
     choixTri.maj(T.optionsMenu('rdv', tri.critere), tri.critere, tri.sens);
-    if (!(D.estPret() && CRM.estPret())) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!(D.estPret() && CRM.estPret())) { remplir(zone, chargement({ forme: 'page' })); return; }
     if (vue === 'kanban') rendreKanban(); else rendreTableau(vue === 'archives');
   }
 
   conteneur.append(h('div', { class: 'page page-affaires page-rdv' },
-    enteteListe({ titre: 'Rendez-vous', compteur, actions: [
-      h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouveau-rdv', onclick: () => naviguer('rdv/nouveau') }, icone('plus', { taille: 16 }), 'Rendez-vous')] }),
+    enteteListe({ titre: 'Rendez-vous', compteur }),
     barre.element, zone));
   const planifie = planifier(rendre);
   rendre();

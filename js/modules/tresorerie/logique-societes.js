@@ -21,7 +21,7 @@ export const TEXTES_SOCIETES = Object.freeze({
   rechercher: 'Rechercher une société',
   chargement: 'Chargement des sociétés…',
   reessayer: 'Réessayer',
-  aucune: 'Aucune société pour l’instant. Elles se créent avec « + Société », ou avec « + Facture » dans la Trésorerie.',
+  aucune: 'Aucune société pour l’instant. Elles se créent avec « + Nouveau », à gauche.',
   aucuneTrouvee: 'Aucune société ne correspond.',
   colonnes: { nom: 'SOCIÉTÉ', sens: 'C’EST UN…', salaires: 'SALAIRES', fournisseur: 'FOURNISSEUR', lignes: 'FACTURES', activite: 'DERNIÈRE ACTIVITÉ', actions: '' },
   tout: 'Tous',
@@ -79,7 +79,7 @@ export function phrasesFusion(garder, absorber) {
   const factures = absorber.nb_lignes ?? 0;   // les lignes retirées passent aussi à la gardée : le compte ne les voit pas
 
   const reps = absorber.nb_repetitions ?? 0;
-  sortie.push(`${factures} ${factures > 1 ? 'factures' : 'facture'} (plus les retirées) et ${reps} ${reps > 1 ? 'dépenses qui reviennent' : 'dépense qui revient'} de « ${absorber.nom} » passent à « ${garder.nom} ».`);
+  sortie.push(`${factures} ${factures > 1 ? 'factures' : 'facture'} (plus les retirées) et ${reps} ${reps > 1 ? 'dépenses récurrentes' : 'dépense récurrente'} de « ${absorber.nom} » passent à « ${garder.nom} ».`);
   sortie.push(`« ${absorber.nom} » quitte la liste. Elle reste dans l’historique de chaque ligne, mais la fusion ne se défait pas d’un clic.`);
   if (garder.sens !== absorber.sens) sortie.push('Attention : l’une est un client et l’autre un fournisseur. La société gardée garde son sens.');
   if (garder.fournisseur_nom && absorber.fournisseur_nom) sortie.push(`Le lien avec le fournisseur « ${absorber.fournisseur_nom} » est retiré : la société gardée garde le sien (« ${garder.fournisseur_nom} »).`);
@@ -104,17 +104,17 @@ export const filtrerRepetitions = (liste, { etat = 'en_cours', texte = '' } = {}
 };
 
 export const TEXTES_REPETITIONS = Object.freeze({
-  titre: 'Dépenses qui reviennent',
+  titre: 'Dépenses récurrentes',
   retour: 'Trésorerie',
-  ajouter: 'Dépense qui revient',
+  ajouter: 'Dépense récurrente',
   rechercher: 'Rechercher une société',
-  chargement: 'Chargement des dépenses qui reviennent…',
-  aucune: 'Aucune dépense qui revient pour l’instant. Elles se créent avec « + Dépense qui revient », ou avec « Cette dépense revient ? » dans « + Facture ».',
+  chargement: 'Chargement des dépenses récurrentes…',
+  aucune: 'Aucune dépense récurrente pour l’instant. Elles se créent avec « + Nouveau », à gauche.',
   aucuneTrouvee: 'Aucune dépense ne correspond.',
   aucuneArretee: 'Aucune dépense arrêtée.',
   colonnes: { societe: 'SOCIÉTÉ', rythme: 'ELLE REVIENT', montant: 'MONTANT TTC', moyen: 'PAYÉE PAR', prochaine: 'PROCHAINE LIGNE', etat: 'ÉTAT' },
-  titreCreer: 'Nouvelle dépense qui revient',
-  titreFiche: 'Dépense qui revient',
+  titreCreer: 'Nouvelle dépense récurrente',
+  titreFiche: 'Dépense récurrente',
   societe: 'Quelle société ?',
   choisirSociete: 'Choisis une société',
   rythme: 'Elle revient…',

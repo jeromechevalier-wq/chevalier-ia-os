@@ -71,8 +71,9 @@ describe('A53 la même fiche sur les deux écrans', () => {
     const ecran = lire('js/modules/achatsfournisseurs/ecran.js');
     assert.match(ecran, /dataset: \{ action: 'ouvrir-fiche', fournisseur: f\.fournisseurId \}/);
     assert.match(ecran, /dataset: \{ action: 'retour-liste' \}/);
-    // A49 (PR 831, après la 827) : « + Fournisseur » ouvre LA fenêtre commune des Achats, comme dans le volet.
-    assert.match(ecran, /fenetreNouveauFournisseur\(\{/);
+    // A49 (PR 831, après la 827) : « + Fournisseur » ouvre LA fenêtre commune des Achats, comme dans le volet ; depuis le 25/12/2026 par le même geste que « + Nouveau ».
+    assert.match(ecran, /creerFournisseur\(\{/);
+    assert.match(lire('js/modules/achatsfournisseurs/nouveau-fournisseur-geste.js'), /fenetreNouveauFournisseur\(\{/);
     assert.doesNotMatch(ecran.replace(/\/\/.*$/gm, ''), /Annuler/);
   });
   test('A53 données de la fiche, branchées sur les lectures de l’écran Fournisseurs : le même résultat que l’application Factures pour un même jeu', async () => {
@@ -111,7 +112,7 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.match(fiche, /ouvertParDefaut: !disposition\.uneColonne/); // sans l'option : ouvert au départ, comme avant
     assert.match(fiche, /g\.bloc\.ouvrir\(disposition\.uneColonne \? \{ retenir: false \} : undefined\)/); // sans l'option : le même appel qu'avant
   });
-  test('NG-17 (40-2, 42-4) les fiches Chantier et Article ne demandent ni `uneColonne` ni `stylos` ; la fiche fournisseur les demande, la carte « Négociations » en tête de `bas` ; plus d’encart « Réglages de l’IA » (23/12/2026)', () => {
+  test('NG-17 (40-2, 42-4) les fiches Chantier et Article ne demandent pas `uneColonne`, la fiche Article pas de `stylos` (la fiche Chantier les a depuis le 25/12/2026) ; la fiche fournisseur demande les deux, la carte « Négociations » en tête de `bas` ; plus d’encart « Réglages de l’IA » (23/12/2026)', () => {
     assert.doesNotMatch(lire('js/modules/achatschantiers/fiche-chantier.js'), /uneColonne/);
     assert.doesNotMatch(lire('js/modules/achatsarticles/fiche-article.js'), /uneColonne/);
     const fournisseur = lire('js/modules/achatscommun/fiche-fournisseur.js');
@@ -121,7 +122,8 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.doesNotMatch(fournisseur, /creerReglageIA|reglages-ia/);
     assert.match(fournisseur, /stylos: true,/);
     assert.match(fournisseur, /forme: 'carte'/);
-    for (const f of ['js/modules/achatschantiers/fiche-chantier.js', 'js/modules/achatsarticles/fiche-article.js']) assert.doesNotMatch(lire(f), /stylos: true/, f); // la fiche chantier garde sa fenêtre « Modifier le chantier »
+    assert.doesNotMatch(lire('js/modules/achatsarticles/fiche-article.js'), /stylos: true/);
+    assert.match(lire('js/modules/achatschantiers/fiche-chantier.js'), /stylos: true,/); // un stylo par information, plus de gros bouton « Modifier »
     assert.doesNotMatch(fournisseur, /droite: \[/);
   });
   test('NG-1 la feuille de style : la règle des 760 px ne concerne que les deux colonnes d’avant ; la rangée Résumé / Détails passe l’une sous l’autre en fiche étroite ; que des jetons', () => {

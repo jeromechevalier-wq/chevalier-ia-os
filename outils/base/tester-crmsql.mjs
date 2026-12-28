@@ -402,6 +402,16 @@ try {
   });
 
   // ————————————————————————————————————————————— C2.23 choix_avec_qui
+  await verifier('CL-B choix_avec_qui avec organisation_id : seulement les personnes de cette organisation', async () => {
+    const o = ok(await ex({ action: 'choix_avec_qui', limite: 1 })).organisations[0];
+    const c = ok(await ex({ action: 'choix_avec_qui', organisation_id: '00000000-0000-4000-8000-0000000000ff' }));
+    assert.deepEqual([c.fournisseurs.length, c.organisations.length, c.personnes.length], [0, 0, 0]);
+    if (o) {
+      const k = ok(await ex({ action: 'choix_avec_qui', organisation_id: o.id }));
+      assert.deepEqual([k.fournisseurs.length, k.organisations.length], [0, 0]);
+      assert.ok(k.personnes.every((p) => p.organisation?.id === o.id));
+    }
+  });
   await verifier('C2.23 choix_avec_qui : trois groupes ; fournisseurs en lecture seule (id, nom, nom court, SIREN) ; filtre d\'étiquette ; archivées exclues ; limite par groupe ; plus.<groupe> ; nom court cherché', async () => {
     await dans('espace-c', async () => {
       const vide = ok(await ex({ action: 'choix_avec_qui' }));

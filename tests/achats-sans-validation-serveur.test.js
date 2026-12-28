@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { creerServiceInterrupteurComptage, ACTION_INTERRUPTEUR } from '../functions/src/base/interrupteur-comptage.js';
 import { construireHistoriqueAchats, SQL_COMPTAGES_DES_FACTURES } from '../functions/src/base/historique-achats.js';
 import { creerVerificateurAchat } from '../functions/src/base/village-achats.js';
-import { SQL_INTERRUPTEUR, SQL_POINTS_ACQUITTES, SQL_VERROU_FICHE } from '../functions/src/base/compter-facture.js';
+import { SQL_FOURNISSEUR_DE_L_AGENCE, SQL_INTERRUPTEUR, SQL_POINTS_ACQUITTES, SQL_VERROU_FICHE } from '../functions/src/base/compter-facture.js';
 import { phraseControlesDAbord } from '../functions/src/base/assistant-achats.js';
 import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
 import { choisir_agence_facture_achat, changer_agence_facture_achat, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
@@ -23,6 +23,7 @@ function base({ allume = true, donnees = donneesDeBase(), compter = null } = {})
   const b = fausseBase({ donnees, fonctions: F145, colonnesEnPlus: VUES, panne: (sql, valeurs) => {
     if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: allume }] };
     if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+    if (sql === SQL_FOURNISSEUR_DE_L_AGENCE) return { rows: [] };
     if (sql === SQL_POINTS_ACQUITTES) return { rows: donnees.points ?? [] };
     if (/"factures_compter"/.test(sql)) {
       const f = donnees.factures.find((x) => x.id === valeurs[0]);

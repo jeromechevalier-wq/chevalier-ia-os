@@ -1,5 +1,5 @@
 // Options par défaut des NOUVEAUX espaces (2.11.8) : « Créer un dossier dans Google Drive » et « Célébrations » allumés, (l'ancienne option « Extraction de valeur » n'existe plus) ;
-// la zone « Dossier Drive parent » est sous la case Drive, visible seulement quand elle est cochée. Un booléen déjà enregistré garde la priorité (espace d'Ingrid).
+// la zone « Dossier Drive parent » est sous la case Drive, visible seulement quand elle est cochée. Un booléen déjà enregistré garde la priorité (espace d'un client).
 // Un test par critère (D1 à D5) et UNE capture par critère, dans ~/chantiers-crm/captures-defauts-espaces/ (« -tel » pour le format téléphone).
 // Google est SIMULÉ (google-simule.js) : on vérifie ce que l'appli demande et enregistre, pas Google lui-même.
 import { readFile, mkdir } from 'node:fs/promises';
@@ -23,13 +23,13 @@ test.beforeAll(async () => { await mkdir(DOSSIER_CAPTURES, { recursive: true });
 test.afterAll(() => chargerRegles('firestore.rules'));
 
 test.beforeEach(async () => {
-  for (const [client, nom] of [['neuf', 'Espace Neuf'], ['ingrid', 'Espace Ingrid']]) {
+  for (const [client, nom] of [['neuf', 'Espace Neuf'], ['ines', 'Espace Ines']]) {
     await ecrireDocument(`marques/${client}`, { actif: true, nom, couleur: '#336699' });
     await ecrireDocument(`clients/${client}`, { nom, modules: { affaires: true, projets: true } });
     await ecrireDocument(`clients/${client}/membres/${ALICE}`, { role: 'editeur' });
   }
-  // Ingrid : le réglage « boutonsDepot » est écrit à false, noir sur blanc ; « celebrations » est absent.
-  await ecrireDocument('clients/ingrid/crm_parametres/reglages', { boutonsDepot: false, suiviPaiements: false, clotureBloquee: true });
+  // Client existant : le réglage « boutonsDepot » est écrit à false, noir sur blanc ; « celebrations » est absent.
+  await ecrireDocument('clients/ines/crm_parametres/reglages', { boutonsDepot: false, suiviPaiements: false, clotureBloquee: true });
 });
 
 async function ouvrirReglages(page, client) {
@@ -77,15 +77,15 @@ test('D3 la zone du dossier parent disparaît quand on décoche la case, et revi
   await expect(zone(page)).toBeVisible();
 });
 
-test('D4 l’espace d’Ingrid (boutonsDepot=false écrit) reste inchangé : case décochée, pas de zone, le false toujours dans la base ; le champ absent « celebrations » prend la valeur par défaut', async ({ page }) => {
-  await ouvrirReglages(page, 'ingrid');
+test('D4 l’espace d’un client (boutonsDepot=false écrit) reste inchangé : case décochée, pas de zone, le false toujours dans la base ; le champ absent « celebrations » prend la valeur par défaut', async ({ page }) => {
+  await ouvrirReglages(page, 'ines');
   await expect(page.locator('[data-option="boutonsDepot"]')).not.toBeChecked();
   await expect(zone(page)).toHaveCount(0);
   await expect(page.locator('[data-option="celebrations"]')).toBeChecked(); // absent chez elle : valeur par défaut
-  await expect.poll(async () => (await lireDocument('clients/ingrid/crm_parametres/reglages'))?.celebrations).toBe(true);
-  const r = await lireDocument('clients/ingrid/crm_parametres/reglages');
+  await expect.poll(async () => (await lireDocument('clients/ines/crm_parametres/reglages'))?.celebrations).toBe(true);
+  const r = await lireDocument('clients/ines/crm_parametres/reglages');
   expect([r.boutonsDepot, r.suiviPaiements, r.clotureBloquee]).toEqual([false, false, true]);
-  await capturer(page, 'D4-espace-ingrid');
+  await capturer(page, 'D4-espace-ines');
 });
 
 test('D5 « Choisir dans Google Drive » dans la zone ouvre la fenêtre Google (dossiers, départ Mon Drive), enregistre le dossier parent et affiche son nom ; « Retirer » le défait', async ({ page, context }) => {

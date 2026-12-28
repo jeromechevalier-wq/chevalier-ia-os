@@ -7,6 +7,7 @@
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { reglagesExportReseauxSociaux } from './export.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Chaque écran est chargé à la demande : { rendre, oublier } sont lus dans son fichier.
 const VUES = {
@@ -19,14 +20,12 @@ const VUES = {
 };
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé), puis celle de l'écran s'il en a une.
-function ajouterFeuille(nom) {
-  if (document.querySelector(`link[data-reseauxsociaux="${nom}"]`)) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
-  l.dataset.reseauxsociaux = nom;
-  document.head.append(l);
-}
+const chargerFeuilleRs = (nom) => chargerFeuille(nom, { repere: 'reseauxsociaux', valeur: nom });
+
+// « + Nouveau » (index.js) : les trois créations, sans ouvrir leur écran.
+export async function creerIdee() { chargerFeuilleRs('reseauxsociaux'); await (await import('./idees-ecran.js')).creerIdeeDepuisLeMenu(); }
+export async function creerSource() { chargerFeuilleRs('reseauxsociaux'); await (await import('./inspirations-ecran.js')).creerSourceDepuisLeMenu(); }
+export async function creerRelation() { chargerFeuilleRs('reseauxsociaux'); await (await import('./relations-ecran.js')).ajouterRelation(); }
 
 /** Réglages du module : une seule section, « Sauvegarde » (export des données). */
 export function reglages(page) {
@@ -58,7 +57,7 @@ export function afficher(conteneur, segs) {
     return quitter;
   }
   if (montee && ecranMonte === ecran && conteneur.firstChild) return quitter;
-  ajouterFeuille('reseauxsociaux');
+  chargerFeuilleRs('reseauxsociaux');
   quitter();
   vider(conteneur);
   const monJeton = jeton;

@@ -53,10 +53,11 @@ export const familleChoisissable = (f) => Boolean(f) && f.actif !== false;
 
 /**
  * Les familles qui répondent à une recherche (mots sans accents ni casse, tous présents dans le chemin « Fournitures › Carrelage »), 8 au plus, ordre de la liste des familles.
- * Rend `[{ id, nom, chemin }]` ; une famille désactivée n'est jamais proposée.
+ * Rend `[{ id, nom, chemin }]` ; une famille désactivée n'est jamais proposée, ni les sous-familles d'une famille désactivée (comme l'arbre).
  */
 export function rechercherFamilles(familles, texte, max = 8) {
   if (!normaliser(texte)) return [];
-  return (familles ?? []).filter(familleChoisissable).map((f) => ({ id: f.id, nom: f.nom ?? f.id, chemin: cheminFamille(familles, f.id) || (f.nom ?? f.id) }))
+  const parId = new Map((familles ?? []).map((f) => [f.id, f]));
+  return (familles ?? []).filter((f) => familleChoisissable(f) && parId.get(f.parentId)?.actif !== false).map((f) => ({ id: f.id, nom: f.nom ?? f.id, chemin: cheminFamille(familles, f.id) || (f.nom ?? f.id) }))
     .filter((f) => correspondSaisie(texte, [f.chemin])).slice(0, max);
 }

@@ -7,6 +7,7 @@ import { avatar, cheminOrganisation, pastillesEtiquettes, selecteurEtiquettes, e
 import * as T from './tri.js';
 import { barreFiltres } from './filtres.js';
 import { enteteListe, groupeChoixEtTri } from './barre-liste.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 let criteres = L.criteresComplets('organisations', {});
 // Un seul tri : { critere, sens }, piloté par le menu de tri, la flèche et les en-têtes ; mémorisé sous `tri.organisations`.
@@ -83,7 +84,7 @@ export function rendreOrganisations(conteneur) {
     let lignes = L.filtrerOrganisations(D.etat.organisations, criteres);
     lignes = T.trierSelon(lignes, tri, CLES_TRI);
     remplir(compteur, `${lignes.length} ${lignes.length > 1 ? 'organisations' : 'organisation'}`);
-    if (!D.estPret()) { remplir(zoneTableau, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zoneTableau, chargement({ forme: 'page' })); return; }
     if (!lignes.length) {
       remplir(zoneTableau, etatVide(
         D.etat.organisations.length ? 'Aucune organisation ne correspond.' : 'Ajoute ta première organisation.',
@@ -103,8 +104,7 @@ export function rendreOrganisations(conteneur) {
     remplir(zoneTableau, h('table', { class: 'tableau tableau-organisations' }, h('thead', {}, entete), h('tbody', {}, corps)));
   }
 
-  const entete = enteteListe({ titre: 'Organisations', compteur, actions: [
-    h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-organisation', onclick: () => ouvrirCreationOrganisation() }, icone('plus', { taille: 16 }), 'Organisation')] });
+  const entete = enteteListe({ titre: 'Organisations', compteur });
   conteneur.append(h('div', { class: 'page page-liste' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, groupeChoixEtTri(filtres.choixFiltre, choixTri.element)), zoneTableau));
 
   const rafraichir = planifier(() => { rendre(); filtres.rafraichir(); });
@@ -136,7 +136,7 @@ export async function demanderSuppressionOrganisation(o) {
   try {
     await D.supprimerOrganisation(o.id);
     toast('Organisation supprimée');
-    naviguer('crm/organisations');
+    if (location.hash.includes(o.id)) naviguer('crm/organisations'); // parti ailleurs pendant la suppression : on n'y est pas ramené
     return true;
   } catch (e) {
     toast(e.message || 'Suppression impossible', { type: 'erreur' });

@@ -2,7 +2,7 @@
 // par critère visible, à comparer aux dessins. Format ordinateur seulement. Aucun réseau réel : faux réseau (tests/e2e/_tresorerie-faux.js) dont les réponses sont calculées par les vraies règles
 // du serveur (vues, montants et ronds compris). Captures dans tests/e2e/captures/tresorerie-barre/ (jamais commitées). Données inventées (« Société A », 100 / 1 000 €).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, LIGNES } from './_tresorerie-faux.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
@@ -184,28 +184,27 @@ test('C7 le bouton d\'export porte le nom du fichier téléchargé', async ({ pa
   expect(telechargement.suggestedFilename()).toBe('2026-12-15 tresorerie.xlsx');
 });
 
-test('C8 « + Ajouter ▾ » est le seul bouton jaune et ouvre « Un décaissement » / « Un encaissement »', async ({ page }) => {
+test('C8 plus de bouton jaune en haut ; « + Nouveau » ouvre « Décaissement » et « Encaissement »', async ({ page }) => {
   await ouvrir(page);
-  await expect(ecran(page).locator('.bouton-principal')).toHaveCount(1);
-  const ajouter = ecran(page).locator('[data-role="ajouter"]');
-  await ajouter.click();
-  await expect(page.locator('#menu-ajouter [role="menuitem"]')).toHaveText(['↘ Un décaissement', '↗ Un encaissement']);
+  await expect(ecran(page).locator('.bouton-principal')).toHaveCount(0);
+  await page.locator('[data-role="bouton-plus"]').click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Décaissement', 'Encaissement', 'Société', 'Dépense récurrente']);
   await capturer(page, 'C8-menu-ajouter');
-  await page.locator('#menu-ajouter [role="menuitem"]').first().click();
+  await page.keyboard.press('Escape');
+  await creer(page, 'Décaissement');
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ajouter un décaissement' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await ajouter.click();
-  await page.locator('#menu-ajouter [role="menuitem"]').nth(1).click();
+  await creer(page, 'Encaissement');
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ajouter un encaissement' })).toBeVisible();
 });
+
 
 // D2b (19/12/2026) : l'ancien C9 (société + avoir déduit du sens) est remplacé : le sens du menu est ENVOYÉ tel quel (« sortie » / « entree »), la case s'appelle Bénéficiaire ou Payeur, et il n'y a plus
 // ni société, ni avoir, ni « revient » (voir aussi tresorerie-ajout.spec.js).
 for (const [menu, sens, mot, autre] of [['décaissement', 'sortie', 'Bénéficiaire', 'Payeur'], ['encaissement', 'entree', 'Payeur', 'Bénéficiaire']]) {
   test(`C9 ${menu} : la case s'appelle « ${mot} », le sens « ${sens} » part à la porte, ni société ni avoir`, async ({ page }) => {
     await ouvrir(page);
-    await ecran(page).locator('[data-role="ajouter"]').click();
-    await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: menu }).click();
+    await creer(page, menu === 'décaissement' ? 'Décaissement' : 'Encaissement');
     const d = page.getByRole('dialog');
     await expect(d.getByRole('heading', { name: mot })).toBeVisible();
     await expect(d.getByRole('heading', { name: autre })).toHaveCount(0);

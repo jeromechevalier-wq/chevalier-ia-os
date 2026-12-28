@@ -2,6 +2,7 @@
 import { test, expect, connecter, allerA, allerAuxReglagesCrm, ouvrirSectionReglages, basculerThemeParMenu, creerAffaire, creerPersonne, estTelephone, JEROME } from './outils.js';
 
 const JAUNE = 'rgb(236, 188, 6)';
+// Toujours lue avec expect.poll : un écran qui se redessine entre le repérage et la lecture donne un style calculé vide (élément détaché).
 const couleurDe = (page, selecteur, propriete = 'backgroundColor', pseudo = null) =>
   page.locator(selecteur).first().evaluate((el, [p, ps]) => getComputedStyle(el, ps)[p], [propriete, pseudo]);
 
@@ -33,15 +34,15 @@ for (const theme of ['sombre', 'clair']) {
       if (estTelephone(page)) await page.locator('.voile-menu').click({ position: { x: 380, y: 400 } });
     }
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    expect(await couleurDe(page, '.bouton-plus')).toBe(JAUNE);
-    expect(await couleurDe(page, '.menu-entree.actif', 'backgroundColor')).toBe('rgba(236, 188, 6, 0.15)');
-    expect(await couleurDe(page, '.menu-entree.actif', 'backgroundColor', '::before')).toBe(JAUNE);
-    expect(await couleurDe(page, '.menu-entree.actif .icone', 'color')).toBe(theme === 'sombre' ? JAUNE : 'rgb(122, 95, 0)');
-    expect(await couleurDe(page, '.section-tete h2 .icone', 'color')).toBe(theme === 'sombre' ? JAUNE : 'rgb(122, 95, 0)');
-    // I18 (21/10/2026) : l'Accueil n'a plus de bouton « + Personne » ; le bouton principal se lit sur la page Personnes.
+    await expect.poll(() => couleurDe(page, '.bouton-plus')).toBe(JAUNE);
+    await expect.poll(() => couleurDe(page, '.menu-entree.actif', 'backgroundColor')).toBe('rgba(236, 188, 6, 0.15)');
+    await expect.poll(() => couleurDe(page, '.menu-entree.actif', 'backgroundColor', '::before')).toBe(JAUNE);
+    await expect.poll(() => couleurDe(page, '.menu-entree.actif .icone', 'color')).toBe(theme === 'sombre' ? JAUNE : 'rgb(122, 95, 0)');
+    await expect.poll(() => couleurDe(page, '.section-tete h2 .icone', 'color')).toBe(theme === 'sombre' ? JAUNE : 'rgb(122, 95, 0)');
+    // I18 (21/10/2026) : l'Accueil n'a plus de bouton « + Personne » ; le bouton principal se lit sur la page Personnes (liste vide : celui du milieu, bouton unique).
     await allerA(page, 'Personnes');
-    expect(await couleurDe(page, '.page-actions .bouton-principal')).toBe(JAUNE);
-    expect(await couleurDe(page, '.page-actions .bouton-principal', 'color')).toBe('rgb(41, 41, 44)');
+    await expect.poll(() => couleurDe(page, '.etat-vide .bouton-principal')).toBe(JAUNE);
+    await expect.poll(() => couleurDe(page, '.etat-vide .bouton-principal', 'color')).toBe('rgb(41, 41, 44)');
     const jetons = await page.evaluate(() => {
       const s = getComputedStyle(document.documentElement);
       return Object.fromEntries(['--accent', '--sur-accent', '--accent-survol', '--accent-trait', '--lien', '--accent-a1f', '--accent-a26', '--accent-a33', '--accent-a99'].map((j) => [j, s.getPropertyValue(j).trim()]));

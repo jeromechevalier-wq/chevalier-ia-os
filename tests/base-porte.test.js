@@ -1,6 +1,7 @@
 // Porte de la base (basePorte, 26/11/2026) : contrôles de l'appelant, transaction, écritures, stockage et liens signés (functions/src/base/porte-base.js),
 // avec un faux `pg`, un faux stockage et un faux vérificateur de jeton Firebase. Aussi : le connecteur Cloud SQL (base/cloudsql.js) avec de faux paquets,
 // et le branchement dans functions/src/index.js (aucun secret lié au déploiement).
+import { creerServiceEcheances } from '../functions/src/base/echeances-base.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
   egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
-  MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N, LECTURES_ASSISTANT, RPC_ASSISTANT,
+  MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, RPC_QUI_ECRIVENT_UNE_FACTURE, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N, LECTURES_ASSISTANT, RPC_ASSISTANT,
   ROLES, UTILISATEUR_ROBOT_COURRIER, DOSSIERS, DOSSIERS_SANS_DEPOT_HTTP, TYPES_FICHIER, TYPES_PAR_DOSSIER, typeRangeable, rangerFichierCourrier,
 } from '../functions/src/base/porte-base.js';
 import { creerOuvreurCloudSql, ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
@@ -27,6 +28,8 @@ const CONFIG = validerConfiguration(JSON.stringify({
 const RELATIONS = [
   ...['id:uuid', 'numero:text', 'statut:text', 'email_message_id:text', 'donnees:jsonb', 'espace_id:text'].map((c) => ({ relation: 'factures', colonne: c.split(':')[0], type: c.split(':')[1] })),
   { relation: 'chantiers', colonne: 'id', type: 'uuid' }, { relation: 'chantiers', colonne: 'nom', type: 'text' },
+  // Une table que n8n écrit encore (les factures lui sont fermées, 26/12/2026) : les essais généraux des écritures passent par elle.
+  ...['id:uuid', 'numero:text', 'statut:text', 'email_message_id:text'].map((c) => ({ relation: 'n8n_executions', colonne: c.split(':')[0], type: c.split(':')[1] })),
   { relation: 'favoris_os', colonne: 'utilisateur', type: 'text' }, { relation: 'favoris_os', colonne: 'cle', type: 'text' },
   { relation: 'etablissements_fournisseur', colonne: 'id', type: 'uuid' }, { relation: 'etablissements_fournisseur', colonne: 'siret', type: 'text' },
 ];
@@ -67,7 +70,7 @@ const JETONS = {
   inconnu: { email: 'intrus@exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
 };
 
-function porte({ base = fausseBase(), stockage, config = async () => CONFIG, cle = async () => CLE_N8N, maintenant = () => 1_800_000_000_000, comptes = ['lea@exemple.fr'], originesParDefaut = () => [ORIGINE] } = {}) {
+function porte({ base = fausseBase(), stockage, config = async () => CONFIG, cle = async () => CLE_N8N, maintenant = () => 1_800_000_000_000, comptes = ['lea@exemple.fr'], originesParDefaut = () => [ORIGINE], servicesEcran = [] } = {}) {
   const evenements = [];
   const fichiers = new Map();
   const stock = stockage ?? {
@@ -86,6 +89,7 @@ function porte({ base = fausseBase(), stockage, config = async () => CONFIG, cle
     ouvrirConnexion: base.ouvrir,
     originesParDefaut,
     stockage: stock,
+    servicesEcran,
     maintenant,
     journal: (e) => evenements.push(e),
   });
@@ -266,7 +270,7 @@ describe('2 transaction', () => {
     assert.equal(base.journal[2].valeurs[4], 'n8n', 'par où = n8n');
   });
   test('2.2b par où : écran, n8n, assistant ; jamais lu dans la requête (en-tête ou paramètre)', async () => {
-    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles', robot_tiers: 'robot:tiers' }); // 207 (L3) : la voie de la copie du logiciel relié ; classement automatique du Courrier (071) ; Courrier PR 7b : voie de la lecture ; Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
+    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles', robot_tiers: 'robot:tiers', robot_comptage: 'robot:comptage' }); // 207 (L3) : la voie de la copie du logiciel relié ; classement automatique du Courrier (071) ; Courrier PR 7b : voie de la lecture ; Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
     assert.ok(Object.isFrozen(PAR_OU));
     const base = fausseBase();
     await appeler(porte({ base }), 'GET', '/rest/v1/chantiers?select=id&par_ou=eq.assistant', { entetes: { ...NAV, 'x-par-ou': 'n8n' } });
@@ -377,14 +381,18 @@ describe('3 ce que chaque voie peut faire', () => {
     // 121 (A1a, 18/12/2026) : les deux vues de la facture saisie à la main sont ouvertes AVANT l'écran (A2), qui vide cette liste d'attente.
     const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */, 'v_factures_saisie_ecarts', 'factures_meme_confirmes',
       'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */,
-      'v_chantiers_statut' /* 210 : ouverte avant l'écran (L6-B), qui vide cette ligne */,
       // 137 (machine à calculer les hausses, PR 2a) : ouvertes avant l'écran (PR 3), qui vide cette liste d'attente.
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */,
       // 207 (L3-B) : ouvertes avant l'écran (PR L3-C), qui vide cette liste d'attente.
       'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+      // 207 : les tâches d'un chantier, ouvertes avant la case de la facture, qui videra cette ligne.
+      'v_taches_tiers',
       // 208 : ouvertes avant l'écran (L2-B)
-      'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes'];
+      'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes',
+      // 222 : ouvertes avant l'écran (rapprochement des BL, PR 2), qui vide cette liste d'attente.
+      'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement'];
+    // 234 (E5a) : `v_contacts_fournisseur_agence` est lue par l'écran depuis la PR E5 (fenêtre « Contacter », negociation-fournisseur-donnees.js) : elle n'attend plus.
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {
@@ -412,7 +420,7 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
   });
   test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, unite_reference_impact, C3-1, rentabilite_factures_chantier et rentabilite_mode, 187, rapport_categories_achat, 195, rapport_categories_factures, 203, facture_meme_a_trancher, 189, et rentabilite_parts_chantier, 210) ; toute autre → 403', async () => {
-    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'facture_meme_a_trancher' /* 189 */, 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rapport_categories_achat' /* 195 */, 'rapport_categories_factures' /* 203 */, 'rentabilite_factures_chantier' /* 187 */, 'rentabilite_mode' /* 187 */, 'rentabilite_parts_chantier' /* 210 */, 'retirer_preference_personne', 'unite_reference_impact']);
+    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'bl_fiche' /* 246 */, 'bl_liste' /* 235 */, 'bl_liste_doublons' /* 242 */, 'demander_ticket_n8n', 'enregistrer_preference_personne', 'facture_meme_a_trancher' /* 189 */, 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rapport_categories_achat' /* 195 */, 'rapport_categories_factures' /* 203 */, 'rentabilite_factures_chantier' /* 187 */, 'rentabilite_mode' /* 187 */, 'rentabilite_parts_chantier' /* 210 */, 'retirer_preference_personne', 'unite_reference_impact']);
     const p = porte();
     const r = await appeler(p, 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: NAV, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 403);
@@ -429,7 +437,8 @@ describe('3 ce que chaque voie peut faire', () => {
   });
   test('3.3 n8n : fonctions métier permises, fonctions d\'installation (poser_socle, poser_reflet) refusées', async () => {
     const base = fausseBase(() => ({ rows: [{ valeur: true }] }));
-    assert.equal((await appeler(porte({ base }), 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: N8N, corps: { p_id: 'u1' } })).statut, 200);
+    assert.equal((await appeler(porte({ base }), 'POST', '/rest/v1/rpc/basculer_favori_os', { entetes: N8N, corps: { p_cle: 'u1' } })).statut, 200);
+    assert.equal((await appeler(porte({ base }), 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: N8N, corps: { p_id: 'u1' } })).statut, 403, '26/12/2026 : n8n n’écrit plus une facture');
     assert.equal((await appeler(porte(), 'POST', '/rest/v1/rpc/poser_socle', { entetes: N8N, corps: {} })).statut, 403);
     assert.equal((await appeler(porte(), 'POST', '/rest/v1/rpc/poser_reflet', { entetes: N8N, corps: {} })).statut, 403);
   });
@@ -440,7 +449,7 @@ describe('3 ce que chaque voie peut faire', () => {
   });
   test('3.5 P0001 (refus métier) → 400 avec details, forme PostgREST lue par n8n et actions-metier', async () => {
     const base = fausseBase(() => { throw Object.assign(new Error('Facture déjà décidée'), { code: 'P0001', detail: 'facture_deja_decidee' }); });
-    const r = await appeler(porte({ base }), 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: N8N, corps: { p_id: 'u1' } });
+    const r = await appeler(porte({ base }), 'POST', '/rest/v1/rpc/basculer_favori_os', { entetes: N8N, corps: { p_cle: 'u1' } });
     assert.equal(r.statut, 400);
     assert.deepEqual(r.json(), { code: 'P0001', message: 'Facture déjà décidée', details: 'facture_deja_decidee', hint: null });
   });
@@ -462,7 +471,7 @@ describe('4 écritures de n8n', () => {
       if (n === 2) throw Object.assign(new Error('duplicate'), { code: '23505' });
       return { rows: [{ id: `u${n}` }] };
     });
-    const r = await appeler(porte({ base }), 'POST', '/rest/v1/factures?on_conflict=email_message_id&select=id', {
+    const r = await appeler(porte({ base }), 'POST', '/rest/v1/n8n_executions?on_conflict=email_message_id&select=id', {
       entetes: { ...N8N, Prefer: 'resolution=ignore-duplicates,return=representation' },
       corps: [{ numero: 'A', email_message_id: 'm1' }, { numero: 'B', email_message_id: 'm1' }, { numero: 'C', email_message_id: 'm3' }],
     });
@@ -472,28 +481,28 @@ describe('4 écritures de n8n', () => {
     assert.equal(s.filter((x) => x === 'savepoint porte_ligne').length, 3);
     assert.equal(s.filter((x) => x === 'rollback to savepoint porte_ligne').length, 1);
     assert.ok(s.includes('commit'));
-    assert.ok(!s.some((x) => /on conflict/i.test(x)), 'jamais de ON CONFLICT (impossible sur la vue factures)');
+    assert.ok(!s.some((x) => /on conflict/i.test(x)), 'jamais de ON CONFLICT (impossible sur une vue)');
   });
   test('4.2 doublon SANS ignore-duplicates → 409 et rollback de tout l\'envoi', async () => {
     const base = fausseBase((sql) => { if (sql.startsWith('insert')) throw Object.assign(new Error('dup'), { code: '23505' }); return { rows: [] }; });
-    const r = await appeler(porte({ base }), 'POST', '/rest/v1/factures', { entetes: N8N, corps: { numero: 'A' } });
+    const r = await appeler(porte({ base }), 'POST', '/rest/v1/n8n_executions', { entetes: N8N, corps: { numero: 'A' } });
     assert.equal(r.statut, 409);
     assert.ok(base.sqls().includes('rollback'));
   });
   test('4.3 return=minimal → 201 sans corps ; PATCH avec filtres → update … where ; PATCH sans filtre → 400', async () => {
     const base = fausseBase(() => ({ rows: [{ id: 'u1' }] }));
-    const r = await appeler(porte({ base }), 'POST', '/rest/v1/factures', { entetes: { ...N8N, Prefer: 'return=minimal' }, corps: { numero: 'A' } });
+    const r = await appeler(porte({ base }), 'POST', '/rest/v1/n8n_executions', { entetes: { ...N8N, Prefer: 'return=minimal' }, corps: { numero: 'A' } });
     assert.equal(r.statut, 201);
     assert.equal(r.corps, undefined);
     const base2 = fausseBase(() => ({ rows: [{ id: 'u1' }] }));
-    const m = await appeler(porte({ base: base2 }), 'PATCH', '/rest/v1/factures?id=eq.u1&statut=eq.a_valider&select=id', { entetes: { ...N8N, Prefer: 'return=representation' }, corps: { numero: 'B' } });
+    const m = await appeler(porte({ base: base2 }), 'PATCH', '/rest/v1/n8n_executions?id=eq.u1&statut=eq.a_valider&select=id', { entetes: { ...N8N, Prefer: 'return=representation' }, corps: { numero: 'B' } });
     assert.equal(m.statut, 200);
-    assert.ok(base2.sqls().some((x) => x === 'update public."factures" set "numero" = $1 where "id" = $2 and "statut" = $3 returning "id"'));
-    assert.equal((await appeler(porte(), 'PATCH', '/rest/v1/factures', { entetes: N8N, corps: { numero: 'B' } })).statut, 400);
+    assert.ok(base2.sqls().some((x) => x === 'update public."n8n_executions" set "numero" = $1 where "id" = $2 and "statut" = $3 returning "id"'));
+    assert.equal((await appeler(porte(), 'PATCH', '/rest/v1/n8n_executions', { entetes: N8N, corps: { numero: 'B' } })).statut, 400);
   });
   test('4.4 colonne inconnue dans le corps → 400, rien n\'est écrit', async () => {
     const base = fausseBase();
-    const r = await appeler(porte({ base }), 'POST', '/rest/v1/factures', { entetes: N8N, corps: { numero: 'A', 'numero") values (1); drop table x; --': 1 } });
+    const r = await appeler(porte({ base }), 'POST', '/rest/v1/n8n_executions', { entetes: N8N, corps: { numero: 'A', 'numero") values (1); drop table x; --': 1 } });
     assert.equal(r.statut, 400);
     assert.ok(!base.sqls().some((x) => x.startsWith('insert')));
   });
@@ -517,14 +526,14 @@ describe('5 stockage et liens temporaires', () => {
     assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/sign/autre/a.pdf', { entetes: NAV, corps: {} })).statut, 404);
     assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/sign/factures/a.pdf', {})).statut, 401);
   });
-  test('5.3 n8n dépose un PDF (x-upsert) ; le navigateur ne peut pas déposer ; le lien rend le fichier', async () => {
+  test('5.3 ni n8n ni le navigateur ne déposent une facture par cette route ; le lien rend le fichier rangé', async () => {
     const p = porte({ maintenant: () => T * 1000 });
     const pdf = Buffer.from('%PDF-1.4 essai');
     assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { ...NAV, 'Content-Type': 'application/pdf' }, brut: pdf })).statut, 403);
     const d = await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { ...N8N, 'Content-Type': 'application/pdf', 'x-upsert': 'true' }, brut: pdf });
-    assert.equal(d.statut, 200);
-    assert.deepEqual(d.json(), { Key: 'factures/2026/a.pdf' });
-    assert.ok(p.fichiers.has('reserve-essai/factures/2026/a.pdf'));
+    assert.equal(d.statut, 403, '26/12/2026 : n8n ne dépose plus de facture');
+    assert.equal(p.fichiers.size, 0);
+    p.fichiers.set('reserve-essai/factures/2026/a.pdf', { contenu: pdf, contentType: 'application/pdf' });   // rangé par « + Facture » ou Courrier
     const jeton = jetonLien(CONFIG.cle_liens, 'factures/2026/a.pdf', T + 300);
     const l = await appeler(p, 'GET', `/storage/v1/object/sign/factures/2026/a.pdf?token=${jeton}`, { entetes: { Origin: ORIGINE } });
     assert.equal(l.statut, 200);
@@ -545,12 +554,35 @@ describe('5 stockage et liens temporaires', () => {
     for (const j of essais) assert.equal((await appeler(p, 'GET', `/storage/v1/object/sign/factures/a.pdf?token=${j}`)).statut, 400, j);
     assert.equal(lu, 0);
   });
-  test('5.5 dépôt : fichier vide, type refusé (HTML), chemin qui sort du dossier → refusés', async () => {
-    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/a.pdf', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.alloc(0) })).statut, 400);
-    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/a.html', { entetes: { ...N8N, 'Content-Type': 'text/html' }, brut: Buffer.from('<script>') })).statut, 415);
+  test('5.5 dépôt : fichier vide, HTML (n8n ne dépose plus, 26/12/2026), chemin qui sort du dossier → refusés', async () => {
+    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/a.pdf', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.alloc(0) })).statut, 403);
+    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/a.html', { entetes: { ...N8N, 'Content-Type': 'text/html' }, brut: Buffer.from('<script>') })).statut, 403);
     // « .. » est résolu par l'analyse de l'adresse (on sort du dossier factures : 404) ; une barre oblique encodée est refusée (400)
     assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/../secret', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.from('x') })).statut, 404);
-    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/a%2F..%2F..%2Fsecret', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.from('x') })).statut, 400);
+    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/factures/a%2F..%2F..%2Fsecret', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.from('x') })).statut, 403);
+  });
+});
+
+describe('E5 le lien d\'un fichier d\'échéance', () => {
+  const T = 1_800_000_000;
+  const CHEMIN = 'echeances/fiche/empreinte.pdf';
+  test('la route lien le rend avec no-store ; les factures gardent leur en-tête ; signer et déposer refusent `echeances`', async () => {
+    const p = porte({ maintenant: () => T * 1000 });
+    for (const nom of [CHEMIN, 'factures/2026/a.pdf']) p.fichiers.set(`reserve-essai/${nom}`, { contenu: Buffer.from('%PDF-1.4 essai'), contentType: 'application/pdf' });
+    const lire = (chemin) => appeler(p, 'GET', `/storage/v1/object/sign/${chemin}?token=${jetonLien(CONFIG.cle_liens, chemin, T + 600)}`);
+    const echeance = await lire(CHEMIN);
+    assert.equal(echeance.statut, 200);
+    assert.equal(echeance.entetes['Cache-Control'], 'no-store');
+    assert.equal((await lire('factures/2026/a.pdf')).entetes['Cache-Control'], 'private, max-age=60');
+    assert.equal((await appeler(p, 'GET', `/storage/v1/object/sign/echeances/fiche/autre.pdf?token=${jetonLien(CONFIG.cle_liens, CHEMIN, T + 600)}`)).statut, 400);
+    assert.ok(!DOSSIERS.includes('echeances'));
+    for (const entetes of [NAV, N8N]) {
+      assert.notEqual((await appeler(p, 'POST', `/storage/v1/object/sign/${CHEMIN}`, { entetes, corps: {} })).statut, 200);
+      assert.notEqual((await appeler(p, 'POST', `/storage/v1/object/${CHEMIN}`, { entetes: { ...entetes, 'Content-Type': 'application/pdf' }, brut: Buffer.from('%PDF-1.4') })).statut, 200);
+    }
+    assert.equal((await appeler(p, 'POST', `/storage/v1/object/sign/${CHEMIN}`, { entetes: NAV, corps: {} })).statut, 404);
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/echeances/fiche/b.pdf', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.from('%PDF-1.4') })).statut, 404);
+    assert.equal(p.fichiers.size, 2);
   });
 });
 
@@ -692,7 +724,6 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
     ...RELATIONS,
     ...['decide_par', 'decide_par_id', 'motif_refus', 'chantier_id', 'etablissement_id', 'fournisseur_id', 'archivee_le', 'montant_ttc', 'fichier_path']
       .map((colonne) => ({ relation: 'factures', colonne, type: colonne.endsWith('_id') ? 'uuid' : 'text' })),
-    { relation: 'n8n_executions', colonne: 'id', type: 'uuid' }, { relation: 'n8n_executions', colonne: 'statut', type: 'text' },
     { relation: 'couts_ia', colonne: 'id', type: 'uuid' }, { relation: 'couts_ia', colonne: 'cout', type: 'text' },
   ];
   const vide = (nom) => ({ nom, ensemble: false, composite: false, vide: true, noms: ['p_x'], modes: [], types: ['text'] });
@@ -701,27 +732,53 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
   const baseA1 = (fermee) => fausseBase(() => ({ rows: [] }), { relations: RELATIONS_A1, fonctions: fermee ? [...FONCTIONS_A1, MARQUE] : FONCTIONS_A1 });
   const appelee = (base, nom) => base.sqls().some((q) => q.includes(`"${nom}"`));
 
-  test('A1-7 sans la marque : n8n appelle encore rouvrir_facture par /rpc, fait encore le PATCH de décision et écrit une autre table (comme avant)', async () => {
+  test('A1-7 sans la marque : n8n appelle encore une fonction et écrit une autre table (comme avant) ; les factures lui sont fermées (26/12/2026)', async () => {
     let b = baseA1(false);
-    let r = await appeler(porte({ base: b }), 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: N8N, corps: { p_id: 'u1' } });
+    let r = await appeler(porte({ base: b }), 'POST', '/rest/v1/rpc/basculer_favori_os', { entetes: N8N, corps: { p_cle: 'u1' } });
     assert.equal(r.statut, 200, r.corps);
-    assert.ok(appelee(b, 'rouvrir_facture'));
+    assert.ok(appelee(b, 'basculer_favori_os'));
     b = baseA1(false);
     r = await appeler(porte({ base: b }), 'PATCH', '/rest/v1/factures?id=eq.u1&statut=eq.a_valider', { entetes: N8N, corps: { statut: 'acceptee', decide_par: 'n8n', chantier_id: null } });
-    assert.equal(r.statut, 204, r.corps);
-    assert.ok(b.sqls().some((q) => /^update /.test(q)));
+    assert.equal(r.statut, 403, r.corps);
+    assert.deepEqual(b.sqls(), []);
     b = baseA1(false);
     r = await appeler(porte({ base: b }), 'POST', '/rest/v1/chantiers', { entetes: N8N, corps: { nom: 'Essai' } });
     assert.equal(r.statut, 201, r.corps);
   });
 
-  test('A1-8 avec la marque : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; les 5 fonctions permises, l’ajout, la relecture, n8n_executions et couts_ia passent', async () => {
+  test('RN8N-1 n8n ne crée ni ne remplit une facture par aucune route, avec ou sans la marque : 403 avant tout SQL et avant tout fichier', async () => {
+    const tables = ['factures', 'factures_scans', 'lignes_facture_lues', 'lignes_facture_articles', 'factures_corrections', 'factures_decisions', 'factures_identite',
+      'factures_controles_a_refaire', 'affectations_reparties'];
+    const essais = [
+      ...tables.flatMap((t) => [['POST', `/rest/v1/${t}`, { numero: 'A' }, 'ecriture_refusee'], ['PATCH', `/rest/v1/${t}?id=eq.u1`, { numero: 'A' }, 'ecriture_refusee']]),
+      ...RPC_QUI_ECRIVENT_UNE_FACTURE.map((f) => ['POST', `/rest/v1/rpc/${f}`, { p_x: 'a' }, 'fonction_refusee']),
+    ];
+    for (const fermee of [true, false]) for (const [methode, url, corps, code] of essais) {
+      const b = baseA1(fermee);
+      const p = porte({ base: b });
+      const r = await appeler(p, methode, url, { entetes: N8N, corps });
+      assert.deepEqual([r.statut, r.json().code], [403, code], `${methode} ${url} marque=${fermee}`);
+      assert.deepEqual(b.sqls(), [], `${methode} ${url} : la base n'est pas touchée`);
+      assert.equal(p.fichiers.size, 0);
+    }
+    for (const fermee of [true, false]) {
+      const b = baseA1(fermee);
+      const p = porte({ base: b });
+      const r = await appeler(p, 'POST', '/storage/v1/object/factures/a.pdf', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.from('%PDF-1.4\n%%EOF') });
+      assert.deepEqual([r.statut, r.json().code], [403, 'ecriture_refusee'], r.corps);
+      assert.deepEqual(b.sqls(), []);
+      assert.equal(p.fichiers.size, 0);
+    }
+  });
+
+  test('A1-8 avec la marque : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; les fonctions permises, n8n_executions et couts_ia passent ; l’ajout et la relecture d’une facture non (26/12/2026)', async () => {
     const refus = async (methode, url, corps, code) => {
       const b = baseA1(true);
       const r = await appeler(porte({ base: b }), methode, url, { entetes: N8N, corps });
       assert.deepEqual([r.statut, r.json().code], [403, code], `${methode} ${url} ${JSON.stringify(corps)}`);
       assert.ok(!b.sqls().some((q) => /^(update|insert|select public\.")/.test(q)), `${methode} ${url} : aucun SQL de travail`);
-      assert.ok(b.sqls().includes('rollback'));
+      // Une facture est refusée avant même d'ouvrir la base (26/12/2026) ; le reste l'est dans la transaction, annulée.
+      assert.ok(b.sqls().length === 0 || b.sqls().includes('rollback'), `${methode} ${url}`);
     };
     const passe = async (methode, url, corps, statut) => {
       const b = baseA1(true);
@@ -745,9 +802,9 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
     await refus('POST', '/rest/v1/factures', [{ numero: 'A', statut: 'a_valider' }, { numero: 'B', decide_par: 'n8n' }], 'ecriture_refusee');
     await refus('POST', '/rest/v1/chantiers', { nom: 'Essai' }, 'ecriture_refusee');
     await refus('PATCH', '/rest/v1/etablissements_fournisseur?id=eq.u1', { siret: '1' }, 'ecriture_refusee');
-    await passe('PATCH', '/rest/v1/factures?id=eq.u1', { numero: 'B', montant_ttc: '120' }, 204);
-    await passe('POST', '/rest/v1/factures', { numero: 'A', statut: 'a_valider', fichier_path: 'factures/a.pdf' }, 201);
-    await passe('POST', '/rest/v1/factures', { numero: 'A' }, 201);
+    await refus('PATCH', '/rest/v1/factures?id=eq.u1', { numero: 'B', montant_ttc: '120' }, 'ecriture_refusee');
+    await refus('POST', '/rest/v1/factures', { numero: 'A', statut: 'a_valider', fichier_path: 'factures/a.pdf' }, 'ecriture_refusee');
+    await refus('POST', '/rest/v1/factures', { numero: 'A' }, 'ecriture_refusee');
     await passe('POST', '/rest/v1/n8n_executions', { statut: 'ok' }, 201);
     await passe('POST', '/rest/v1/couts_ia', { cout: '1' }, 201);
     // Les lectures de n8n et tout ce que fait l'écran ne changent pas.
@@ -759,7 +816,7 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
 
   test('A1-8b listes : aucune fonction interdite n’est permise ; les tables écrites par n8n et les colonnes fermées sont celles du relevé du 29/11', () => {
     for (const f of RPC_PERMISES_N8N) assert.ok(!RPC_INTERDITES_N8N.includes(f), f);
-    assert.deepEqual([...TABLES_ECRITES_PAR_N8N], ['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
+    assert.deepEqual([...TABLES_ECRITES_PAR_N8N], ['n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
     assert.ok(COLONNES_FACTURE_FERMEES_N8N.includes('statut') && COLONNES_FACTURE_FERMEES_N8N.includes('decide_par') && COLONNES_FACTURE_FERMEES_N8N.includes('etablissement_id'));
     assert.equal(MARQUE_N8N_FERMEE, 'porte_n8n_fermee');
   });
@@ -790,7 +847,7 @@ describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', ()
   });
 
   test('1.5 les voies d\'avant ne changent pas (rôles, dossier factures premier, types de factures)', () => {
-    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte', robot_tiers: 'robot_tiers' });
+    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte', robot_tiers: 'robot_tiers', robot_comptage: 'robot_comptage' });
     assert.equal(DOSSIERS[0], 'factures'); // l'assistant lit DOSSIERS[0]
     assert.equal(TYPES_PAR_DOSSIER.factures, TYPES_FICHIER);
     assert.equal(String(TYPES_FICHIER), String(/^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/));
@@ -839,12 +896,14 @@ describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', ()
     await assert.rejects(rangerFichierCourrier({ stockage, bucket: 'b' }, '1/g', Buffer.alloc(20 * 1024 * 1024 + 1, 1), 'message/rfc822'), (e) => e.code === 'fichier_trop_gros');
   });
 
-  test('1.4 dans factures, les types restent exactement ceux d\'avant : le XML et le .eml y restent refusés par la route', async () => {
+  test('1.4 dans factures, les types restent exactement ceux d\'avant (ni XML ni .eml) ; par la route, n8n n\'y dépose plus rien (26/12/2026)', async () => {
     const p = porte({ maintenant: () => T * 1000 });
-    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/a.xml', { entetes: { ...N8N, 'Content-Type': 'application/xml' }, brut: XML })).statut, 415);
-    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/a.eml', { entetes: { ...N8N, 'Content-Type': 'message/rfc822' }, brut: EML })).statut, 415);
-    // Comme avant : n8n dépose un PDF annoncé en octet-stream sans contrôle du contenu (règle de factures inchangée).
-    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/b.pdf', { entetes: { ...N8N, 'Content-Type': 'application/octet-stream' }, brut: Buffer.from('x') })).statut, 200);
+    assert.equal(typeRangeable('factures', 'application/xml', XML), null);
+    assert.equal(typeRangeable('factures', 'message/rfc822', EML), null);
+    for (const [nom, type, brut] of [['a.xml', 'application/xml', XML], ['a.eml', 'message/rfc822', EML], ['b.pdf', 'application/octet-stream', Buffer.from('x')]]) {
+      assert.equal((await appeler(p, 'POST', `/storage/v1/object/factures/${nom}`, { entetes: { ...N8N, 'Content-Type': type }, brut })).statut, 403, nom);
+    }
+    assert.equal(p.fichiers.size, 0);
   });
 
   test('1.10 types par dossier : le XML est permis dans courrier, refusé dans factures ; octet-stream sans « %PDF- » refusé dans courrier', async () => {
@@ -992,5 +1051,29 @@ describe('P8 préférences par personne : la porte', () => {
     const base2 = fausseBase((sql) => { if (/lister_preferences_personnes/.test(sql)) throw new Error('panne inattendue'); return { rows: [] }; });
     const r2 = await appeler(porte({ base: base2 }), 'POST', '/rest/v1/rpc/lister_preferences_personnes', { entetes: NAV, corps: CORPS.lister_preferences_personnes });
     assert.equal(r2.statut, 500);
+  });
+});
+
+describe('étoile d\'un module éteint : la porte refuse avant la base', () => {
+  const garde = (modules) => creerServiceEcheances({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => { throw new Error('jamais'); }, lireReglageModules: async () => ({ etat: 'present', brut: modules }),
+    modulesActifs: (b) => b, modulesReserves: (r) => (r.brut.includes('reserve') ? ['echeances'] : []), comptesTitulaires: [] });
+  const poser = (p, genre) => appeler(p, 'POST', '/rest/v1/rpc/basculer_favori_os', { entetes: NAV, corps: { p_genre: genre, p_cle: 'x' } });
+  test('éteint ou réservé à un autre : 403, base jamais ouverte, pour les trois genres', async () => {
+    for (const modules of [[], ['echeances', 'reserve']]) {
+      const base = fausseBase();
+      let ouvertures = 0;
+      const ouvrir = base.ouvrir;
+      base.ouvrir = async (...a) => { ouvertures += 1; return ouvrir(...a); };
+      const p = porte({ base, servicesEcran: [garde(modules)] });
+      for (const genre of ['echeance', 'echeance_salarie', 'echeance_objet']) assert.equal((await poser(p, genre)).statut, 403, `${genre} ${modules}`);
+      assert.equal(ouvertures, 0);
+    }
+  });
+  test('allumé : l\'étoile passe la garde ; les autres genres ne la voient pas, module éteint ou non', async () => {
+    const fonctions = [...FONCTIONS];
+    for (const [modules, genre] of [[['echeances'], 'echeance'], [[], 'chantier']]) {
+      const r = await poser(porte({ base: fausseBase(undefined, { fonctions }), servicesEcran: [garde(modules)] }), genre);
+      assert.notEqual(r.statut, 403, genre);
+    }
   });
 });

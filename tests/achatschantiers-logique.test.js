@@ -416,7 +416,7 @@ describe('export CSV', () => {
   });
   test('M12 verrou : l’écran et la fenêtre des chantiers ne rendent plus une raison écrite dans une case, ni un tiret seul (liste blanche : le fichier d’export et la tête de colonne)', () => {
     const ecran = readFileSync(new URL('../js/modules/achatschantiers/ecran.js', import.meta.url), 'utf8');
-    const fenetre = readFileSync(new URL('../js/modules/achatschantiers/fenetre.js', import.meta.url), 'utf8');
+    const fenetre = readFileSync(new URL('../js/modules/achatscommun/fenetre-chantier.js', import.meta.url), 'utf8');
     // Les textes « phrase » n'entrent plus dans l'écran (ils restent dans logique.js pour la tête de colonne du Kanban et dans export-csv.js pour la colonne « Remarque »).
     for (const nom of ['TEXTE_SANS_BUDGET', 'TEXTE_SANS_BUDGET_CALCUL', 'TEXTE_DATES_VIDES', 'TEXTE_DATE_VIDE', 'TEXTE_CODE_VIDE']) {
       expect(new RegExp(`\\b${nom}\\b`).test(ecran), `ecran.js : ${nom}`).toBe(false);
@@ -502,4 +502,14 @@ describe('verrous du module', () => {
       if (/https?:\/\//.test(t)) throw new Error(`adresse dans ${f}.js`);
     }
   });
+});
+
+test('fin prévue avant le début : refusée par la fenêtre et par le stylo ; des dates déjà inversées ne bloquent pas un autre champ', async () => {
+  const M = await import('../js/modules/achatscommun/chantiers-logique.js');
+  const base = { ...M.CHAMPS_VIDES, nom: 'Chantier A', date_debut: '2026-12-10', date_fin_prevue: '2026-12-01' };
+  for (const creation of [true, false]) expect(M.verifierChantier(base, creation)).toBe(M.MESSAGE_DATES_INVERSEES);
+  expect(M.verifierChantier({ ...base, date_fin_prevue: '2026-12-10' }, true)).toBe(null);
+  const ancien = { nom: 'Chantier A', statut: 'en_cours', date_debut: '2026-12-10', date_fin_prevue: '2026-12-01' };
+  expect(M.saisieChamp(ancien, { nom: 'Chantier B' }).probleme).toBe(null);
+  expect(M.saisieChamp(ancien, { date_debut: '2026-12-05' }).probleme).toBe(M.MESSAGE_DATES_INVERSEES);
 });

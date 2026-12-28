@@ -33,6 +33,7 @@ import { naviguer } from '../../os/router.js';
 import { RAISON_SUPABASE } from './base-supabase.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest } from './essai.js';
+import { echeancesAllumees, emplacementEcheances } from './echeances-liees.js';
 import { LIMITE_NOM_COURT_FOURNISSEUR, TEXTE_PAS_DE_NOM_COURT, AIDE_NOM_COURT, AVERTISSEMENT_DOUBLON_FOURNISSEUR, nomCourtFournisseurPris, normaliserSaisieNomCourt } from './noms-courts.js';
 import { initiales, masquerIban, PHRASE_IBAN, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
   autresIbans, CHOIX_VEND, TEXTES_VEND, fenetreVend, texteEffetVend, messageRefusVend } from './fiche-fournisseur-logique.js';
@@ -53,6 +54,7 @@ export const titreFiche = (nom, sous, marque) => h('div', { class: 'af-fiche-nom
 export const BULLES_FICHE_FOURNISSEUR = Object.freeze({
   siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
   agences: 'Aucune agence enregistrée pour ce fournisseur.',
+  siret: 'Aucun SIRET enregistré pour cette agence.',
   codePostalNonLu: 'Pas disponible pour l’instant : le code postal n’a pas pu être lu.',
   agencesNonLues: 'Pas disponible pour l’instant : les agences n’ont pas pu être lues.',
   sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
@@ -86,7 +88,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const plusieurs = agencesDuFournisseur.length > 1;
     const modeEmploi = lireModeEmploi();
     return lignesSelonModeEmploi(modeEmploi, 'etablissements_fournisseur', agencesDuFournisseur.map((a) => ({
-      cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—',
+      cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siret, // sans SIRET : « – ⓘ », jamais un tiret seul
       libelle: 'SIRET', libelleSuite: plusieurs ? ([a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'Agence') : null, // le nom de l'agence en petit texte sous « SIRET » (colonne de 96 px)
     })));
   }
@@ -145,6 +147,8 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     ];
     // 062 (nom court, dessins validés du 06/12/2026) : « Nom court » juste sous « Nom » ; en lecture, la valeur ou « – ⓘ » ; l'en-tête garde le VRAI nom ; grisé avec sa raison
     // quand la colonne n'existe pas (définitif) ; 14 caractères au plus avec compteur ; un doublon avertit sans bloquer.
+    const sur = surFiche(fo); // E3 : null sans le module Échéances
+    if (sur) lignesFournisseur.push({ cle: 'sous_traitant', libelle: 'Sous-traitant', valeur: sur.ligne });
     lignesFournisseur.splice(1, 0, {
       cle: 'nom_court', champBase: 'nom_court', libelle: 'Nom court', valeur: fo.nomCourt ?? valeurManquante(TEXTE_PAS_DE_NOM_COURT, 'Nom court'), saisie: fo.nomCourt ?? '', modifiable: true,
       placeholder: 'Sans nom court', maxlength: LIMITE_NOM_COURT_FOURNISSEUR, aide: AIDE_NOM_COURT, desactive: fo.nomCourtRaison ?? null,
@@ -180,7 +184,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         ],
         entete: (barre) => enteteFournisseur(fo, barre),
         bandeau: null,
-        gauche: [],
+        gauche: [sur?.bloc].filter(Boolean), // E3 : le bloc « Échéances » d'un sous-traitant, sous Résumé et Détails
         haut: [],
         bas: [negociation, blocCout(fo), blocFactures(fo)].filter(Boolean),
       },
@@ -383,6 +387,28 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     }
     return l.element;
   }
+  /** E3 : la ligne « Sous-traitant » et le bloc « Échéances », seulement quand le module est allumé ; lus une fois par fournisseur ouvert. */
+  const surFiches = new Map();
+  function surFiche(fo) {
+    if (!echeancesAllumees()) return null;
+    const id = String(fo.id);
+    for (const autre of [...surFiches.keys()]) if (autre !== id) surFiches.delete(autre);
+    let s = surFiches.get(id);
+    if (!s) {
+      const ligne = h('div', {});
+      const lu = { ligne, bloc: null, illisible: false };
+      const bloc = emplacementEcheances('echeances-sur-fiche', (m, element) => {
+        const vue = m.creerSurFiche(fo, { illisible: () => { lu.illisible = true; if (vivant() && surFiches.get(id) === lu) dessiner(); } });
+        ligne.replaceChildren(vue.ligne);
+        element.replaceChildren(vue.bloc);
+        element.hidden = false;
+      });
+      lu.bloc = bloc;
+      s = lu;
+      surFiches.set(id, s);
+    }
+    return s.illisible ? null : s;
+  }
   /** Libère les graphiques et oublie les lectures (appelé quand la fiche se ferme : la prochaine ouverture relit des chiffres neufs). */
   function liberer() {
     for (const b of blocs.values()) b.bloc.liberer();
@@ -391,6 +417,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     cadres.clear();
     for (const l of listes.values()) l.liberer();
     listes.clear();
+    surFiches.clear();
     etatVend = { id: null, effet: null, erreur: null, occupe: false }; // la ligne « … · Annuler » ne survit pas à la fermeture de la fiche
   }
 
@@ -433,7 +460,12 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       if (r.resultat?.codePostalNonEnregistre) toast('Agence ajoutée, mais son code postal n’a pas été enregistré. Ouvre son crayon pour le remettre.', { type: 'erreur' });
       else toast(nouvelle ? 'Agence ajoutée' : 'Agence enregistrée', { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
-      if (vivant()) { dessiner(); surEcriture(); }
+      if (!vivant()) return;
+      // La fiche est redessinée à neuf : un champ resté en saisie (stylo) garde le texte tapé.
+      const saisie = ficheMontree?.saisieEnCours();
+      dessiner();
+      ficheMontree?.reprendreSaisie(saisie);
+      surEcriture();
     } finally { fenetreAgenceOuverte = false; }
   }
   const libelleAgenceCourt = (a) => [a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'sans nom';

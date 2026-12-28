@@ -122,7 +122,7 @@ export async function restaurerOperation({ donnees, ctx, operationId, apercu = t
     const courant = sansId(courants[i]);
     const ligne = { collection: l.collection, id: l.docId, avant: copie.avant ?? null, apres: copie.apres ?? null };
     const decision = decider(courant, ligne);
-    return { ...ligne, decision };
+    return { ...ligne, decision, courant };
   });
 
   const resume = lignes.map((l) => ({ collection: l.collection, docId: l.id, action: l.decision, ...(RAISONS[l.decision] ? { raison: RAISONS[l.decision] } : {}) }));
@@ -132,9 +132,10 @@ export async function restaurerOperation({ donnees, ctx, operationId, apercu = t
   if (conflits && !forcer) {
     throw new ErreurEcriture('restauration_refusee', `${conflits} document(s) ont changé depuis cette opération : rien n’a été restauré. Relire l’aperçu, ou restaurer avec forcer: true.`, { conflits, lignes: resume });
   }
+  // Ce qui a été lu ci-dessus est exigé à l'écriture : un enregistrement fait entre-temps (écran, finalisation) n'est pas écrasé. Avec `forcer`, seuls les devis restent protégés (la règle des statuts ne se force pas).
   const operations = lignes
     .filter((l) => l.decision !== 'rien')
-    .map((l) => ({ type: 'remplacer', collection: l.collection, id: l.id, donnees: l.avant }));
+    .map((l) => ({ type: 'remplacer', collection: l.collection, id: l.id, donnees: l.avant, ...(!forcer || l.collection === C.devis ? { exigerAvant: l.courant } : {}) }));
   if (!operations.length) return { operationId, restauree: true, rienAFaire: true, ecritures: [] };
   await reserver?.(operations);
   const resultat = await executerEcritures({ donnees, ctx, outil, parametres: { operationId, forcer }, operations });

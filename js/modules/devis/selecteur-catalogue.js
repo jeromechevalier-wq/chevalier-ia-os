@@ -40,7 +40,8 @@ export function selecteurCatalogue({ source, mode = 'article', initial = null, s
   const cheminArticle = (a) => {
     const id = a ? familleEffective(a) : '';
     const f = id ? (source.familles() ?? []).find((x) => x.id === id) : null;
-    return (f && f.actif !== false && cheminFamille(source.familles(), id)) || SANS_FAMILLE;
+    const parent = f?.parentId ? (source.familles() ?? []).find((x) => x.id === f.parentId) : null; // famille de premier niveau désactivée : ses sous-familles le sont aussi (arbre, recherche)
+    return (f && f.actif !== false && parent?.actif !== false && cheminFamille(source.familles(), id)) || SANS_FAMILLE;
   };
   const cheminDeChoix = (x) => cheminArticle((source.articles() ?? []).find((a) => a.id === x.id));
   let choisi = plusieurs ? null : initial;

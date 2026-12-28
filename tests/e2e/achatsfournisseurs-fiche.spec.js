@@ -96,8 +96,12 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await ouvrir(page);
   // Aucune lecture de la fiche tant qu'aucune fiche n'est ouverte : la liste reste aussi légère qu'avant.
   // (le nombre « Factures en cours » du menu, lu une fois après son affichage, ne demande que les identifiants : il n'est pas une lecture de la fiche)
-  const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id' && r.select !== 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at')); // la liste lit elle-même les factures (IBAN, 12/12/2026) sans l'agence ni l'analyse
-  expect(lecturesFiche).toEqual([]);
+  // La liste lit elle-même, UNE fois chacune, les factures (IBAN 12/12/2026, compte F2 26/12/2026) et le rattachement des agences : rien d'autre, et jamais l'analyse ni le détail des agences.
+  const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id'));
+  expect(lecturesFiche.map((r) => `${r.chemin} ${r.select}`).sort()).toEqual([
+    '/rest/v1/etablissements_fournisseur id,siret,fournisseur_id',
+    '/rest/v1/factures id,fournisseur_siren,iban_normalise,statut,date_facture,created_at,etablissement_id',
+  ]);
   await nom(page, 'Quincaillerie Fictive').click();
   await expect(vueFiche(page)).toBeVisible();
   await expect(page.locator('table.tableau-fournisseurs')).toBeHidden(); // la fiche prend la place de la liste
@@ -180,6 +184,22 @@ test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouve
   expect((await appelsPorte(page))[1]).toEqual({ action: 'ajouter_agence', corps: { fournisseur_id: 'f-quinc', nom_agence: 'Agence Sud', siret: '90000000400029' } });
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '3-fiche-deux-agences');
+});
+
+test('SIRET-1 une agence sans SIRET montre « – ⓘ » avec sa raison ; une agence avec SIRET garde son numéro', async ({ page }, info) => {
+  const donnees = jeu();
+  donnees.agences.push({ id: 'ag-2', fournisseur_id: 'f-quinc', siret: null, nom_agence: 'Agence Sud', ville: 'Valmoran', actif: true, fusionne_dans: null });
+  await poserBase(page, donnees);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  const sans = fiche(page).locator('[data-ligne="siret-ag-2"] dd');
+  await expect(sans.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(sans.locator('[role="tooltip"]')).toHaveText('Aucun SIRET enregistré pour cette agence.');
+  const avec = fiche(page).locator('[data-ligne="siret-ag-1"] dd');
+  await expect(avec).toContainText('90000000400011');
+  await expect(avec.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await sans.locator('button[data-role="info"]').hover();
+  await capturer(page, info, 'SIRET-1-agence-sans-siret');
 });
 
 // Relecture de la PR 911 : une bulle ne dit jamais une phrase fausse. « Lecture en erreur » n'est pas « vraiment absent ».
@@ -360,4 +380,26 @@ test('LF-b « Ce fournisseur vend » marche depuis la page Fournisseurs : un cli
   await fenetre(page).locator('button', { hasText: 'Confirmer' }).click(); // comptes illisibles ici (vue absente) : la fenêtre s'ouvre quand même
   await expect(fiche(page).locator('[data-action="vend-services"]')).toBeChecked();
   expect((await appelsPorte(page)).filter((a) => a.action === 'modifier_fournisseur')).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'f-quinc', champs: { vend: 'services' } } }]);
+});
+
+test('A53-6 enregistrer la fenêtre « + Ajouter » d’une agence pendant la saisie d’un champ : la fiche se redessine, le texte tapé reste dans son champ', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await cliquerStylo(fiche(page), 'nom');
+  const saisie = fiche(page).locator('[data-champ="nom"].af-champ-fiche');
+  await saisie.fill('Quincaillerie Retapée');
+  const f = fenetre(page);
+  // Pendant la saisie, les crayons des agences sont cachés ; « + Ajouter » reste cliquable.
+  await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeHidden();
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Sud');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Sud');
+  await expect(saisie).toHaveValue('Quincaillerie Retapée');
+  // Le texte gardé s'enregistre ensuite normalement, et la saisie se referme.
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(saisie).toHaveCount(0);
+  await expect(fiche(page).locator('[data-valeur="nom"]')).toHaveText('Quincaillerie Retapée');
+  expect((await appelsPorte(page)).map((a) => a.action)).toEqual(['ajouter_agence', 'modifier_fournisseur']);
 });

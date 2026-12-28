@@ -30,14 +30,18 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  *   entete(barre) (le nœud du haut : titre et boutons ; `barre` est la rangée « boutons de lecture + Modifier » ou « Annuler / Enregistrer », à poser en haut à droite),
  *   bandeau (nœud sous le titre, pleine largeur), gauche (nœuds sous les blocs de lignes), droite (nœuds de la colonne de droite) }.
  *   `uneColonne: true` (NG2, 17/12/2026, fiche fournisseur seulement) : une seule colonne à toute largeur : `haut` (nœuds), la rangée des blocs `groupes` (repliés au départ, côte à côte ; `resume` de chaque groupe =
- *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode.
+ *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode. `ouverts: true` : ces blocs sont ouverts au départ (fiche d'une échéance).
  *   La fiche garde son `data-role="fiche"` et son `data-mode` : c'est elle qui contient tout, boutons compris.
  * `stylos: true` (règle commune de modification des fiches, validée par Jérôme le 20/12/2026 ; fiche fournisseur) : plus de gros bouton « Modifier » en haut à droite. Chaque ligne modifiable porte
  *   un petit stylo ; le clic met CETTE ligne seule en saisie, sur place, avec « Annuler » et « Enregistrer » sous le champ (Entrée enregistre, Échap annule) ; `surEnregistrer` ne reçoit que
- *   le champ saisi. `modifierBloque` (ou `desactive` d'une ligne) : le stylo est grisé, avec la bulle qui dit pourquoi. Plusieurs champs liés entre eux = une fenêtre (fiche chantier), pas ce mode.
- * Renvoie { element, modifier(), enModification() }.
+ *   le champ saisi. `modifierBloque` (ou `desactive` d'une ligne) : le stylo est grisé, avec la bulle qui dit pourquoi. Des champs liés gardent chacun leur stylo et sont contrôlés ensemble par `surEnregistrer` (fiche chantier : début et fin prévue).
+ *   `surDessin` : appelé après chaque dessin (entrée et sortie de saisie comprises).
+ *   `type: 'date'` sur une ligne : la saisie est un champ de date (`saisie` au format AAAA-MM-JJ).
+ * `editeur` (ligne, stylos) : `() => ({ element, focus, valeur })`, une saisie propre à l'écran (ex. la case d'un client) ; `ouvrir` : `async () => bool`, lu AVANT d'ouvrir la saisie (faux : rien ne s'ouvre) ;
+ *   `sansStylo` : la ligne ne s'ouvre que par `modifierChamp` ; `aideSaisie` : une phrase sous la saisie ; `pied` (groupe) : un nœud sous les lignes du bloc.
+ * Renvoie { element, modifier(), modifierChamp(cle) (vrai si la saisie s'est ouverte), montrerErreur(phrase) (sous la saisie), enModification() (vrai aussi pendant la lecture d'ouverture) }.
  */
-export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false }) {
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false, surDessin = null }) {
   const creation = mode === 'creation';
   let modification = creation;
   let enEdition = null; // `stylos` : la clé de la ligne en saisie (null : toute la fiche est en lecture)
@@ -49,8 +53,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   // Disposition à deux colonnes : une liste `dl` par groupe (Résumé, Détails), chacune dans son bloc repliable ; sans disposition, la liste unique d'avant.
   const groupes = disposition ? disposition.groupes.map((g, i) => {
     const liste = h('dl', { class: 'af-fiche-dl' });
-    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
-    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null], ...(g.resume ? { resume: g.resume } : {}) });
+    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne || disposition.ouverts === true, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
+    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null, g.pied ?? null], ...(g.resume ? { resume: g.resume } : {}) });
     return { ...g, liste, bloc };
   }) : null;
   const listes = groupes ? groupes.map((g) => g.liste) : [dl];
@@ -78,6 +82,12 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   };
   const montrerErreur = (message) => { erreur.textContent = message ?? ''; erreur.hidden = !message; };
 
+  /** Stylos : « Annuler » et « Enregistrer » sous le champ saisi (plus de rangée de boutons en haut à droite) ; le refus ou la panne se lit SOUS le champ (la saisie est gardée). */
+  const saisieStylo = (controle) => h('span', { class: 'af-stylo-saisie', dataset: { role: 'stylo-saisie' } }, controle, h('span', { class: 'af-stylo-boutons' },
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
+    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer)),
+    erreur);
+
   function dessiner() {
     // Texte long (règle commune du 27/11/2026) : une valeur lue qui tient sur plusieurs lignes devient, en modification, un champ sur plusieurs lignes de la MÊME hauteur
     // (la mise en page ne bouge pas) ; une valeur sur une ligne garde le champ d'une ligne. Hauteurs mesurées juste avant de passer en modification.
@@ -86,7 +96,15 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     champs = new Map();
     const construireLigne = (l) => {
       let case_;
-      if ((stylos ? enEdition === l.cle : modification) && l.modifiable) {
+      if (stylos && l.editeur && enEdition === l.cle && l.modifiable) {
+        const e = l.editeur();
+        e.element.addEventListener('keydown', (ev) => {
+          if (ev.defaultPrevented) return;
+          if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); annuler(); } else if (ev.key === 'Enter' && !ev.isComposing && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); void enregistrer(); }
+        });
+        champs.set(l.cle, { editeur: e, focus: e.focus });
+        case_ = saisieStylo(e.element);
+      } else if ((stylos ? enEdition === l.cle : modification) && l.modifiable) {
         const hauteur = longues.get(l.cle) ?? 0;
         const long = hauteur > 0;
         if (l.suggestions && !long) { // A42 : champ qui propose des valeurs existantes (champ intelligent commun, texte libre) ; même boîte que les autres champs de la fiche
@@ -94,10 +112,12 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
           ci.entree.className = `af-champ-fiche champ-intelligent-saisie${l.classe ? ` ${l.classe}` : ''}`;
           ci.entree.dataset.champ = l.cle;
           ci.entree.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); void enregistrer(); } }); // Entrée sur une suggestion la choisit ; sinon elle enregistre
+          ci.entree.addEventListener('keydown', (e) => { if (stylos && e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); annuler(); } });
           champs.set(l.cle, ci.entree);
-          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+          if (!stylos) return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', {}, saisieStylo(ci.element)));
         }
-        const champ = h(long ? 'textarea' : 'input', { type: long ? null : 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
+        const champ = h(long ? 'textarea' : 'input', { type: long ? null : l.type ?? 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
           style: long ? { height: `${hauteur}px` } : null,
           onkeydown: (e) => {
             if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } // Entrée enregistre, même dans le champ sur plusieurs lignes (il ne garde aucun retour à la ligne)
@@ -123,13 +143,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
           case_ = h('span', { class: 'af-champ-groupe' }, h('span', { class: 'af-champ-avec-compteur' }, champ, compteur),
             l.aide ? h('small', { class: 'aide af-champ-aide', dataset: { role: `aide-${l.cle}` } }, l.aide) : null, avertissement);
         } else { champs.set(l.cle, champ); case_ = champ; }
-        // Stylos : « Annuler » et « Enregistrer » sous le champ saisi (plus de rangée de boutons en haut à droite).
-        if (stylos) {
-          case_ = h('span', { class: 'af-stylo-saisie', dataset: { role: 'stylo-saisie' } }, case_, h('span', { class: 'af-stylo-boutons' },
-            h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
-            h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer)),
-            erreur); // le message d'un refus ou d'une panne se lit SOUS le champ saisi (la saisie est gardée)
-        }
+        if (stylos) case_ = saisieStylo(case_);
+        if (stylos && l.aideSaisie) case_ = h('span', { class: 'af-champ-groupe' }, case_, h('small', { class: 'aide af-champ-aide', dataset: { role: `aide-${l.cle}` } }, l.aideSaisie));
       } else {
         // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une ligne qui ne se modifie pas ici et dont la valeur manque (`l.manque` : le texte de la bulle) montre « – ⓘ ».
         // Cas 9 tranché par Jérôme : un champ MODIFIABLE vide est un champ à remplir, pas une donnée manquante : son affichage ne change pas. La valeur de la ligne
@@ -137,7 +152,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         const manque = l.manque && !l.modifiable && valeurVide(l.valeur);
         case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, manque ? valeurManquante(l.manque, l.libelle) : l.valeur); // texte entier, jamais coupé : pas d'infobulle
         // Stylos : un petit stylo après la valeur de chaque ligne modifiable ; grisé avec sa raison quand la ligne ne peut pas se modifier ici.
-        if (stylos && l.modifiable && (surEnregistrer || modifierBloque)) {
+        if (stylos && l.modifiable && !l.sansStylo && (surEnregistrer || modifierBloque)) {
           const raison = modifierBloque ?? l.desactive ?? null;
           const stylo = raison ? crayonGrise(raison, `Modifier : ${l.libelle}`, { champ: l.cle })
             : h('button', { type: 'button', class: 'af-crayon af-stylo', 'aria-label': `Modifier : ${l.libelle}`, title: 'Modifier', disabled: occupe || enEdition !== null, dataset: { action: 'modifier-champ', champ: l.cle }, onclick: () => modifierChamp(l.cle) }, icone('pencil', { taille: 14 }));
@@ -165,19 +180,28 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-fiche' }, onclick: modifier }, icone('pencil', { taille: 16 }), 'Modifier')
         : null));
     }
+    surDessin?.();
   }
 
   /** Stylos : met la ligne `cle` seule en saisie (une ligne à la fois). */
-  function modifierChamp(cle) {
+  let ouverture = false;
+  async function modifierChamp(cle) {
     const l = modifiables.find((x) => x.cle === cle);
-    if (!stylos || modification || occupe || !l || modifierBloque || l.desactive || !surEnregistrer) return;
+    if (!stylos || modification || occupe || !l || modifierBloque || l.desactive || !surEnregistrer) return false;
+    if (l.ouvrir) { // une lecture avant la saisie : ratée, rien ne s'ouvre (l'écran dit pourquoi)
+      occupe = true; ouverture = true; surDessin?.(); // une seule saisie : les autres stylos sont grisés pendant la lecture
+      let ok = false;
+      try { ok = await l.ouvrir(); } finally { occupe = false; ouverture = false; }
+      if (!ok || !element.isConnected) { surDessin?.(); return false; }
+    }
     enEdition = cle; modification = true; montrerErreur(null); dessiner();
     const champ = champs.get(cle);
-    champ?.focus(); champ?.select?.();
+    champ?.focus?.(); champ?.select?.();
+    return true;
   }
 
   function modifier() {
-    if (stylos) { modifierChamp(modifiables.find((l) => !l.desactive)?.cle); return; }
+    if (stylos) { void modifierChamp(modifiables.find((l) => !l.desactive && !l.sansStylo)?.cle); return; }
     if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
     // Un bloc replié qui porte un champ à modifier s'ouvre : jamais de champs cachés (relecture du 05/12/2026).
@@ -199,7 +223,9 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
 
   async function enregistrer() {
     if (occupe || !modification || !surEnregistrer) return; // double clic : un seul envoi
-    const valeurs = Object.fromEntries([...champs].map(([cle, c]) => [cle, c.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()])); // un texte collé sur plusieurs lignes devient une seule ligne
+    // Une date tapée à moitié se lit comme vide : elle ne doit jamais effacer la date enregistrée.
+    if ([...champs.values()].some((c) => c.validity?.badInput)) { montrerErreur('Écris la date en entier (jour, mois, année).'); return; }
+    const valeurs = Object.fromEntries([...champs].map(([cle, c]) => [cle, c.editeur ? c.editeur.valeur() : c.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()])); // un texte collé sur plusieurs lignes devient une seule ligne
     occupe = true; montrerErreur(null);
     const boutons = () => (stylos ? element.querySelectorAll('.af-stylo-boutons button') : bas.querySelectorAll('button'));
     for (const b of boutons()) b.disabled = true;
@@ -216,6 +242,24 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     if (!creation) { modification = false; enEdition = null; dessiner(); }
   }
 
+  /** Stylos : la saisie en cours (ligne, texte tapé, phrase d'un refus, curseur), ou null. À lire AVANT que l'appelant remplace la fiche par une neuve. */
+  function saisieEnCours() {
+    const c = stylos && enEdition !== null ? champs.get(enEdition) : null;
+    if (!c || c.editeur) return null; // une saisie propre à un écran (`editeur`) ne se recopie pas d'ici
+    return { cle: enEdition, valeur: c.value, refus: erreur.textContent, avaitLeFocus: document.activeElement === c, debut: c.selectionStart, fin: c.selectionEnd };
+  }
+  /** Sur la fiche neuve : remet la ligne en saisie avec le texte tapé. Le focus revient après le redessin de l'écran (qui le pose sur le titre). */
+  function reprendreSaisie(s) {
+    if (!s || modification) return;
+    void modifierChamp(s.cle); // sans lecture préalable (`ouvrir`), le champ est posé tout de suite
+    const c = enEdition === s.cle ? champs.get(s.cle) : null;
+    if (!c) return;
+    c.value = s.valeur;
+    c.dispatchEvent(new Event('input')); // le compteur et l'avertissement suivent le texte remis
+    montrerErreur(s.refus);
+    if (s.avaitLeFocus) queueMicrotask(() => { c.focus(); c.setSelectionRange?.(s.debut, s.fin); });
+  }
+
   dessiner();
-  return { element, modifier, enModification: () => modification };
+  return { element, modifier, modifierChamp, montrerErreur, saisieEnCours, reprendreSaisie, enModification: () => modification || ouverture };
 }

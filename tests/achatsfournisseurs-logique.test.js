@@ -10,7 +10,7 @@ import {
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { ANNEE_COUT, ANNEE_COUT_DEFAUT, idCout, libelleCout, entetesCout } from '../js/modules/achatscommun/cout-hausses-liste.js';
 import { coutsPourCsv, BOM, construireCsv, entetesFournisseurs, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
-import { ibansLusSurLesFactures } from '../js/modules/achatsfournisseurs/logique.js';
+import { compterFactures, ibansLusSurLesFactures } from '../js/modules/achatsfournisseurs/logique.js';
 import { readFileSync } from 'node:fs';
 import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne } from './fixtures/achats/fournisseurs.js';
 import { verifierNouveauFournisseur, corpsNouveauFournisseur, messageCree, texteAnnuaire, creerGestesFournisseur, numeroValide, MESSAGES_NOUVEAU } from '../js/modules/achatscommun/nouveau-fournisseur.js';
@@ -342,4 +342,16 @@ describe('LF-b « Ce fournisseur vend » : fenêtre, ligne d’effet, refus', as
     assert.equal(messageRefusVend({ code: 'champ_non_modifiable', message: 'x' }), 'Pas encore installé dans la base de cette maison.');
     assert.doesNotMatch(Object.values(TEXTES_VEND).join(' '), /\b(frais|charges?)\b/i);
   });
+});
+
+test('F2 (26/12/2026) la colonne « Factures » compte toutes les factures du fournisseur, avec ou sans IBAN', () => {
+  const fiches = [{ id: 'a', siren: '900000001', nom: 'Bois Exemple' }, { id: 'b', siren: null, nom: 'Acier Démo' }];
+  const agences = [{ id: 'ag-b', fournisseur_id: 'b', siret: null }];
+  const factures = [
+    { id: '1', fournisseur_siren: '900000001', statut: 'acceptee', date_facture: '2026-10-01', iban_normalise: IBAN },
+    { id: '2', fournisseur_siren: '900000001', statut: 'a_valider', date_facture: '2026-11-01', iban_normalise: null },
+    { id: '3', fournisseur_siren: null, etablissement_id: 'ag-b', statut: 'acceptee', date_facture: null, created_at: '2026-09-01T08:00:00Z', iban_normalise: null },
+  ];
+  const r = fournisseursDepuis(lignesIban(ibansLusSurLesFactures(factures, fiches)), fiches, null, compterFactures(factures, fiches, agences));
+  assert.deepEqual(r.map((f) => [f.fournisseurId, f.nbFactures, f.derniere]), [['a', 2, '2026-11-01'], ['b', 1, '2026-09-01T08:00:00Z']]);
 });

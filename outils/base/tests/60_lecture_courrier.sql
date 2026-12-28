@@ -3,7 +3,7 @@
 -- tri du format) est prouvé en JavaScript (tests/lecture-courrier.test.js) ET contre un vrai PostgreSQL par outils/base/tester-lecture.mjs.
 --   7b.3   la lecture AJOUTE un scan `lecture:courrier` rattaché à la fiche créée au tri ; le scan d'origine n'est jamais modifié ;
 --   7b.5   une ligne `couts_ia` par appel (courriel_id vide, cle_fiche, piece_jointe, workflow, etape, source_nom) ;
---   7b.6   l'interrupteur `lecture_factures_moteur` : `n8n` par défaut, réglé seulement depuis l'écran, valeur de la liste fermée ;
+--   7b.6   l'interrupteur `lecture_factures_moteur` : `notre_code` seul (217), réglé seulement depuis l'écran, valeur de la liste fermée ;
 --   7b.9   la référence du scan de lecture (<id du scan du tri>/<essai>), la fiche reste rattachée à sa pièce jointe ;
 --   7b.11  le rôle robot_lecture : ce qu'il écrit (scan, lignes, coûts, lecture commencée, journal) et RIEN d'autre, chaque droit examiné ;
 --   7b.11 bis adhésion à robot_reflets SANS héritage (le cadenas le laisse passer, aucun droit de robot_reflets) ; (après un rejeu complet : test 56) ;
@@ -214,6 +214,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       ('affectations_achats', 'SELECT'),
       -- 181 : comptes_factures lue par la même garde (facture_a_lignes_affectees : le compte choisi sur une ligne), lecture seulement.
       ('comptes_factures', 'SELECT'),
+      -- 222 : achats_bl_choix lue par la même garde (le bon de livraison choisi sur une ligne), lecture seulement.
+      ('achats_bl_choix', 'SELECT'),
       -- 108 (AF3a, décision de Jérôme du 16/12/2026) : la lecture IA range la répartition d'une facture affectée quand elle écrit un scan ou des lignes (déclencheurs) :
       -- elle lit les vues de la répartition (aucune information nouvelle : elle lit déjà les tables de dessous) et range dans affectations_reparties (le cadenas refuse
       -- toute écriture hors de la fonction de rangement).
@@ -285,12 +287,17 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()',
       -- 141 : la raison pour laquelle une ligne lue porte un geste d'une personne (lecture seule, droits de l'appelant ; lue par la garde des lignes et par le mélange).
       'ligne_lue_touchee(uuid)',
+      -- 222 : un choix de BL sur le « reste » ou la facture entière retient-il la facture (lecture seule, droits de l'appelant ; lue par facture_a_lignes_affectees et la garde de la relecture).
+      'bl_choix_hors_ligne(uuid)',
       -- 151 : le repère de la relecture du dépôt (lecture seule, aucune écriture).
       'relecture_depot()',
       -- 191 : le PDF du « Oui, c'est la même facture » d'une saisie à la main qui compte : le reconnaître (lecture seule), poser ses lignes une seule fois (la fonction refuse toute autre voie).
       'scan_du_oui_a_lire(uuid)', 'saisie_main_poser_lignes(uuid,jsonb,text)',
       -- 194 : « le scan rattaché à une saisie » (par le Oui ou joint), à un seul endroit ; lecture seule, droits de l'appelant.
-      'scans_rattaches_aux_saisies()']) f) s
+      'scans_rattaches_aux_saisies()',
+      -- 243 : noter les numéros de bons d'une analyse (déclencheur de factures_scans, droits de l'appelant) et la comparaison de texte qu'il traverse.
+      'noter_bons_cites(uuid,jsonb)', 'normaliser_reference(text)']) f
+    union all select 'colonne:achats_bons_cites.' || c || ':INSERT' from unnest(array['facture_id', 'numero', 'cle']) c) s   -- 243 : un bon LU seulement (ni l'origine « propriétaire », ni « défait »), jamais de lecture
 $$;
 do $$
 declare v_en_trop text; v_manque text;
@@ -311,9 +318,9 @@ set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'comptes_factures', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'comptes_factures', 'achats_bl_choix', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
                      'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_a_la_main', 'factures_meme_defaits' /* 198 : cinq colonnes */, 'factures_meme_confirmes' /* 191 : trois colonnes, vérifié plus bas */, 'achats_suppressions', 'v_achats_supprimes' /* 206 */, 'factures_pdf_joints' /* 194 : trois colonnes (droits listés un par un plus haut) */];  -- 140 : la marque « saisie à la main » (lecture seule)  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire', 'achats_bons_cites' /* 243 */];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin
@@ -432,39 +439,36 @@ select set_config('app.par_ou', 'ecran', false);
 set role porte;
 do $$
 begin
-  perform pg_temp.egal(public.moteur_lecture_factures(), 'n8n', '7b.6 : `n8n` par défaut (aucune ligne)');
-  perform pg_temp.egal((select lecture_factures_moteur from public.v_reglages_lecture_factures), 'n8n', '7b.6 : la vue dit `n8n` par défaut');
-  perform pg_temp.egal(public.regler_lecture_factures_moteur('n8n', 'jerome@exemple.test'), 'n8n', '7b.6 : régler `n8n` sans ligne n''écrit rien');
+  perform pg_temp.egal(public.moteur_lecture_factures(), 'notre_code', '7b.6 : `notre_code` sans ligne (217)');
+  perform pg_temp.egal((select lecture_factures_moteur from public.v_reglages_lecture_factures), 'notre_code', '7b.6 : la vue dit `notre_code` sans ligne');
   perform pg_temp.egal((select count(*)::int from public.reglages_lecture_factures), 0, '7b.6 : aucune ligne écrite');
   perform pg_temp.egal(public.regler_lecture_factures_moteur('notre_code', 'jerome@exemple.test'), 'notre_code', '7b.6 : `notre_code` se règle depuis l''écran');
   perform pg_temp.egal(public.moteur_lecture_factures(), 'notre_code', '7b.6 : le réglage est lu');
   perform pg_temp.egal((select par_ou from public.reglages_lecture_factures), 'ecran', '7b.6 : par où = écran');
+  perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''n8n'', ''jerome@exemple.test'')', 'moteur_inconnu');   -- 217 : `n8n` n'est plus proposé
   perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''autre'', ''jerome@exemple.test'')', 'moteur_inconnu');
   perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(null, ''jerome@exemple.test'')', 'moteur_inconnu');
-  perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''n8n'', ''robot:lecture'')', 'qui_obligatoire');   -- jamais un robot
-  perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''n8n'', '''')', 'qui_obligatoire');
+  perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''notre_code'', ''robot:lecture'')', 'qui_obligatoire');   -- jamais un robot
+  perform pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''notre_code'', '''')', 'qui_obligatoire');
   -- Pas de modification directe : ni la table, ni une deuxième ligne, ni une valeur hors liste.
   perform pg_temp.doit_echouer('update public.reglages_lecture_factures set lecture_factures_moteur = ''n8n''', 'reglage_par_fonction');
   perform pg_temp.doit_echouer('insert into public.reglages_lecture_factures (lecture_factures_moteur) values (''n8n'')', 'reglage_par_fonction');
   perform pg_temp.doit_echouer('delete from public.reglages_lecture_factures', null);
-  -- Retour à `n8n`.
-  perform pg_temp.egal(public.regler_lecture_factures_moteur('n8n', 'jerome@exemple.test'), 'n8n', '7b.6 : retour à `n8n`');
-  perform pg_temp.egal(public.moteur_lecture_factures(), 'n8n', '7b.6 : le retour est lu');
-  perform pg_temp.egal((select count(*)::int from public.reglages_lecture_factures), 1, '7b.6 : une seule ligne par espace');
   perform public.regler_lecture_factures_moteur('notre_code', 'jerome@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.reglages_lecture_factures), 1, '7b.6 : toujours une seule ligne par espace');
+  perform pg_temp.egal((select count(*)::int from public.reglages_lecture_factures), 1, '7b.6 : une seule ligne par espace');
 end $$;
 reset role;
 -- Hors de l'écran (par où = n8n ou assistant) : refusé par la base ; dans un autre espace : le défaut.
 select pg_temp.entrer('espace-a', 'jerome@exemple.test');
 select set_config('app.par_ou', 'assistant:claude', false);
 set role porte;
-select pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''n8n'', ''jerome@exemple.test'')', 'reglage_par_ecran');
+select pg_temp.doit_echouer('select public.regler_lecture_factures_moteur(''notre_code'', ''jerome@exemple.test'')', 'reglage_par_ecran');
 reset role;
 select pg_temp.entrer('espace-b', 'jerome@exemple.test');
 select set_config('app.par_ou', 'ecran', false);
 set role porte;
-select pg_temp.egal(public.moteur_lecture_factures(), 'n8n', '7b.6 : l''espace B garde `n8n` (isolement)');
+select pg_temp.egal(public.moteur_lecture_factures(), 'notre_code', '7b.6 : l''espace B, sans ligne, lit par notre code');
+select pg_temp.egal((select count(*)::int from public.reglages_lecture_factures), 0, '7b.6 : l''espace B ne voit pas la ligne de A (isolement)');
 reset role;
 -- robot_reflets (n8n) lit le réglage mais ne l'écrit pas ; robot_lecture et robot_courrier n'y touchent pas.
 select pg_temp.entrer('espace-a', 'n8n');

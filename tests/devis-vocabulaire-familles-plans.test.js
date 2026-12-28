@@ -164,6 +164,17 @@ describe('C6b.6 le sélecteur : recherche de familles', () => {
     assert.deepEqual(L.rechercherFamilles(FAMILLES, '   '), []);
     assert.deepEqual(L.rechercherFamilles(FAMILLES, 'zzz'), [], 'aucun résultat : cas vide');
   });
+
+  test('C6b.6 bis rechercherFamilles : une famille désactivée cache aussi ses sous-familles (comme l’arbre)', () => {
+    const familles = [
+      { id: 'haut', nom: 'Fournitures', actif: false },
+      { id: 'sous', nom: 'Carrelage', actif: true, parentId: 'haut' },
+      { id: 'autre', nom: 'Carreleur', actif: true },
+    ];
+    assert.deepEqual(L.rechercherFamilles(familles, 'carrel').map((f) => f.id), ['autre']);
+    const reactivees = familles.map((f) => (f.id === 'haut' ? { ...f, actif: true } : f));
+    assert.deepEqual(L.rechercherFamilles(reactivees, 'carrel').map((f) => f.id), ['sous', 'autre'], 'réactivée : la sous-famille revient');
+  });
   test('C6b.6 familleChoisissable : existe et pas désactivée', () => {
     assert.equal(L.familleChoisissable({ id: 'x', actif: true }), true);
     assert.equal(L.familleChoisissable({ id: 'x' }), true);

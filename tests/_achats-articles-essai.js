@@ -80,11 +80,11 @@ export function jeu() {
 }
 
 /** Une base « à jour » ; `sans` : colonnes retirées du catalogue (base ancienne) ; `panne(sql)` ; `sansUnites` : la fonction liste_unites absente. */
-export function base({ donnees = jeu(), sans = [], panne = null, sansUnites = false, enPlus = {} } = {}) {
+export function base({ donnees = jeu(), sans = [], panne = null, sansUnites = false, enPlus = {}, fonctionsEnPlus = [] } = {}) {
   const colonnesEnPlus = Object.fromEntries(Object.entries({ ...COLONNES, ...enPlus }).filter(([t]) => !sans.includes(t))
     .map(([t, cols]) => [t, cols.filter((c) => !sans.includes(`${t}.${c}`))]));
   return fausseBase({
-    donnees, colonnesEnPlus, fonctions: sansUnites ? FONCTIONS : [...FONCTIONS, LISTE_UNITES],
+    donnees, colonnesEnPlus, fonctions: [...(sansUnites ? FONCTIONS : [...FONCTIONS, LISTE_UNITES]), ...fonctionsEnPlus],
     panne: (sql, valeurs) => {
       if (panne) { const r = panne(sql, valeurs); if (r) return r; }
       if (sql.includes('"liste_unites"')) return { rows: [{ valeur: UNITES }] };

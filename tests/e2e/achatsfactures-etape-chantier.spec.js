@@ -2,7 +2,7 @@
 // Aucun réseau réel : faux réseau de l'étape (_faux-affectation.js). Données inventées (dépôt public). Ordinateur seulement, 1 400 px de large (mesures EC-E9).
 // Captures seulement si CAPTURES_DOSSIER est donné (jamais commitées).
 import { test, expect, attendreCalme } from './outils.js';
-import { factures, CHANTIERS, A, B, LIGNES, ouvrirFiche, ronds, etape, caseFacture, caseBon, quoiFacture, quoiBon, ouvrirEtape, choisir, affectations, grisDe } from './_faux-affectation.js';
+import { factures, CHANTIERS, A, B, LIGNES, ouvrirFiche, ronds, etape, caseFacture, caseBon, quoiFacture, quoiBon, ouvrirEtape, choisir, affectations, suitLeDessus, ligneDuPdf, casesDeLigne } from './_faux-affectation.js';
 
 const DOSSIER = process.env.CAPTURES_DOSSIER;
 async function capturer(page, nom, { haut = null, hauteur = 900 } = {}) {
@@ -48,7 +48,9 @@ test('EC-E1 la barre : Contrôles, Bons de livraison, « 3 · Chantier », Compt
 test('EC-E2 à chaque endroit, le chantier au-dessus et la catégorie dessous ; la touche Tab suit cet ordre ; l’en-tête dit « Chantier · Catégorie »', async ({ page }) => {
   await ouvrir(page, 'af1', { endroits: [ou('facture', null, 'chantier', { chantier_id: A })] });
   await detailler(page, '8812');
-  await expect(etape(page).locator('[data-role="titres-colonnes"] th')).toHaveText(['Ligne', 'Qté', 'Total HT', 'Chantier · Catégorie']);
+  // 27/12/2026 : l'étape n'ajoute aucune colonne : les titres sont ceux du tableau « Les lignes » (ceux du PDF), les cases disent leur nom (« Chantier », « Catégorie »).
+  await expect(etape(page).locator('[data-role="titres-colonnes"]')).toHaveCount(0);
+  await expect(etape(page).locator('table.tableau-lignes thead')).toContainText('Désignation');
   const endroits = [[caseFacture(page), quoiFacture(page)], [caseBon(page, '8812'), quoiBon(page, '8812')], [rangLigne(page, 'af1-l1').locator('[data-role="case-ou"]'), rangLigne(page, 'af1-l1').locator('[data-role="case-quoi"]')]];
   for (const [chantier, categorie] of endroits) {
     const [b1, b2] = [await chantier.boundingBox(), await categorie.boundingBox()];
@@ -59,12 +61,12 @@ test('EC-E2 à chaque endroit, le chantier au-dessus et la catégorie dessous ; 
     for (let i = 0; i < 2 && !(await categorie.evaluate((e) => e === document.activeElement)); i += 1) await page.keyboard.press('Tab');
     await expect(categorie).toBeFocused();
   }
-  // Les mots sont à gauche des cases ; le bouton « … » est sur la ligne du titre.
+  // Les mots sont à gauche des cases ; le bouton « Déplier » est sur la ligne du titre.
   const mots = await rangBon(page, '8812').locator('.etape-rangee-nom').evaluateAll((l) => l.map((e) => e.textContent));
   expect(mots).toEqual(['Chantier', 'Catégorie']);
-  const [titre, detail, boite] = [await rangBon(page, '8812').locator('.etape-endroit-nom').boundingBox(), await rangBon(page, '8812').locator('[data-role="detailler"]').boundingBox(), await caseBon(page, '8812').boundingBox()];
+  const [titre, detail, boite] = [await rangBon(page, '8812').locator('[data-role="titre-bon"]').boundingBox(), await rangBon(page, '8812').locator('[data-role="detailler"]').boundingBox(), await caseBon(page, '8812').boundingBox()];
   expect(Math.abs((titre.y + titre.height / 2) - (detail.y + detail.height / 2))).toBeLessThan(3);
-  expect(detail.y + detail.height).toBeLessThanOrEqual(boite.y);
+  expect(detail.x + detail.width).toBeLessThanOrEqual(boite.x); // à gauche, à côté du titre ; les cases à droite
   await capturer(page, '04-bon-detaille', { haut: rangBon(page, '8812') });
 });
 
@@ -129,7 +131,7 @@ test('EC-E5 changer le chantier d’un bon garde sa catégorie', async ({ page }
   await choisir(page, caseBon(page, '8812'), 'chantier C');
   await expect(caseBon(page, '8812')).toHaveText(/chantier C/);
   await expect(quoiBon(page, '8812')).toHaveText(/Matériaux/);
-  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : chantier C · Matériaux');
+  await suitLeDessus(page, 'af1-l1'); // la ligne suit son bon : rien sous elle
   expect((await affectations(page)).map((g) => g.question)).toEqual(['ou']);
 });
 
@@ -141,21 +143,22 @@ test('EC-E6 une ligne en « Autres » sous un bon « Matériaux » : le bon pass
   await expect(livraison.locator('[data-role="case-ou"]')).toHaveCount(0); // seulement la liste où elle diffère
   await expect(livraison.locator('[data-role="garde"]')).toHaveText('chantier A (comme le bon)');
   await expect(livraison.locator('[data-role="categorie-propre"]')).toHaveText('catégorie propre à cette ligne · validée par toi');
-  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : chantier A · Matériaux');
-  await expect(grisDe(page, 'af1-l3')).toHaveText('comme le bon');
+  await suitLeDessus(page, 'af1-l1');
+  await suitLeDessus(page, 'af1-l3');
   await capturer(page, '03-ligne-differente', { haut: rangBon(page, '8812') });
   await choisir(page, quoiBon(page, '8812'), 'Fournitures');
   await expect(livraison.locator('[data-role="case-quoi"]')).toHaveText(/Autres/);
-  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : chantier A · Fournitures');
-  await expect(etape(page).locator('tr.etape-ligne [data-role="case-quoi"]')).toHaveCount(1);
-  // « … » : les deux cases de toutes les lignes du bon ; « Replier » les retire sans rien perdre.
+  await suitLeDessus(page, 'af1-l1');
+  await expect(quoiBon(page, '8812')).toHaveText(/Fournitures/);
+  await expect(etape(page).locator('tr[data-role="rang-etape"] [data-role="case-quoi"]')).toHaveCount(1);
+  // « Déplier » : les deux cases de toutes les lignes du bon ; « Replier » les retire sans rien perdre.
   await detailler(page, '8812');
   for (const id of ['af1-l1', 'af1-l2', 'af1-l3']) await expect(rangLigne(page, id).locator('[data-role="case-ou"], [data-role="case-quoi"]')).toHaveCount(2);
   await detailler(page, '8812');
   await expect(livraison.locator('[data-role="case-quoi"]')).toHaveText(/Autres/);
   // « Comme le bon » : la ligne suit de nouveau.
   await choisir(page, livraison.locator('[data-role="case-quoi"]'), 'Comme le bon (Fournitures)');
-  await expect(grisDe(page, 'af1-l2')).toHaveText('comme le bon');
+  await suitLeDessus(page, 'af1-l2');
   await expect(rangBon(page, '8812').locator('[data-role="lignes-differentes"]')).toHaveCount(0);
   // Une ligne avec son propre CHANTIER montre seulement cette liste, et garde la catégorie du bon.
   await detailler(page, '8812');
@@ -172,7 +175,8 @@ test('EC-E7 bon en « Aucun chantier » : pas de catégorie à choisir ; bon en 
   await expect(quoiBon(page, '8812')).toHaveAttribute('data-style', 'afaire');
   await expect(quoiBon(page, '8813')).toBeDisabled();
   await expect(zoneGrisee(page, rangBon(page, '8813'))).toHaveAttribute('title', /^Sans catégorie : cette ligne va sur « Aucun chantier »/);
-  await expect(grisDe(page, 'af1-l4')).toContainText('comme le bon : Aucun chantier · –');
+  await suitLeDessus(page, 'af1-l4');
+  await expect(caseBon(page, '8813')).toHaveText(/Aucun chantier/);
   await capturer(page, '06-stock-et-aucun', { haut: rangBon(page, '8812'), hauteur: 1000 });
   await detailler(page, '8813');
   await expect(rangLigne(page, 'af1-l4').locator('[data-role="case-quoi"]')).toHaveCount(0);
@@ -190,7 +194,7 @@ test('EC-E8 le mot « tâche » n’est nulle part dans l’étape : ni texte, n
   expect(tout).not.toMatch(/t[âa]che/i);
 });
 
-test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au moins, PDF 516 px, « Qté » 56 px, « Total HT » 86 px, cases 250 px ; rien ne glisse quand un texte change', async ({ page }) => {
+test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au moins, PDF 516 px, cases 240 px (250 avec leurs marges) ; les colonnes sont celles du tableau « Les lignes » et rien ne glisse quand un texte change', async ({ page }) => {
   await ouvrir(page, 'af1', { propositions: PROPOSES });
   // La fenêtre du dessin : 1 401 px, menu ouvert, PDF de 516 px. Le PDF se règle aussi sur la HAUTEUR libre (« --pdf-utile »), qui peut changer un peu d'une machine à l'autre :
   // 988 px sur le Mac, quelques pixels d'écart ailleurs. La hauteur est donc ajustée jusqu'à la feuille du dessin (jamais de plus de 40 px), puis TOUT est mesuré là. Une fenêtre plus haute
@@ -210,9 +214,10 @@ test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au mo
     hauteur += Math.floor(reste * 1.4142);
   }
   expect(Math.abs(hauteur - 988), `hauteur retenue : ${hauteur} px`).toBeLessThanOrEqual(40);
-  const mesures = () => etape(page).evaluate((bloc) => { const w = (e) => Math.round(e.getBoundingClientRect().width); const [nom, qte, total, cases] = [...bloc.querySelectorAll('tr[data-etape-cle="ligne:af1-l1"] > td')].map(w); return { nom, qte, total, cases }; });
+  // 27/12/2026 : plus de colonne « Chantier · Catégorie » : les colonnes sont celles du PDF (leur largeur suit leur contenu, comme à l'étape « Contrôles ») ; la zone des cases garde ses 240 px (les 250 d'avant, moins les marges de la cellule).
+  const mesures = () => etape(page).evaluate((bloc) => { const w = (e) => Math.round(e.getBoundingClientRect().width); const colonnes = [...bloc.querySelectorAll('tr.etape-ligne[data-etape-cle="ligne:af1-l1"] > td')].map(w); return { nom: colonnes[1], colonnes, cases: w(bloc.querySelector('tr[data-bon="8812"] .etape-rangee-case')) }; });
   const m = await mesures();
-  expect(m).toMatchObject({ qte: 56, total: 86, cases: 250 });
+  expect(m).toMatchObject({ cases: 240 });
   expect(m.nom).toBeGreaterThanOrEqual(127);
   expect(Math.abs(Math.round(await largeurPdf()) - 516), JSON.stringify({ hauteur, colonne: await colonnePdf(), feuille: (await pdf.boundingBox()).width, avecBarre: await largeurPdf() })).toBeLessThanOrEqual(1); // au pixel d'arrondi près
   // Dans la zone des cases : liste 162, coche 32, étoile 34 ; les bords gauches et les étoiles alignés, avec les cases des lignes.
@@ -288,14 +293,14 @@ test('EC-E10b pas de montant lu : « – ⓘ » à côté du rond ; une facture 
 test('EC-E11 « Reste : N lignes à choisir » amène à la première case à faire (chantier, sinon catégorie) ; plus de « Suite » ni de « Retour »', async ({ page }) => {
   await ouvrir(page);
   const reste = ronds(page).locator('[data-role="reste"]');
-  await expect(reste).toHaveText('Reste : 13 lignes à choisir');
+  await expect(reste).toHaveText('Reste : chantier à choisir sur 13 lignes');
   await reste.click();
   await expect(etape(page).locator('tr.etape-surligne')).toHaveCount(1);
   await expect(rangBon(page, '8812')).toHaveClass(/etape-surligne/);
   await expect(rangBon(page, '8812').locator('.etape-surligne-case')).toHaveAttribute('data-role', 'rangee-ou');
   await expect(rangBon(page, '8812')).toBeInViewport();
   await choisir(page, caseFacture(page), 'chantier A');
-  await expect(reste).toHaveText('Reste : 13 lignes à choisir'); // il manque les catégories
+  await expect(reste).toHaveText('Reste : chantier à choisir sur 13 lignes'); // il manque les catégories
   await reste.click();
   await expect(rangBon(page, '8812').locator('.etape-surligne-case')).toHaveAttribute('data-role', 'rangee-quoi');
   await expect(ronds(page).locator('[data-role="suite"], [data-role="retour"]')).toHaveCount(0);
@@ -307,7 +312,7 @@ test('EC-E11 « Reste : N lignes à choisir » amène à la première case à fa
 test('EC-E11b la ligne a son propre chantier mais son bon n’en a pas : « Reste » détaille le bon et montre la catégorie de la ligne (celle du bon est grisée)', async ({ page }) => {
   await ouvrir(page, 'af1', { endroits: [ou('ligne', 'af1-l1', 'chantier', { chantier_id: A })] });
   await ronds(page).locator('[data-role="reste"]').click();
-  await expect(rangLigne(page, 'af1-l1')).toHaveClass(/etape-surligne/);
+  await expect(ligneDuPdf(page, 'af1-l1')).toHaveClass(/etape-surligne/);
   await expect(rangLigne(page, 'af1-l1').locator('.etape-surligne-case [data-role="case-quoi"]')).toBeEnabled();
 });
 
@@ -315,7 +320,7 @@ test('EC-E12 la première entrée dit ce que la case devient : « À choisir »,
   const chantiers = [...CHANTIERS, { ...CHANTIERS[4], id: '00000001-0000-4000-8000-0000000000f6', nom: 'chantier F', statut: 'suspendu' }];
   await ouvrir(page, 'af1', { chantiers, endroits: [ou('facture', null, 'chantier', { chantier_id: A }), quoi('facture', null, 'outils'), ou('bon', '8812', 'chantier', { chantier_id: B }), quoi('bon', '8812', 'materiaux')] });
   await detailler(page, '8812');
-  await etape(page).locator('[data-role="autres-lignes"] [data-role="detailler"]').click();
+  await etape(page).locator('tr[data-groupe="autres"] [data-role="detailler"]').click();
   const premiere = async (boite) => { await boite.click(); const t = await menu(page).getByRole('option').first().innerText(); await page.keyboard.press('Escape'); return t.trim(); };
   const l1 = rangLigne(page, 'af1-l1');
   const l13 = rangLigne(page, 'af1-l13');
@@ -354,25 +359,30 @@ test('EC-E13 une facture rangée avant ce changement montre les mêmes chantiers
   await ouvrir(page, 'af1', { endroits: [ou('facture', null, 'chantier', { chantier_id: A }), quoi('facture', null, 'materiaux'), ou('bon', '8813', 'stock'), quoi('bon', '8817', 'engins'), ou('ligne', 'af1-l8', 'chantier', { chantier_id: C }), quoi('ligne', 'af1-l8', 'locations')] });
   await expect(caseFacture(page)).toHaveText(/chantier A/);
   await expect(quoiFacture(page)).toHaveText(/Matériaux/);
-  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : chantier A · Matériaux');
-  await expect(grisDe(page, 'af1-l4')).toHaveText('comme le bon : Stock · Matériaux');
-  await expect(grisDe(page, 'af1-l6')).toHaveText('comme le bon : chantier A · Engins');
+  // Les lignes qui suivent leur bon n'écrivent plus rien : la ligne du bon dit le chantier et la catégorie (27/12/2026).
+  for (const id of ['af1-l1', 'af1-l4', 'af1-l6', 'af1-l13']) await suitLeDessus(page, id);
+  await expect(caseBon(page, '8812')).toHaveText(/chantier A/);
+  await expect(quoiBon(page, '8812')).toHaveText(/Matériaux/);
+  await expect(caseBon(page, '8813')).toHaveText(/Stock/);
+  await expect(quoiBon(page, '8813')).toHaveText(/Matériaux/);
+  await expect(caseBon(page, '8817')).toHaveText(/chantier A/);
+  await expect(quoiBon(page, '8817')).toHaveText(/Engins/);
   await expect(rangLigne(page, 'af1-l8').locator('[data-role="case-ou"]')).toHaveText(/chantier C/);
   await expect(rangLigne(page, 'af1-l8').locator('[data-role="case-quoi"]')).toHaveText(/Locations/);
-  await expect(grisDe(page, 'af1-l13')).toHaveText('comme la facture : chantier A · Matériaux');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toHaveText(/100 % ✓$/);
   expect(await affectations(page)).toEqual([]);
 });
 
-test('EC-E13b facture sans bon : « Lignes de la facture », « comme la facture », « … » montre les deux cases', async ({ page }) => {
+test('EC-E13b facture sans bon : aucune ligne de titre ajoutée au tableau, les lignes suivent la facture, « Déplier » (à côté de « Toute la facture ») montre les deux cases', async ({ page }) => {
   await ouvrir(page, 'af2', { endroits: [{ ...ou('facture', null, 'chantier', { chantier_id: A }), facture_id: 'af2' }, { ...quoi('ligne', 'af2-l2', 'autres'), facture_id: 'af2' }] });
   await expect(etape(page).locator('[data-role="meme-endroit"]')).toHaveCount(0);
-  await expect(grisDe(page, 'af2-l1')).toHaveText('comme la facture : chantier A');
+  await suitLeDessus(page, 'af2-l1');
+  await expect(etape(page).locator('tr.ligne-bon')).toHaveCount(0);
   await expect(rangLigne(page, 'af2-l2').locator('[data-role="garde"]')).toHaveText('chantier A (comme la facture)');
   await capturer(page, '08-sans-bon', { haut: etape(page), hauteur: 1000 });
-  await etape(page).locator('[data-role="lignes-facture"] [data-role="detailler"]').click();
-  await expect(etape(page).locator('tr.etape-ligne [data-role="case-ou"]')).toHaveCount(13);
-  await expect(etape(page).locator('tr.etape-ligne [data-role="case-quoi"]')).toHaveCount(13);
+  await etape(page).locator('[data-role="toute-la-facture"] [data-role="detailler"]').click();
+  await expect(etape(page).locator('tr[data-role="rang-etape"] [data-role="case-ou"]')).toHaveCount(13);
+  await expect(etape(page).locator('tr[data-role="rang-etape"] [data-role="case-quoi"]')).toHaveCount(13);
 });
 
 test('EC-E14 un refus de la porte s’écrit en haut de l’étape, la case garde sa valeur ; facture rejetée et compte lecteur : tout se lit, rien ne se change', async ({ page }) => {

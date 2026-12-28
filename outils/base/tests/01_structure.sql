@@ -67,6 +67,7 @@ begin
     from pg_attribute a join pg_class c on c.oid = a.attrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not a.attisdropped and a.attname in ('origine', 'source', 'provenance')
      and c.relname not in ('achats_bl_lectures',          -- 139 : « les deux » (ia, personne), à trancher
+                           'achats_bons_cites',           -- 243 : un bon lu sur une facture (analyse) ou une référence écartée par le propriétaire : « origine » le dit, ligne par ligne
                            'affectations_achats',         -- 100 : une réponse posée par une personne, ou reprise du chantier qu'elle a choisi
                            'chantiers_vendus',            -- 187 : le vendu tapé par une personne, ou repris une fois de notre ancien champ ; jamais une copie du logiciel de chantier
                            'comptes_factures',            -- 181 : le compte choisi par une personne, ou par le mode automatique qu'elle a réglé (comme validations_ia)
@@ -117,9 +118,18 @@ begin
        and r.relname not like 'previsionnel\_%'
        and r.relname not like 'echeances\_%'   -- 211 : Échéances (données du personnel), aucun journal automatique
        -- 207 (exception nommée) : les miroirs et l'historique du logiciel de chantier (ajout seul) n'ont PAS de journal automatique : des heures, des coûts et des noms s'y verraient.
-       and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
+       -- 224 (même exception) : achats_tiers, le miroir des achats du logiciel de chantier.
+       and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges', 'achats_tiers')
+       -- 209 (exception nommée) : les envois (ajout seul) n'ont PAS de journal automatique : des montants et les messages reçus s'y verraient.
+       and r.relname not in ('envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements')
        -- 208 (exception nommée) : les taux horaires et les heures saisies (ajout seul) n'ont PAS de journal automatique : le journal est lu par n8n, des salaires s'y verraient.
        and r.relname not in ('ouvriers_taux', 'heures_saisies')
+       -- 214 (exception nommée) : les visites (textes dictés, adresses, positions) n'ont PAS de journal automatique : le journal est lu par n8n.
+       and r.relname not in ('crmsql_affaires', 'visites', 'visites_elements')
+       -- 219 (exception nommée) : les demandes de création de chantier (ajout seul, noms et montants) n'ont PAS de journal automatique.
+       and r.relname not in ('creations_tiers', 'creations_tiers_evenements')
+       -- 231 (exception nommée) : les e-mails envoyés depuis l'appli (ajout seul, adresses des destinataires) n'ont PAS de journal automatique : le journal est lu par n8n.
+       and r.relname not in ('courriels_envois', 'courriels_envois_issues')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -133,15 +143,43 @@ begin
       raise exception 'Règle 7 (exception 081) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
     -- Même chose, dans les DEUX sens, pour la copie du logiciel de chantier.
-    if r.relname in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
+    if r.relname in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges', 'achats_tiers')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 207) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('envois_lots', 'envois_tiers', 'envois_tiers_parts', 'envois_evenements')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 209) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
     if r.relname in ('ouvriers_taux', 'heures_saisies')
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 208) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
+    if r.relname in ('crmsql_affaires', 'visites', 'visites_elements')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 214) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('creations_tiers', 'creations_tiers_evenements')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 219) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    if r.relname in ('courriels_envois', 'courriels_envois_issues')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 231) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
   end loop;
+
+  -- 223 : tant que ses valeurs reçues existent, la vue « en vigueur » les montre (221 rejouée SEULE la referait sans elles, sans aucune erreur : l'écran perdrait en silence client, dates et adresse).
+  if to_regclass('public.v_chantiers_infos_recues') is not null
+     and position('v_chantiers_infos_recues' in pg_get_viewdef('public.v_chantiers_en_vigueur'::regclass)) = 0 then
+    raise exception '223 : v_chantiers_en_vigueur ne lit pas les informations reçues (rejouer 223)';
+  end if;
+
+  -- 224 : tant que les achats du logiciel de chantier existent, la marge lit la source en vigueur (la vue de 212 ou d'avant, rejouée sans 224, remettrait nos factures à la place des leurs).
+  if to_regclass('public.achats_tiers') is not null
+     and position('v_achats_chantier_en_vigueur' in pg_get_viewdef('public.v_rentabilite_chantiers'::regclass)) = 0 then
+    raise exception '224 : v_rentabilite_chantiers ne lit pas les achats en vigueur (rejouer 224)';
+  end if;
 
   -- Règle 1 : toute unicité d'une table à espace commence par espace_id (sauf la clé primaire uuid, unique partout).
   select string_agg(i.indexrelid::regclass::text, ', ') into v_liste
@@ -179,6 +217,10 @@ begin
      and not (c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers') and p.polname = 'tiers_lecture_reservee' and not p.polpermissive)
      -- Exception NOMMÉE (208) : les taux horaires et les heures saisies, réservés à porte.
      and not (c.relname in ('ouvriers_taux', 'heures_saisies') and p.polname = 'heures_lecture_reservee' and not p.polpermissive)
+     -- Exception NOMMÉE (214) : les visites, restrictive « visites_voies » (le test 51 la vérifie aussi).
+     and not (c.relname in ('crmsql_affaires', 'visites', 'visites_elements') and p.polname = 'visites_voies' and not p.polpermissive)
+     -- Exception NOMMÉE (231) : les e-mails envoyés depuis l'appli, restrictive « courriels_ecran_seulement » (le test 51 la lit mot pour mot).
+     and not (c.relname in ('courriels_envois', 'courriels_envois_issues') and p.polname = 'courriels_ecran_seulement' and not p.polpermissive)
      -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
      and not (not p.polpermissive and p.polcmd = 'r' and (c.relname, p.polname) in (('factures_scans', 'factures_scans_defaits'), ('factures_meme_confirmes', 'factures_meme_confirmes_defaits'), ('lignes_facture_lues', 'lignes_facture_lues_defaites')));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
@@ -195,6 +237,18 @@ begin
      and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'heures_lecture_reservee' and not p.polpermissive
                         and pg_get_expr(p.polqual, p.polrelid) ~ 'porte' and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'porte');
   if v_liste is not null then raise exception 'C2 : règle heures_lecture_reservee absente : %', v_liste; end if;
+
+  -- 214 : les trois tables des visites ont leur règle restrictive.
+  select string_agg(x, ', ') into v_liste from unnest(array['crmsql_affaires', 'visites', 'visites_elements']) x
+   where to_regclass('public.' || x) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || x) and p.polname = 'visites_voies' and not p.polpermissive);
+  if v_liste is not null then raise exception 'C2 : règle visites_voies absente : %', v_liste; end if;
+
+  -- 231 : les deux tables des e-mails envoyés ont leur règle restrictive.
+  select string_agg(x, ', ') into v_liste from unnest(array['courriels_envois', 'courriels_envois_issues']) x
+   where to_regclass('public.' || x) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || x) and p.polname = 'courriels_ecran_seulement' and not p.polpermissive);
+  if v_liste is not null then raise exception 'C2 : règle courriels_ecran_seulement absente : %', v_liste; end if;
 
   -- 211 : les onze tables du module Échéances ont leur règle restrictive.
   select string_agg(t, ', ') into v_liste from unnest(array['echeances_familles', 'echeances_documents', 'echeances_fiches', 'echeances_fichiers', 'echeances_objets',
@@ -300,6 +354,8 @@ begin
     and not (c.relname = 'marques_traitee_ia' and a.attname = 'lot_id')
      -- 107 : ecarts_acquittements.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible ; le déclencheur ba_ecarts_acquittements_garde vérifie qu'elle existe (test 107).
      and not (c.relname = 'ecarts_acquittements' and a.attname = 'ecart_id')
+     -- 231 : même exception que lot_id de 074 : courriels_envois.demande_id est le numéro de demande tiré au hasard par la fenêtre d'envoi (anti double envoi) ; il ne désigne aucune table.
+     and not (c.relname = 'courriels_envois' and a.attname = 'demande_id')
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

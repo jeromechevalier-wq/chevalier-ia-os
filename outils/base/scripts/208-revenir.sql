@@ -7,6 +7,12 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.heures_saisies') is null then raise exception '208-revenir : la migration 208 n''est pas installée'; end if;
 end $$;
+-- 212 (reçu gardé après un retour en autonome) s'appuie sur 208 : on l'enlève d'abord.
+select (to_regprocedure('public.rentabilite_moment_retour()') is not null) as revenir_212_d_abord \gset
+\if :revenir_212_d_abord
+\ir 212-revenir.sql
+do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+\endif
 create or replace view public.v_rentabilite_chantiers with (security_invoker = true) as
 select x.chantier_id, x.code, x.chantier, x.client, x.statut, x.statut_fr, x.archive, x.mode, x.vendu_ht, x.achats_ht, x.nb_factures_comptees, x.main_oeuvre_ht, x.heures,
        x.vendu_ht - x.achats_ht - x.main_oeuvre_ht as marge_ht,

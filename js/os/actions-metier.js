@@ -4,10 +4,11 @@
 // PR A6 (28/11/2026, « une porte par action ») : derrière une base Cloud SQL (pas Supabase), les actions passent par la PORTE (client.action :
 // route /action, sans ticket ni webhook ; la personne et le « par où » sont posés par le serveur). Base Supabase (la maison de Jérôme) : webhook, comme avant.
 // PR A1 (29/11/2026, règle de Jérôme du 28/11 « n8n = seulement le pont ») : derrière une base Cloud SQL, accepter, refuser, rouvrir, relier à un chantier,
-// créer une agence, créer et modifier un chantier et les 4 gestes des articles passent aussi par la porte ; restent à n8n : l'ajout d'une facture et les
-// suggestions de l'IA (le pont avec la boîte de dépôt et avec l'IA).
+// créer une agence, créer et modifier un chantier et les 4 gestes des articles passent aussi par la porte ; restent à n8n : les suggestions de l'IA.
+// 26/12/2026 : l'ajout d'une facture passe par la porte seule.
 import { adresseHttps, ErreurBase } from './supabase.js';
 import { estConnexionSupabase } from './base-reglages.js';
+import { estServeurTest } from './serveur.js';
 
 /** Erreur renvoyée par le serveur ; `code` vaut par exemple « doublon_deja_acceptee » ou « chantier_termine ». */
 export class ErreurAction extends Error {
@@ -23,7 +24,7 @@ export function factureDejaConnue(corps) {
   return { factureId, creeLe, dejaConnue: c.deja_connue === true };
 }
 
-export const USAGES = ['validation', 'actions', 'suggestions', 'ajoutFacture'];
+export const USAGES = ['validation', 'actions', 'suggestions'];
 
 export const MESSAGE_REFUS_SERVEUR = 'Le serveur a refusé l’opération. Réessaie, ou préviens le support.';
 export const MESSAGE_REPONSE_INATTENDUE = 'Réponse inattendue du serveur : l’opération n’est peut-être pas faite. Réessaie, ou préviens le support.';
@@ -75,7 +76,6 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // 044 (plan C8) : la période de comparaison des prix de l'espace (12 ou 24 mois), réglée depuis l'écran Réglages (n'existe que par la porte).
   regler_periode_achats: 'regler_periode_achats',
   // 058 : quelle lecture des factures (Réglages > Achats, titulaire seul : le serveur refuse les autres ; n'existe que par la porte).
-  regler_lecture_factures_moteur: 'regler_lecture_factures_moteur',
   // 048 (négociation des hausses) : noter le résultat d'une négociation (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   noter_resultat_decision: 'noter_resultat_decision',
   // 051 (négociation des hausses, partie 2) : contester le prix d'une ligne de facture, noter le résultat de la contestation, accepter le nouveau prix
@@ -98,6 +98,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   ajouter_note_article_reference: 'ajouter_note_article_reference', changer_unite_reference: 'changer_unite_reference',
   // 100 (AF1), écran AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   affecter_facture: 'affecter_facture',
+  // 245 : la tâche d'une facture (fiche d'une facture, porte seulement).
+  affecter_tache: 'affecter_tache',
   // 136 (AF5a) : supprimer une écriture de chantier retenue (Réglages › Achats › « Noms de chantiers lus » ; porte seulement).
   retirer_nom_chantier_lu: 'retirer_nom_chantier_lu',
   // 177 : l'étoile d'un lien « texte lu → choix » (fiche d'une facture et Réglages ; porte seulement, titulaire seul).
@@ -114,6 +116,12 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   acquitter_point: 'acquitter_point_facture', annuler_acquittement: 'annuler_acquittement_point',
   // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
   valider_lien_bl: 'valider_lien_bl', refuser_lien_bl: 'refuser_lien_bl', reprendre_lien_bl: 'reprendre_lien_bl', defaire_lien_bl: 'defaire_lien_bl', corriger_numero_bl: 'corriger_numero_bl',
+  // 242 : les bons en double (porte seulement, écran seulement).
+  rejeter_bl: 'rejeter_bl', annuler_rejet_bl: 'annuler_rejet_bl', corriger_bon: 'corriger_bon',
+  // 222 : le choix « BL » d'une ligne ou d'un bon entier (porte seulement ; l'écran arrive avec sa PR).
+  // 225 : la mémoire de « Aucun BL » (l'étoile d'un article, « Supprimer » dans les Réglages).
+  regler_mode_pas_de_bl: 'regler_mode_pas_de_bl', supprimer_lien_pas_de_bl: 'supprimer_lien_pas_de_bl',
+  choisir_bl: 'choisir_bl', choisir_bl_bon: 'choisir_bl_bon',
   // 145 (« plus de validation », éteint) : choisir l'agence d'une facture (elle compte si ses contrôles sont passés) et l'essai chiffré (porte seulement, voir
   // ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore à l'écran : la fiche arrive avec la PR « Fiche, liste et Historique sans validation »).
   choisir_agence: 'choisir_agence_facture', compter_essai: 'compter_essai',
@@ -127,8 +135,15 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   regles_lire: 'regles_lire', regles_regler: 'regles_regler', regles_cases_fiabilite: 'regles_cases_fiabilite', regles_exporter: 'regles_exporter',
   // 187 (rentabilité d'un chantier) : changer le vendu, régler le mode (porte seulement ; sans bouton avant l'écran).
   changer_vendu_chantier: 'changer_vendu_chantier', regler_mode_rentabilite: 'regler_mode_rentabilite',
+  // 209 : « Envoyer les achats » (porte seulement, écran seulement).
+  envois_lire: 'envois_lire', envois_recapitulatif: 'envois_recapitulatif', envois_lancer: 'envois_lancer', envois_etat: 'envois_etat', envois_verifier: 'envois_verifier', envois_historique: 'envois_historique', envois_noter: 'envois_noter', envois_regler_depart: 'envois_regler_depart',
+  // 208 (L2) : le taux horaire d'un salarié et les heures de la semaine (porte seulement, à l'écran, par une personne).
+  poser_taux_personne: 'poser_taux_personne', enregistrer_heures_semaine: 'enregistrer_heures_semaine',
   // 121 et 189 : la facture saisie à la main sans PDF (« Je la saisis à la main » ; porte seulement).
   saisir_facture_main: 'saisir_facture_main',
+  saisir_bon_main: 'saisir_bon_main', // 233 : un bon de livraison saisi à la main (porte seulement)
+  // 220 : « Qui est-ce ? » (la personne écrite sur un bon). Les deux lectures passent par `lirePersonnesLues` (ci-dessous).
+  dire_personne_lue: 'dire_personne_lue',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -137,16 +152,22 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
-  'marquer_test_facture', 'demarquer_test_facture', 'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'accepter_hausses', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
+  'marquer_test_facture', 'demarquer_test_facture', 'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'accepter_hausses', 'regler_periode_achats', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
-  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet', 'defaire_meme',
+  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'affecter_tache', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet', 'defaire_meme',
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
-  'changer_vendu_chantier', 'regler_mode_rentabilite', 'saisir_facture_main']);
+  'rejeter_bl', 'annuler_rejet_bl', // 242
+  'corriger_bon', // 246
+  'choisir_bl', 'choisir_bl_bon',
+  'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl', // 225
+  'changer_vendu_chantier', 'regler_mode_rentabilite',
+  'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart',
+  'poser_taux_personne', 'enregistrer_heures_semaine', 'saisir_facture_main', 'saisir_bon_main', 'dire_personne_lue']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
@@ -268,10 +289,9 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     if (!suggestionsParLaPorteDisponible()) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
     return parLaPorte('suggestions_articles', { etape: 'choisir_nature', article_id: articleId, nature });
   };
-  const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
   /**
-   * « + Facture » par la porte (07/12/2026) : `{ nom, contenu (base64) }`. Rend la réponse de la porte, ou null quand elle ne connaît pas ce geste
-   * (base Supabase, porte plus ancienne ou de test) : l'écran garde alors le webhook.
+   * « + Facture » par la porte, seul chemin (26/12/2026) : `{ taille, empreinte }` puis `{ nom, contenu (base64) }`. Rend la réponse de la porte, ou null quand elle ne connaît pas ce geste
+   * (base Supabase, porte plus ancienne ou de test) : l'écran dit que l'ajout n'est pas disponible.
    */
   async function deposerFacture(champs) {
     if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
@@ -295,10 +315,23 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
 
   /** Pourquoi des factures attendent leur lecture : { limite, limite_atteinte, en_attente }, ou null (base Supabase, porte plus ancienne ou de test, panne : l'écran ne change pas). */
   async function etatLecture() {
+    if (estServeurTest()) return { site_de_test: true };
     if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
     try { return await parLaPorte('achats_lancer_lecture_courrier', { etat: true }); } catch { return null; }
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, ajouterFacture, deposerFacture, joindrePdfFacture, etatLecture };
+  /**
+   * 220 : les personnes écrites sur les bons (`personnes_lues_facture`, `personnes_lues_retenues`). Une LECTURE : la porte seule, jamais un webhook. null quand il n'y a rien à montrer
+   * (base Supabase, porte plus ancienne, module des heures fermé pour ce compte) ; une vraie panne lève.
+   */
+  async function lirePersonnesLues(nom, champs = {}) {
+    if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
+    try { return await parLaPorte(nom, champs); } catch (e) {
+      if (e?.code === 'action_inconnue' || e?.code === 'personnes_reservees') return null;
+      throw e;
+    }
+  }
+
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, deposerFacture, joindrePdfFacture, lirePersonnesLues, etatLecture };
 }
 

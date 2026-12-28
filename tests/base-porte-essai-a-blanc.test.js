@@ -505,9 +505,9 @@ describe('EB8 ce qui sort de la transaction est neutralisé', () => {
     assert.equal(n.statut, 403);
     assert.equal(n.json().code, 'essai_a_blanc_refuse');
     assert.equal(p.fichiers.size, 0);
-    // sans le mode, n8n dépose comme avant
-    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { 'X-Porte-Cle': CLE_N8N, 'Content-Type': 'application/pdf' }, brut: pdf })).statut, 200);
-    assert.equal(p.fichiers.size, 1);
+    // sans le mode non plus : n8n ne dépose plus de facture (26/12/2026)
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { 'X-Porte-Cle': CLE_N8N, 'Content-Type': 'application/pdf' }, brut: pdf })).statut, 403);
+    assert.equal(p.fichiers.size, 0);
   });
 });
 
@@ -547,8 +547,9 @@ describe('EB9 journal du serveur', () => {
 
 describe('EB10 branchement réel (functions/src/index.js) et écrans', () => {
   const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
-  test('EB10.1 la porte, le service du Courrier, celui du Devis et celui des fiches (C2) reçoivent la liste des comptes du propriétaire du produit (COMPTES_BASE) ; celui des Achats la reçoit par comptesEssai', () => {
-    assert.equal((index.match(/comptesEssaiABlanc: COMPTES_BASE/g) ?? []).length, 4);
+  test('EB10.1 la porte, le service du Courrier, celui du Devis, celui des fiches (C2) et celui des Visites reçoivent la liste des comptes du propriétaire du produit (COMPTES_BASE) ; celui des Achats la reçoit par comptesEssai', () => {
+    assert.equal((index.match(/comptesEssaiABlanc: COMPTES_BASE/g) ?? []).length, 5);
+    assert.match(index, /creerVisitesBase\(\{(?:(?!\n\}\);)[\s\S])*?comptesEssaiABlanc: COMPTES_BASE/);
     assert.match(index, /comptesEssai: COMPTES_BASE/);
   });
   test('EB10.2 aucun écran n\'envoie l\'en-tête d\'essai à blanc (le mode ne se déclenche que par un test automatique)', () => {

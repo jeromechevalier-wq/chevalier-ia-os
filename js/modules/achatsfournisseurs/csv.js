@@ -22,6 +22,7 @@ export const echapper = (t) => (/[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"
 export function formaterCellule(c) {
   if (c === null || c === undefined) return '';
   if (typeof c === 'number') return Number.isFinite(c) ? nombreCsv(c) : '';
+  if (typeof c === 'object' && typeof c.nombre === 'number') return c.nombre.toFixed(c.decimales ?? 2).replace('.', ',');
   return echapper(protegerFormule(c));
 }
 

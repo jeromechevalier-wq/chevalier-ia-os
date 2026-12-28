@@ -292,7 +292,7 @@ do $$
 begin
   insert into public.factures_lectures_courrier (scan_id, essai, geste) values ((select id from public.factures_scans order by rang limit 1), 1, 'commencee');
   perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
-  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
+  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('notre_code');
   perform set_config('app.reglage_lecture_par_fonction', '', true);
 end $$;
 -- La lecture des BL scannés (139) : un essai et une lecture, écrits sous le rôle de la lecture (sa garde refuse toute autre voie), puis une demande de reprise par sa fonction.
@@ -339,6 +339,13 @@ do $$ begin
   insert into public.contacts_fournisseur (fournisseur_id, nom, telephone, email, principal)
     values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
   perform set_config('app.contacts_fournisseur_porte', '', true);
+end $$;
+-- 234 : l'agence d'un contact (contacts_fournisseur.etablissement_id) est au mode d'emploi, « non modifiable » en direct comme les autres champs d'un contact
+-- (l'essai plus bas vérifie le vrai verrou).
+do $$ begin
+  if not exists (select 1 from pg_temp.mode_champs() m where m.objet = 'contacts_fournisseur' and m.champ = 'etablissement_id' and m.modifiable = 'non' and m.archive_le is null) then
+    raise exception '234 : contacts_fournisseur.etablissement_id manque au mode d''emploi (ou n''y est pas « non »)';
+  end if;
 end $$;
 -- 121 : la marque « saisie à la main » et un refus de rapprochement (données inventées), écrits sous le rôle de la porte avec la marque que posent les fonctions de la saisie ;
 -- sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
@@ -419,6 +426,17 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 219 : une demande de création chez le logiciel de chantier (données inventées).
+do $$
+declare v_id uuid := gen_random_uuid(); v_c uuid := (select c.id from public.chantiers c order by c.cree_le, c.id limit 1);
+begin
+  perform set_config('app.creation_tiers', '1', true);
+  insert into public.creations_tiers (id, connecteur, nom, client, date_debut, date_fin, adresse, vendu_ht, budget_ht, qui)
+  values (v_id, 'essai', 'Demande essai', 'Client essai', date '2027-01-11', date '2027-02-26', '1 rue des Exemples', 100, 100, 'alice@exemple.test');
+  insert into public.creations_tiers_evenements (creation_id, type, essai, chantier_ref, chantier_id, qui)
+  values (v_id, 'cree', 1, 'c1', v_c, 'alice@exemple.test');
+  perform set_config('app.creation_tiers', '', true);
+end $$;
 -- 207 : la copie du logiciel de chantier (données inventées) : les miroirs et l'historique par la voie du robot, le lien par une personne à l'écran.
 do $$
 declare v_role text := current_user; v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_lot uuid;
@@ -431,12 +449,32 @@ begin
   perform public.tiers_ranger_objets(v_lot, 'chantiers', null, '[{"ref":"c1","nom":"Chantier essai","statut":"en_cours","vendu_ht":100}]', true);
   perform public.tiers_ranger_objets(v_lot, 'taches', 'c1', '[{"ref":"t1","chantier_ref":"c1","nom":"Tâche essai"}]', true);
   perform public.tiers_ranger_heures(v_lot, date '2026-12-01', date '2026-12-01', '[{"jour":"2026-12-01","chantier_ref":"c1","personne_ref":"p1","personne_nom":"Personne essai","heures":1,"cout_ht":100}]');
+  perform public.tiers_ranger_achats(v_lot, date '2026-12-01', date '2026-12-01', '[{"ref":"a1","chantier_ref":"c1","total_ht":100,"date_validation":"2026-12-01"}]');   -- 224
   perform public.tiers_finir_echange(v_lot, 'reussi');
   perform set_config('app.tiers_copie', '', false);
   execute format('set role %I', v_role);
   perform set_config('app.par_ou', 'ecran', false);
   perform set_config('app.utilisateur', 'alice@exemple.test', false);
   perform public.relier_chantier_tiers('c1', (select c.id::text from public.chantiers c where not c.archive order by c.cree_le, c.id limit 1), 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 209 : un envoi (données inventées), écrit avec la marque que posent ses fonctions ; l'écran et une personne le temps du bloc.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_lot uuid; v_e uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.envoi_fn', '1', true);
+  insert into public.envois_lots (connecteur, empreinte, mots, voie, qui) values ('essai', 'empreinte essai', 'Oui, envoyer cette ligne', 'clic', 'alice@exemple.test') returning id into v_lot;
+  insert into public.envois_tiers (lot_id, connecteur, objet_id, numero_origine, numero_envoye, rang_essai, fournisseur_id, fournisseur_nom, date_objet, contenu)
+    values (v_lot, 'essai', (select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'E-1', 'E-1', 1,
+            (select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'Fournisseur essai', date '2026-12-01', '{}') returning id into v_e;
+  insert into public.envois_tiers_parts (envoi_id, rang, cle, cible_id, cible_ref, categorie, designation, montant_ht)
+    values (v_e, 1, 'essai', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1), 'c1', 'materiaux', 'Article essai', 100);
+  insert into public.envois_evenements (envoi_id, type, qui) values (v_e, 'note', 'alice@exemple.test');
+  perform public.regler_date_envois(date '2026-12-01', 'alice@exemple.test');
+  perform set_config('app.envoi_fn', '', true);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
@@ -452,8 +490,26 @@ begin
     values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai', 'materiaux') returning id into v_n;
   insert into public.carnet_categories_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
   perform set_config('app.categories_porte', '', true);
+  -- 225 : un lien de la mémoire de « Aucun BL » et son verdict (données inventées), avec la marque de la porte.
+  perform set_config('app.pas_de_bl_porte', 'geste', true);
+  insert into public.carnet_pas_de_bl (fournisseur_id, cle, code, designation)
+    values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai') returning id into v_n;
+  insert into public.carnet_pas_de_bl_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
+  perform set_config('app.pas_de_bl_porte', '', true);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 243 : un numéro de bon cité (donnée inventée).
+insert into public.achats_bons_cites (facture_id, numero, cle)
+  values ((select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'BL-MODE-1', 'BLMODE1') on conflict do nothing;
+-- 244 : une ligne du journal des regroupements (donnée inventée), écrite par le compte propriétaire (la porte ne fait que la lire).
+do $$
+declare v_role text := current_user;
+begin
+  reset role;
+  insert into public.achats_regroupements_fiches (groupe, genre, fiche_gardee_id, reference_retiree)
+    values (gen_random_uuid(), 'reference', (select a.id from public.articles_fournisseur a where a.espace_id = current_setting('app.espace_id') order by a.cree_le, a.id limit 1), 'ESSAI-1');
+  execute format('set role %I', v_role);
 end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
@@ -482,6 +538,32 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 222 : le choix « BL » d'une ligne (donnée inventée), avec la marque que posent ses fonctions.
+do $$
+begin
+  perform set_config('app.bl_par_fonction', 'oui', true);
+  insert into public.achats_bl_choix (facture_id, endroit, ligne_id, choix)
+    select l.facture_id, 'ligne', l.id, 'pas_de_bl' from public.lignes_facture_lues l order by l.cree_le, l.id limit 1;
+  perform set_config('app.bl_par_fonction', '', true);
+end $$;
+-- 242 : un rejet de bon (donnée inventée), avec la marque que posent ses fonctions. Un « rejet annulé » : le bon reste normal pour la suite du test.
+do $$
+begin
+  perform set_config('app.bl_rejet_par_fonction', 'oui', true);
+  perform set_config('app.par_ou', 'ecran', true);
+  insert into public.achats_bl_rejets (bl_recu_id, geste)
+    select b.id, 'rejet_annule' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
+  perform set_config('app.par_ou', '', true);
+  perform set_config('app.bl_rejet_par_fonction', '', true);
+end $$;
+-- 246 : une correction posée sur la fiche d'un bon (donnée inventée), avec la marque que posent ses fonctions. Une remise : le bon garde ses valeurs.
+do $$
+begin
+  perform set_config('app.bl_correction_par_fonction', 'oui', true);
+  insert into public.achats_bl_corrections (bl_recu_id, champ, geste)
+    select b.id, 'montant_ht', 'remis' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
+  perform set_config('app.bl_correction_par_fonction', '', true);
+end $$;
 -- 206 : la trace d'une suppression (donnée inventée), avec la marque que posent ses fonctions. Un « remettre » : la pièce reste visible pour la suite du test.
 do $$
 begin
@@ -491,6 +573,13 @@ begin
     select b.id, 'remettre', 'Essai du mode d''emploi' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
   perform set_config('app.par_ou', '', true);
   perform set_config('app.suppression_par_fonction', '', true);
+end $$;
+-- 233 : un bon de livraison saisi à la main (donnée inventée), écrit PAR SA FONCTION (le bon, sa lecture « saisie » et la ligne de la saisie).
+do $$
+begin
+  perform set_config('app.par_ou', 'ecran', true);   -- une personne, par l'écran
+  perform public.saisir_bon_main((select f.id from public.fournisseurs f order by f.id limit 1), 'BL-ESSAI-233', current_date);
+  perform set_config('app.par_ou', '', true);
 end $$;
 -- 211 : une ligne dans chacune des onze tables des Échéances (données inventées), écrites PAR LES FONCTIONS du module ; la dernière (l'envoi) par la voie de la routine.
 do $$
@@ -564,6 +653,20 @@ begin
   v_p := public.crmsql_creer_personne('Personne du mode d''emploi', v_o, null, null, null, null, null, null, array[v_f], false, 'personne-a@exemple.test');
   perform set_config('app.par_ou', v_avant, false);
 end $$;
+-- 214 : les visites (crmsql_affaires, visites, visites_elements) : une ligne de chaque, PAR LA FONCTION (seule façon d'y écrire), rôle porte, voie « écran » ; puis le rôle et la voie d'avant.
+select current_user as role_214 \gset
+set role porte;
+do $$
+declare v_e uuid; v_p uuid; v_par text := coalesce(current_setting('app.par_ou', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform public.crmsql_poser_etiquettes_protegees();
+  select e.id into v_e from public.crmsql_etiquettes e where e.code = 'client_particulier';
+  v_p := public.crmsql_creer_personne('Client visité du mode d''emploi', null, null, null, null, null, null, null, array[v_e], false, 'alice@exemple.test');
+  perform public.visite_envoyer(gen_random_uuid(), 'personne', v_p, gen_random_uuid(), '1 rue Essai', gen_random_uuid(), 'texte', 'Visite du mode d''emploi', null, null, null, null, null, 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+end $$;
+set role :"role_214";
 select current_user as role_208 \gset
 set role porte;
 -- 208 : un taux et une case d'heures, écrits par leurs fonctions (le cadenas refuse tout insert direct), sur un salarié inventé ; voie « écran », puis la voie et la personne d'avant.
@@ -601,6 +704,20 @@ begin
   insert into public.suggestions_ia_lots (passe_id, rang, essai, source_ref) values (v_passe, 1, 1, v_passe::text || '/1/1') returning id into v_lot;
   insert into public.suggestions_ia_lots_articles (lot_id, passe_id, article_fournisseur_id) select v_lot, v_passe, a.id from public.articles_fournisseur a limit 1;
   update public.suggestions_ia_passes set etat = 'terminee', fin_le = now() where id = v_passe;
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 232 : une passe de suggestions de comptes et une réponse (écrites comme le service : par l'écran, une personne, sous la marque de la passe ; données inventées), puis la voie et la
+-- personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_passe uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.suggestions_comptes_porte', 'passe', true);
+  insert into public.suggestions_comptes_passes (lancee_par, bail_expire_le, plafond_eur, modele) values ('alice@exemple.test', now() + interval '150 seconds', 2, 'modele-essai') returning id into v_passe;
+  insert into public.suggestions_comptes_reponses (passe_id, niveau, cle, designation, surete, modele, issue) values (v_passe, 'designation', 'd:article essai', 'Article essai', 0.5, 'modele-essai', 'rien');
+  perform set_config('app.suggestions_comptes_porte', '', true);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
@@ -710,6 +827,21 @@ begin
     'nb_anomalies', 0, 'nb_a_verifier', 0, 'version_regle', 1, 'pastille', jsonb_build_object('niveau', 'ok', 'rouge', false, 'texte', 'Contrôles automatiques : tout va bien'))), 'remplissage');
   perform public.factures_controles_noter_empreinte(repeat('a', 64), 1);
 end $$;
+-- 231 : les e-mails envoyés depuis l'appli (courriels_envois, courriels_envois_issues) : une réservation et son issue, PAR LES FONCTIONS (seule façon d'y écrire),
+-- rôle porte, voie « écran », une personne ; puis la personne d'avant. Données inventées.
+select current_user as role_231 \gset
+set role porte;
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  v_e := (public.courriel_reserver(gen_random_uuid(), 'essai', '{"essai": "mode-emploi"}', array['bureau@exemple.fr'], null, null, 0, 0, null) ->> 'envoi_id')::uuid;
+  perform public.courriel_noter_issue(v_e, 'parti');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+set role :"role_231";
 
 do $$
 declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := ''; v_decidee text := (select facture_id from ids_a)::text;

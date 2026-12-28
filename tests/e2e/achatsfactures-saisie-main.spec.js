@@ -1,12 +1,13 @@
 // « + Facture » : les deux choix, puis « Je la saisis à la main » (facture sans PDF). Faux réseau : _faux-reseau-factures-onglets.js, plus ici la vue « à réclamer » et la porte
 // /action/saisir_facture_main. Données INVENTÉES (dépôt public). Ordinateur seulement. Captures écrites seulement si CAPTURES_SM est donné (dossier hors du dépôt).
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, creer } from './outils.js';
 import { FICHE, https, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' };
 const fenetre = (page) => page.locator('.voile-dialogue .dialogue');
 const enregistrer = (page) => fenetre(page).getByRole('button', { name: 'Enregistrer' });
 const appels = (page) => page.evaluate(() => window.__saisies);
+const NOUVELLE = '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab';
 
 /** `o` : { vue (false : base sans 121), sans189 (refus du serveur à la sonde), reponse, refus, listesEnPanne, sansFournisseur, supabase, modeTest, theme } */
 async function ouvrir(page, o = {}) {
@@ -15,7 +16,7 @@ async function ouvrir(page, o = {}) {
   await ecrireDocument('reglages_maison/identite', IDENTITE);
   await poserFauxReseau(page);
   if (o.modeTest) await page.addInitScript(() => localStorage.setItem('chevalier-os.modeTest', '1'));
-  await page.addInitScript((opt) => {
+  await page.addInitScript(({ opt, NOUVELLE }) => {
     const faux = window.__faux;
     window.__saisies = [];
     window.__opt = opt;
@@ -35,21 +36,23 @@ async function ouvrir(page, o = {}) {
         window.__saisies.push(JSON.parse(init.body));
         await new Promise((ok) => { setTimeout(ok, 250); });
         if (window.__opt.refus) return rep({ ok: false, ...window.__opt.refus }, 409);
-        return rep({ ok: true, facture_id: '0b6f3c1e-2a4d-4c8e-9f10-1234567890ab', avertissements: [], ...(window.__opt.reponse ?? { compte: true, raison: null, meme_possible: [] }) });
+        const corps = window.__saisies.at(-1);
+        faux.factures.push({ ...faux.factures[0], id: NOUVELLE, numero: 'MAIN-1', fournisseur_id: corps.fournisseur_id, date_facture: corps.date_facture, montant_ttc: corps.montant_ttc, montant_ht: corps.montant_ht ?? null, montant_tva: null, siret_lu: null, etablissement_id: null, extraction: null, fichier_path: null });
+        return rep({ ok: true, facture_id: NOUVELLE, avertissements: [], ...(window.__opt.reponse ?? { compte: true, raison: null, meme_possible: [] }) });
       }
       if (u.pathname === '/action/marquer_test_facture') { window.__marquees = [...(window.__marquees ?? []), JSON.parse(init.body)]; return rep({ ok: true }); }
       return base(url, init);
     };
-  }, o);
+  }, { opt: o, NOUVELLE });
   await connecter(page, undefined, { route: 'achatsfactures' });
   if (o.theme === 'clair') await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   else await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await expect(page.locator('[data-action="ajouter-facture"]')).toBeVisible();
+  await expect(page.locator('[data-action="exporter-factures"]')).toBeVisible();
 }
 const aLaMain = async (page, o) => {
   await ouvrir(page, o);
-  await page.locator('[data-action="ajouter-facture"]').click();
-  await fenetre(page).locator('[data-choix="main"]').click();
+  await creer(page, 'Facture');
+  await fenetre(page).locator('[data-action="saisir-a-la-main"]').click();
   await expect(page.locator('[data-role="saisie-main"] [data-etat="chargement"]')).toHaveCount(0);
 };
 async function choisir(page, cle, nom) {
@@ -69,40 +72,44 @@ async function capturer(page, nom) {
 }
 const cases = (page) => page.locator('.saisie-grille > [data-bloc]:visible').evaluateAll((l) => l.map((x) => x.dataset.bloc));
 
-test('SM-C1 « + Facture » : les deux choix, les mots exacts ; Échap ferme sans rien faire', async ({ page }) => {
+test('SM-C1 « + Facture » : le cadre s’ouvre directement, avec le lien de saisie à la main (mots exacts) ; Échap ferme sans rien faire', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
-  await expect(fenetre(page).locator('h2')).toHaveText('Ajouter une facture');
-  await expect(fenetre(page).locator('[data-choix="pdf"]')).toHaveText('J’ai le PDFTu envoies le PDF, il est lu.');
-  await expect(fenetre(page).locator('[data-choix="main"]')).toHaveText('Je la saisis à la mainTu n’as pas encore la facture.');
-  await capturer(page, '1-deux-choix');
+  await creer(page, 'Facture');
+  await expect(fenetre(page).locator('h2')).toHaveText('Ajouter des factures');
+  await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeVisible();
+  await expect(fenetre(page).locator('[data-action="saisir-a-la-main"]')).toHaveText('Je n’ai pas encore la facture : la saisir à la main');
+  await capturer(page, '1-cadre');
+  if (process.env.CAPTURES_AIDE) await fenetre(page).screenshot({ path: `${process.env.CAPTURES_AIDE}/facture-lien.png`, animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(await appels(page)).toEqual([]);
 });
 
-test('SM-C2 « + Nouveau › Facture » ouvre la même fenêtre aux deux choix', async ({ page }) => {
+test('SM-C2 « + Nouveau › Facture » ouvre la même fenêtre au cadre', async ({ page }) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
   await page.locator('.menu-pop').getByRole('menuitem', { name: 'Facture', exact: true }).click();
-  await expect(fenetre(page).locator('[data-choix]')).toHaveCount(2);
+  await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeVisible();
 });
 
-test('SM-C3 « J’ai le PDF » au clavier : la fenêtre PDF d’aujourd’hui', async ({ page }) => {
+test('SM-C3 le cadre est un bouton : il a le focus à l’ouverture et « Envoyer » est éteint', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-action="ajouter-facture"]').click();
-  await expect(fenetre(page).locator('[data-choix="pdf"]')).toBeFocused();
+  await creer(page, 'Facture');
+  await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeFocused();
+  const choix = page.waitForEvent('filechooser');
+  // waitForEvent demande au navigateur d'intercepter la fenêtre de fichiers sans attendre sa réponse : sur une machine chargée, « Entrée » peut arriver avant. Cet aller-retour l'attend.
+  await page.evaluate(() => 0);
   await page.keyboard.press('Enter');
-  await expect(fenetre(page).locator('[data-champ="fichier-facture"]')).toBeVisible();
+  await choix;
   await expect(fenetre(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
 });
 
 for (const [nom, o] of [['base sans la saisie à la main', { vue: false }], ['base sans la 189', { sans189: 'fonction_inconnue' }], ['serveur pas encore à jour', { sans189: 'fonction_refusee' }], ['connexion Supabase', { supabase: true }]]) {
-  test(`SM-C4 ${nom} : la fenêtre PDF s’ouvre directement`, async ({ page }) => {
+  test(`SM-C4 ${nom} : le cadre sans le lien de saisie`, async ({ page }) => {
     await ouvrir(page, o);
-    await page.locator('[data-action="ajouter-facture"]').click();
-    await expect(fenetre(page).locator('[data-champ="fichier-facture"]')).toBeVisible();
-    await expect(page.locator('[data-choix]')).toHaveCount(0);
+    await creer(page, 'Facture');
+    await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeVisible();
+    await expect(page.locator('[data-action="saisir-a-la-main"]')).toHaveCount(0);
   });
 }
 
@@ -138,10 +145,11 @@ test('SM-C6 plusieurs agences : la case apparaît, obligatoire ; changer de four
   await expect(page.locator('#case-agence')).toHaveValue('');
 });
 
-test('SM-C7 sans chantier : HT facultatif, l’appel n’a pas de montant_ht', async ({ page }) => {
+test('SM-C7 sans chantier : HT facultatif, vidé à la main, l’appel n’a pas de montant_ht', async ({ page }) => {
   await aLaMain(page);
   await expect(fenetre(page).locator('[data-bloc="ht"] label')).toHaveText('Montant HT (facultatif)');
   await remplir(page);
+  await page.locator('#case-ht').fill('');
   await enregistrer(page).click();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(await appels(page)).toEqual([{ fournisseur_id: 'fo1', date_facture: '2027-01-15', montant_ttc: 12000 }]);
@@ -150,6 +158,7 @@ test('SM-C7 sans chantier : HT facultatif, l’appel n’a pas de montant_ht', a
 test('SM-C8 chantier choisi et HT vide : étoile, phrase orange, « Enregistrer » grisé, aucun rouge', async ({ page }) => {
   await aLaMain(page);
   await remplir(page);
+  await page.locator('#case-ht').fill('');
   await choisir(page, 'chantier', /Villa Orvaline/);
   await expect(fenetre(page).locator('[data-bloc="ht"] label')).toHaveText('Montant HT *');
   const alerte = fenetre(page).locator('[data-alerte="ht"]');
@@ -232,6 +241,24 @@ for (const [nom, reponse, attendu] of [
   });
 }
 
+test('SM-FICHE après « Enregistrer », la fiche de la facture s’ouvre, le message reste ; au retour la liste garde son tri', async ({ page }) => {
+  await ouvrir(page);
+  const tri = page.locator('th[data-colonne="montant"]');
+  await page.locator('[data-tri="montant"]').click();
+  const sens = await tri.getAttribute('aria-sort');
+  expect(sens).not.toBeNull();
+  await creer(page, 'Facture');
+  await fenetre(page).locator('[data-action="saisir-a-la-main"]').click();
+  await remplir(page);
+  await enregistrer(page).click();
+  await expect(page).toHaveURL(new RegExp(`#/?achatsfactures/examiner/${NOUVELLE}`));
+  await expect(page.locator('.toast')).toContainText('elle compte dès maintenant.');
+  await expect(page.getByText('MAIN-1').first()).toBeVisible();
+  await capturer(page, '10-fiche-apres-enregistrer');
+  await page.goBack();
+  await expect(tri).toHaveAttribute('aria-sort', sens);
+});
+
 test('SM-C13 mode test : la facture est marquée « test », le message le dit', async ({ page }) => {
   await aLaMain(page, { modeTest: true });
   await remplir(page);
@@ -252,9 +279,38 @@ test('SM-C16 clavier : Tab suit les cases, Entrée sur « Enregistrer » envoie,
   await page.keyboard.press('Enter');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(await appels(page)).toHaveLength(1);
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+});
+
+test('SM-TVA4 un seul montant tapé : l’autre se calcule avec sa note, se corrige, se vide', async ({ page }) => {
+  await aLaMain(page);
+  const ttc = page.locator('#case-ttc');
+  const ht = page.locator('#case-ht');
+  const note = (cle) => fenetre(page).locator(`[data-calcule="${cle}"]`);
+  await expect(note('ht')).toBeHidden();
+  await remplir(page, { ttc: '1200' });
+  await expect(ht).toHaveValue(/^1\s000,00\s€$/);
+  await expect(note('ht')).toHaveText('calculé avec une TVA à 20 %');
+  await expect(note('ttc')).toBeHidden();
+  await page.keyboard.press('Tab'); // passer sur la case calculée sans la toucher la laisse calculée
+  await expect(note('ht')).toBeVisible();
+  await page.keyboard.press('Escape'); // la liste « Chantier » ouverte par Tab
+  await capturer(page, '8-ht-calcule');
+  await ht.fill('950');
+  await expect(note('ht')).toBeHidden();
+  await ttc.fill('2400');
+  await expect(ht).toHaveValue(/^950,00\s€$/);
+  await ht.fill('');
+  await ttc.fill('');
+  await ht.fill('1000');
+  await expect(ttc).toHaveValue(/^1\s200,00\s€$/);
+  await expect(note('ttc')).toBeVisible();
+  await capturer(page, '9-ttc-calcule');
+  await enregistrer(page).click();
+  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+  expect(await appels(page)).toEqual([{ fournisseur_id: 'fo1', date_facture: '2027-01-15', montant_ttc: 1200, montant_ht: 1000 }]);
 });
 
 test('SM-C16 thème clair', async ({ page }) => {

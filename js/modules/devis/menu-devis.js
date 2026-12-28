@@ -1,32 +1,42 @@
 // Menus de l'éditeur de devis : une petite fenêtre flottante (sur téléphone : une feuille collée en bas de l'écran) qui contient des entrées, des sous-menus
 // qui se déplient sur place, des cases à cocher et des champs. Aucune règle métier ici : l'écran passe ce qu'il faut afficher et reçoit les clics.
 // Une entrée pas encore prête est GRISÉE avec « bientôt disponible » (règle de docs/consignes-ui.md), jamais cachée.
-import { h, icone } from '../../os/ui.js';
+import { h, icone, fermerAvecLaSession } from '../../os/ui.js';
 
 export const BIENTOT = 'bientôt disponible';
 const LARGEUR_TELEPHONE = 700;
 /** Un dataset sans valeur nulle (h() écrirait « null » sinon). */
 export const donnees = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 
+/** Retire les écoutes du dernier menu ouvert (sans toucher au focus). */
+let oublierLeDernier = null;
+
 /**
  * Ouvre une fenêtre flottante sous `ancre`. `construire(fermer)` rend le contenu (un nœud). Se ferme au clic extérieur, à Échap, ou par `fermer()` ;
  * le focus revient alors à `ancre`. Un seul menu à la fois. Rend la fonction de fermeture.
  */
 export function ouvrirFenetreMenu(ancre, construire, { classe = '', nom = 'Menu', role = 'menu' } = {}) {
+  oublierLeDernier?.(); // un menu remplacé au clavier n'a reçu ni clic extérieur ni Échap : ses écoutes resteraient
   document.querySelector('.menu-pop')?.remove();
   const menu = h('div', { class: `menu-pop menu-devis ${classe}`.trim(), role, 'aria-label': nom });
   let ferme = false;
-  const fermer = () => {
-    if (ferme) return;
+  const oublier = () => {
+    if (ferme) return false;
     ferme = true;
+    oublierFenetre();
     menu.remove();
     document.removeEventListener('pointerdown', surClicExterieur, true);
     document.removeEventListener('keydown', surTouche, true);
     ancre.setAttribute?.('aria-expanded', 'false');
-    if (ancre.isConnected) ancre.focus?.();
+    return true;
   };
-  function surClicExterieur(e) { if (!menu.contains(e.target) && !ancre.contains(e.target)) fermer(); }
+  oublierLeDernier = oublier;
+  const oublierFenetre = fermerAvecLaSession(oublier);
+  const fermer = () => { if (oublier() && ancre.isConnected) ancre.focus?.(); };
+  // `!menu.isConnected` : le menu a été retiré par un autre menu (celui d'os/ui.js) ; il ne doit plus rien capter.
+  function surClicExterieur(e) { if (!menu.isConnected) { oublier(); return; } if (!menu.contains(e.target) && !ancre.contains(e.target)) fermer(); }
   function surTouche(e) {
+    if (!menu.isConnected) { oublier(); return; }
     if (e.key === 'Escape') { e.stopPropagation(); fermer(); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     if (/^(input|textarea|select)$/i.test(document.activeElement?.tagName ?? '')) return; // dans un champ, les flèches restent au champ

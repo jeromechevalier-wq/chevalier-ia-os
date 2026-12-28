@@ -4,6 +4,7 @@
 // Aucune donnée réelle : adresses en exemple.test, identifiants inventés.
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { SQL_FOURNISSEUR_DE_L_AGENCE, SQL_SIREN_AFFICHE } from '../functions/src/base/compter-facture.js';
 import {
   creerAssistantAchats, COLONNES_FACTURE, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_FOURNISSEURS, COLONNES_LIGNE,
 } from '../functions/src/base/assistant-achats.js';
@@ -200,6 +201,11 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (/^select public\."marquer_test_facture"\(/.test(sql)) return testDansLaFausseBase(donnees, valeurs);
       const geste = sql.match(/^select (?:\* from )?public\."(decider_facture|relier_facture_chantier|creer_agence_et_fournisseur)"\(/);
       if (geste) return gesteDansLaFausseBase(donnees, geste[1], valeurs);
+      // F1 : la lecture « fournisseur de l'agence » (jouée pour de bon par outils/base/tester-agence-fournisseur.mjs) : ici, rien à redire.
+      if (sql === SQL_FOURNISSEUR_DE_L_AGENCE || sql === SQL_SIREN_AFFICHE) return { rows: [] };
+      // « Accepter » une hausse : le verrou de l'article puis sa négociation ouverte en base (donnees.decisions_hausses).
+      if (sql.startsWith("select pg_advisory_xact_lock(hashtextextended('hausse:'")) return { rows: [] };
+      if (sql.startsWith('select id from public.decisions_hausses')) return { rows: (donnees.decisions_hausses ?? []).filter((d) => d.article_fournisseur_id === valeurs[0] && d.decision === 'a_negocier' && !d.archive_le) };
       let x = sql.match(/^select count\(\*\) as total from public\."(\w+)"(?: where (.*))?$/s);
       if (x) return { rows: [{ total: filtrer(donnees[x[1]] ?? [], x[2], valeurs).length }] };
       x = sql.match(/^select (.+?) from public\."(\w+)"(?: where (.*?))?(?: order by .*?)? limit \$(\d+) offset \$(\d+)$/s);
@@ -234,7 +240,7 @@ export function fauxReseau(repondre = () => reponse(200, { ok: true })) {
 
 /** Service prêt à l'emploi ; tout se surcharge. */
 export function service({
-  base = fausseBase(), reseau = fauxReseau(), comptes = [EMAIL], connexion = CONNEXION, n8n = N8N, config = async () => CONFIG, maintenant = () => 1_800_000_000_000, journal = [], ouvertures = { n: 0 }, identite,
+  base = fausseBase(), reseau = fauxReseau(), comptes = [EMAIL], connexion = CONNEXION, n8n = N8N, config = async () => CONFIG, maintenant = () => 1_800_000_000_000, journal = [], ouvertures = { n: 0 }, identite, personnesFermees,
 } = {}) {
   const s = creerAssistantAchats({
     lireConfiguration: config,
@@ -244,6 +250,7 @@ export function service({
     lireAdresseN8n: async () => n8n,
     reseau: reseau.reseau,
     ...(identite ? { lireIdentite: identite } : {}),
+    ...(personnesFermees ? { personnesFermees } : {}),
     maintenant,
     journal: (e) => journal.push(e),
   });

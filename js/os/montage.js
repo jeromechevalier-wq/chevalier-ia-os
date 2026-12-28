@@ -4,6 +4,10 @@ import { h } from './ui.js';
 import { prechargerModules } from './prechargement-modules.js';
 import { repere } from './reperes.js';
 
+const montes = new Set();
+/** Vrai si ce module a été monté dans la session : un écran d'un autre module ne montre ses éléments que dans ce cas (ex. : « Sous-traitant » sur la fiche fournisseur). */
+export const moduleMonte = (id) => montes.has(id);
+
 /** Un module n'a pas pu être chargé (réseau coupé, fichier absent) : la session n'est pas ouverte du tout, jamais à moitié. */
 export class EchecMontage extends Error {
   constructor(cause) {
@@ -26,6 +30,8 @@ export async function monterModules(modules) {
   } catch (e) {
     throw new EchecMontage(e);
   }
+  montes.clear(); // la dernière session ouverte fait foi
+  for (const m of modules) montes.add(m.id);
   return new Map(modules.map((m, i) => [m.id, interfaces[i]]));
 }
 

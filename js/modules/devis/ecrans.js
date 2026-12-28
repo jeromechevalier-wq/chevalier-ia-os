@@ -5,6 +5,7 @@
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreBordereau } from './bordereau.js';
+import { creerArticleDepuisLeMenu } from './creation-article.js';
 import { rendreVocabulaire } from './vocabulaire-ecran.js';
 import { rendreListeDevis } from './liste-ecran.js';
 import { rendreRelances } from './relances-ecran.js';
@@ -20,6 +21,7 @@ import { oublierOnglets } from './onglet-affaire.js';
 // Ce que index.js appelle une fois ce fichier arrivé : l'onglet « Devis » d'une affaire, « Créer un devis » (en-tête d'une affaire), « + Devis », « + Personne », « + Organisation ».
 export { ongletDevisDeAffaire, ajouterDevis } from './onglet-affaire.js';
 export { creerDevisSansAffaire } from './actions-devis.js';
+export { creerArticleDepuisLeMenu };
 export { ouvrirCreationPersonne } from '../crm/personnes.js';
 export { ouvrirCreationOrganisation } from '../crm/organisations.js';
 

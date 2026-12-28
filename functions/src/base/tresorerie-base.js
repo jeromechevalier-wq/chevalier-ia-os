@@ -77,7 +77,7 @@ export const REFUS_BASE = Object.freeze({
   echeance_introuvable: [404, 'Cette facture est introuvable : recharge la page.'],
   facture_introuvable: [404, 'Cette facture est introuvable : recharge la page.'],
   fournisseur_introuvable: [404, 'Ce fournisseur est introuvable.'],
-  repetition_introuvable: [404, 'Cette dépense qui revient est introuvable.'],
+  repetition_introuvable: [404, 'Cette dépense récurrente est introuvable.'],
   repetition_arretee: [409, 'Cette dépense ne revient plus : crées-en une nouvelle.'],
   fusion_impossible: [400, 'Choisis deux sociétés différentes.'],
   echeance_remplacee: [409, 'Cette échéance a changé entre-temps : recharge la page.'],
@@ -87,7 +87,7 @@ export const REFUS_BASE = Object.freeze({
   pas_en_delegation: [409, 'Cette facture n\'est pas payée par le client.'],
   societe_existe: [409, 'Cette société existe déjà.'],
   fournisseur_pris: [409, 'Ce fournisseur est déjà relié à une autre société.'],
-  repetition_existe: [409, 'Cette ligne fait déjà partie d\'une dépense qui revient.'],
+  repetition_existe: [409, 'Cette ligne fait déjà partie d\'une dépense récurrente.'],
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
   champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
   champ_inconnu: [400, 'Rien à corriger.'],
@@ -111,7 +111,7 @@ export const REFUS_BASE = Object.freeze({
   // T2 (migration 101) : « C'est la même (relier) » et « Ce sont deux factures ».
   meme_ligne: [400, 'Choisis deux lignes différentes.'],
   relier_pas_achats: [409, 'La première ligne doit être une facture reçue par les Achats : recharge la page.'],
-  relier_autre_invalide: [409, 'La seconde ligne doit être une ligne saisie, une dépense qui revient ou une ligne reprise du classeur.'],
+  relier_autre_invalide: [409, 'La seconde ligne doit être une ligne saisie, une dépense récurrente ou une ligne reprise du classeur.'],
   relier_autre_societe: [409, 'Ces deux lignes ne sont pas de la même société : on ne les relie pas.'],
   relier_deja_engagee: [409, 'La facture des Achats a déjà un paiement noté : la liaison est refusée. Retire à la main la ligne en trop.'],
   relier_montant_non_lu: [409, 'La facture n\'a pas pu être lue : complète-la dans les Achats, puis relie.'],
@@ -391,7 +391,7 @@ export function validerHistoriqueGlobal(d) {
   return { du: d.du, au: d.au, avant: d.avant ?? null, limite: limiteEffective(d.limite) };
 }
 
-/** L'objet d'une entrée : une ligne, sinon un solde, une dépense qui revient, une société, sinon un réglage du tableau (date de départ). */
+/** L'objet d'une entrée : une ligne, sinon un solde, une dépense récurrente, une société, sinon un réglage du tableau (date de départ). */
 const objetHistorique = (r) => (r.ligne_id ? 'ligne' : r.solde_id ? 'solde' : r.repetition_id ? 'repetition' : r.societe_id ? 'societe' : 'reglage');
 
 /**
@@ -450,7 +450,7 @@ export const SQL_SAUVEGARDE_RETIREES = `select ${NOM_EN_FACE} as nom, coalesce(l
   + `from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id ${JOINTURES_EN_FACE}`
   + `where l.archive_le is not null order by l.archive_le desc, l.id limit ${SAUVEGARDE_MAX.retirees + 1}`;
 // TOUT l'historique (celui de l'écran est celui d'UNE ligne, borné à 201) : la société et le n° de facture par la même règle que les lignes retirées (la société de la ligne, sinon celle du
-// changement, sinon celle de la dépense qui revient ; sinon le fournisseur lu sur la facture des Achats).
+// changement, sinon celle de la dépense récurrente ; sinon le fournisseur lu sur la facture des Achats).
 export const SQL_SAUVEGARDE_HISTORIQUE = `select ${PARIS('h.quand', 'YYYY-MM-DD HH24:MI')} as quand, h.qui, h.par_ou, h.action, ${NOM_EN_FACE} as societe, `
   + 'coalesce(l.numero, f.numero) as numero, h.avant, h.apres '
   + 'from public.tresorerie_historique h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '

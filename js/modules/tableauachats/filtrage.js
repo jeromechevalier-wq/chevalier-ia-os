@@ -54,7 +54,7 @@ const choixDe = (f, id) => { const v = f[id]; return v && v.type === 'liste' && 
 
 /** Applique les filtres aux factures (Période sur la date de la facture, Chantier, Statut, Fournisseur). */
 export function filtrerFactures(lignes, f) {
-  const ch = choixDe(f, 'chantier'), st = choixDe(f, 'statut'), fo0 = choixDe(f, 'fournisseur'), fo = fo0 ? new Set(fo0.map(normaliser)) : null;
+  const ch = choixDe(f, 'chantier'), st = choixDe(f, 'statut')?.map((x) => (x === 'Refusée' ? 'Rejetée' : x)), fo0 = choixDe(f, 'fournisseur'), fo = fo0 ? new Set(fo0.map(normaliser)) : null;
   const per = f.periode && f.periode.type === 'periode' ? f.periode : null;
   return lignes.filter((l) => {
     if (ch && !ch.includes(l.chantier)) return false;

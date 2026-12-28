@@ -82,3 +82,28 @@
 /* « Dépenses, mois par mois » : le total passe sous le titre, sur sa propre ligne, sans le « · » du gabarit. */
 .ff [data-role='bloc-depenses-par-mois'] .bloc-repliable-resume { flex-basis: 100%; }
 .ff [data-role='bloc-depenses-par-mois'] .bloc-repliable-point { display: none; }
+
+/* Stylos du titre d'un chantier (nom, statut) : la saisie tient sur la ligne du titre, sans hériter de sa grande police. */
+.ff-titre h2 .ff-saisie { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); font: var(--poids-normal) var(--fs-menu)/1.4 var(--police-texte); letter-spacing: normal; vertical-align: middle; }
+.ff-titre h2 .ff-saisie .champ { width: auto; min-width: 220px; }
+.ff-titre h2 .crayon-grise { width: 28px; height: 28px; opacity: .45; cursor: not-allowed; vertical-align: middle; }
+/* Une ligne en saisie : les stylos du titre restent à leur place, grisés (pas cachés comme ceux des lignes). */
+.ff-titre h2 .af-crayon:disabled { opacity: .45; cursor: not-allowed; }
+.af-fiche[data-mode='modification'] .ff-titre h2 .af-crayon { visibility: visible; }
+
+/* Créer un chantier chez le logiciel de chantier : le bandeau, le récapitulatif, la réponse. */
+.creation-zone { display: flex; flex-direction: column; gap: var(--esp-4); }
+.creation-zone[hidden] { display: none; }
+.creation-reponse { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-left: 4px solid var(--attention); border-radius: var(--rayon-carte); background: var(--panneau); }
+.creation-reponse p { margin: 0; }
+.creation-reponse > strong { color: var(--attention); }
+.creation-reponse.bon { border-left-color: var(--succes); }
+.creation-reponse.bon > strong { color: var(--succes); }
+.creation-reponse.refus { border-left-color: var(--retard); }
+.creation-reponse.refus > strong { color: var(--retard); }
+.creation-demande { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-3); }
+.creation-gestes { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.creation-recap table { width: 100%; border-collapse: collapse; }
+.creation-recap th, .creation-recap td { padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); text-align: left; font-weight: 400; vertical-align: top; }
+.creation-recap th { color: var(--texte2); width: 8em; }
+.creation-orange { color: var(--attention); }

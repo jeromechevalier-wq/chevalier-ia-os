@@ -309,15 +309,15 @@ export function derniereFacture(prev, { mois = DUREE_MOIS } = {}) {
 }
 /**
  * Le dernier jour où les dépenses qui reviennent sont déjà créées en base (`fin_repetitions` de la porte, formule de la migration 084 : 1er du mois + 3 mois − 1 jour). Le graphique va plus loin
- * (aujourd'hui + 3 mois) : après ce jour, les dépenses qui reviennent ne sont pas encore comptées. Null si la porte ne le dit pas ou si ce jour n'est pas avant la fin du graphique.
+ * (aujourd'hui + 3 mois) : après ce jour, les dépenses récurrentes ne sont pas encore comptées. Null si la porte ne le dit pas ou si ce jour n'est pas avant la fin du graphique.
  */
 export function finRepetitionsMontree(prev, { mois = DUREE_MOIS } = {}) {
   const d = prev?.fin_repetitions;
   if (!estJour(d) || !estJour(prev.aujourdhui)) return null;
   return d >= prev.aujourdhui && d < finHorizon(prev.aujourdhui, mois) ? d : null;
 }
-export const phraseFinRepetitions = (d) => `Après le ${jourMois(d)} : les dépenses qui reviennent ne sont pas encore comptées.`;
-export const phraseDerniereFacture = (d) => `Après le ${jourMois(d)} : seulement les dépenses qui reviennent (les factures ne sont pas encore arrivées).`;
+export const phraseFinRepetitions = (d) => `Après le ${jourMois(d)} : les dépenses récurrentes ne sont pas encore comptées.`;
+export const phraseDerniereFacture = (d) => `Après le ${jourMois(d)} : seulement les dépenses récurrentes (les factures ne sont pas encore arrivées).`;
 
 /** Le titre des factures d'une barre : « Factures de la semaine du 21/12 », « Factures du 22/12 », « Factures de décembre » ; la première dit qu'elle reprend les retards et les lignes sans date. */
 export function titrePeriode(p) {

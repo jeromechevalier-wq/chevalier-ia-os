@@ -275,6 +275,7 @@ export async function poserFauxTresorerie(page, options = {}) {
       }
       if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
         window.__saisies = [...(window.__saisies ?? []), corps];
+        if (opts.delaiEcriture) await new Promise((r) => setTimeout(r, opts.delaiEcriture));
         if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
         window.__previsionApresSaisie = true;
         return rep({ ok: true, id: 'solde1', avertissements: [] });

@@ -330,10 +330,13 @@ describe('T-PR9.S9 l\'envoi lui-même (faux serveur d\'envoi)', () => {
     await assert.rejects(envoyerCourriel({ ...base, nodemailer: vide }), (e) => e.code === 'smtp_refuse');
   });
   test('T-PR9.S9 les erreurs deviennent un code fermé sans leur texte ; « avant le contenu » seulement pour la connexion et la négociation, jamais pendant DATA', async () => {
-    const essai = (c, commande) => envoyerCourriel({ ...base, nodemailer: faux({ erreur: Object.assign(new Error('535 mdp-secret-essai'), { code: c, command: commande }) }) }).catch((e) => e);
+    const essai = (c, commande, plus = {}) => envoyerCourriel({ ...base, nodemailer: faux({ erreur: Object.assign(new Error('535 mdp-secret-essai'), { code: c, command: commande, ...plus }) }) }).catch((e) => e);
     let e = await essai('EAUTH', 'AUTH PLAIN'); assert.equal(e.code, 'smtp_refuse'); assert.equal(e.avantContenu, true); assert.doesNotMatch(e.message, /mdp|535/);
-    e = await essai('ECONNECTION', 'CONN'); assert.equal(e.code, 'smtp_injoignable'); assert.equal(e.avantContenu, true);
-    e = await essai('ETIMEDOUT', 'EHLO'); assert.equal(e.avantContenu, true);
+    e = await essai('ESOCKET', 'CONN', { originalCode: 'ECONNREFUSED' }); assert.equal(e.code, 'smtp_injoignable'); assert.equal(e.avantContenu, true);
+    e = await essai('ETIMEDOUT', 'CONN', { timeoutType: 'CONNECT_TIMEOUT' }); assert.equal(e.avantContenu, true);
+    // La bibliothèque rend les mêmes codes et la même commande pour une coupure ou un silence APRÈS le contenu : dans le doute, pas « avant ».
+    e = await essai('ECONNECTION', 'CONN'); assert.equal(e.code, 'smtp_injoignable'); assert.equal(e.avantContenu, false);
+    e = await essai('ETIMEDOUT', 'CONN', { timeoutType: 'SOCKET_TIMEOUT' }); assert.equal(e.avantContenu, false);
     e = await essai('ETIMEDOUT', 'DATA'); assert.equal(e.code, 'smtp_injoignable'); assert.equal(e.avantContenu, false);
     e = await essai('ESOCKET', 'API'); assert.equal(e.avantContenu, false);
     e = await essai('EENVELOPE', 'RCPT TO'); assert.equal(e.code, 'smtp_refuse'); assert.equal(e.avantContenu, false);
@@ -380,7 +383,7 @@ describe('T-PR9.S10 le Courrier écarte l\'e-mail du lundi, ses réponses et ses
     assert.equal((await lire(entetes({ objet: 'Trésorerie : question', plus: 'In-Reply-To: <autre@exemple.test>\r\n' }))).aEcarter, false);
   });
   test('T-PR9.S10 la boucle de relève saute un message écarté sans le déposer', () => {
-    assert.deepEqual([...PREFIXES_ID_ECARTES], [PREFIXE_ID_MESSAGE]);
+    assert.deepEqual([...PREFIXES_ID_ECARTES], [PREFIXE_ID_MESSAGE, 'echeances-semaine-']);
     assert.match(readFileSync(new URL('../functions/src/base/courrier-releve.js', import.meta.url), 'utf8'), /if \(courriel\.aEcarter\) \{ await tracer\('vu'\)/);
   });
 });

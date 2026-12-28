@@ -8,7 +8,8 @@ import { verifierAcces } from '../../os/acces-base.js';
 import { dessinerAcces, zoneChargement } from './acces.js';
 import { creerPrevision } from './ecran-prevision.js';
 import { enteteListe } from '../crm/barre-liste.js';
-import { boutonAjouter, ouvrirFenetreModifier } from './fenetres.js';
+import { surTresorerieAjoutee } from './creations.js';
+import { ouvrirFenetreModifier } from './fenetres.js';
 import { boutonFichierExcel, surveillerImpression } from './export-excel.js';
 import { titreImpression } from './logique-excel.js';
 import { TEXTES_PREVISION as T } from './logique-prevision.js';
@@ -24,13 +25,13 @@ export function rendreSolde(conteneur, { donnees, verifier = verifierAcces }) {
   const fichier = boutonFichierExcel();   // « ⬇ 2026-12-16 tresorerie.xlsx » : le nom prend la date du jour donnée par le serveur
   const relire = () => { if (vivant) prevision.charger(); };   // après une écriture (fenêtres « + Ajouter ▾ » et « Modifier une facture ») : les chiffres sont relus
   const ouvrirModifier = ({ echeanceId = null }) => ouvrirFenetreModifier({ donnees, echeanceId, surFait: relire });
-  const ajouter = boutonAjouter({ donnees, surFait: relire });   // grisé jusqu'à l'accès confirmé
+  const sansAjout = surTresorerieAjoutee(relire);   // une ligne ajoutée par « + Nouveau » : les chiffres sont relus
   // Le titre qui n'existe qu'à l'impression (caché à l'écran, css/tresorerie.css) : « Trésorerie : Solde à venir, le 15/12/26 » (le jour est celui de la base, jamais l'horloge du navigateur).
   const titreImprime = h('p', { class: 'tresorerie-titre-impression', dataset: { role: 'titre-impression' } }, titreImpression(T.titrePage));
   const prevision = creerPrevision({ donnees, ouvrirModifier, surLecture: (rep) => { titreImprime.textContent = titreImpression(T.titrePage, { aujourdhui: rep?.aujourdhui ?? null }); fichier.majNom(rep?.aujourdhui ?? null); } });
 
   // Le même en-tête que les listes (enteteListe) : le titre « Solde à venir » garde sa place, les deux boutons de l'Échéancier à droite.
-  const entete = enteteListe({ titre: T.titrePage, actions: [fichier.element, ajouter.element] });
+  const entete = enteteListe({ titre: T.titrePage, actions: [fichier.element] });
   entete.classList.add('tresorerie-tete');
   const corps = h('div', { class: 'tresorerie-corps', dataset: { role: 'corps' } });
   page.append(entete, corps);
@@ -41,7 +42,6 @@ export function rendreSolde(conteneur, { donnees, verifier = verifierAcces }) {
     let etat = 'illisible';
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant || n !== numero) return;
-    ajouter.activer(etat === 'connecte');
     if (etat !== 'connecte') { dessinerAcces(corps, etat, demarrer); return; }
     corps.replaceChildren(titreImprime, prevision.element);
     prevision.charger();
@@ -49,5 +49,5 @@ export function rendreSolde(conteneur, { donnees, verifier = verifierAcces }) {
 
   demarrer(false);
   const arreterImpression = surveillerImpression();   // Ctrl+P / menu du navigateur : la même mise en page d'impression que le tableau (thème clair, A4 paysage)
-  return () => { vivant = false; prevision.arreter(); arreterImpression(); };
+  return () => { vivant = false; sansAjout(); prevision.arreter(); arreterImpression(); };
 }

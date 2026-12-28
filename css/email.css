@@ -1,0 +1,76 @@
+/* Brique « e-mail » du socle (js/os/email-brique.js) et saisie d'adresses « comme dans Gmail » (js/os/saisie-adresses.js). Seulement les variables de tokens.css. */
+
+/* Saisie d'adresses (fenêtre « Préparer l'e-mail » et éditeur du devis, brique e-mail) : une ligne « À » avec des puces, un lien « Cc » qui ouvre la ligne Copie.
+   Règles sorties telles quelles de devis.css (27/12/2026) : l'écran des devis ne change pas d'un pixel. Deux précisions : `.champ-adresse` s'écrit sous `.zone-adresses`
+   (le même nom sert à l'adresse postale des fiches) et `.plafond-adresses` porte son propre gris (un espace sans Devis n'a pas `.texte-discret`). */
+.saisie-adresses { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; align-self: stretch; }
+.bloc-ligne-adresses { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.bloc-ligne-adresses[hidden] { display: none; }
+.ligne-adresses { display: flex; align-items: flex-start; gap: var(--esp-4); min-width: 0; }
+.etiquette-adresses { min-width: 24px; min-height: var(--h-ctrl-petit); display: flex; align-items: center; flex: none; }
+.zone-adresses { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); padding: var(--esp-1) var(--esp-3); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-petit); background: var(--panneau2); }
+.zone-adresses:focus-within { border-color: var(--accent-trait); }
+.puces-adresses { display: contents; list-style: none; margin: 0; padding: 0; }
+.puce-adresse { display: inline-flex; align-items: center; gap: var(--esp-1); max-width: 100%; padding: 0 var(--esp-1) 0 var(--esp-4); min-height: var(--h-ctrl-petit); border: 1px solid var(--bordure); border-radius: 999px; background: var(--panneau2); }
+.puce-adresse span { overflow-wrap: anywhere; min-width: 0; }
+.puce-adresse-croix { min-height: var(--h-ctrl-petit); min-width: var(--h-ctrl-petit); }
+.zone-adresses .champ-adresse { flex: 1 1 140px; min-width: 120px; min-height: var(--h-ctrl-petit); border: 0; outline: 0; background: transparent; color: var(--texte); font-family: inherit; padding: 0; }
+.zone-adresses .champ-adresse[hidden] { display: none; }
+.lien-cc { flex: none; min-height: var(--h-ctrl-petit); min-width: var(--h-ctrl-petit); border: 0; background: transparent; color: var(--texte2); font-family: inherit; font-size: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.lien-cc:hover, .lien-cc:focus-visible { color: inherit; }
+.lien-cc[hidden] { display: none; }
+.plafond-adresses { margin: 0; color: var(--texte2); font-size: var(--fs-menu); }
+@media (max-width: 767px), (pointer: coarse) { .puce-adresse, .puce-adresse-croix, .lien-cc, .zone-adresses .champ-adresse, .etiquette-adresses { min-height: 44px; } .puce-adresse-croix, .lien-cc { min-width: 44px; } }
+
+/* La brique : De, À, Cc, copie à soi, Objet, Message, Pièces jointes, puis UN bouton jaune. */
+.brique-email { display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; --email-colonne: 52px; }
+.brique-email [hidden] { display: none; }
+.brique-email p { margin: 0; }
+.email-corps { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.email-ligne { display: flex; align-items: center; gap: var(--esp-4); min-width: 0; }
+.email-ligne .champ { flex: 1; min-width: 0; }
+.email-etiquette, .brique-email .etiquette-adresses { min-width: var(--email-colonne); min-height: var(--h-ctrl-petit); display: flex; align-items: center; flex: none; }
+.email-de { color: var(--texte2); overflow-wrap: anywhere; min-width: 0; }
+.email-discret { color: var(--texte2); font-size: var(--fs-menu); }
+.brique-email .email-sous-champ { margin-left: calc(var(--email-colonne) + var(--esp-4)); }
+.email-copie { color: var(--texte2); font-size: var(--fs-menu); align-self: flex-start; }
+/* Après l'envoi (lecture seule), le champ de saisie d'adresse n'a plus lieu d'être : il ne garde pas une ligne vide sous les puces. */
+.brique-email[data-etat="envoye"] .zone-adresses .champ-adresse { display: none; }
+/* Le message a sa propre barre de défilement : « Envoyer » reste visible sur un écran de 1440 × 900. */
+.brique-email textarea.email-message { min-height: 120px; max-height: 34vh; overflow: auto; }
+
+.email-pieces { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; padding: var(--esp-5) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.email-pieces-survol { border-color: var(--accent-trait); }
+.email-pieces-tete { display: flex; justify-content: space-between; gap: var(--esp-5); color: var(--texte2); }
+.email-liste-pieces { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.email-piece { display: flex; align-items: center; gap: var(--esp-4); min-height: var(--h-ctrl-petit); min-width: 0; }
+.email-piece-nom { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.email-piece-retiree .email-piece-nom { color: var(--texte2); text-decoration: line-through; }
+.email-piece-ajoutee { margin: 0 calc(-1 * var(--esp-3)); padding: 0 var(--esp-3); border-radius: var(--rayon-petit); background: var(--accent-a1f); }
+.brique-email .email-piece-croix { width: var(--h-ctrl-petit); height: var(--h-ctrl-petit); border: 1px solid var(--bordure); }
+.email-lien { flex: none; min-height: var(--h-ctrl-petit); padding: 0 var(--esp-2); border: 0; background: transparent; color: var(--texte2); font-family: inherit; font-size: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+a.email-lien { display: inline-flex; align-items: center; }
+.email-lien:hover, .email-lien:focus-visible { color: var(--texte); }
+.email-ajouter { align-self: flex-start; min-height: var(--h-ctrl-petit); margin-top: var(--esp-2); padding: 0 var(--esp-5); border: 1px dashed var(--bordure-champ); border-radius: var(--rayon-petit); background: transparent; color: var(--texte); font-family: inherit; font-size: inherit; cursor: pointer; }
+.email-ajouter:hover:not(:disabled) { border-color: var(--accent-trait); }
+.email-ajouter:disabled { opacity: .45; cursor: not-allowed; }
+/* Une limite n'est pas une panne : en gris avec l'icône « i », jamais en rouge. */
+.email-limite { display: flex; align-items: flex-start; gap: var(--esp-3); color: var(--texte2); font-size: var(--fs-menu); }
+.email-limite .icone, .email-resultat-ligne .icone { flex: none; margin-top: 2px; }
+
+/* Le résultat de l'envoi, écrit dans la brique : vert = parti, orange = attention, rouge = échec, gris = information. */
+.email-resultat { display: flex; flex-direction: column; gap: var(--esp-3); }
+.email-resultat-ligne { display: flex; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); overflow-wrap: anywhere; }
+.email-ton-bon { color: var(--succes); border-color: var(--succes); }
+.email-ton-attention { color: var(--attention); border-color: var(--attention); }
+.email-ton-erreur { color: var(--retard); border-color: var(--retard); }
+.email-ton-limite { color: var(--texte2); }
+.email-question, .email-actions, .email-contact-boutons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
+.email-contacts { display: flex; flex-direction: column; gap: var(--esp-3); }
+.email-contact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-5); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); overflow-wrap: anywhere; }
+/* « Envoyer » gris tant qu'il manque quelque chose : gris plein, jamais un jaune pâle (la raison est écrite dessous). */
+.brique-email .bouton-principal:disabled:not([aria-busy="true"]) { background: var(--gris); border-color: var(--gris); color: var(--sur-gris); }
+
+/* La brique seule dans sa fenêtre : 680 px sur ordinateur ; ses boutons sont dans la brique, le pied de la fenêtre est vide. */
+.dialogue-formulaire.dialogue-email { width: min(680px, 100%); overflow: auto; }
+.dialogue-email .dialogue-pied { padding-bottom: var(--esp-2); }

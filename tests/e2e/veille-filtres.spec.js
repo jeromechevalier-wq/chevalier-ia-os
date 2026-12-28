@@ -1,12 +1,25 @@
 // Veille : même bouton « Filtres » et même fenêtre à cases à cocher que les autres listes (nuit du 22 au 23/10/2026, sujet filtres-veille).
 // Un test par critère (nom commençant par le numéro), UNE capture par critère dans tests/e2e/captures/veille-filtres/ (suffixe -telephone sur téléphone).
-import { test, expect, attendreCalme, connecter, choisirDansMenuUtilisateur, ecrireDocument, estTelephone, JEROME, connecterCompte, cocherFiltre } from './outils.js';
+import { test, expect, attendreCalme, connecter, choisirDansMenuUtilisateur, ecrireDocument, estTelephone, JEROME, connecterCompte, cocherFiltre, URL_APP } from './outils.js';
 
 const CAPTURES = 'e2e/captures/veille-filtres';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
 // Cet écran n'utilise pas Google : le script de l'API est remplacé par un fichier vide (sans réseau, il ne produit pas d'erreur de console).
 test.beforeEach(async ({ context }) => {
   await context.route('https://apis.google.com/**', (route) => route.fulfill({ status: 200, body: '', headers: { 'Content-Type': 'text/javascript' } }));
+});
+
+// Appli déjà installée (paramètres et objectifs de départ en base). Sur une base vide, l'appli les crée au premier lancement par une douzaine de transactions ; sur un Mac très
+// chargé, l'émulateur refuse parfois l'une d'elles (409 « entity already exists » sur le document qu'elle vient elle-même de créer) et la console rougit au hasard (27/12/2026).
+// Ces parcours ne testent pas le premier lancement : sans rien à créer, pas de transaction, et le contrôle de console reste entier.
+test.beforeEach(async ({ page }) => {
+  await page.goto(URL_APP); // avant la connexion : la page ne lit et n'écrit rien, elle ne sert qu'à demander à l'appli ses valeurs de départ
+  const depart = await page.evaluate(async () => {
+    const L = await import('/js/modules/crm/logique.js');
+    return { parametres: L.parametresDepart({ racine: true, moisCourant: L.moisCourant() }), objectifs: L.OBJECTIFS_JEROME };
+  });
+  for (const [id, valeurs] of Object.entries(depart.parametres)) await ecrireDocument(`crm_parametres/${id}`, valeurs);
+  for (const objectif of depart.objectifs) await ecrireDocument(`os_kpi/${objectif.id}`, objectif);
 });
 
 const MIN = 60000;

@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, ouvrirMenuUtilisateur, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, ouvrirMenuUtilisateur, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-debranche/', import.meta.url));
 const capturer = async (page, info, nom) => { mkdirSync(DOSSIER, { recursive: true }); await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' }); };
@@ -153,7 +153,7 @@ test.describe('4 chez un client qui a Devis sans Affaires (règles de la platefo
     await ouvrirMenu(page);
     await expect(page.locator('.menu [aria-current="page"]')).toHaveAttribute('data-chemin', 'crm/personnes'); // « Clients » s'allume, pas « Devis »
     await fermerMenu(page);
-    await page.locator('[data-action="nouvelle-personne"]').first().click();
+    await creer(page, 'Client');
     await expect(page.getByRole('dialog').getByText('Ajouter un client')).toBeVisible();
     await page.getByRole('dialog').getByRole('textbox', { name: 'Nom' }).fill('Marie Durand');
     await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();

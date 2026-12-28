@@ -446,7 +446,7 @@ for (const [mode, theme] of [['clair', 'clair'], ['sombre', 'sombre']]) {
     await expect(ligneDe(page, 'FA-202')).toBeVisible();
     const cibles = {
       'en-tête': 'thead th:not(.feuille-excel-num)', 'titre de la vue': '[data-action="ouvrir-vues"] .bouton-vue-nom', 'phrase sous le titre': '[data-role="sous-titre"]', 'bouton Filtres': '[data-action="filtres"]',
-      'bouton Ajouter': '[data-role="ajouter"]', 'à payer': 'tr[data-etat="a_payer"] [data-role="mot-etat"]', PAYÉ: 'tr[data-etat="paye"] [data-role="mot-etat"]',
+      'à payer': 'tr[data-etat="a_payer"] [data-role="mot-etat"]', PAYÉ: 'tr[data-etat="paye"] [data-role="mot-etat"]',
       'à recevoir': 'tr[data-etat="a_recevoir"] [data-role="mot-etat"]', DÉLÉGATION: 'tr[data-etat="delegation"] [data-role="mot-etat"]', 'étiquette proche': '[data-genre="proche"]', 'pied': '[data-role="total-a-payer"]', onglet: '.tresorerie-onglet.actif',
     };
     const faibles = [];
@@ -481,9 +481,10 @@ test('T-PR3.39 urgent : une ligne urgente porte ⚠ après le nom avec le mot «
 });
 
 // ————— T-PR3.40 boutons prêts (PR C : « ⬇ <fichier>.xlsx » et « + Ajouter ▾ » ; « Imprimer » retiré : Ctrl+P ; « Modifier une facture » : clic sur une ligne) —————
-test('T-PR3.40 boutons : « ⬇ <fichier>.xlsx » et « + Ajouter ▾ » ne sont pas grisés (ni aria-disabled, ni « Bientôt disponible ») ; plus de bouton « Imprimer » ni « Modifier une facture »', async ({ page }) => {
+test('T-PR3.40 boutons : « ⬇ <fichier>.xlsx » n’est pas grisé, plus de « + Ajouter » en haut (ni aria-disabled, ni « Bientôt disponible ») ; plus de bouton « Imprimer » ni « Modifier une facture »', async ({ page }) => {
   await ouvrir(page);
-  for (const role of ['excel', 'ajouter']) {
+  await expect(page.locator('[data-role="ajouter"]')).toHaveCount(0); // créer : « + Nouveau », à gauche
+  for (const role of ['excel']) {
     const b = page.locator(`[data-role="${role}"]`);
     await expect(b).toBeEnabled();
     await expect(b).not.toHaveAttribute('aria-disabled', 'true');

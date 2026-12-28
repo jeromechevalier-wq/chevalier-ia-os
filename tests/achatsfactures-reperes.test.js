@@ -572,12 +572,12 @@ describe('12c.13 le rattrapage des factures déjà lues', () => {
   });
 });
 
-describe('12c.18 une maison dont le moteur de lecture est n8n n\'a aucun repère', () => {
-  test('le rattrapage ne lit pas le PDF et n\'écrit rien', async () => {
+describe('12c.18 le réglage du moteur de lecture n\'est plus lu (26/12/2026)', () => {
+  test('un ancien réglage « n8n » ne bloque plus le rattrapage', async () => {
     const m = montageRattrapage({ octets: factureA(), moteur: 'n8n' });
     const r = await appeler(m, { essai: false });
-    assert.equal(r.lecture, 'moteur_n8n');
-    assert.deepEqual([m.lus.length, m.notes.length], [0, 0]);
+    assert.notEqual(r.lecture, 'moteur_n8n');
+    assert.ok(m.lus.length > 0);
   });
   test('la lecture et les relectures de notre code ne servent que si le moteur est « notre_code » (aucun code n8n n\'écrit dans la base)', () => {
     const src = readFileSync(new URL('functions/src/base/factures-reperes.js', racine), 'utf8') + readFileSync(new URL('functions/src/base/lecture-courrier.js', racine), 'utf8');

@@ -44,17 +44,17 @@ function fausseBase(depart) {
 const cleDe = (proprietaire) => { const cle = genererCle(proprietaire); const e = enregistrementDe(cle, proprietaire, maintenant); return { cle, e }; };
 const MODULES = { affaires: true, devis: true, automatisations: true };
 const monde = () => {
-  const audrey = cleDe('audrey');
+  const alma = cleDe('alma');
   const martin = cleDe('martin');
-  const revoquee = cleDe('audrey');
+  const revoquee = cleDe('alma');
   return {
-    audrey, martin, revoquee,
+    alma, martin, revoquee,
     depart: {
-      [`${TABLE_CLES}/${audrey.e.id}`]: audrey.e.donnees,
+      [`${TABLE_CLES}/${alma.e.id}`]: alma.e.donnees,
       [`${TABLE_CLES}/${martin.e.id}`]: martin.e.donnees,
       [`${TABLE_CLES}/${revoquee.e.id}`]: { ...revoquee.e.donnees, actif: false, revoqueLe: maintenant },
-      'marques/audrey': { actif: true, nom: 'Audrey' },
-      'clients/audrey': { modules: MODULES },
+      'marques/alma': { actif: true, nom: 'Alma' },
+      'clients/alma': { modules: MODULES },
       'marques/martin': { actif: true, nom: 'Martin' },
       'clients/martin': { modules: MODULES },
     },
@@ -73,7 +73,7 @@ function fauxN8n(workflows) {
   return { fetchImpl, appels };
 }
 const WF = {
-  wA: { id: 'wA', name: 'client-audrey-devis-email', tags: [{ name: 'client-audrey' }] },
+  wA: { id: 'wA', name: 'client-alma-devis-email', tags: [{ name: 'client-alma' }] },
 };
 
 function creer({ depart, workflows = WF, lignes = [] }) {
@@ -145,7 +145,7 @@ describe('P3 refus avec le vrai gestionnaire HTTP : rien n\'est lu avant qu\'une
     const c = creer({ depart: m.depart });
     const sans = await http(c.gestionnaire, { corps: JSON.stringify({ module: 'devis', action: 'devis.lireEmail', workflowId: 'wA', donnees: {} }) });
     assert.equal(sans.statut, 401); assert.equal(sans.corps.erreur, 'cle_refusee');
-    const inconnue = await http(c.gestionnaire, { entetes: { authorization: `Bearer ${genererCle('audrey')}` } });
+    const inconnue = await http(c.gestionnaire, { entetes: { authorization: `Bearer ${genererCle('alma')}` } });
     assert.equal(inconnue.statut, 401); assert.equal(inconnue.corps.erreur, 'cle_refusee');
     const revoquee = await http(c.gestionnaire, { entetes: { authorization: `Bearer ${m.revoquee.cle}` } });
     assert.equal(revoquee.statut, 401); assert.equal(revoquee.corps.erreur, 'cle_refusee');
@@ -154,7 +154,7 @@ describe('P3 refus avec le vrai gestionnaire HTTP : rien n\'est lu avant qu\'une
   test('P3 GET : 405 ; en-tête Origin : 403 ; corps trop gros : 413 ; autre chemin : 404', async () => {
     const m = monde();
     const c = creer({ depart: m.depart });
-    const auth = { authorization: `Bearer ${m.audrey.cle}` };
+    const auth = { authorization: `Bearer ${m.alma.cle}` };
     assert.equal((await http(c.gestionnaire, { methode: 'GET', entetes: auth })).statut, 405);
     assert.equal((await http(c.gestionnaire, { entetes: { ...auth, origin: 'https://exemple.test' } })).statut, 403);
     assert.equal((await http(c.gestionnaire, { entetes: { ...auth, 'content-length': '262145' } })).statut, 413);
@@ -165,13 +165,13 @@ describe('P3 refus avec le vrai gestionnaire HTTP : rien n\'est lu avant qu\'une
 
 describe('P4 isolation entre clients', () => {
   const lireEmail = { devisId: 'dv1', demandeId: 'dem_inconnue' };
-  test('P4 clé audrey + workflow client-audrey : la demande inconnue répond 404 demande_inconnue', async () => {
+  test('P4 clé alma + workflow client-alma : la demande inconnue répond 404 demande_inconnue', async () => {
     const m = monde();
     const c = creer({ depart: m.depart });
-    const r = await appeler(c.porte, m.audrey.cle, 'devis', 'devis.lireEmail', lireEmail);
+    const r = await appeler(c.porte, m.alma.cle, 'devis', 'devis.lireEmail', lireEmail);
     assert.equal(r.statut, 404, JSON.stringify(r.corps));
     assert.equal(r.corps.erreur, 'demande_inconnue');
-    assert.ok(c.db.lectures.includes('clients/audrey/crm_actions_lancements/dem_inconnue'), 'la demande est lue sous clients/audrey/');
+    assert.ok(c.db.lectures.includes('clients/alma/crm_actions_lancements/dem_inconnue'), 'la demande est lue sous clients/alma/');
   });
   test('P4 le même workflow avec la clé de martin : 403 workflow_refuse', async () => {
     const m = monde();
@@ -181,22 +181,22 @@ describe('P4 isolation entre clients', () => {
   });
   test('P4 marque inactive ou absente, ou module éteint : 403 module_non_actif', async () => {
     const m = monde();
-    const inactive = creer({ depart: { ...m.depart, 'marques/audrey': { actif: false, nom: 'Audrey' } } });
-    const r1 = await appeler(inactive.porte, m.audrey.cle, 'devis', 'devis.lireEmail', lireEmail);
+    const inactive = creer({ depart: { ...m.depart, 'marques/alma': { actif: false, nom: 'Alma' } } });
+    const r1 = await appeler(inactive.porte, m.alma.cle, 'devis', 'devis.lireEmail', lireEmail);
     assert.equal(r1.statut, 403); assert.equal(r1.corps.erreur, 'module_non_actif');
-    const sansMarque = { ...m.depart }; delete sansMarque['marques/audrey'];
-    const r2 = await appeler(creer({ depart: sansMarque }).porte, m.audrey.cle, 'devis', 'devis.lireEmail', lireEmail);
+    const sansMarque = { ...m.depart }; delete sansMarque['marques/alma'];
+    const r2 = await appeler(creer({ depart: sansMarque }).porte, m.alma.cle, 'devis', 'devis.lireEmail', lireEmail);
     assert.equal(r2.statut, 403); assert.equal(r2.corps.erreur, 'module_non_actif');
-    const r3 = await appeler(creer({ depart: m.depart }).porte, m.audrey.cle, 'veille', 'sources.lire', {});
+    const r3 = await appeler(creer({ depart: m.depart }).porte, m.alma.cle, 'veille', 'sources.lire', {});
     assert.equal(r3.statut, 403); assert.equal(r3.corps.erreur, 'module_non_actif');
   });
-  test('P4 propositions.ajouter écrit sous clients/audrey/… seulement, jamais à la racine ni chez martin', async () => {
+  test('P4 propositions.ajouter écrit sous clients/alma/… seulement, jamais à la racine ni chez martin', async () => {
     const m = monde();
     const c = creer({ depart: m.depart });
-    const r = await appeler(c.porte, m.audrey.cle, 'automatisations', 'propositions.ajouter', { id: 'p1', type: 'Contact', titre: 'Ajouter', champs: [{ nom: 'Nom', valeur: 'X' }] });
+    const r = await appeler(c.porte, m.alma.cle, 'automatisations', 'propositions.ajouter', { id: 'p1', type: 'Contact', titre: 'Ajouter', champs: [{ nom: 'Nom', valeur: 'X' }] });
     assert.equal(r.statut, 200, JSON.stringify(r.corps));
     const nouveaux = [...c.db.docs.keys()].filter((k) => !Object.keys(m.depart).includes(k));
-    assert.deepEqual(nouveaux, ['clients/audrey/automatisations_propositions/p1']);
+    assert.deepEqual(nouveaux, ['clients/alma/automatisations_propositions/p1']);
   });
 });
 
@@ -205,12 +205,12 @@ describe('P5 journal : liste blanche', () => {
     const m = monde();
     const lignes = [];
     const { porte } = creer({ depart: m.depart, lignes });
-    await appeler(porte, m.audrey.cle, 'automatisations', 'propositions.ajouter', { id: 'p1', type: 'Contact', titre: 'TITRE-SECRET', champs: [{ nom: 'Mail', valeur: 'marie@exemple.fr' }] });
-    await appeler(porte, m.audrey.cle, 'devis', 'devis.lireEmail', { devisId: 'dv1', demandeId: 'dem_DEMANDE' });
-    await appeler(porte, 'cle-n8n.audrey.mauvaise', 'devis', 'devis.lireEmail', {});
+    await appeler(porte, m.alma.cle, 'automatisations', 'propositions.ajouter', { id: 'p1', type: 'Contact', titre: 'TITRE-SECRET', champs: [{ nom: 'Mail', valeur: 'marie@exemple.fr' }] });
+    await appeler(porte, m.alma.cle, 'devis', 'devis.lireEmail', { devisId: 'dv1', demandeId: 'dem_DEMANDE' });
+    await appeler(porte, 'cle-n8n.alma.mauvaise', 'devis', 'devis.lireEmail', {});
     assert.ok(lignes.length >= 3);
     const texte = lignes.join('\n');
-    for (const interdit of [m.audrey.cle, 'dem_DEMANDE', 'TITRE-SECRET', 'marie@exemple.fr', 'Bearer', 'cle-api-factice']) assert.ok(!texte.includes(interdit), interdit);
+    for (const interdit of [m.alma.cle, 'dem_DEMANDE', 'TITRE-SECRET', 'marie@exemple.fr', 'Bearer', 'cle-api-factice']) assert.ok(!texte.includes(interdit), interdit);
     for (const l of lignes) for (const k of Object.keys(JSON.parse(l))) assert.ok(['severity', 'message', 'idCourt', 'proprietaire', 'module', 'action', 'workflowId', 'statut', 'code', 'dureeMs'].includes(k), k);
   });
 });

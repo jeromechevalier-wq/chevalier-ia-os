@@ -1,6 +1,7 @@
 // Logique PURE de l'écran « Factures » du module Achats (25/11/2026, PR 8a) : formats, recherche, filtres, tri, regroupement par statut, compteurs, totaux, pastilles de carte,
 // vues. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
+import { pourcentDeSommes } from '../achatscommun/vues-communes.js';
 
 // ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
 // Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
@@ -45,9 +46,14 @@ export async function lireAvancementListe(client) {
   return { ...(await lireAvancement(client)), etape: false };
 }
 
-async function lireVueAvancement(client, vue, colonnes) {
+/** Colonne « BL » (222) : les sommes des bons de livraison par facture. Base sans 222 : `absente`. */
+export const VUE_AVANCEMENT_BL = 'v_bl_factures_avancement';
+export const COLONNES_AVANCEMENT_BL = Object.freeze(['facture_id', 'morceaux', 'reste', 'montants', 'total_ht', 'fait_ht']);
+export const lireAvancementBl = (client) => lireVueAvancement(client, VUE_AVANCEMENT_BL, [...COLONNES_AVANCEMENT_BL], ['facture_id']);
+
+async function lireVueAvancement(client, vue, colonnes, tri = [...TRI_AVANCEMENT]) {
   let a;
-  try { a = await client.lire(vue, { colonnes, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) {
+  try { a = await client.lire(vue, { colonnes, filtres: [], tri }); } catch (e) {
     return avancementAbsent(e) ? { etat: ETATS_AVANCEMENT.absente } : { etat: ETATS_AVANCEMENT.panne, erreur: e };
   }
   if (a?.tronque || !Array.isArray(a?.lignes)) return { etat: ETATS_AVANCEMENT.panne, erreur: new Error('Lecture de l\u2019avancement des factures incomplète.') };
@@ -59,16 +65,8 @@ const vide = (v) => v === null || v === undefined || v === '';
 export const centimes = (v) => (vide(v) ? null : Math.round(Number(v) * 100));
 const entier = (v) => (vide(v) ? 0 : Number(v));
 
-/**
- * LA règle : `nombre` morceaux, dont `reste` encore à faire ; `montants` d'entre eux ont un montant ; `total` et `fait` en centimes.
- * Pas de montant lu ou total pas positif : `pct` null (l'écran dit « – ⓘ ») ; plus rien à faire : 100 ; sinon arrondi EN DESSOUS, entre 0 et 99 (jamais 100 tant qu'il reste quelque chose).
- */
-export function pourcentDeSommes({ nombre, reste, montants, total, fait }) {
-  const aFaire = reste > 0;
-  if (!(montants > 0) || !(total > 0)) return { pct: null, complet: nombre > 0 && !aFaire };
-  if (!aFaire) return { pct: 100, complet: true };
-  return { pct: Math.max(0, Math.min(99, Math.floor(((fait ?? 0) * 100) / total))), complet: false };
-}
+// LA règle du pourcentage d'un rond (montant fait / montant total) : partagée avec le tableau de bord.
+export { pourcentDeSommes };
 
 /** Le pourcentage « Chantiers » d'une rangée de v_factures_avancement : même résultat que `pourcentageChantiers` sur les rangées de la facture. */
 export const chantiersDeSommes = (s) => pourcentDeSommes({
@@ -98,6 +96,7 @@ export const estRejetee = (f) => f?.statut === 'refusee';
 /** Les raisons d'une case sans nombre : `bons` (les bons reçus ne sont pas encore suivis), `sans_montant`, `sans_ligne`, `non_lu` (la base n'a pas rendu cette facture). */
 const BL_A_VENIR = Object.freeze({ pct: null, complet: false, raison: 'bons' });
 const NON_LU = Object.freeze({ pct: null, complet: false, raison: 'non_lu' });
+const HORS_BL = Object.freeze({ pct: null, complet: false, raison: 'hors_bl' });
 /** Lecture de l'avancement en panne (`lireAvancement` → `panne`) : « – ⓘ » avec la bulle « Avancement indisponible pour l'instant ». */
 const EN_PANNE = Object.freeze({ pct: null, complet: false, raison: 'panne' });
 
@@ -116,7 +115,32 @@ export function avancementDeSommes(sommes, { etape = false } = {}) {
  * `rangees` : les rangées lues de la vue ; null (vue absente) : les factures restent telles quelles (règle d'avant) ;
  * ETATS_AVANCEMENT.panne : « – ⓘ » (raison `panne`) dans les colonnes d’avancement de chaque facture, qui reste donc « en cours » si elle n'est pas rejetée.
  */
-export function poserAvancement(factures, rangees, { etape = false } = {}) {
+export function poserAvancement(factures, rangees, { etape = false, bl = null } = {}) {
+  const posees = poserSansBl(factures, rangees, etape);
+  if (!Array.isArray(rangees) && rangees !== ETATS_AVANCEMENT.panne) return posees;
+  return poserBl(posees, bl);
+}
+
+/**
+ * La colonne « BL » (222). `bl` : les rangées de v_bl_factures_avancement, ETATS_AVANCEMENT.panne, ou null (base sans 222 : « – ⓘ » comme avant).
+ * La vue contient aussi les factures archivées et de test : elles n'ont pas de nombre, comme leur rond. `horsEnCours` : « BL » ne décide pas (encore) qu'une facture est « en cours »,
+ * pour que la liste et le chiffre du menu (qui ne lit pas cette vue) restent d'accord.
+ */
+function poserBl(factures, bl) {
+  if (bl !== ETATS_AVANCEMENT.panne && !Array.isArray(bl)) return factures;
+  const parFacture = new Map(Array.isArray(bl) ? bl.map((s) => [String(s.facture_id), s]) : []);
+  const de = (f) => {
+    if (bl === ETATS_AVANCEMENT.panne) return EN_PANNE;
+    if (f.test === true || f.archivee_le) return HORS_BL;
+    const s = parFacture.get(String(f.id));
+    if (!s) return NON_LU;
+    const r = pourcentDeSommes({ nombre: entier(s.morceaux), reste: entier(s.reste), montants: entier(s.montants), total: centimes(s.total_ht) ?? 0, fait: centimes(s.fait_ht) ?? 0 });
+    return r.pct === null ? { pct: null, complet: false, raison: 'sans_montant' } : r;
+  };
+  return factures.map((f) => ({ ...f, avancement: { ...f.avancement, bl: { ...de(f), horsEnCours: true } } }));
+}
+
+function poserSansBl(factures, rangees, etape) {
   if (rangees === ETATS_AVANCEMENT.panne) return factures.map((f) => ({ ...f, avancement: { bl: BL_A_VENIR, chantiers: EN_PANNE, categories: EN_PANNE, etape: EN_PANNE } }));
   if (!Array.isArray(rangees)) return factures;
   const parFacture = new Map(rangees.map((s) => [String(s.facture_id), s]));
@@ -135,7 +159,7 @@ export function estEnCours(f) {
   if (f.controlesDAbord === true) return true; // « plus de validation » allumé : une facture qui ne compte pas encore a toujours du travail devant elle, même déjà rangée à 100 %
   const a = f.avancement;
   if (!a) return f.statut === 'a_valider';
-  const mesures = MESURABLES.map((c) => a[c]?.pct).filter((p) => p !== null && p !== undefined);
+  const mesures = MESURABLES.filter((c) => !a[c]?.horsEnCours).map((c) => a[c]?.pct).filter((p) => p !== null && p !== undefined);
   return mesures.length === 0 || mesures.some((p) => p < 100);
 }
 
@@ -213,6 +237,11 @@ export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
   phrasePasLue: 'Cette facture n’a pas été lue : la lecture automatique n’a pas abouti. Regarde le PDF et complète-la à la main.',
   enAttente: 'En attente',
 });
+/** Pourquoi une facture attend, hors limite du jour : la clé de lecture manque dans l'espace, ou on est sur le site de test (aucune lecture n'y tourne). */
+export const PHRASES_ATTENTE = Object.freeze({
+  cle_absente: 'La lecture attend : elle n’est pas réglée dans cet espace.',
+  site_de_test: 'La lecture ne tourne pas sur le site de test.',
+});
 /** La limite du jour des lectures par l'IA est atteinte (11/12/2026) : pourquoi la facture attend. */
 export const texteLimiteDuJour = (limite) => `En attente : la limite du jour est atteinte (${limite} factures lues par l’IA). Sa lecture reprend toute seule demain.`;
 export const texteBandeauLimite = (limite, nombre) => `Limite du jour atteinte (${limite} factures lues par l’IA) : ${nombre > 1 ? `${nombre} factures attendent, leur lecture reprend` : '1 facture attend, sa lecture reprend'} toute seule demain.`;
@@ -229,15 +258,22 @@ export async function marquerAttenteLecture(liste, actions) {
   if (!liste.some(attendSaLecture)) return rien;
   let etat = null;
   try { etat = await (typeof actions === 'function' ? actions() : actions)?.etatLecture?.(); } catch { return rien; }
+  // Site de test : aucune lecture n'y tourne, toutes les factures qui attendent le disent.
+  if (etat?.site_de_test === true) {
+    const nombre = liste.filter(attendSaLecture).length;
+    return { liste: liste.map((f) => (attendSaLecture(f) ? { ...f, lecture_attente: { limite: null, raison: 'site_de_test' } } : f)), limite: { raison: 'site_de_test', nombre } };
+  }
   if (!Array.isArray(etat?.en_attente)) return rien;
   const attendues = new Set(etat.en_attente);
   const limite = etat.limite_atteinte === true ? etat.limite : null;
+  const raison = etat.raison === 'cle_absente' ? etat.raison : null;
   let nombre = 0;
   const marquees = liste.map((f) => {
     if (!attendSaLecture(f) || !attendues.has(f.id)) return f;
     nombre += 1;
-    return { ...f, lecture_attente: { limite } };
+    return { ...f, lecture_attente: { limite, ...(raison ? { raison } : {}) } };
   });
+  if (raison) return { liste: marquees, limite: nombre ? { raison, nombre } : null };
   return { liste: marquees, limite: limite !== null && nombre ? { limite, nombre } : null };
 }
 
@@ -250,6 +286,7 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
   const T = TEXTES_LECTURE_DIFFEREE;
   const decidee = f.statut !== 'a_valider' && f.pdf_rattache !== true;
   const attente = decidee ? null : f.lecture_attente;
+  if (attente?.raison) { const t = PHRASES_ATTENTE[attente.raison]; return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   if (attente && attente.limite !== null) { const t = texteLimiteDuJour(attente.limite); return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   const arrivee = Date.parse(f.created_at ?? '');
   // Le serveur dit qu'elle est encore dans la file : jamais « Pas lue », même arrivée depuis longtemps (gros import).
@@ -373,9 +410,9 @@ export const dateJourFichier = (quand = new Date()) => {
 export const STATUTS = Object.freeze([
   { id: 'a_valider', titre: 'À valider', couleur: 'var(--attention)' },
   { id: 'acceptee', titre: 'Comptées', couleur: 'var(--succes)' },
-  { id: 'refusee', titre: 'Refusées', couleur: 'var(--retard)' },
+  { id: 'refusee', titre: 'Rejetées', couleur: 'var(--retard)' },
 ]);
-export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' });
+export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Rejetée' });
 
 /**
  * « Plus de validation » (PR B3, 23/12/2026), interrupteur ALLUMÉ seulement : pose sur chaque facture `comptage` ({ le } : depuis quand elle compte ; `illisible` si la vue ne se lit pas)

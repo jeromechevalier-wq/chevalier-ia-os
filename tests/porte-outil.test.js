@@ -7,7 +7,7 @@ import { nomCleDe } from '../functions-plateforme/src/etiquettes.js';
 
 const T0 = Date.parse('2026-10-14T10:00:00Z');
 
-function monde({ clients = ['audrey', 'martin'], cles = [] } = {}) {
+function monde({ clients = ['alma', 'martin'], cles = [] } = {}) {
   const docs = new Map(cles.map(({ id, ...d }) => [id, d]));
   const sortie = [];
   const presse = { contenu: null, panne: false };
@@ -35,7 +35,7 @@ describe('outil des clés : arguments', () => {
     assert.match(lireArguments(['creer', '--nimporte']).erreur, /Option inconnue/);
     assert.match(lireArguments(['creer', '--projet']).erreur, /attend une valeur/);
     assert.match(lireArguments(['creer', '--projet', '--ecrire']).erreur, /attend une valeur/);
-    assert.match(lireArguments(['creer', 'audrey']).erreur, /Argument inattendu/);
+    assert.match(lireArguments(['creer', 'alma']).erreur, /Argument inattendu/);
     assert.deepEqual(lireArguments(['creer', '--projet', 'crm', '--ecrire']).options, { projet: 'crm', ecrire: true });
   });
 });
@@ -43,19 +43,19 @@ describe('outil des clés : arguments', () => {
 describe('outil des clés : garde-fous communs', () => {
   test('projet obligatoire et connu ; propriétaire obligatoire (sauf lister)', async () => {
     const m = monde();
-    assert.equal(await executer(['creer', '--proprietaire', 'audrey'], m.ctx), 1);
-    assert.equal(await executer(['creer', '--projet', 'autre', '--proprietaire', 'audrey'], m.ctx), 1);
+    assert.equal(await executer(['creer', '--proprietaire', 'alma'], m.ctx), 1);
+    assert.equal(await executer(['creer', '--projet', 'autre', '--proprietaire', 'alma'], m.ctx), 1);
     assert.equal(await executer(['creer', '--projet', 'plateforme'], m.ctx), 1);
     assert.equal(await executer(['lister', '--projet', 'plateforme'], m.ctx), 0);
     assert.equal(m.docs.size, 0);
   });
   test('base 1 : seul le propriétaire « interne » ; base 2 : un client qui existe, et jamais un mot réservé', async () => {
     const m = monde();
-    assert.equal(await executer(['creer', '--projet', 'crm', '--proprietaire', 'audrey', '--ecrire'], m.ctx), 1);
+    assert.equal(await executer(['creer', '--projet', 'crm', '--proprietaire', 'alma', '--ecrire'], m.ctx), 1);
     assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'inconnu', '--ecrire'], m.ctx), 1);
     assert.match(m.texte(), /n'existe pas/);
     assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'tous', '--ecrire'], m.ctx), 1);
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'Audrey', '--ecrire'], m.ctx), 1);
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'Alma', '--ecrire'], m.ctx), 1);
     assert.equal(m.docs.size, 0, 'aucune clé créée par un refus');
   });
 });
@@ -63,19 +63,19 @@ describe('outil des clés : garde-fous communs', () => {
 describe('outil des clés : créer', () => {
   test('sans --ecrire : simulation, rien n\'est écrit, rien n\'est copié', async () => {
     const m = monde();
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'audrey'], m.ctx), 0);
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'alma'], m.ctx), 0);
     assert.equal(m.docs.size, 0);
     assert.equal(m.presse.contenu, null);
     assert.match(m.texte(), /simulation/);
   });
   test('avec --ecrire : clé copiée (jamais affichée), seule l\'empreinte est enregistrée, et la clé marche', async () => {
     const m = monde();
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--ecrire'], m.ctx), 0);
-    assert.match(m.presse.contenu, /^Bearer cle-n8n\.audrey\./, 'le presse-papiers contient la valeur complète du champ Value : « Bearer » + la clé');
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'alma', '--ecrire'], m.ctx), 0);
+    assert.match(m.presse.contenu, /^Bearer cle-n8n\.alma\./, 'le presse-papiers contient la valeur complète du champ Value : « Bearer » + la clé');
     const cle = m.presse.contenu.replace(/^Bearer /, '');
-    assert.deepEqual(analyserCle(cle), { proprietaire: 'audrey' });
+    assert.deepEqual(analyserCle(cle), { proprietaire: 'alma' });
     assert.ok(!m.texte().includes(cle) && !m.texte().includes(cle.split('.')[2]), 'la clé n\'est pas affichée');
-    assert.ok(m.texte().includes(nomCleDe('audrey')), 'le nom du credential n8n à créer est dit, identique à celui que le code reconnaît (nomCleDe)');
+    assert.ok(m.texte().includes(nomCleDe('alma')), 'le nom du credential n8n à créer est dit, identique à celui que le code reconnaît (nomCleDe)');
     assert.equal(m.docs.size, 1);
     assert.ok(m.docs.has(empreinte(cle)));
     assert.ok(!JSON.stringify([...m.docs]).includes(cle.split('.')[2]), 'aucune partie secrète en base');
@@ -95,24 +95,24 @@ describe('outil des clés : créer', () => {
   test('presse-papiers en panne : rien n\'est créé (pas de clé fantôme)', async () => {
     const m = monde();
     m.presse.panne = true;
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--ecrire'], m.ctx), 1);
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'alma', '--ecrire'], m.ctx), 1);
     assert.equal(m.docs.size, 0);
     assert.match(m.texte(), /--afficher/);
   });
   test('changer de clé : l\'ancienne reste valable, la nouvelle marche, et l\'outil explique comment révoquer', async () => {
-    const m = monde({ cles: [doc(ID('a'), 'audrey', { dernierUsage: new Date(T0 - 3600_000) })] });
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--ecrire'], m.ctx), 0);
+    const m = monde({ cles: [doc(ID('a'), 'alma', { dernierUsage: new Date(T0 - 3600_000) })] });
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'alma', '--ecrire'], m.ctx), 0);
     assert.equal(m.docs.size, 2);
     assert.equal(m.docs.get(ID('a')).actif, true, 'l\'ancienne n\'est pas touchée');
     assert.match(m.texte(), /restent valables/);
-    assert.match(m.texte(), /lister --projet plateforme --proprietaire audrey/);
+    assert.match(m.texte(), /lister --projet plateforme --proprietaire alma/);
   });
   test('quatrième clé active refusée, avec la liste des clés à révoquer ; les clés d\'un autre client ne comptent pas', async () => {
-    const m = monde({ cles: [doc(ID('a'), 'audrey'), doc(ID('b'), 'audrey'), doc(ID('c'), 'audrey'), doc(ID('d'), 'audrey', { actif: false }), doc(ID('e'), 'martin')] });
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--ecrire'], m.ctx), 1);
+    const m = monde({ cles: [doc(ID('a'), 'alma'), doc(ID('b'), 'alma'), doc(ID('c'), 'alma'), doc(ID('d'), 'alma', { actif: false }), doc(ID('e'), 'martin')] });
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'alma', '--ecrire'], m.ctx), 1);
     assert.equal(m.docs.size, 5);
     assert.match(m.texte(), /3 clés actives/);
-    const m2 = monde({ cles: [doc(ID('a'), 'audrey'), doc(ID('b'), 'audrey'), doc(ID('c'), 'audrey')] });
+    const m2 = monde({ cles: [doc(ID('a'), 'alma'), doc(ID('b'), 'alma'), doc(ID('c'), 'alma')] });
     assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'martin', '--ecrire'], m2.ctx), 0);
   });
 });
@@ -129,8 +129,8 @@ describe('outil des clés : longueur de l\'identifiant', () => {
 
 describe('outil des clés : lister', () => {
   test('montre l\'identifiant court, l\'état, le dernier usage ; jamais la clé ni l\'empreinte complète', async () => {
-    const m = monde({ cles: [doc(ID('a'), 'audrey', { dernierUsage: new Date(T0 - 3600_000) }), doc(ID('b'), 'audrey', { actif: false }), doc(ID('c'), 'martin')] });
-    assert.equal(await executer(['lister', '--projet', 'plateforme', '--proprietaire', 'audrey'], m.ctx), 0);
+    const m = monde({ cles: [doc(ID('a'), 'alma', { dernierUsage: new Date(T0 - 3600_000) }), doc(ID('b'), 'alma', { actif: false }), doc(ID('c'), 'martin')] });
+    assert.equal(await executer(['lister', '--projet', 'plateforme', '--proprietaire', 'alma'], m.ctx), 0);
     const t = m.texte();
     assert.match(t, /aaaaaaaa +active +utilisée aujourd'hui +\(EN SERVICE\)/);
     assert.match(t, /bbbbbbbb +révoquée/);
@@ -162,19 +162,19 @@ describe('outil des clés : plusieurs usages', () => {
 });
 
 describe('outil des clés : révoquer', () => {
-  const avec = (extra = {}) => monde({ cles: [doc(ID('a'), 'audrey', extra), doc(ID('b'), 'audrey'), doc(ID('c'), 'martin')] });
+  const avec = (extra = {}) => monde({ cles: [doc(ID('a'), 'alma', extra), doc(ID('b'), 'alma'), doc(ID('c'), 'martin')] });
   test('identifiant court obligatoire et exact, limité au propriétaire demandé', async () => {
     const m = avec();
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--ecrire'], m.ctx), 1);
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'zzzzzzzz', '--ecrire'], m.ctx), 1);
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'cccccccc', '--ecrire'], m.ctx), 1, 'la clé de martin n\'est pas visible depuis audrey');
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--ecrire'], m.ctx), 1);
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'zzzzzzzz', '--ecrire'], m.ctx), 1);
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'cccccccc', '--ecrire'], m.ctx), 1, 'la clé de martin n\'est pas visible depuis alma');
     assert.equal(m.docs.get(ID('c')).actif, true);
   });
   test('simulation par défaut ; avec --ecrire la clé est marquée révoquée (jamais supprimée) et refusée aussitôt', async () => {
     const m = avec();
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'aaaaaaaa'], m.ctx), 0);
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'aaaaaaaa'], m.ctx), 0);
     assert.equal(m.docs.get(ID('a')).actif, true);
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'aaaaaaaa', '--ecrire'], m.ctx), 0);
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'aaaaaaaa', '--ecrire'], m.ctx), 0);
     assert.equal(m.docs.get(ID('a')).actif, false);
     assert.equal(m.docs.get(ID('a')).revoqueLe.getTime(), T0);
     assert.equal(m.docs.size, 3, 'aucune suppression');
@@ -182,18 +182,18 @@ describe('outil des clés : révoquer', () => {
   });
   test('clé en service (utilisée il y a moins de 24 h) : refus sans --forcer, accepté avec', async () => {
     const m = avec({ dernierUsage: new Date(T0 - 2 * 3600_000) });
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'aaaaaaaa', '--ecrire'], m.ctx), 1);
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'aaaaaaaa', '--ecrire'], m.ctx), 1);
     assert.match(m.texte(), /arrêtera les workflows/);
     assert.equal(m.docs.get(ID('a')).actif, true);
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'aaaaaaaa', '--ecrire', '--forcer'], m.ctx), 0);
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'aaaaaaaa', '--ecrire', '--forcer'], m.ctx), 0);
     assert.equal(m.docs.get(ID('a')).actif, false);
   });
   test('dernière clé active : avertissement dit clairement ; déjà révoquée : rien à faire', async () => {
-    const m = monde({ cles: [doc(ID('a'), 'audrey'), doc(ID('b'), 'audrey', { actif: false })] });
-    await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'aaaaaaaa'], m.ctx);
+    const m = monde({ cles: [doc(ID('a'), 'alma'), doc(ID('b'), 'alma', { actif: false })] });
+    await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'aaaaaaaa'], m.ctx);
     assert.match(m.texte(), /dernière clé active/);
-    const m2 = monde({ cles: [doc(ID('b'), 'audrey', { actif: false })] });
-    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--cle', 'bbbbbbbb', '--ecrire'], m2.ctx), 0);
+    const m2 = monde({ cles: [doc(ID('b'), 'alma', { actif: false })] });
+    assert.equal(await executer(['revoquer', '--projet', 'plateforme', '--proprietaire', 'alma', '--cle', 'bbbbbbbb', '--ecrire'], m2.ctx), 0);
     assert.match(m2.texte(), /déjà révoquée/);
   });
 });

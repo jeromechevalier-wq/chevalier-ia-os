@@ -83,7 +83,7 @@ describe('S3 connexion propre au site (C6)', () => {
   test('S3.3 les adresses d\'automatisation sont TOUJOURS vides sur le test, même si le fichier en donne (rien ne part vers le n8n de la production)', () => {
     const r = connexionDuSiteTest({ ...valable(), webhooks: { validation: https('auto.exemple.test', '/a'), actions: https('auto.exemple.test', '/b'), suggestions: https('auto.exemple.test', '/c'), ajoutFacture: https('auto.exemple.test', '/d') } }, SITE);
     assert.equal(r.ok, true);
-    assert.deepEqual(r.connexion.webhooks, { validation: '', actions: '', suggestions: '', ajoutFacture: '' });
+    assert.deepEqual(r.connexion.webhooks, { validation: '', actions: '', suggestions: '' });
   });
   test('S3.4 une clé publique ou un espace manquant, un fichier illisible, un site sans https : refusés', () => {
     assert.equal(connexionDuSiteTest({ ...valable(), clePublique: '' }, SITE).ok, false);
@@ -312,7 +312,7 @@ describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
   test('S8.4 firebase.json (production) ne connaît NI le site de test, NI la porte de test, NI le fichier de connexion du site (verrou C8)', () => {
     const texte = JSON.stringify(prod).toLowerCase();
     for (const motif of ['baseportetest', 'base-porte', 'serveur-test', 'connexion-base', '"site"', '"target"']) assert.ok(!texte.includes(motif), `${motif} ne doit pas entrer dans firebase.json`);
-    assert.deepEqual(prod.hosting.rewrites.map((x) => x.source), ['/espace/**', '/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/**', '/porte', '/depot/**', '/tableau-de-bord']);
+    assert.deepEqual(prod.hosting.rewrites.map((x) => x.source), ['/espace/**', '/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/**', '/assistant', '/.well-known/oauth-protected-resource/assistant', '/.well-known/oauth-authorization-server/assistant', '/porte', '/depot/**', '/tableau-de-bord']);
   });
   test('S8.5b la configuration du site de test est à la racine (firebase.serveur-test.json, jamais publiée : firebase.*.json est ignoré par la production ET par le test) ; l\'exemple de connexion vit dans outils/serveur-test/ (dossier non publié) ; aucun connexion-base.json réel dans le dépôt', () => {
     assert.ok(prod.hosting.ignore.includes('firebase.*.json'));

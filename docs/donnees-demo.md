@@ -228,7 +228,7 @@ SIMULATION : rien n'a été supprimé (29 document(s) et 3 fichier(s) le seraien
 
 Attention : les réglages des devis (« Mon entreprise ») et les familles sont supprimés avec `devis_parametres` ; le jeu de métier rechargé ensuite les remet.
 
-Garde-fous, dans cet ordre, **avant toute lecture ou suppression de données** : le client doit porter `demo: true` (relu avant chaque lot de suppression) ; il ne doit pas être protégé (`audrey`, par identifiant ou par nom ; la liste `CLIENTS_PROTEGES`, en plus de la marque `demo`, est en tête de `scripts/plateforme/donnees-demo.js`, il suffit d'y ajouter un nom) ; `--vider` refuse toute autre option de chargement ; avec `--ecrire`, il faut taper l'identifiant du client (ou `--confirmer <client>`). Suppression par lots de 400 au plus ; en cas d'erreur, l'outil s'arrête (rien de plus n'est supprimé) et la même commande peut être relancée pour finir.
+Garde-fous, dans cet ordre, **avant toute lecture ou suppression de données** : le client doit porter `demo: true` (relu avant chaque lot de suppression) ; il ne doit pas être protégé (`alma`, par identifiant ou par nom ; la liste `CLIENTS_PROTEGES`, en plus de la marque `demo`, est en tête de `scripts/plateforme/donnees-demo.js`, il suffit d'y ajouter un nom) ; `--vider` refuse toute autre option de chargement ; avec `--ecrire`, il faut taper l'identifiant du client (ou `--confirmer <client>`). Suppression par lots de 400 au plus ; en cas d'erreur, l'outil s'arrête (rien de plus n'est supprimé) et la même commande peut être relancée pour finir.
 
 ## Limites à connaître
 
@@ -269,7 +269,7 @@ Dans tous ces cas (sauf les trois lignes `--pdf` signalées plus bas), rien n'es
 | *Impossible de lire les fichiers PDF du client dans Storage* | (`--retirer`) connexion ou droits | rien n'a été supprimé ; `gcloud auth application-default login` puis relancer |
 | *--pdf et --retirer ne se combinent pas* | deux options opposées | une seule à la fois |
 | *--vider ne se combine avec aucune autre option de chargement* | `--vider` écrit avec une autre option (`--metier`, `--catalogue-*`, `--completer`, `--pdf`, `--retirer`…) | vider d'abord, puis charger avec une 2e commande |
-| *Le client « … » est protégé* | (`--vider`) le client est dans la liste `CLIENTS_PROTEGES` (`audrey`) | normal : un vrai client ne se vide jamais |
+| *Le client « … » est protégé* | (`--vider`) le client est dans la liste `CLIENTS_PROTEGES` | normal : un vrai client ne se vide jamais |
 | *Confirmation différente de « … »* ou *Pas de clavier pour confirmer* | (`--vider --ecrire`) l'identifiant tapé n'est pas celui du client, ou pas de terminal | relancer et taper exactement le nom, ou ajouter `--confirmer <client>` |
 | *Ce client est déjà vide* | (`--vider`) rien à supprimer | rien à faire |
 | *--confirmer ne sert qu'avec --vider* | `--confirmer` seul | l'enlever |

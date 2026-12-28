@@ -13,7 +13,7 @@ import { libelleUniteAchat } from './unite-achat.js';
 /**
  * `discussion` : la négociation (enDiscussion) ; `alarme` : l'alarme de l'article si on l'a (unité, noms, écart) ; `ecrire(corps)` : l'action `noter_resultat_decision` ; `ecrireSuivi(corps)` : l'action `noter_suivi_decision` (la note seule).
  * `complement` : une ligne sous l'en-tête, « Dernier prix : … · prix moyen sur N mois : … ».
- * Corriger un résultat : la fenêtre s'ouvre pré-remplie avec le prix et la note en cours. Rend { ok: true, resultat } après un enregistrement réussi (`resultat.suivi` vaut true pour une note seule), sinon null.
+ * Corriger un résultat : la fenêtre s'ouvre pré-remplie avec le prix et la note en cours. Rend { ok: true, resultat } après un enregistrement réussi (`resultat.suivi` vaut true pour une note seule), sinon null (aussi quand la note n'a pas changé).
  */
 let enOuverture = false; // un double clic pendant la lecture du dernier prix n'ouvre qu'une fenêtre
 export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrireSuivi = null, factureId = '', details = null, detailsErreur = '', complement = '' }) {
@@ -48,11 +48,12 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
     ? { libelle: TEXTES.garderNote, executer: async () => {
       if (detailsErreur) throw refusSurCase(detailsErreur);
       if (!modeNoteSeule({ ...etat, resultat: '' }, ctx)) { direNoteVide(); throw refusSurCase(MESSAGES_CHAMPS.noteVide); }
+      if (etat.note.trim() === ctx.noteSuivi.trim()) return { inchange: true }; // note relue, pas touchée : rien à écrire, rien à annoncer
       await ecrireSuivi(corpsSuivi({ decisionId: discussion.decision_id, note: etat.note }));
       return { suivi: true };
     } }
     : null;
-  return fenetreAction({
+  const fait = await fenetreAction({
     titre: TEXTES.titreResultat, classe: 'dialogue-formulaire dialogue-resultat', libelle: libelleDe(), libelleDe, autre: garderNote, pret: () => !detailsErreur && prixValide(),
     // Un refus de saisie est dit UNE fois, sous la case concernée (jamais en plus en bas de la fenêtre).
     messageErreur: (e) => (e?.surCase ? '' : undefined),
@@ -94,4 +95,5 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
       return ecrire(corpsResultat({ decisionId: discussion.decision_id, resultat: 'obtenu', prix: etat.prix, somme: etat.somme, dateFin: etat.dateFin, note: etat.note }));
     },
   });
+  return fait?.resultat?.inchange ? null : fait;
 }

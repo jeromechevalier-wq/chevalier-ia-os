@@ -459,6 +459,7 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
     // des robots ; rien côté devis ni serveur.
     const ROBOTS = ['scripts/robots/commun/courriel.js', 'scripts/robots/demo-vocal/robot.js', 'scripts/robots/conformite/robot.js', 'scripts/robots/package-lock.json', 'scripts/robots/package.json'];
     // Seconde exception (12/12/2026, Trésorerie PR 9) : l'e-mail du lundi de la Trésorerie, envoyé par UN seul fichier, aux seules personnes autorisées à voir la trésorerie (voir le test dédié plus bas).
+    // Le même fichier, et lui seul, sert aussi le rappel des Échéances (26/12/2026) et l'e-mail qu'une personne envoie par « Envoyer » à l'écran (27/12/2026, base/courriel-app.js) : la liste ne s'allonge pas.
     const TRESORERIE = ['functions/src/base/tresorerie-courriel-envoi.js'];
     assert.deepEqual(trouves.filter((f) => !ROBOTS.includes(f) && !TRESORERIE.includes(f)), [], `à vérifier : ${trouves.join(', ')}`);
     assert.ok(!/gmail/i.test(ROBOTS.slice(0, 3).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')), 'les robots n\'utilisent pas l\'API Gmail');
@@ -478,11 +479,20 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
     }
   });
 
-  test('5 e-mail du lundi de la Trésorerie : UN seul fichier envoie, un seul sendMail, sans copie cachée, nodemailer chargé à l\'exécution', () => {
+  test('5 e-mail du lundi de la Trésorerie, rappel des Échéances, e-mail envoyé depuis l\'écran : UN seul fichier envoie, un seul sendMail, sans copie cachée ni adresse de réponse, nodemailer chargé à l\'exécution', () => {
     const envoi = readFileSync(join(racine, 'functions/src/base/tresorerie-courriel-envoi.js'), 'utf8');
     const appels = [...envoi.matchAll(/sendMail\(\{([\s\S]*?)\}\);/g)];
     assert.equal(appels.length, 1, 'un seul sendMail');
-    assert.ok(!/\bbcc\b|replyTo/i.test(envoi), 'aucune copie cachée');
+    assert.equal((envoi.match(/\bsendMail\b/g) || []).length, 1, 'le mot n\'est écrit qu\'une fois, même en commentaire');
+    assert.ok(!/\bbcc\b|replyTo|reply_to|\bsender\b|\bheaders\b|\benvelope\b/i.test(envoi), 'aucune copie cachée, aucune adresse de réponse, aucun en-tête libre');
+    // Les seules clés de l'e-mail fabriqué, pour les trois usages : l'expéditeur vient du réglage lu dans le secret, jamais d'un argument.
+    const cles = [...appels[0][1].matchAll(/^\s*(\w+)\s*[:,]/gm)].map((m) => m[1]);
+    assert.deepEqual(cles, ['from', 'to', 'cc', 'subject', 'text', 'html', 'attachments', 'messageId']);
+    assert.match(appels[0][1], /^\s*from: r\.de,$/m);
+    // Le service de l'écran reçoit l'envoi par injection : il ne cite ni la bibliothèque, ni le protocole d'envoi suivi d'un point ou de deux-points.
+    for (const f of ['functions/src/base/courriel-app.js', 'functions/src/base/courriel-usages.js', 'functions/src/base/courriel-usage-essai.js', 'functions/src/base/courriel-reglage.js']) {
+      assert.ok(!ENVOI_GMAIL.test(readFileSync(join(racine, f), 'utf8')), `${f} : ne parle à aucun serveur d'envoi`);
+    }
     assert.match(envoi, /import\('nodemailer'\)/);
     assert.ok(!/^import .*nodemailer/m.test(envoi), 'chargé à l\'exécution seulement');
     for (const f of fichiers('functions/src')) if (f !== 'functions/src/base/tresorerie-courriel-envoi.js') assert.ok(!/\bsendMail\b|nodemailer/i.test(readFileSync(join(racine, f), 'utf8')), `${f} : un seul fichier envoie`);

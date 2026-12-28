@@ -35,6 +35,17 @@ test('SM-C9 chaque refus des montants, et les cases obligatoires', () => {
   for (const v of [{ fournisseurId: null }, { date: '' }, { agenceObligatoire: true }]) assert.equal(L.examinerSaisie({ ...BASE, ...v }).complet, false);
 });
 
+test('SM-C9 un point de milliers (« 1.500 ») n’est jamais lu 1,50 € : plus de deux chiffres après la virgule, refusé', () => {
+  for (const texte of ['1.500', '1.000', '12.000', '1,500', '12 000.000 €']) {
+    assert.deepEqual(L.lireMontant(texte), { illisible: true }, texte);
+    assert.equal(L.montantAffiche(texte), texte, `${texte} reste tel que tapé`);
+    assert.equal(L.examinerSaisie({ ...BASE, ttc: texte }).erreurs.ttc, L.PHRASES_SERVEUR.montant_invalide, texte);
+    assert.equal(L.examinerSaisie({ ...BASE, ht: texte }).erreurs.ht, L.PHRASES_SERVEUR.montant_ht_invalide, texte);
+    assert.equal(L.montantCalcule('ttc', texte), '', texte);
+  }
+  for (const [texte, nombre] of [['1500', 1500], ['1500.5', 1500.5], ['1 500,00 €', 1500], ['0,05', 0.05]]) assert.deepEqual(L.lireMontant(texte), { nombre }, texte);
+});
+
 test('SM-C9 montant affiché à la française en quittant la case', () => {
   assert.equal(L.montantAffiche('12000').replace(/\s/g, ' '), '12 000,00 €');
   assert.equal(L.montantAffiche('abc'), 'abc');
@@ -69,4 +80,43 @@ test('SM-C14 les phrases recopiées sont celles de REFUS_SAISIE_MAIN du serveur'
 test('SM-C15 les deux tables d’actions contiennent saisir_facture_main', () => {
   assert.equal(ACTIONS_PAR_LA_PORTE.saisir_facture_main, 'saisir_facture_main');
   assert.ok(ACTIONS_PORTE_SEULEMENT.includes('saisir_facture_main'));
+});
+
+const taper = (v, etat, cle, texte) => { v[cle] = texte; L.suivreMontant(v, etat, cle); };
+const depart = () => [{ ttc: '', ht: '' }, { calculee: null, corrigees: new Set() }];
+const lu = (v) => [L.lireMontant(v.ttc).nombre, L.lireMontant(v.ht).nombre];
+
+test('SM-TVA1 un seul montant suffit : TTC → HT, HT → TTC, arrondi au centime ; rien sur un montant illisible ou nul', () => {
+  const [v, e] = depart();
+  taper(v, e, 'ttc', '1 200');
+  assert.deepEqual([...lu(v), e.calculee], [1200, 1000, 'ht']);
+  taper(v, e, 'ttc', '100');
+  assert.deepEqual(lu(v), [100, 83.33]);
+  for (const texte of ['abc', '0', '-100', '100,005']) { taper(v, e, 'ttc', texte); assert.deepEqual([v.ht, e.calculee], ['', null], texte); }
+  const [w, f] = depart();
+  taper(w, f, 'ht', '1000,01');
+  assert.deepEqual([...lu(w), f.calculee], [1200.01, 1000.01, 'ttc']);
+});
+
+test('SM-TVA2 une case corrigée à la main n’est plus écrasée, même vidée ; les deux vides, on repart', () => {
+  const [v, e] = depart();
+  taper(v, e, 'ttc', '1200');
+  taper(v, e, 'ht', '950');
+  taper(v, e, 'ttc', '2400');
+  assert.deepEqual([...lu(v), e.calculee], [2400, 950, null]);
+  taper(v, e, 'ht', '');
+  taper(v, e, 'ttc', '600');
+  assert.equal(v.ht, '');
+  taper(v, e, 'ttc', '');
+  taper(v, e, 'ttc', '600');
+  assert.deepEqual(lu(v), [600, 500]);
+});
+
+test('SM-TVA3 vider la case source vide la case calculée', () => {
+  for (const cle of ['ttc', 'ht']) {
+    const [v, e] = depart();
+    taper(v, e, cle, '1200');
+    taper(v, e, cle, '');
+    assert.deepEqual([v.ttc, v.ht, e.calculee], ['', '', null], cle);
+  }
 });

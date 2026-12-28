@@ -4,8 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import {
-  test, expect, connecter, ouvrirMenuUtilisateur, attendreCalme, allerA, estTelephone, listerDocuments, lireDocument, creerPersonne, creerOrganisation, creerAffaire, creerProjet, JEROME,
-} from './outils.js';
+  test, expect, connecter, ouvrirMenuUtilisateur, attendreCalme, allerA, estTelephone, listerDocuments, lireDocument, creerPersonne, creerOrganisation, creerAffaire, creerProjet, JEROME, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/mode-test-creation/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, animations: 'disabled' });
@@ -25,9 +24,9 @@ async function ouvrirMenuTelephone(page) {
   if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
 }
 async function ouvrirCreation(page, quoi) {
-  const liste = { personne: ['Personnes', 'nouvelle-personne'], organisation: ['Organisations', 'nouvelle-organisation'], affaire: ['Affaires', 'nouvelle-affaire'] }[quoi];
+  const liste = { personne: ['Personnes'], organisation: ['Organisations'], affaire: ['Affaires'] }[quoi];
   await allerA(page, liste[0]);
-  await page.locator(`.page-actions [data-action="${liste[1]}"]`).click();
+  await creer(page, { personne: 'Personne', organisation: 'Organisation', affaire: 'Affaire' }[quoi]);
   await expect(dialogue(page)).toBeVisible();
 }
 async function attendre(collection, predicat) {

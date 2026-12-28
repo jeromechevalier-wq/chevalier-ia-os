@@ -7,7 +7,7 @@ import { adresseFournisseur } from '../js/modules/achatscommun/onglet-fournisseu
 import { adresseChantier, adresseFactureDeChantier } from '../js/modules/achatscommun/onglet-chantier-liens.js';
 import { adresseArticle, adresseLueDeArticle, adresseFactureDeArticle } from '../js/modules/achatscommun/onglet-article-liens.js';
 import { adresseRapprochement, adresseRapprochementDeArticle } from '../js/modules/achatscommun/onglet-rapprochement-liens.js';
-import { GROUPES_MENU } from '../js/os/registre.js';
+import { GROUPES_MENU, MODULES_DECLARES, blocsDuMenu } from '../js/os/registre.js';
 import { adresseSansFiche, adresseFacture } from '../js/modules/achatsfactures/onglets-liens.js';
 
 const MENU = [
@@ -78,8 +78,11 @@ describe('M6 un module sans l’entrée parente ne casse rien', () => {
 });
 
 describe('M7 chaque entrée désignée existe dans le menu du registre', () => {
-  test('M7 chaque `entreeMenu` de POSTES_DE_CHOSE est le chemin d\u2019une entrée des rubriques du registre (un renommage ne passe pas en silence)', () => {
+  test('M7 chaque `entreeMenu` de POSTES_DE_CHOSE est le chemin d\u2019une entrée des rubriques du registre ou d\u2019un module à part (un renommage ne passe pas en silence)', () => {
     const chemins = new Set(GROUPES_MENU.flatMap((g) => (g.rubriques ?? []).flatMap((r) => r.entrees.map((e) => e.chemin))).filter(Boolean));
+    // Un module hors de tout groupe (Échéances) forme son propre bloc, sans rubriques : ses entrées réellement montrées au menu comptent aussi.
+    const seuls = blocsDuMenu(MODULES_DECLARES.map((m) => m.id)).filter((b) => !GROUPES_MENU.some((g) => g.id === b.id));
+    for (const e of seuls.flatMap((b) => b.sections.flat())) chemins.add(e.chemin);
     for (const t of POSTES_DE_CHOSE.filter((x) => x.entreeMenu)) assert.ok(chemins.has(t.entreeMenu), `${t.type} : ${t.entreeMenu}`);
   });
 });

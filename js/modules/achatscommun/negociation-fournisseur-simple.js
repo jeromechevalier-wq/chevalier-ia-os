@@ -5,6 +5,7 @@
 // Règles de Jérôme : aucune notion de « refus » ni de « perdu » ; un prix plus cher qu'avant est accepté sans question ; une donnée manquante est DITE (« – » + ⓘ, raison entière) ;
 // aucun prénom écrit en dur (seul le nom lu dans les données, pour l'historique).
 import { formater, nombre } from './formats-prix.js';
+import { TEXTES_ENVOI, envoiDe } from './negociation-envoi-email.js';
 import { jourParis, prixEnvoye, prenomDe } from './qui-quand.js';
 import { sansContactsAnnules } from './negociations.js';
 import { nomArticle, jourMois, phraseEvenement } from './negociation-fournisseur.js';
@@ -40,7 +41,7 @@ export const TEXTES_SIMPLE = Object.freeze({
   aRelancer: '⚠ à relancer',
   nouvelleHausse: 'nouvelle hausse',
   negocier: 'Négocier',
-  accepter: 'Accepter',
+  accepter: 'Ne pas négocier',
   detail: 'détail',
   noteQuestion: 'Qu’est-ce qu’il t’a dit ?',
   prixQuestion: 'Il t’a donné un prix ?',
@@ -69,10 +70,14 @@ export const montantPhrase = (total) => formater(Math.round(total), 'euros0');
 /** Une ligne de v_contacts_fournisseur, rendue sûre. */
 export function enContact(x) {
   if (!x || typeof x !== 'object' || !texte(x.id)) return null;
-  return { id: String(x.id), fournisseur_id: texte(x.fournisseur_id), nom: texte(x.nom), telephone: texte(x.telephone), email: texte(x.email), principal: x.principal === true };
+  const c = { id: String(x.id), fournisseur_id: texte(x.fournisseur_id), nom: texte(x.nom), telephone: texte(x.telephone), email: texte(x.email), principal: x.principal === true };
+  // 234 (E5) : l'agence du contact, seulement quand la lecture la donne (vue v_contacts_fournisseur_agence).
+  if ('etablissement_id' in x) Object.assign(c, { etablissement_id: texte(x.etablissement_id), agenceNom: texte(x.agence_nom), agenceVille: texte(x.agence_ville), agenceActive: x.agence_active !== false });
+  return c;
 }
 /** `tel:` avec les chiffres et le + seulement (comme les fiches du CRM) ; null sans chiffre. */
-export const lienTel = (t) => { const c = String(t ?? '').replace(/[^\d+]/g, ''); return /\d/.test(c) ? `tel:${c}` : null; };
+// « +33 (0)6 … » : après un indicatif, le 0 entre parenthèses ne se compose pas (même règle que les fiches des personnes).
+export const lienTel = (t) => { const c = String(t ?? '').replace(/^(\s*(?:\+|00)[\d\s.-]*)\(0\)/, '$1').replace(/[^\d+]/g, ''); return /\d/.test(c) ? `tel:${c}` : null; };
 /** `mailto:` seulement si l'adresse a la forme d'une adresse ; sinon null (le texte reste affiché). */
 export const lienMail = (m) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(m ?? '').trim()) ? `mailto:${String(m).trim()}` : null);
 /** Le principal d'abord, puis les autres dans l'ordre de la base. */
@@ -93,6 +98,11 @@ export function champsModifContact(origine, saisie) {
   for (const k of ['nom', 'telephone', 'email']) {
     const nouveau = String(saisie?.[k] ?? '').trim();
     if (nouveau !== String(origine?.[k] ?? '').trim()) champs[k] = nouveau || null;
+  }
+  // 234 (E5) : l'agence, seulement si le formulaire la propose (`etablissement_id` dans la saisie) ; « Aucune agence » ('') retire le lien (null).
+  if (saisie && 'etablissement_id' in saisie) {
+    const nouvelle = String(saisie.etablissement_id ?? '').trim();
+    if (nouvelle !== String(origine?.etablissement_id ?? '').trim()) champs.etablissement_id = nouvelle || null;
   }
   return Object.keys(champs).length ? champs : null;
 }
@@ -270,11 +280,16 @@ const JOURS_COURT = (v) => { const j = jourDe(v); return j ? `${j.slice(8, 10)}/
  * L'historique du fournisseur : une ligne par appel (la note d'un appel qui touche 2 articles n'est écrite qu'UNE fois, regroupée par `appel_id`), une ligne « Message copié :
  * fournisseur contacté. » par copie, les anciennes lignes (sans `appel_id`) une par une ; les contacts annulés et les lignes `contact_annule` sont ignorés (jamais un type brut).
  * Le contact écrit par un appel (même `appel_id` qu'une note ou un résultat) n'a pas de ligne à part : la note le dit déjà. Du plus récent au plus ancien.
+ * `envois` (E5, facultatif) : Map `appel_id` → { destinataires } des contacts notés par un E-MAIL PARTI (lecture `courriel_suivi`) : la ligne dit « E-mail envoyé à … » au lieu de
+ * « Message copié », et elle RESTE quand le contact a été remis à « À contacter » (l'e-mail, lui, est parti : l'historique le garde).
  * Rend [{ cle, quand (JJ/MM), jour, auteur (prénom lu dans les données), type, phrase }].
  */
-export function historiqueParAppel(evenements, lignes) {
+export function historiqueParAppel(evenements, lignes, envois = null) {
   const noms = new Map((lignes ?? []).filter((l) => l?.article_fournisseur_id).map((l) => [String(l.article_fournisseur_id), nomArticle(l)]));
-  const valides = sansContactsAnnules(Array.isArray(evenements) ? evenements : []).filter((e) => e && e.type !== 'contact_annule' && e.annule !== true);
+  const tous = Array.isArray(evenements) ? evenements : [];
+  const gardes = new Set(sansContactsAnnules(tous).filter((e) => e && e.type !== 'contact_annule' && e.annule !== true));
+  // Un contact annulé ne se dit pas, sauf s'il vient d'un e-mail parti.
+  const valides = tous.filter((e) => gardes.has(e) || (e?.type === 'contact' && envoiDe(envois, e)));
   const appelsAvecTexte = new Set(valides.filter((e) => (e.type === 'suivi' || e.type === 'resultat') && texte(e.appel_id)).map((e) => String(e.appel_id)));
   const appelsAvecNote = new Set(valides.filter((e) => e.type === 'suivi' && texte(e.appel_id)).map((e) => String(e.appel_id)));
   const entetes = new Set(); // les appels sans note dont la PREMIÈRE ligne de prix porte déjà la date et l'auteur
@@ -295,7 +310,9 @@ export function historiqueParAppel(evenements, lignes) {
       const cle = appel ? `contact:${appel}` : `contact:${e.id ?? sortie.length}`;
       if (appel && vus.has(cle)) continue;
       vus.add(cle);
-      sortie.push({ ...base, cle, phrase: appel ? TEXTES_SIMPLE.messageCopie : 'Fournisseur contacté.' });
+      const envoi = envoiDe(envois, e);
+      const phrase = envoi ? (gardes.has(e) ? TEXTES_ENVOI.historiqueEmail(envoi.destinataires) : TEXTES_ENVOI.historiqueEmailRemis(envoi.destinataires)) : appel ? TEXTES_SIMPLE.messageCopie : 'Fournisseur contacté.';
+      sortie.push({ ...base, cle, phrase, ...(envoi ? { email: true } : {}) });
     } else if (e.type === 'resultat') {
       const nom = noms.get(String(e.article_fournisseur_id)) ?? 'Article';
       if (appel) { // le résultat d'un appel : « Nom : fermé à 28,00 € », sans répéter la note, la date ni l'auteur de la ligne de l'appel

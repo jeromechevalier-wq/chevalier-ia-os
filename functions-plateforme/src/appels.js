@@ -8,6 +8,7 @@ import { classer, etiquetteDuClient, moduleActif, MODULE_AUTOMATISATIONS, ANCIEN
 import { synchroniserClient, marquerInjoignable } from './synchro.js';
 import { LONGUEUR_MAX_LIBELLE, controlerRenommage, champLibelle } from './libelle.js';
 import { ErreurN8n } from './n8n.js';
+import { clientActif } from './client-actif.js';
 
 export { MODULE_AUTOMATISATIONS, ANCIEN_MODULE_JOURNAL, moduleActif };
 // Les messages des journaux Cloud gardent le préfixe « Journal : » : l'alerte e-mail de Google Cloud (créée à la main dans la console) le cherche.
@@ -43,26 +44,41 @@ async function ecrireSignalements(db, signalements, maintenant) {
   for (const s of signalements) logger.warn('Journal : workflow ignoré', s);
 }
 
-/** Copie horaire : un seul appel à n8n pour la liste des workflows, puis un passage par client. */
-export async function copieHoraire({ db, n8n, maintenant = Date.now() }) {
+/**
+ * Copie horaire : un seul appel à n8n pour la liste des workflows, puis un passage par client.
+ * Chaque client prend l'heure au moment où SON tour commence (son verrou dure 3 minutes à partir de là, pas à partir du début de la copie).
+ * `maintenant` : heure figée, pour les essais ; `horloge` : l'horloge lue à chaque tour.
+ */
+export async function copieHoraire({ db, n8n, maintenant: figee, horloge = Date.now }) {
+  const heure = () => figee ?? horloge();
+  const maintenant = heure();
   const { connus, actifs } = await lireClients(db);
   if (!actifs.size) return { clients: {} };
+  // Les clients désactivés ne sont plus copiés (leurs workflows restent rangés comme avant : aucun signalement de plus).
+  const servis = [];
+  for (const client of actifs) if (await clientActif(db, client)) servis.push(client);
+  if (!servis.length) return { clients: {} };
   let workflows;
   try {
     workflows = await n8n.workflows();
   } catch (e) {
     if (!(e instanceof ErreurN8n)) throw e;
     logger.error('Journal : liste des workflows illisible', { genre: e.genre, detail: e.message });
-    await marquerInjoignable(db, [...actifs], { maintenant, message: e.message });
-    return { clients: Object.fromEntries([...actifs].map((c) => [c, { resultat: 'n8n-injoignable' }])) };
+    await marquerInjoignable(db, servis, { maintenant, message: e.message });
+    return { clients: Object.fromEntries(servis.map((c) => [c, { resultat: 'n8n-injoignable' }])) };
   }
   const { parClient, signalements } = classer(workflows, { connus, actifs });
   await ecrireSignalements(db, signalements, maintenant);
   const clients = {};
-  for (const client of actifs) { // l'un après l'autre : on ménage n8n
-    clients[client] = await synchroniserClient({
-      db, n8n, client, maintenant, raison: 'horaire', obtenirWorkflows: async () => parClient.get(client) ?? [],
-    });
+  for (const client of servis) { // l'un après l'autre : on ménage n8n
+    try {
+      clients[client] = await synchroniserClient({
+        db, n8n, client, maintenant: heure(), raison: 'horaire', obtenirWorkflows: async () => parClient.get(client) ?? [],
+      });
+    } catch (e) { // un client en panne n'arrête pas les suivants (n8n injoignable est déjà traité par synchroniserClient)
+      logger.error('Journal : copie en échec pour un client', { client, nom: e?.name, detail: e?.message });
+      clients[client] = { resultat: 'erreur' };
+    }
   }
   return { clients };
 }
@@ -88,9 +104,9 @@ function emailDe(auth) {
  */
 export async function rafraichir({ db, n8n, auth, maintenant = Date.now() }) {
   const email = emailDe(auth);
-  const { actifs } = await lireClients(db);
+  const { connus, actifs } = await lireClients(db);
   const siens = [];
-  for (const client of actifs) if (await roleDe(db, client, email)) siens.push(client);
+  for (const client of actifs) if (await roleDe(db, client, email) && await clientActif(db, client)) siens.push(client);
   if (!siens.length) throw REFUS_NEUTRE();
   const resultats = [];
   for (const client of siens) {
@@ -99,7 +115,7 @@ export async function rafraichir({ db, n8n, auth, maintenant = Date.now() }) {
       obtenirWorkflows: async () => {
         // On ne demande à n8n que les workflows de CE client (étiquette) ; deux étiquettes de client sur un workflow = refusé.
         const tous = await n8n.workflows({ etiquette: etiquetteDuClient(client) });
-        return classer(tous, { connus: new Set([client]), actifs: new Set([client]) }).parClient.get(client) ?? [];
+        return classer(tous, { connus, actifs: new Set([client]) }).parClient.get(client) ?? []; // mêmes règles de rangement que la copie horaire
       },
     }));
   }
@@ -124,6 +140,7 @@ export async function renommer({ db, auth, donnees }) {
   const { workflowId, libelle: propre } = controle;
   // Mêmes refus, mêmes mots : on ne dit pas si le client existe, si on en est membre ou si le module est actif.
   if ((await roleDe(db, client, email)) !== 'editeur') throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   const fiche = await db.doc(`clients/${client}`).get();
   if (!fiche.exists || !moduleActif(fiche.get('modules'))) throw REFUS_NEUTRE();
   const ref = db.doc(`clients/${client}/workflows/${workflowId}`);

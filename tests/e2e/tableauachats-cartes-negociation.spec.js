@@ -49,6 +49,6 @@ test('CN3 lot 2 de SIMPLIF-FICHE : la carte n’a plus « Noter le résultat » 
   await expect(carte.locator('[data-action="noter-resultat"]')).toHaveCount(0);
   await expect(carte.getByRole('button', { name: /Contacter le fournisseur/ })).toHaveCount(0);
   await expect(carte.locator('[data-role="voir-negociation"]')).toHaveText('Voir la négociation →');
-  await expect(carte.locator('[data-role="voir-negociation"]')).toHaveAttribute('href', '#/achatsfournisseurs/liste/negociations');
+  await expect(carte.locator('[data-role="voir-negociation"]')).toHaveAttribute('href', /^#\/achatsfournisseurs\/liste\/negociations\/[^/]+\/en-cours$/);
   await capture(page, 'CN3-lien-negociation');
 });

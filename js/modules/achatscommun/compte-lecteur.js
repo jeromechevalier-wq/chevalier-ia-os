@@ -5,8 +5,11 @@
 // (affecter_facture fait de même), notée dans .github/A-FAIRE.md.
 
 let lecteur = false;
+let email = '';
 
 /** À l'affichage d'un écran des Achats : note le rôle du compte (`compte` absent ou sans rôle : pas lecteur). */
-export function noterCompte(compte) { lecteur = compte?.role === 'lecteur'; }
+export function noterCompte(compte) { lecteur = compte?.role === 'lecteur'; email = typeof compte?.email === 'string' ? compte.email : ''; }
 /** Vrai si le compte connecté est lecteur de l'espace. */
 export const compteLecteur = () => lecteur;
+/** L'e-mail du compte connecté ('' si inconnu) : sert seulement à MONTRER un lien réservé au titulaire (E5 : « Brancher la boîte d'envoi ») ; le serveur contrôle à chaque appel. */
+export const emailCompte = () => email;

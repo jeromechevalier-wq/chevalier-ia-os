@@ -8,6 +8,8 @@
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 \ir aides_bl.inc
+\ir ../scripts/246-revenir.sql   -- 246 lit les vues des bons : son retour arrière se joue avant (fiche d'un bon : test 246_fiche_bon.sql)
+\ir ../scripts/242-revenir.sql   -- ce test vérifie le rapprochement d'avant 242 (bons en double : test 242_bons_en_double.sql)
 create or replace function pg_temp.deja(p_f text) returns text language sql as $$
   select coalesce(string_agg(v.bon_numero || '>' || v.autre_facture_numero, ',' order by v.bon_numero), '-') from public.v_bons_deja_factures v where v.facture_id = pg_temp.id(p_f) $$;
 create or replace function pg_temp.acq179(p_f text, p_controle text, p_raison text) returns jsonb language sql as $$
@@ -146,6 +148,11 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ LC7 : rejeu, retour arrière, réinstallation
+-- 222 redéfinit v_bons_facture et v_bl_facture : elle est retirée avant la photo, comme avant tout rejeu de 157 ou 179.
+\ir ../scripts/235-revenir.sql   -- 235 lit le rapprochement : son retour arrière se joue avant
+\ir ../scripts/227-revenir.sql   -- 227 se joue avant 225
+\ir ../scripts/225-revenir.sql   -- 225 lit les choix et les catégories : son retour arrière se joue avant
+\ir ../scripts/222-revenir.sql   -- 222 lit les vues de 157 et 179 : son retour arrière se joue avant le leur
 create or replace function pg_temp.photo179() returns text language sql as $$
   select md5(string_agg(x, '|' order by x)) from (
     select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as x from pg_proc p where p.pronamespace = 'public'::regnamespace

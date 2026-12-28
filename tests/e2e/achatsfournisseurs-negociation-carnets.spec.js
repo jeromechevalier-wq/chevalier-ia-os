@@ -43,7 +43,9 @@ const carnets = (decisions = {}, plus = {}) => ({
   annuels: {}, chemins: { 'fc-e0': 'x/e0.pdf', 'fc-e1': 'x/e1.pdf', 'fc-e2': 'x/e2.pdf', 'fc-e3': 'x/e3.pdf', 'fc-e4': 'x/e4.pdf' }, ...plus,
 });
 const role = (page, nom) => cadre(page).locator(`[data-role="${nom}"]`);
-const contacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(role(page, 'texte-contact')).toBeVisible(); };
+/** 27/12/2026 : « Tous les contacts » et « Pour toi seulement » sont repliés à l'ouverture de la fenêtre. */
+const deplier = async (page) => { const fermes = page.locator('.nf-dialogue details.nf-repli:not([open]) > summary'); for (let reste = await fermes.count(); reste > 0; reste -= 1) await fermes.first().click(); };
+const contacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(role(page, 'texte-contact')).toBeVisible(); await deplier(page); };
 const ouvrir = async (page, { donnees = jeuCarnets(), c = carnets(), mode = {}, modes = {}, message = true } = {}) => {
   await page.setViewportSize({ width: 1000, height: 1500 });
   await poserFauxCarnets(page, c, mode);
@@ -438,4 +440,32 @@ test('EN-16 compte lecteur : les cases sont visibles mais éteintes, aucun appel
   expect(await ecrits(page)).toEqual([]);
   expect(await lire(role(page, 'pour-toi-avoir'))).toContain('500,00 €');
   await capturer(page, 'EN-16-lecteur');
+});
+
+test('EN-7b « Annuler » juste après la saisie d’un prix, sans quitter la case avant : le clic est pris, rien n’est enregistré', async ({ page }) => {
+  await ouvrir(page);
+  const annuler = cadre(page).locator('[data-action="annuler-reference"]');
+  const revenu = async () => {
+    await expect(champ(page, 'enduit', 'date')).toHaveValue('12/06/26');
+    await expect(champ(page, 'enduit', 'prix')).toHaveValue('100,00');
+    await expect(annuler).toHaveCount(0);
+    expect(await ecrits(page)).toEqual([]);
+  };
+  // Une date en attente, puis un prix tapé et « Annuler » tout de suite.
+  await champ(page, 'enduit', 'date').fill('01/11/26');
+  await champ(page, 'enduit', 'date').press('Tab');
+  await expect(cadre(page).locator('[data-action="confirmer-reference"]')).toBeEnabled();
+  await champ(page, 'enduit', 'prix').fill('98');
+  await annuler.click();
+  await revenu();
+  // Après un prix refusé : le prix corrigé puis « Annuler » n'enregistre pas.
+  await champ(page, 'enduit', 'prix').fill('abc');
+  await champ(page, 'enduit', 'prix').press('Tab');
+  await expect(annuler).toBeVisible();
+  await champ(page, 'enduit', 'prix').fill('98');
+  await annuler.click();
+  await revenu();
+  // La case quittée ensuite ne fait rien partir.
+  await champ(page, 'enduit', 'prix').press('Tab');
+  await revenu();
 });

@@ -5,6 +5,7 @@
 // (tests/achatscommun-negociation-ecran.test.js). Règles de Jérôme : jamais « refusé » ni « perdu » pour une négociation ; un prix plus cher est accepté
 // sans blocage ; une donnée manquante est DITE (« – » + ⓘ, raison entière) ; aucun prénom.
 import { formater, nombre } from './formats-prix.js';
+import { TEXTES_ENVOI, envoiDe } from './negociation-envoi-email.js';
 import { jourParis } from './qui-quand.js';
 import { sansContactsAnnules, JOURS_SANS_NOUVELLES, BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
 import { ecartFort } from './ecarts.js';
@@ -281,10 +282,10 @@ export function etapesNegociation({ articles = [], decider = null, action } = {}
 /**
  * Le fil d'un article en négociation : une ligne par événement, la plus ancienne en haut. `a` : `etatArticle` ; `decideLe` : le jour de la décision ; `facture` : { id, numero } de la facture
  * d'origine ou null ; `evenements` : le journal de SA décision (tableau) ou null quand le journal n'est pas lu ; `prixTape` : un prix est tapé dans sa case (la ligne du jour dit « Sa réponse »).
- * Deux événements du même jour et du même type ne font qu'une ligne. Une période de 7 jours sans nouvelles (entre deux événements ou jusqu'à aujourd'hui) ajoute « ⚠ à relancer ».
+ * `envois` (E5, facultatif) : Map `appel_id` → { destinataires } des contacts notés par un e-mail parti. Deux événements du même jour et du même type ne font qu'une ligne. Une période de 7 jours sans nouvelles (entre deux événements ou jusqu'à aujourd'hui) ajoute « ⚠ à relancer ».
  * Rend { lignes: [{ quand ('auj.' | 'JJ/MM'), jour, type, parts: [{ t, gras?, alerte?, lien?, manque?, nom? }], texte }], visibles, anciennes } : au plus 6 lignes visibles.
  */
-export function filArticle({ a, decideLe, facture = null, evenements = null, prixTape = false, maintenant = new Date() } = {}) {
+export function filArticle({ a, decideLe, facture = null, evenements = null, prixTape = false, maintenant = new Date(), envois = null } = {}) {
   const aujourdhui = jourDe(maintenant);
   const decide = jourDe(decideLe);
   const brutes = [];
@@ -305,13 +306,14 @@ export function filArticle({ a, decideLe, facture = null, evenements = null, pri
     const texte = type === 'note' ? String(e.texte ?? '').trim() : '';
     if (type === 'note' && !texte) continue;
     const cle = `${jour}|${type}`;
-    const g = groupes.get(cle) ?? { jour, type, copie: false, textes: [] };
-    if (type === 'contact') g.copie = g.copie || Boolean(e.appel_id);
+    const g = groupes.get(cle) ?? { jour, type, copie: false, email: null, textes: [] };
+    if (type === 'contact') { g.copie = g.copie || Boolean(e.appel_id); g.email = g.email ?? envoiDe(envois, e); }
     else if (!g.textes.includes(texte)) g.textes.push(texte);
     groupes.set(cle, g);
   }
   for (const g of groupes.values()) {
-    if (g.type === 'contact') ajout(g.jour, 3, 'contact', [{ t: `${TEXTES_ECRAN.filContacte}${g.copie ? TEXTES_ECRAN.filCopie : ''}` }]);
+    // E5 : « (e-mail envoyé à …) » quand le contact vient d'un envoi (lecture `courriel_suivi`), « (message copié) » sinon.
+    if (g.type === 'contact') ajout(g.jour, 3, 'contact', [{ t: `${TEXTES_ECRAN.filContacte}${g.email ? TEXTES_ENVOI.filEmail(g.email.destinataires) : g.copie ? TEXTES_ECRAN.filCopie : ''}` }]);
     else ajout(g.jour, 4, 'note', [{ t: `Note : « ${g.textes.join(' · ')} »` }]);
   }
   // Les périodes de 7 jours sans nouvelles : la décision, les contacts et les notes sont des « nouvelles » ; la ligne est datée du dernier jour de nouvelles + 7 jours.

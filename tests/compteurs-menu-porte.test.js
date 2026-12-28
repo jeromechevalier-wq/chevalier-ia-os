@@ -91,6 +91,7 @@ function fausseBase({ tables = TABLES(), panne = [] } = {}) {
         let x = /^"(\w+)" = any\(\$(\d+)\)$/.exec(c); if (x) return [x[1], 'in', valeurs[Number(x[2]) - 1]];
         x = /^"(\w+)" = \$(\d+)$/.exec(c); if (x) return [x[1], 'eq', valeurs[Number(x[2]) - 1]];
         x = /^"(\w+)" is null$/.exec(c); if (x) return [x[1], 'is', null];
+        x = /^"(\w+)" is true$/.exec(c); if (x) return [x[1], 'is', true];
         // PERF1 · P5 : `<>` et `ilike` (la page d'une facture) ; le motif ilike sans joker (`\x` → x littéral, comparaison sans la casse).
         x = /^"(\w+)" <> \$(\d+)$/.exec(c); if (x) return [x[1], 'neq', valeurs[Number(x[2]) - 1]];
         x = /^"(\w+)"::text ilike \$(\d+)$/.exec(c); if (x) return [x[1], 'ilike', String(valeurs[Number(x[2]) - 1]).replace(/\\(.)/g, '$1')];
@@ -164,7 +165,7 @@ describe('P2.2 un compteur illisible reste inconnu (pastille vide), jamais 0', (
     oublierCompteursServeur({ tout: true });
     const client = { cleBase: () => 'b-p22', async action() { return { ok: true, compteurs: { 'achats.factures-a-examiner': null, 'achats.hausses-a-traiter': '4', 'achats.articles-suggestions': -1, 'courrier.pieces-a-valider': 2.5 } }; } };
     const r = await lireCompteursServeur([...CLES_COMPTEURS], { client });
-    assert.deepEqual(Object.values(r.compteurs), [null, null, null, null, null]);
+    assert.deepEqual(Object.values(r.compteurs), [null, null, null, null, null, null]);
     oublierCompteursServeur({ tout: true });
     let anciennes = 0;
     const enPanne = { cleBase: () => 'b-p22b', async action() { throw Object.assign(new Error('panne'), { statut: 503 }); } };
@@ -182,12 +183,12 @@ describe('P2.1 un seul appel pour tous les compteurs', () => {
     return { appels, cleBase: () => base, estSupabase: () => false, async lire() { appels.lire += 1; return { lignes: [], tronque: false }; },
       async action(nom, corps) { appels.action.push([nom, corps]); await new Promise((r) => setImmediate(r)); return { ok: true, compteurs: Object.fromEntries(corps.cles.map((k) => [k, n])) }; } };
   };
-  test('P2.1 les cinq compteurs du menu : UNE action compteurs_menu, aucune lecture de table ; le menu et la bulle de l’accueil ensemble : toujours une seule', async () => {
+  test('P2.1 tous les compteurs du menu : UNE action compteurs_menu, aucune lecture de table ; le menu et la bulle de l’accueil ensemble : toujours une seule', async () => {
     const c = client();
     const lire = (cles, o) => lireCompteursServeur(cles, { ...o, client: c });
     const menu = promessesCompteurs([...CLES_COMPTEURS], { lire, lireModule: async () => { throw new Error('jamais en temps normal'); } });
     const village = promessesCompteurs(['achats.factures-a-examiner'], { lire });
-    assert.deepEqual(await Promise.all(Object.values(menu)), [4, 4, 4, 4, 4]);
+    assert.deepEqual(await Promise.all(Object.values(menu)), [4, 4, 4, 4, 4, 4]);
     assert.equal(await village['achats.factures-a-examiner'], 4);
     assert.deepEqual(c.appels.action, [[ACTION_COMPTEURS_MENU, { cles: [...CLES_COMPTEURS] }]]);
     assert.equal(c.appels.lire, 0);
@@ -229,6 +230,20 @@ describe('P2.1 un seul appel pour tous les compteurs', () => {
   });
   test('P2.1 l’action est une LECTURE : elle ne vide pas les instantanés des écrans (supabase.js)', () => {
     assert.equal(estEcriture(`/action/${ACTION_COMPTEURS_MENU}`, { cles: ['achats.factures-a-examiner'] }), false);
+  });
+});
+
+describe('E1-B B15 le compteur « Échéances »', () => {
+  const avec = (lignes) => { const t = TABLES(); if (lignes) t.v_echeances_etats = lignes; return t; };
+  const lire = async (lignes, modules = ['echeances']) => (await monter({ base: fausseBase({ tables: avec(lignes) }), reglage: PRESENT(modules) }).demander({ cles: ['echeances.a-traiter'] })).compteurs;
+  test('B15 le nombre de lignes « à traiter », 0 seulement s\'il existe au moins une échéance', async () => {
+    assert.deepEqual(await lire([{ id: 'e1', a_traiter: true }, { id: 'e2', a_traiter: true }, { id: 'e3', a_traiter: false }]), { 'echeances.a-traiter': 2 });
+    assert.deepEqual(await lire([{ id: 'e3', a_traiter: false }]), { 'echeances.a-traiter': 0 });
+  });
+  test('B15 aucune échéance ou vue absente : null, jamais 0 ; module éteint : rien', async () => {
+    assert.deepEqual(await lire([]), { 'echeances.a-traiter': null });
+    assert.deepEqual(await lire(null), { 'echeances.a-traiter': null });
+    assert.deepEqual(await lire([{ id: 'e1', a_traiter: true }], ['courrier']), {});
   });
 });
 

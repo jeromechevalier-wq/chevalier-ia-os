@@ -8,7 +8,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { creerConnecteurCle, CODE_CHANTIER_CLE } from './connecteurs/chantier-cle.js';
-import { ErreurAppel, ErreurBudget, creerNettoyeur, creerTransport, ajouterJours, ajouterMois, jourDeParis } from './tiers-outils.js';
+import { APPELS_MAX, DELAI_APPEL_MS, ESSAIS_MAX, ErreurAppel, ErreurBudget, creerNettoyeur, creerTransport, ajouterJours, ajouterMois, jourDeParis } from './tiers-outils.js';
 
 export const PREFIXE_TIERS = 'tiers_';
 export const ACTIONS_TIERS = Object.freeze(['tiers_etat', 'tiers_historique', 'tiers_tester_connexion', 'tiers_mettre_a_jour', 'tiers_relier_chantier', 'tiers_delier_chantier']);
@@ -38,6 +38,8 @@ export const BUDGET_NUIT_MS = 540_000 - 30_000;
 export const BUDGET_MISE_A_JOUR_MS = 90_000;
 export const MOIS_HISTORIQUE_MAX = 72;
 export const LIGNES_PAR_APPEL_BASE = 2000;
+/** Sous ce reste de temps, plus de tâches de chantiers finis : le pire d'UN appel (tous ses essais). */
+export const RESERVE_TACHES_FINIES_MS = ESSAIS_MAX * DELAI_APPEL_MS;
 export const DELAI_ENTRE_TESTS_MS = 10_000;
 export const PAGE_HISTORIQUE = 50;
 
@@ -45,8 +47,24 @@ const SQL_ENTRER = 'select public.tiers_entrer_copie() as qui';
 const SQL_COMMENCER = 'select public.tiers_commencer_echange($1, $2, $3, $4) as id';
 const SQL_FINIR = 'select public.tiers_finir_echange($1, $2, $3, $4, $5)';
 const SQL_RANGER_OBJETS = 'select * from public.tiers_ranger_objets($1, $2, $3, $4, $5)';
+// 223 : la base ne range l'adresse que si la fonction la connaît (une clé inconnue ferait refuser toute la liste). La fonction fait foi, pas la colonne.
+export const SQL_ADRESSE_RANGEE = "select coalesce(position('adresse' in (select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tiers_ranger_objets(uuid,text,text,jsonb,boolean)'))), 0) > 0 as oui";
+/** Les lignes de chantiers telles que la base installée les accepte. */
+export async function chantiersPourBase(cx, chantiers) {
+  if (!chantiers.some((c) => Object.hasOwn(c, 'adresse'))) return chantiers; // '' compte : c'est la clé qu'une base sans 223 refuse
+  if ((await cx.interroger(SQL_ADRESSE_RANGEE)).rows?.[0]?.oui === true) return chantiers;
+  return chantiers.map(({ adresse, ...reste }) => reste);
+}
+// Le dernier chantier fini dont les tâches ont été demandées : la copie suivante repart après lui.
+const SQL_REPRISE_TACHES = 'select detail ->> \'taches_finies_reprise\' as ref from public.tiers_echanges where systeme = $1 and detail ? \'taches_finies_reprise\' order by ordre desc limit 1';
 const SQL_RANGER_HEURES = 'select * from public.tiers_ranger_heures($1, $2, $3, $4)';
-const SQL_HISTORIQUE_FAIT = 'select exists (select 1 from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb) as fait';
+// `fait` : l'historique a été lu en entier au moins une fois ; `a_jour` : il y a moins d'un mois (sinon la nuit le relit : une correction tardive chez eux est alors reprise).
+const COMPLET = 'from public.tiers_echanges where systeme = $1 and detail @> \'{"historique_complet": true}\'::jsonb';
+export const SQL_HISTORIQUE_FAIT = `select exists (select 1 ${COMPLET}) as fait, exists (select 1 ${COMPLET} and quand > clock_timestamp() - interval '1 month') as a_jour`;
+// Achats (migration 224) : la base sait-elle les ranger ? Sinon aucun appel, la copie reste celle d'avant.
+const SQL_ACHATS_POSSIBLES = 'select to_regprocedure(\'public.tiers_ranger_achats(uuid, date, date, jsonb)\') is not null as possibles';
+const SQL_PREMIER_ACHAT = 'select min(date_validation)::text as jour from public.achats_tiers where source_nom = $1';
+const SQL_RANGER_ACHATS = 'select * from public.tiers_ranger_achats($1, $2, $3, $4)';
 const SQL_PREMIER_JOUR = 'select min(jour)::text as jour from public.heures_tiers_jours where source_nom = $1';
 const SQL_TEST_RECENT = 'select exists (select 1 from public.tiers_echanges where genre = \'connexion\' and cree_le > clock_timestamp() - interval \'10 seconds\') as recent';
 const SQL_ETAT = 'select * from public.v_tiers_connexion';
@@ -84,7 +102,9 @@ export function lireReglageTiers(texte, connecteurs = CONNECTEURS) {
   let u;
   try { u = new URL(r.adresse); } catch { return null; }
   if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) return null;
-  return { connecteur: r.connecteur, adresse: r.adresse, cle: r.cle };
+  // `nom` (facultatif) : le nom du logiciel, pour le bouton de création (aucun nom de logiciel dans le dépôt).
+  const nom = typeof r.nom === 'string' && r.nom.trim() && r.nom.length <= 40 && !/[\x00-\x1f\x7f]/.test(r.nom) ? r.nom.trim() : null;
+  return { connecteur: r.connecteur, adresse: r.adresse, cle: r.cle, ...(nom ? { nom } : {}) };
 }
 
 const secretAbsent = (e) => e?.code === 5 || /NOT_FOUND/.test(String(e?.message ?? ''));
@@ -160,7 +180,9 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
   /** La copie, à partir d'un échange ouvert. `mode` : 'nuit' ou 'mise_a_jour'. Rend { resultat, raison, phrase, nombres }. */
   async function copier(config, reglage, id, mode, debut) {
     const nettoyer = creerNettoyeur(reglage);
-    const transport = creerTransport({ fetch, maintenant, ...(attendre ? { attendre } : {}), echeance: debut + (mode === 'nuit' ? BUDGET_NUIT_MS : BUDGET_MISE_A_JOUR_MS) });
+    const nettoyerMessage = creerNettoyeur(reglage, [reglage.nom]);
+    const echeance = debut + (mode === 'nuit' ? BUDGET_NUIT_MS : BUDGET_MISE_A_JOUR_MS);
+    const transport = creerTransport({ fetch, maintenant, ...(attendre ? { attendre } : {}), echeance });
     const connecteur = connecteurs[reglage.connecteur]({ adresse: reglage.adresse, cle: reglage.cle, appeler: transport.appeler });
     const source = `logiciel_chantier:${connecteur.code}`;
     const nombres = { nb_lus: 0, nb_ajoutes: 0, nb_retires: 0, nb_ignores: 0 };
@@ -170,11 +192,13 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     let reussites = 0;
     let arret = null;
     let historiqueComplet = false;
+    let chantiersEntiers = false; // 223 : la liste des chantiers lue EN ENTIER et rangée (« à jour au »)
     let heuresRemises = false;
+    let repriseTaches = null;
     const propre = (ligne) => Object.fromEntries(Object.entries(ligne).map(([k, v]) => [k, typeof v === 'string' ? nettoyer(v) : v]));
     const rate = (e) => {
       raisons.push(e.raison);
-      appelsRates.push({ appel: e.appel, parametres: e.params, code: e.statut, message: nettoyer(e.recu), essais: e.essais });
+      appelsRates.push({ appel: e.appel, parametres: e.params, code: e.statut, message: nettoyerMessage(e.recu), essais: e.essais });
     };
     /** Une étape : un appel raté n'arrête pas les autres. Rend vrai si elle a réussi. */
     const etape = async (travail, quoi = {}) => {
@@ -189,12 +213,23 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       }
     };
     const ranger = async (quoi, portee, lignes, complet) => {
-      const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_OBJETS, [id, quoi, portee, JSON.stringify(lignes.map(propre)), complet])));
+      const c = comptes(await robot(config, async (cx) => {
+        const propres = lignes.map(propre);
+        return cx.interroger(SQL_RANGER_OBJETS, [id, quoi, portee, JSON.stringify(quoi === 'chantiers' ? await chantiersPourBase(cx, propres) : propres), complet]);
+      }));
       nombres.nb_ajoutes += Number(c.ajoutes) || 0;
       nombres.nb_retires += Number(c.retires) || 0;
     };
+    // « Aucune ligne » ne se croit que si les chantiers viennent d'être lus sans erreur.
+    let chantiersLus = false;
+    // Des jours qui avaient des heures vidés par « aucune ligne » : noté, et l'historique n'est pas tenu pour lu cette nuit.
+    let videsNotes = false;
+    // Lignes sans chantier et sans heures : écartées, comptées sur toute la copie pour n'en faire qu'une note.
+    let videsIgnorees = 0;
+    let videsAvecCout = 0;
     const rangerHeures = async (du, au) => {
       const lu = await connecteur.lireHeures(du, au);
+      if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
       nombres.nb_lus += lu.lignes.length;
       const gardees = [];
       let sansChantier = 0;
@@ -202,22 +237,64 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       for (const l of lu.lignes) {
         // Ligne anormale (la base la refuserait) : écartée et comptée, sans bloquer la fenêtre.
         if (!l.personne_ref || l.heures < 0 || l.cout_ht < 0) { anormales += 1; nombres.nb_ignores += 1; continue; }
-        if (!l.chantier_ref && !(l.heures > 0)) { nombres.nb_ignores += 1; continue; }
+        if (!l.chantier_ref && !(l.heures > 0)) {
+          videsIgnorees += 1;
+          if (l.cout_ht) videsAvecCout += 1;
+          nombres.nb_ignores += 1;
+          continue;
+        }
         if (!l.chantier_ref) sansChantier += 1;
         gardees.push(propre(l));
       }
       if (sansChantier) notes.push(`${sansChantier} lignes avec des heures mais sans chantier, à regarder (du ${du} au ${au})`);
       if (anormales) notes.push(`${anormales} lignes anormales (sans personne, ou heures ou coût négatifs) écartées, à regarder (du ${du} au ${au})`);
+      let joursReecrits = 0;
       // Du plus récent au plus ancien : une coupure entre deux paquets ne laisse jamais de trou sous le plus ancien jour rangé (la remontée reprend de là).
       for (const p of plagesDeRangement(du, au, gardees).reverse()) {
         const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_HEURES, [id, p.du, p.au, JSON.stringify(p.lignes)])));
         nombres.nb_ajoutes += Number(c.lignes_rangees ?? c.lignes) || 0;
+        joursReecrits += Number(c.jours_reecrits) || 0;
+      }
+      if (lu.aucune && joursReecrits) {
+        videsNotes = true;
+        notes.push(`« aucune ligne » reçue : ${joursReecrits} jours qui avaient des heures ont été vidés, à regarder (du ${du} au ${au})`);
+      }
+    };
+
+    // Les achats (dates de VALIDATION), relus EN ENTIER chaque nuit. `achatsVides` : des achats retirés par « aucun achat » ; la lecture n'est alors pas tenue pour complète.
+    let achatsComplets = false;
+    let achatsVides = false;
+    const achatsVus = new Set();
+    const rangerAchats = async (du, au) => {
+      const lu = await connecteur.lireAchats(du, au);
+      if (lu.aucune && !chantiersLus) throw new ErreurAppel('refus_du_logiciel', lu.aucune);
+      nombres.nb_lus += lu.lignes.length;
+      let retires = 0;
+      // Le même identifiant dans deux tranches (deux dates de validation) avec la lecture en cours : contradiction, dite et jamais tenue pour complète.
+      for (const l of lu.lignes) {
+        if (achatsVus.has(l.ref)) throw new ErreurAppel('reponse_illisible', { appel: 'achats', params: { du, au } });
+        achatsVus.add(l.ref);
+      }
+      // Par paquets de jours entiers, comme les heures ; `jour` ne sert qu'au découpage.
+      const lignes = lu.lignes.map((l) => ({ ...propre(l), jour: l.date_validation }));
+      for (const p of plagesDeRangement(du, au, lignes).reverse()) {
+        const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_ACHATS, [id, p.du, p.au, JSON.stringify(p.lignes.map(({ jour, ...l }) => l))])));
+        nombres.nb_ajoutes += Number(c.ajoutes) || 0;
+        retires += Number(c.retires) || 0;
+      }
+      nombres.nb_retires += retires;
+      if (lu.aucune && retires) {
+        // La copie est « partielle » : l'alerte part, quelqu'un regarde.
+        achatsVides = true;
+        raisons.push('autre');
+        notes.push(`« aucun achat » reçu : ${retires} achats retirés, à regarder (du ${du} au ${au})`);
       }
     };
 
     try {
       // 1. Les chantiers.
       const lus = await connecteur.lireChantiers();
+      chantiersLus = !lus.erreur && lus.chantiers.length > 0;
       nombres.nb_lus += lus.chantiers.length;
       if (lus.erreur) rate(lus.erreur);
       // Clé refusée ou introuvable dès la première page : rien d'autre ne marchera.
@@ -227,20 +304,23 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       if (lus.chantiers.length) {
         const inconnus = [...new Set(lus.chantiers.filter((c) => c.statut === 'inconnu').map((c) => nettoyer(c.statut_origine)))];
         if (inconnus.length) notes.push(`statut inconnu : ${inconnus.join(', ')}`.slice(0, 500));
-        await etape(() => ranger('chantiers', null, lus.chantiers, lus.complet), { quoi: 'chantiers' });
+        const ranges = await etape(() => ranger('chantiers', null, lus.chantiers, lus.complet), { quoi: 'chantiers' });
+        chantiersEntiers = ranges && lus.complet === true && !lus.erreur;
       }
       // 2. Les heures récentes, AVANT les tâches (un appel par chantier) : ce sont elles qui comptent si le temps manque.
       const aujourdhui = jourDeParis(maintenant());
       const debutRecent = ajouterMois(aujourdhui, -2);
       const demain = ajouterJours(aujourdhui, 1);
       let fait = false;
+      let aJour = false;
       let premier = null;
       let recentesLues = false;
       if (!refusee) {
-        ({ fait, premier } = await robot(config, async (cx) => ({
-          fait: (await un(cx, SQL_HISTORIQUE_FAIT, [connecteur.code], 'fait')) === true,
-          premier: (await un(cx, SQL_PREMIER_JOUR, [source], 'jour')) ?? null,
-        }), true));
+        ({ fait, aJour, premier } = await robot(config, async (cx) => {
+          const h = (await cx.interroger(SQL_HISTORIQUE_FAIT, [connecteur.code])).rows[0];
+          const jour = (await un(cx, SQL_PREMIER_JOUR, [source], 'jour')) ?? null;
+          return { fait: h?.fait === true, aJour: h?.a_jour === true, premier: jour };
+        }, true));
         if (mode !== 'nuit' && !fait && !premier) {
           heuresRemises = true;
         } else {
@@ -253,22 +333,50 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
           }
         }
       }
-      // 3. Les tâches des seuls chantiers ni terminés ni archivés (les autres gardent leur dernier état).
-      for (const c of lus.chantiers.filter((x) => x.statut !== 'termine' && x.statut !== 'archive')) {
-        await etape(async () => {
-          const taches = await connecteur.lireTaches(c.ref);
-          nombres.nb_lus += taches.length;
-          if (taches.length) await ranger('taches', c.ref, taches, true);
-        }, { quoi: 'taches', chantier: c.ref });
+      // 2 bis. Les achats, avant les tâches : la nuit TOUS, depuis le 1er janvier de l'année précédente (ou le plus ancien chantier moins un mois, ou le plus ancien achat rangé) ; à la demande,
+      // les deux derniers mois. La date du mode ne filtre rien. Du plus récent au plus ancien, jusqu'à demain.
+      if (!refusee && typeof connecteur.lireAchats === 'function') {
+        const { possibles, premierAchat } = await robot(config, async (cx) => {
+          if ((await un(cx, SQL_ACHATS_POSSIBLES, [], 'possibles')) !== true) return { possibles: false, premierAchat: null };
+          return { possibles: true, premierAchat: (await un(cx, SQL_PREMIER_ACHAT, [source], 'jour')) ?? null };
+        }, true);
+        if (possibles) {
+          let depuis = debutRecent;
+          if (mode === 'nuit') {
+            const plusAncien = lus.chantiers.flatMap((c) => [c.cree_le, c.date_debut]).filter(Boolean).sort()[0];
+            depuis = [`${Number(aujourdhui.slice(0, 4)) - 1}-01-01`, plusAncien ? ajouterMois(plusAncien, -1) : null, premierAchat].filter(Boolean).sort()[0];
+            const plancher = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
+            if (depuis < plancher) depuis = plancher;
+          }
+          let entier = true;
+          for (let au = demain; au >= depuis; au = ajouterJours(au, -connecteur.fenetreMaxJours)) {
+            const bas = ajouterJours(au, 1 - connecteur.fenetreMaxJours);
+            const du = bas > depuis ? bas : depuis;
+            // Une tranche ratée n'arrête pas les autres ; la lecture n'est alors pas complète.
+            if (!(await etape(() => rangerAchats(du, au), { du, au }))) entier = false;
+          }
+          // Aucun achat lu nulle part = pas de preuve que la lecture marche : la marge ne bascule pas sur zéro achat.
+          achatsComplets = mode === 'nuit' && entier && !achatsVides && achatsVus.size > 0 && lus.complet && lus.chantiers.length > 0;
+        }
       }
-      // 4. L'historique (la nuit seulement, tant qu'il n'est pas complet) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
-      if (mode === 'nuit' && !fait && recentesLues && lus.complet && lus.chantiers.length) {
+      // 3. Les tâches, un appel par chantier : d'abord ceux ni terminés ni archivés.
+      const lireTachesDe = async (ref) => {
+        const taches = await connecteur.lireTaches(ref);
+        nombres.nb_lus += taches.length;
+        if (taches.length) await ranger('taches', ref, taches, true);
+      };
+      const fini = (c) => c.statut === 'termine' || c.statut === 'archive';
+      for (const c of lus.chantiers.filter((x) => !fini(x))) await etape(() => lireTachesDe(c.ref), { quoi: 'taches', chantier: c.ref });
+      // 4. L'historique (la nuit seulement, tant qu'il n'est pas complet, puis une fois par mois) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
+      if (mode === 'nuit' && !aJour && recentesLues && lus.complet && lus.chantiers.length) {
         const plancherMax = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
         // Le plus ancien jour connu d'un chantier (création OU début), moins un mois.
         const dates = lus.chantiers.flatMap((c) => [c.cree_le, c.date_debut]).filter(Boolean).sort();
         const avant = dates[0] ? ajouterMois(dates[0], -1) : plancherMax;
-        const plancher = avant > plancherMax ? avant : plancherMax;
-        let haut = ajouterJours(premier && premier < debutRecent ? premier : debutRecent, -1);
+        const depuis = fait && premier && premier < avant ? premier : avant;
+        const plancher = depuis > plancherMax ? depuis : plancherMax;
+        // La première copie reprend sous le plus ancien jour rangé ; la relecture du mois repart du haut (un jour inchangé n'est pas réécrit).
+        let haut = ajouterJours(!fait && premier && premier < debutRecent ? premier : debutRecent, -1);
         let entier = true;
         while (entier && haut >= plancher) {
           const bas = ajouterJours(haut, 1 - connecteur.fenetreMaxJours);
@@ -277,7 +385,30 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
           entier = await etape(() => rangerHeures(du, au), { du, au });
           haut = ajouterJours(du, -1);
         }
-        historiqueComplet = entier;
+        historiqueComplet = entier && !videsNotes;
+      }
+      // 5. Les tâches des chantiers terminés ou archivés, EN DERNIER : elles ne prennent que ce qui reste d'appels et de temps (la suite au passage suivant). Leur nombre ne fait que grandir.
+      // Ici un raté n'est PAS un échec de la copie (sinon une alerte chaque nuit pour un vieux chantier) : une note, l'étape s'arrête, et la copie suivante repart après ce chantier.
+      const refsFinies = lus.chantiers.filter(fini).map((c) => c.ref).sort();
+      if (refsFinies.length) {
+        const apres = await robot(config, (cx) => un(cx, SQL_REPRISE_TACHES, [connecteur.code], 'ref'), true);
+        const i = apres ? refsFinies.findIndex((ref) => ref > apres) : 0;
+        const ordre = i > 0 ? [...refsFinies.slice(i), ...refsFinies.slice(0, i)] : refsFinies;
+        let demandees = 0;
+        let rateFini = null;
+        for (const ref of ordre) {
+          if (transport.nbAppels + ESSAIS_MAX > APPELS_MAX || echeance - maintenant() < RESERVE_TACHES_FINIES_MS) break;
+          repriseTaches = ref;
+          demandees += 1;
+          try { await lireTachesDe(ref); } catch (e) {
+            // La base en panne ou le temps épuisé restent traités comme ailleurs.
+            if (!(e instanceof ErreurAppel) && !(e?.code === 'P0001' && e?.detail === 'lignes_invalides')) throw e;
+            rateFini = `tâches du chantier terminé ou archivé ${ref} non lues (${e.raison ?? 'base'}) : ${ordre.length - demandees} autres remises à la copie suivante`;
+            break;
+          }
+        }
+        if (rateFini) notes.unshift(nettoyer(rateFini));
+        else if (demandees < ordre.length) notes.unshift(`tâches de ${ordre.length - demandees} chantiers terminés ou archivés remises à la copie suivante (limite d’appels ou de temps)`);
       }
     } catch (e) {
       // Temps ou appels épuisés : arrêt propre. Toute autre erreur vient de la base ou du code.
@@ -285,13 +416,20 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       raisons.unshift(arret);
     }
 
+    // En tête : ces deux notes ne sont jamais coupées par la limite de 20.
+    if (videsAvecCout) notes.unshift(`${videsAvecCout} ${videsAvecCout > 1 ? 'lignes' : 'ligne'} sans chantier et sans heures mais avec un coût, à regarder`);
+    if (videsIgnorees) notes.unshift(`${videsIgnorees} ${videsIgnorees > 1 ? 'lignes' : 'ligne'} sans chantier et sans heures ${videsIgnorees > 1 ? 'ignorées' : 'ignorée'}`);
+
     const resultat = arret ? (arret === 'delai_depasse' || arret === 'trop_d_appels' || reussites ? 'partiel' : 'echec') : (raisons.length ? (reussites ? 'partiel' : 'echec') : 'reussi');
     const raison = raisons[0] ?? null;
     const bilan = { duree_ms: maintenant() - debut, nb_appels: transport.nbAppels, ...nombres };
     const detail = {
       appels: [...appelsRates, ...transport.repetes.map((r) => ({ appel: r.appel, parametres: r.params, essais: r.essais }))].slice(0, 50),
       notes: notes.slice(0, 20),
+      ...(chantiersEntiers ? { chantiers_lus: true } : {}),
       ...(historiqueComplet ? { historique_complet: true } : {}),
+      ...(achatsComplets ? { achats_complets: true } : {}),
+      ...(repriseTaches ? { taches_finies_reprise: repriseTaches } : {}),
     };
     await finir(config, id, resultat, raison, bilan, detail);
     let phrase = raison ? PHRASES_RAISONS[raison] : null;

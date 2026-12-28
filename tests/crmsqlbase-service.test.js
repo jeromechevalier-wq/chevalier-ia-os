@@ -122,6 +122,9 @@ describe('C2.2 la forme de la demande (aucune connexion avant)', () => {
       texte: 'Société', filtrer: true, genre: null, etiquette_id: null, etiquette_code: null, archivees: false, limite: 50, decalage: 0,
     });
     assert.equal(controlerDemande('choix_avec_qui', { action: 'choix_avec_qui' }).limite, 30);
+    // CL-B : les contacts d'un client.
+    assert.equal(controlerDemande('choix_avec_qui', { action: 'choix_avec_qui', organisation_id: uuid(5).toUpperCase() }).organisation_id, uuid(5));
+    assert.throws(() => controlerDemande('choix_avec_qui', { action: 'choix_avec_qui', organisation_id: 'x' }), (e) => e.code === 'demande_invalide');
     assert.deepEqual(controlerDemande('creer_organisation', { action: 'creer_organisation', nom: 'Société A', etiquettes: [uuid(5).toUpperCase()] }).etiquettes, [uuid(5)]);
   });
 });

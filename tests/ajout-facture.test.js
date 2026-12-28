@@ -10,7 +10,7 @@ import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.
 import { creerServiceLecture, ATTENTES_ESSAIS_MINUTES, DELAIS_IA_ROUTINE, BUDGET_ROUTINE_MS, DELAI_ESSAI_MINUTES } from '../functions/src/base/lecture-courrier.js';
 import { creerActions } from '../js/os/actions-metier.js';
 import { envoyerFacture } from '../js/modules/achatsfactures/upload.js';
-import { lecturePasFinie, DELAI_LECTURE_DIFFEREE_MS } from '../js/modules/achatsfactures/logique.js';
+import { lecturePasFinie, marquerAttenteLecture, DELAI_LECTURE_DIFFEREE_MS } from '../js/modules/achatsfactures/logique.js';
 import { recevoirPieceCourrier, MESSAGES_ACHATS_COURRIER } from '../functions/src/base/achats-pont-courrier.js';
 import { creerAssistantAchats } from '../functions/src/base/assistant-achats.js';
 import { pdf } from './_pdf-essai.js';
@@ -74,11 +74,11 @@ describe('Ajout direct : rangé tout de suite, lu plus tard', () => {
     }
   });
 
-  test('interrupteur « n8n » ou clé absente : réponse « n8n », rien n\'est écrit', async () => {
+  test('ni le réglage de l’espace ni la clé d’IA ne sont regardés : la fiche est créée par notre code (26/12/2026)', async () => {
     for (const options of [{ moteur: 'n8n' }, { cle: '' }]) {
       const m = monter(options);
-      assert.deepEqual(await m.service.executer(APPELANT, demande()), { ok: true, moteur: 'n8n' });
-      assert.deepEqual([m.scans.length, m.fichiers.size], [0, 0]);
+      const r = await m.service.executer(APPELANT, demande());
+      assert.deepEqual([r.moteur, r.lecture, m.scans.length, m.fichiers.size], ['notre_code', 'en_attente', 1, 1]);
     }
   });
 
@@ -127,26 +127,25 @@ describe('Lecture en arrière-plan : délais, réponse coupée, appel coupé', (
 
 describe('Écran « + Facture »', () => {
   const f = () => new File([PDF], 'facture.pdf', { type: 'application/pdf' });
-  const actions = (porte) => { const appels = []; return { appels, deposerFacture: async (c) => { appels.push(['porte', c.contenu ? 'envoi' : 'question']); if (porte instanceof Error) throw porte; return porte; }, ajouterFacture: async () => { appels.push(['n8n']); return { ok: true, facture_id: 'n1' }; } }; };
+  const actions = (porte) => { const appels = []; return { appels, deposerFacture: async (c) => { appels.push(['porte', c.contenu ? 'envoi' : 'question']); if (porte instanceof Error) throw porte; return porte; } }; };
 
-  test('notre moteur : n8n n\'est pas appelé, la lecture est annoncée en attente', async () => {
+  test('la question puis l\'envoi, la lecture est annoncée en attente', async () => {
     const a = actions({ ok: true, moteur: 'notre_code', facture_id: 'f1' });
     const r = await envoyerFacture(f(), { actions: a });
     assert.deepEqual([r.factureId, r.lectureEnAttente, a.appels], ['f1', true, [['porte', 'question'], ['porte', 'envoi']]]);
   });
 
-  test('doublon dit par la porte : erreur « déjà ajoutée », n8n pas appelé', async () => {
+  test('doublon dit par la porte : erreur « déjà ajoutée », le fichier n\'est pas envoyé', async () => {
     const a = actions({ ok: true, doublon: true, facture_id: '00000000-0000-4000-8000-000000000001', cree_le: null });
     await assert.rejects(envoyerFacture(f(), { actions: a }), (e) => e.code === 'doublon' && e.factureId.endsWith('001'));
     assert.equal(a.appels.length, 1);
   });
 
-  test('espace n8n, ou porte sans ce geste : l\'ancien chemin', async () => {
-    for (const porte of [{ ok: true, moteur: 'n8n' }, null, new Error('porte en panne')]) {
-      const a = actions(porte);
-      assert.equal((await envoyerFacture(f(), { actions: a })).factureId, 'n1');
-      assert.deepEqual(a.appels.map((x) => x[0]), ['porte', 'n8n']);
-    }
+  test('porte sans ce geste (null) ou en panne : une erreur est montrée, rien n\'est envoyé ailleurs', async () => {
+    await assert.rejects(envoyerFacture(f(), { actions: actions(null) }), (e) => e.message === 'L’ajout de facture n’est pas disponible sur cette base.');
+    const a = actions(new Error('porte en panne'));
+    await assert.rejects(envoyerFacture(f(), { actions: a }), (e) => e.message === 'porte en panne');
+    assert.deepEqual(a.appels, [['porte', 'question'], ['porte', 'envoi']]);
   });
 
   test('base Supabase : la porte n\'est jamais appelée ; porte ancienne (action inconnue) : null', async () => {
@@ -183,8 +182,11 @@ describe('Outil de l\'assistant (lien d\'envoi)', () => {
     assert.deepEqual([deux.statut, deux.corps.factureId, m.scans.length], [409, ID(1), 1]);
   });
 
-  test('espace n8n : sans adresse réglée, le lien est refusé comme avant', async () => {
-    await assert.rejects(assistant(monter({ moteur: 'n8n' })).verifierAjout({ email: 'lea@exemple.test' }), (e) => e.code === 'adresse');
+  test('un ancien réglage « n8n » : le lien est donné et le fichier rangé par notre code', async () => {
+    const m = monter({ moteur: 'n8n' });
+    await assistant(m).verifierAjout({ email: 'lea@exemple.test' });
+    const r = await assistant(m).deposerFacture({ octets: PDF, nom: 'f.pdf', email: 'lea@exemple.test' });
+    assert.deepEqual([r.statut, r.corps.lecture, m.scans.length], [200, 'en_attente', 1]);
   });
 });
 
@@ -212,7 +214,7 @@ describe('Corrections après relecture', () => {
 
   test('la question sans contenu : doublon reconnu à la taille et à l’empreinte, rien d’écrit', async () => {
     const m = monter({ moteur: 'n8n' });
-    assert.deepEqual(await m.service.executer(APPELANT, question()), { ok: true, moteur: 'n8n' });
+    assert.deepEqual(await m.service.executer(APPELANT, question()), { ok: true, moteur: 'notre_code' });
     m.fichiers.set('factures/x.pdf', PDF);
     m.scans.push({ id: 's0', facture_id: ID(5), fichier_path: 'x.pdf', source_nom: 'n8n', source_ref: 'x' });
     assert.equal((await m.service.executer(APPELANT, question())).facture_id, ID(5));
@@ -240,17 +242,6 @@ describe('Corrections après relecture', () => {
       await assert.rejects(m.service.executer(APPELANT, demande()), (e) => e.statut === 429 && /par heure/.test(e.message));
       assert.deepEqual([m.scans.length, m.fichiers.size], [0, 0]);
     }
-  });
-
-  test('chaque repli est journalisé ; un refus de droit sur la clé laisse l’interrupteur décider pour l’assistant', async () => {
-    const m = monter({ cle: '' });
-    await m.service.executer(APPELANT, demande());
-    assert.ok(m.journal.some((e) => e.code === 'cle_absente'));
-    const refusDroit = async () => { const e = new Error('PERMISSION_DENIED'); e.code = 7; throw e; };
-    const n = monter({ lireSecret: refusDroit });
-    assert.equal(await n.service.moteur(CONFIG, { voie: 'assistant', utilisateur: 'a@exemple.test' }, { droitInconnu: true }), 'notre_code');
-    assert.equal(await n.service.moteur(CONFIG, { voie: 'assistant', utilisateur: 'a@exemple.test' }), 'n8n');
-    assert.ok(n.journal.some((e) => e.code === 'cle_illisible'));
   });
 
   test('l’assistant garde sa voie (Claude, ChatGPT)', async () => {
@@ -309,4 +300,18 @@ describe('Corrections après relecture', () => {
 
   test('essais espacés : 8 minutes, 1 heure, 6 heures', () => assert.deepEqual([...ATTENTES_ESSAIS_MINUTES], [8, 60, 360]));
 
+});
+
+describe('Retrait de n8n (26/12/2026) : ce que l’écran dit d’une facture qui attend', () => {
+  const facture = { id: 'f1', statut: 'a_valider', extraction_erreur: 'lecture non branchée', created_at: '2026-12-07T10:00:00Z' };
+
+  test('RN8N-5 clé absente : la facture dit pourquoi elle attend', async () => {
+    const r = await marquerAttenteLecture([facture], { etatLecture: async () => ({ en_attente: ['f1'], limite_atteinte: false, raison: 'cle_absente' }) });
+    assert.equal(lecturePasFinie(r.liste[0]).phrase, 'La lecture attend : elle n’est pas réglée dans cet espace.');
+  });
+
+  test('RN8N-6 site de test : la facture qui attend le dit', async () => {
+    const r = await marquerAttenteLecture([facture], { etatLecture: async () => ({ site_de_test: true }) });
+    assert.equal(lecturePasFinie(r.liste[0]).phrase, 'La lecture ne tourne pas sur le site de test.');
+  });
 });

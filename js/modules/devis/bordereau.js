@@ -17,6 +17,7 @@ import { devisOuvert } from './memoire.js';
 import { cheminFamille, familleEffective, typeDeFamille, idsAvecSousFamilles, optionsFamillesArbre, famillesPourFiltre, familleParDefaut } from './familles.js';
 import { menuUnite } from './menu-unite.js';
 import { menuTaux } from './menu-taux.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const ERREUR_ECRITURE = 'Enregistrement impossible : ton compte n’a peut-être que le droit de lire cet espace, ou la connexion est coupée. Réessaie dans un instant, ou demande à un éditeur de l’espace.';
 const ERREUR_LECTURE = 'La liste n’a pas pu être mise à jour. La dernière version reste affichée : vérifie ta connexion puis recharge la page.';
@@ -387,6 +388,7 @@ export async function ouvrirCreationArticle() {
     titre: 'Ajouter un article',
     classe: 'dialogue-formulaire',
     contenu: corps,
+    peutFermer: () => !enCours, // « Entrée » enregistre sans passer par le bouton
     boutons: [
       { libelle: 'Annuler', valeur: false },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },
@@ -440,7 +442,6 @@ export function rendreBordereau(conteneur) {
   const choixTri = selecteurTri({ options: U.CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = { critere: t.critere, sens: t.sens }; choixTri.maj(U.CRITERES_TRI, tri.critere, tri.sens); rendre(); } }); // maj : la flèche suit le sens du critère choisi
   function changerTri(nouveau) { tri = { critere: nouveau.critere, sens: nouveau.sens }; choixTri.maj(U.CRITERES_TRI, tri.critere, tri.sens); rendre(); }
   const boutonPlus = h('button', { type: 'button', class: 'bouton-lien', dataset: { action: 'colonnes-rares' }, 'aria-pressed': 'false', onclick: () => { champsRares = !champsRares; rendre(); } }, 'Plus…');
-  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => ouvrirCreationArticle() }, icone('plus', { taille: 16 }), 'Article');
 
   // Retour vers les devis : la flèche « ‹ Devis » (en haut à gauche) ramène à la liste ; « Reprendre le devis en cours » rouvre le dernier devis ouvert dans l'éditeur pendant cette session (absent sinon).
   const boutonRetour = h('a', { class: 'lien-retour', href: '#/devis/liste', dataset: { action: 'retour-devis' } }, icone('chevron-left', { taille: 16 }), 'Devis'); // petite flèche en haut à gauche, comme dans la fiche d'un projet
@@ -463,7 +464,7 @@ export function rendreBordereau(conteneur) {
     const actifs = D.etat.articles.filter((a) => a.actif !== false).length;
     if (desactivesSeulement) remplir(compteur, `${lignes.length} ${lignes.length > 1 ? 'articles désactivés' : 'article désactivé'}`);
     else remplir(compteur, `${actifs} ${actifs > 1 ? 'articles actifs' : 'article actif'}`, lignes.length !== actifs ? ` · ${lignes.length} affiché${lignes.length > 1 ? 's' : ''}` : '');
-    if (!D.estPret()) { remplir(zoneTableau, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPret()) { remplir(zoneTableau, chargement({ forme: 'page' })); return; }
     if (!lignes.length) {
       const vraimentVide = !D.etat.articles.length;
       remplir(zoneTableau, etatVide(
@@ -500,7 +501,7 @@ export function rendreBordereau(conteneur) {
   }
 
   conteneur.append(h('div', { class: 'page page-liste page-devis' },
-    enteteListe({ titre, compteur, retour: boutonRetour, actions: [boutonReprise, boutonAjout] }),
+    enteteListe({ titre, compteur, retour: boutonRetour, actions: [boutonReprise] }),
     barreListe({ recherche: { placeholder: 'Rechercher un article', valeur: recherche, surSaisie: (v) => { recherche = v; rendre(); } },
       elements: { filtres: filtres.element }, tri: choixTri.element, apres: [boutonPlus] }).element,
     avis, zoneTableau));

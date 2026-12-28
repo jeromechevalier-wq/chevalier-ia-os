@@ -7,7 +7,7 @@
 // Données fictives : « Ciment gris » vendu au kg, fiche à 100 € ; article interne « Ciment 25 kg » (sac).
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, estTelephone, allerA, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, estTelephone, allerA, ouvrirSectionReglages, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
@@ -169,7 +169,7 @@ test('R10 article sans lien : bloc « Prix d’achat réels » replié, cas vide
   await ouvrirFiche(page, 'Conditions générales');
   await expect(bloc(page)).toBeHidden();
   await page.keyboard.press('Escape');
-  await page.locator('.page-devisbase [data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await expect(fiche(page).getByRole('heading', { name: 'Ajouter un article' })).toBeVisible();
   await expect(bloc(page)).toHaveCount(0);
   expect(appels.filter((x) => x.action === 'lire_prix_reel').map((x) => x.id)).toEqual(['a1']);
@@ -507,5 +507,32 @@ test('R9 la fiche ne se ferme pas pendant un geste de lien : Échap pendant un m
   await expect(fiche(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(fiche(page)).toHaveCount(0);
+  verifierActions(appels);
+});
+
+test('R9 une quantité en cours de frappe survit à la réponse du geste d\'un autre lien : rien de partiel n\'est envoyé, puis la saisie finie part une fois', async ({ page }) => {
+  const { appels } = await simulerServeur(page, {
+    liens: { a1: [{ referenceId: 'r-ciment', quantite: 25 }, { referenceId: 'r-sable', quantite: 35 }] },
+    retard: (c) => (c.action === 'modifier_lien' && c.referenceId === 'r-ciment' ? 800 : 0),
+  });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirFiche(page, 'Ciment gris');
+  const premier = ligneLien(page, 'r-ciment').locator('[data-champ="quantite"]');
+  await premier.fill('30');
+  await premier.press('Enter');
+  const second = ligneLien(page, 'r-sable').locator('[data-champ="quantite"]');
+  await second.fill('4'); // « 40 » en cours de frappe
+  await expect(premier).toHaveValue('30');
+  await page.waitForResponse((r) => r.url().includes('devisBase') && r.request().postDataJSON()?.data?.referenceId === 'r-ciment');
+  await page.waitForTimeout(300);
+  expect(appels.filter((x) => x.referenceId === 'r-sable')).toEqual([]);
+  await expect(second).toHaveValue('4');
+  await expect(second).toBeFocused();
+  await second.press('End');
+  await page.keyboard.type('0');
+  await second.press('Enter');
+  await expect.poll(() => appels.filter((x) => x.referenceId === 'r-sable').map((x) => x.quantite)).toEqual(['40']);
+  await expect(second).toHaveValue('40');
   verifierActions(appels);
 });

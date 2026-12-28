@@ -190,6 +190,10 @@ test('C3 « Annuler » ferme l’onglet sans rien écrire et sans refuser la sug
   await ouvrirSuggestion(page);
   await expect(page.locator(`${PAGE} [data-action="refuser-suggestion"]`)).toBeVisible(); // « Refuser » et « Annuler » sont deux boutons distincts
   await capture(page, 'C3-annuler-ordinateur');
+  // La ligne du surcoût et sa bulle citent le bouton par son vrai nom.
+  await expect(enregistrer(page)).toHaveText('Enregistrer le rapprochement');
+  await expect(page.locator(PAGE)).toContainText('se calculera après « Enregistrer le rapprochement »');
+  await expect(page.locator(`${PAGE} [data-role="info"][aria-label*="Se calculera après « Enregistrer le rapprochement »"]`).first()).toBeAttached();
   await annuler(page).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
   await attendreListe(page);
@@ -387,4 +391,34 @@ test('C9 les cases cochées de la liste reviennent au retour du rapprochement', 
   await annuler(page).click();
   await expect(ligne(page, 'a6')).toBeVisible();
   for (const id of ['a6', 'a7', 'a11']) await expect(ligne(page, id).locator('input[type=checkbox]')).toBeChecked();
+});
+
+test('C7 « Annuler » de « Sorti de l’article interne. » cliqué pendant qu’une autre écriture part : c’est dit, « Annuler » est reproposé et remet ensuite le lien', async ({ page }) => {
+  const tables = TABLES();
+  const lien = { coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false };
+  tables.rapprochements_articles.push({ article_fournisseur_id: 'a10', article_reference_id: 'r3', ...lien }, { article_fournisseur_id: 'a11', article_reference_id: 'r3', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
+  // La sortie s'arrête en route (le refus de la suggestion échoue) : l'onglet reste, avec « Sorti de l’article interne. » et son « Annuler ».
+  await demarrer(page, { route: 'achatsarticles/rapprochement/r3/a10.a11.a8.a9', hauteur: 1500, tables, refus: { refuser_suggestion: 'Refus d’essai du serveur.' } });
+  await page.locator(`${PAGE} tr[data-article="a10"] input[type=checkbox]`).uncheck();
+  await page.locator(`${PAGE} tr[data-article="a11"] input[type=checkbox]`).uncheck();
+  await enregistrer(page).click(); // « Tu confirmes ? »
+  await page.waitForTimeout(700); // un second clic trop rapide ne confirme pas
+  await page.getByRole('button', { name: 'Oui, enregistrer' }).click();
+  await expect(page.locator('#toasts')).toContainText('Sorti de l’article interne.');
+  // Une autre écriture part et ne répond pas encore.
+  await page.evaluate(() => {
+    const acces = window.__accesBase; const f = acces.fetchImpl;
+    acces.fetchImpl = (u, i) => (String(u).includes('refuser_suggestion') ? new Promise((ok) => { window.__libererEcriture = () => ok(f(u, i)); }) : f(u, i));
+  });
+  await page.locator(`${PAGE} [data-action="refuser-suggestion"]`).click();
+  await page.locator(`${PAGE} [data-action="refus-confirmer"]`).click();
+  await page.waitForFunction(() => window.__libererEcriture);
+  const annulerSortie = () => page.locator('#toasts .toast:not(.sortie)', { hasText: 'Sorti de l’article interne.' }).locator('[data-action="toast-action"]');
+  await annulerSortie().click();
+  await expect(page.locator('#toasts')).toContainText('Un instant : l’action précédente se termine.');
+  expect(await appels(page)).not.toContain('valider_rapprochement');
+  await page.evaluate(() => window.__libererEcriture());
+  await expect.poll(async () => (await appels(page)).filter((a) => a === 'refuser_suggestion').length).toBe(2);
+  await annulerSortie().click();
+  await expect.poll(() => appels(page)).toContain('valider_rapprochement');
 });

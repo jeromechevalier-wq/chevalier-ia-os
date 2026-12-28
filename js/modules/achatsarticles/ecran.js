@@ -15,6 +15,7 @@
 import { GENRE_ARTICLE, GENRE_ARTICLE_INTERNE } from '../achatscommun/favoris.js';
 import { chargerFavoris, estFavori, etoileFavori, garderFavoris, libellePastille, surFavoris } from '../achatscommun/favoris-partages.js';
 import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante, confirmer, dialogue } from '../../os/ui.js';
+import { boutonDeplier } from '../../os/bouton-deplier.js';
 import { crayonGrise } from '../achatscommun/crayon.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { BULLE_ETIQUETTES_ABSENTES, MESSAGE_ARTICLE_QUITTE_LISTE, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_REMISE, messageEtiquetteNonRemise, nomCrayonEtiquette, PHRASE_CHOIX_FOURNISSEUR,
@@ -25,6 +26,7 @@ import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, MOTS_POIDS, TEXTE_POIDS_CLASSES, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
+import { REQUETE_STANDARD } from './adresse-schema.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
@@ -302,7 +304,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
   let departPose = false;
   /** AM3d : la requête du départ « Poids € » tel qu'il a été posé (gardée avec l'onglet) : tant que l'état est celui-là, l'adresse reste nue (le départ du logiciel n'est jamais écrit dans l'adresse). */
-  let requeteDepart = gardeDepart?.requeteDepart ?? null;
+  // Une adresse qui dit la liste standard en toutes lettres (REQUETE_STANDARD) la garde : redevenue nue, le rechargement reposerait le départ « Poids € ».
+  let requeteDepart = gardeDepart?.requeteDepart ?? (dansAdresse && requeteDeEtat(lueAdresse.criteres, lueAdresse.tri) === '' ? REQUETE_STANDARD : null);
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
   // Garde l'état de la liste dans son onglet (recherche, filtres, tri, défilement) ; la vue d'un seul article ou l'ouverture d'un groupe (adresses de passage) n'écrasent jamais l'état de la liste.
@@ -324,7 +327,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const s = segments();
     if (s.length !== 2 || s[0] !== 'achatsarticles' || s[1] !== 'liste') return; // jamais d'écriture par-dessus une autre page
     const r = requeteDeEtat(criteres, tri);
-    remplacerAdresse(ROUTE_LISTE, { requete: r === requeteDepart ? '' : r });
+    // Départ « Poids € » posé puis retour à la liste standard : ce choix s'écrit, sinon le rechargement reposerait le départ.
+    remplacerAdresse(ROUTE_LISTE, { requete: r === requeteDepart ? '' : r || (requeteDepart === null ? '' : REQUETE_STANDARD) });
   }
   function synchroniserAdresse() {
     if (adr.frappe) { adr.frappe = false; if (adr.minuterie !== null) clearTimeout(adr.minuterie); adr.minuterie = setTimeout(ecrireAdresse, 400); } else ecrireAdresse();
@@ -631,8 +635,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       const nomGroupe = nomManquant ? 'nom non renseigné' : g.nom;
       const cellulesGroupe = {
         article: () => h('td', { dataset: { libelle: 'Article interne' } }, h('div', { class: 'arbre-nom' },
-          h('button', { type: 'button', class: 'arbre-triangle', 'aria-expanded': String(ouvert), 'aria-label': `${ouvert ? 'Replier' : 'Déplier'} : ${nomGroupe}`, dataset: { deplier: g.referenceId },
-            onclick: () => deplier(g.referenceId, !ouvert) }, icone(ouvert ? 'chevron-down' : 'chevron-right', { taille: 16 })),
+          boutonDeplier({ ouvert, quoi: nomGroupe, dataset: { deplier: g.referenceId }, surClic: () => deplier(g.referenceId, !ouvert) }),
           h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${nomGroupe}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, nomManquant ? valeurManquante(BULLE_NOM_PROPOSE, 'Nom de l’article interne') : h('b', {}, g.nom))),
             g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null), h('span', { class: 'arbre-gestes' }, etoileFavori(GENRE_ARTICLE_INTERNE, g.referenceId, nomGroupe)))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
@@ -731,7 +734,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     finally { if (vivant) griserGestes(false); }
   }
 
-  /** Le triangle seul déplie ou replie ; le focus reste dessus (clavier). */
+  /** Le bouton « Déplier / Replier » seul déplie ou replie ; le focus reste dessus (clavier). */
   function deplier(id, ouvert) {
     deplis.set(id, ouvert);
     maj();
@@ -1138,6 +1141,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     toast(TEXTE_DISSOCIE_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(d); void annulerDissociation(d); } } });
   }
 
+  /** « Annuler » cliqué pendant qu'une autre écriture part : le message s'est fermé au clic ; on le dit et on le repropose (sinon l'annulation serait perdue sans un mot). */
+  function reproposerPlusTard(proposer) { toast(TEXTE_ACTION_EN_COURS, { type: 'erreur', duree: 6000 }); proposer(); }
+
   /**
    * « Annuler » du bandeau (jamais bloqué par un autre envoi) : A57, la suggestion lue juste avant le refus revient (même article interne, même coefficient,
    * suggérée par l'IA) ; toutes sont essayées même si l'une échoue.
@@ -1163,7 +1169,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    */
   async function annulerDissociation(d) {
     // Tous ses articles ont été revalidés entre-temps (retirerDesBandeaux) : plus rien à remettre.
-    if (verrou || d.items.length === 0) return;
+    if (d.items.length === 0) return;
+    if (verrou) { reproposerPlusTard(() => bandeauDissocie(d)); return; }
     verrou = true;
     ecrireErreurAction('');
     let ecrit = null;
@@ -1306,8 +1313,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       selection = [];
       const referenceId = r?.article_reference_id ?? null;
       const b = { libelle: x.article.designation, items: [{ id, referenceId: referenceId ?? '', coefficient: 1 }] };
-      bandeaux.add(b);
-      toast(TEXTE_SANS_EQUIVALENT_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(b); void annulerSansEquivalent(b); } } });
+      bandeauSansEquivalent(b);
       void chargerApres(referenceId ? ecritSansEquivalent(id, referenceId, x.article.designation, x.article.unite) : null);
     } catch (e) {
       if (vivant) { ecrireErreurAction(messageErreur(e)); relireSiBesoin(e); }
@@ -1315,9 +1321,14 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       verrou = false;
     }
   }
+  function bandeauSansEquivalent(b) {
+    bandeaux.add(b);
+    toast(TEXTE_SANS_EQUIVALENT_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(b); void annulerSansEquivalent(b); } } });
+  }
   /** A75 : « Annuler » de « Marqué sans équivalent. » : dissocie l'article (l'action qui existe déjà ; la base désactive l'article interne). N'est PAS annulerDissociation (qui revalide). */
   async function annulerSansEquivalent(b) {
-    if (verrou || b.items.length === 0) return;
+    if (b.items.length === 0) return;
+    if (verrou) { reproposerPlusTard(() => bandeauSansEquivalent(b)); return; }
     verrou = true;
     ecrireErreurAction('');
     const { id } = b.items[0];

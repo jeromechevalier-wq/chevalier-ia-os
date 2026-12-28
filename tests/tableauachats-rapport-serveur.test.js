@@ -31,7 +31,7 @@ describe('R5 la porte et l’assistant', () => {
   test('R5-6 (C19) ouverte à l’écran et à l’assistant, jamais à n8n ; la table des affectations reste fermée', () => {
     assert.ok(RPC_NAVIGATEUR.includes('rapport_categories_achat'));
     assert.ok(RPC_ASSISTANT.includes('rapport_categories_achat'));
-    assert.equal(RPC_ASSISTANT[0], 'demander_ticket_n8n');
+    assert.ok(!RPC_ASSISTANT.includes('demander_ticket_n8n'), '26/12/2026 : l’assistant ne demande plus de ticket n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('rapport_categories_achat'));
     assert.ok(!RPC_PERMISES_N8N.includes('rapport_categories_achat'));
     for (const l of [LECTURES_NAVIGATEUR, LECTURES_ASSISTANT]) assert.ok(!l.includes('affectations_achats'));

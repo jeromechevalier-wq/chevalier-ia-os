@@ -2,7 +2,7 @@
 // (dessins 2 à 4 validés par Jérôme). Un test par critère du brief (le nom commence par A<n>), une capture par critère visible. Ordinateur seulement. Aucun réseau réel : la porte est le faux réseau
 // de tests/e2e/_tresorerie-faux.js (réponse de la prévision fabriquée par le VRAI code du serveur). Captures dans tests/e2e/captures/tresorerie-solde-a-venir/ (jamais commitées). « Aujourd'hui » = 15/12/2026.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, creer } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, previsionDe } from './_tresorerie-faux.js';
 
@@ -57,13 +57,13 @@ async function menuElargi(page, elargi = true) {
 }
 
 // ————— A1 menu déplié —————
-test('A1 menu déplié : le bloc Trésorerie montre « Suivre l’argent » puis Échéancier et Historique (H1, 17/12/2026), « Prévoir » puis Solde à venir, « Références » puis Sociétés et Dépenses qui reviennent', async ({ page }) => {
+test('A1 menu déplié : le bloc Trésorerie montre « Suivre l’argent » puis Échéancier et Historique (H1, 17/12/2026), « Prévoir » puis Solde à venir, « Références » puis Sociétés et Dépenses récurrentes', async ({ page }) => {
   await ouvrir(page);
   await menuElargi(page, true);
   await expect(bloc(page).locator('.menu-titre-rubrique')).toHaveText(['Suivre l’argent', 'Prévoir', 'Références']);
   await expect(bloc(page).locator('.menu-titre-rubrique').first()).toBeVisible();
   expect(await bloc(page).locator('.menu-titre-rubrique').first().evaluate((e) => getComputedStyle(e).textTransform), 'petites capitales comme les Achats').toBe('uppercase');
-  await expect(bloc(page).locator('.menu-entree > .menu-texte')).toHaveText(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
+  await expect(bloc(page).locator('.menu-entree > .menu-texte')).toHaveText(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses récurrentes']);
   const ordre = await bloc(page).locator('.menu-section').evaluateAll((s) => s.map((x) => [x.dataset.rubrique, [...x.querySelectorAll('.menu-entree')].map((a) => a.dataset.chemin)]));
   expect(ordre).toEqual([['Suivre l’argent', ['tresorerie/tableau', 'tresorerie/historique']], ['Prévoir', ['tresorerie/prevision']], ['Références', ['tresorerie/societes', 'tresorerie/repetitions']]]);
   await expect(bloc(page)).not.toContainText(/Prévision|Tableau des factures/);
@@ -81,7 +81,7 @@ test('A2 menu masqué : survoler « Comptabilité » montre les 5 mêmes entrée
   const entrees = bloc(page).locator('a.menu-entree');
   await expect(entrees).toHaveCount(5);   // H1 (17/12/2026) : + « Historique »
   for (const e of await entrees.all()) await expect(e).toBeVisible();
-  await expect(entrees.locator('.menu-texte')).toHaveText(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
+  await expect(entrees.locator('.menu-texte')).toHaveText(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses récurrentes']);
   for (const t of await bloc(page).locator('.menu-titre-rubrique').all()) await expect(t).toBeVisible();
   await capturer(page, 'A2-menu-replie-clair');
 });
@@ -123,7 +123,7 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   await graphiquePret(page);
   await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
   await expect(page$(page).locator('[data-role="excel"]')).toBeVisible();
-  await expect(page$(page).locator('[data-role="ajouter"]')).toHaveText('Ajouter');   // PR C : le même « + Ajouter ▾ » que l'Échéancier
+  await expect(page$(page).locator('[data-role="ajouter"]')).toHaveCount(0);   // créer : « + Nouveau », à gauche
   expect(n(await zone(page).locator('[data-role="bande-solde"]').innerText())).toBe('Solde banque : 100 000,00 € saisi le 08/12/26');
   await expect(zone(page).locator('[data-role="ouvrir-saisie"]')).toHaveText('Saisir le solde');
   await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveCount(0);
@@ -264,8 +264,7 @@ test('A9 un clic sur une tuile, un montant du détail ou une barre montre ses li
   await expect(detail.locator('h3')).toHaveText('Factures de la semaine du 21/12 (0)');   // relu : la facture a quitté la semaine
   expect(await page.evaluate(() => window.__lecturesPrevision)).toBe(2);
   // « + Ajouter ▾ › Un décaissement » ouvre la fenêtre d'ajout (PR C : le même bouton que l'Échéancier, en haut de la page).
-  await page$(page).locator('[data-role="ajouter"]').click();
-  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
+  await creer(page, 'Décaissement');
   await expect(page.locator('.dialogue-tresorerie')).toBeVisible();
 });
 
@@ -401,10 +400,7 @@ test('C14 « Solde à venir » a le même « ⬇ <fichier>.xlsx » et le même �
   await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
   await expect(page$(page).locator('[data-role="excel"]')).toHaveText(/^\s*\d{4}-\d{2}-\d{2} tresorerie\.xlsx\s*$/);
   const lectures = await page.evaluate(() => window.__lecturesPrevision);
-  await page$(page).locator('[data-role="ajouter"]').click();
-  await expect(page.locator('#menu-ajouter [role="menuitem"]')).toHaveText(['↘ Un décaissement', '↗ Un encaissement']);
-  await capturer(page, 'C14-menu-ajouter-clair');
-  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
+  await creer(page, 'Décaissement');
   const f = page.locator('.dialogue-tresorerie');
   await f.locator('[data-role="saisie-avec-qui"]').fill('Fiche neuve');
   await f.locator('[data-role="creer"]').click();
@@ -526,14 +522,14 @@ test('G6 le compte reste au-dessus de zéro tout le mois : « ça passe »', asy
   await expect(zone(page).locator('[data-tuile="fin"] [data-role="mot-tuile"]')).toHaveText('ça passe');
 });
 
-test('G7 le trait pointillé et la phrase grise « Après le JJ/MM : seulement les dépenses qui reviennent » à la dernière facture connue ; rien si on ne peut pas la calculer', async ({ page }) => {
+test('G7 le trait pointillé et la phrase grise « Après le JJ/MM : seulement les dépenses récurrentes » à la dernière facture connue ; rien si on ne peut pas la calculer', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_G() });
   await graphiquePret(page);
-  await expect(zone(page).locator('[data-role="derniere-facture"]')).toContainText('Après le 05/01 : seulement les dépenses qui reviennent');
-  // Les dépenses qui reviennent ne sont créées en base que jusqu'au 28/02 (1er du mois + 3 mois − 1 jour, migration 084) ; le graphique va jusqu'au 15/03 : second trait et sa phrase.
-  await expect(zone(page).locator('[data-role="fin-repetitions"]')).toHaveText('┊ Après le 28/02 : les dépenses qui reviennent ne sont pas encore comptées.');
+  await expect(zone(page).locator('[data-role="derniere-facture"]')).toContainText('Après le 05/01 : seulement les dépenses récurrentes');
+  // Les dépenses récurrentes ne sont créées en base que jusqu'au 28/02 (1er du mois + 3 mois − 1 jour, migration 084) ; le graphique va jusqu'au 15/03 : second trait et sa phrase.
+  await expect(zone(page).locator('[data-role="fin-repetitions"]')).toHaveText('┊ Après le 28/02 : les dépenses récurrentes ne sont pas encore comptées.');
 });
-test('G7 seulement des dépenses qui reviennent (aucune facture datée) : ni trait ni phrase', async ({ page }) => {
+test('G7 seulement des dépenses récurrentes (aucune facture datée) : ni trait ni phrase', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_G().filter((l) => l.origine === 'repetition') });
   await graphiquePret(page);
   await expect(zone(page).locator('[data-role="derniere-facture"]')).toHaveCount(0);

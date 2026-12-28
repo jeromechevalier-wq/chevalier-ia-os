@@ -1,6 +1,6 @@
 // Module Devis, ouvrages composés dans le Bordereau (critère O10 du brief). Chez Jérôme (racine). Capture dans tests/e2e/captures/devis-ouvrages/ (format ordinateur).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments, creer } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-ouvrages/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -31,7 +31,7 @@ async function ouvrirBordereau(page) {
 test('O10 créer un ouvrage de 3 composants montre 11,34 € en direct, puis dans la liste ; les cas d’erreur et le cas vide parlent', { tag: '@smoke' }, async ({ page }, info) => {
   await troisComposants();
   await ouvrirBordereau(page);
-  await page.locator('[data-action="nouvel-article"]').click();
+  await creer(page, 'Article');
   await dialogue(page).getByRole('textbox', { name: 'Libellé' }).fill('Cloisons de séparation');
   // La famille « Ouvrages » donne le type ouvrage (il n'y a plus de champ « Type »).
   await dialogue(page).locator('#article-familleId').fill('Ouvrages');

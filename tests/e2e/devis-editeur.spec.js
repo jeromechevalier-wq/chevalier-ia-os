@@ -712,6 +712,26 @@ test('ED7 devis modifié ailleurs : un bandeau le dit, rien n’est écrasé ni 
   await expect(page.locator('[data-valeur="conflit"]')).toBeHidden();
 });
 
+test('ED2b « Annuler » après une suppression remet seulement ce qui a été retiré : ce qui a été tapé ou ajouté depuis reste', async ({ page }) => {
+  await semer();
+  await nouveauBrouillon(page);
+  for (const nom of ['Première', 'Deuxième']) {
+    await ajouterLibre(page);
+    await lignes(page).last().locator('[data-champ="libelle"]').fill(nom);
+  }
+  await lignes(page).nth(0).locator('[data-action="menu-ligne"]').click();
+  await page.getByRole('menuitem', { name: 'Supprimer' }).click();
+  await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(lignes(page)).toHaveCount(1);
+  // Pendant les 8 secondes du message : on corrige la ligne restante et on en ajoute une.
+  await lignes(page).nth(0).locator('[data-champ="libelle"]').fill('Deuxième corrigée');
+  await page.locator('[data-action="ajouter-texte"]').click(); // un seul clic : le message ne dure que 8 secondes
+  await lignes(page).last().locator('[data-champ="libelle"]').fill('Troisième');
+  await page.locator('[data-action="toast-action"]').click({ timeout: 8000 });
+  await expect(lignes(page)).toHaveCount(3);
+  expect(await textes(page)).toEqual(['Première', 'Deuxième corrigée', 'Troisième']);
+});
+
 test('ED8 quitter l’éditeur par le menu de gauche (« Affaires ») avec un changement non enregistré ouvre la fenêtre de sortie ; « Annuler » de la barre fait de même', async ({ page }) => {
   await semer();
   await nouveauBrouillon(page);
@@ -722,7 +742,7 @@ test('ED8 quitter l’éditeur par le menu de gauche (« Affaires ») avec un ch
     champ.value = 'Terrasse';
     champ.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await page.locator('.menu-module[data-colonne-module="crm"]').click(); // depuis le 23/12/2026, « Affaires » est dans le menu du module Relations : c'est ce premier clic qui quitte l'éditeur
+  await page.locator('.menu-module[data-colonne-module="crm"]').click(); // depuis le 23/12/2026, « Affaires » est dans le menu du module Prospection : c'est ce premier clic qui quitte l'éditeur
   await expect(dialogue(page)).toContainText('Quitter sans enregistrer ?');
   await dialogue(page).getByRole('button', { name: 'Rester' }).click();
   await expect(page.locator('.page-editeur-devis[data-devis]')).toBeVisible();
@@ -778,3 +798,17 @@ test('CLIC-AUTRE-BLOC une adresse tapée puis un CLIC (sans Entrée) dans l’au
   await expect(adressesA(page)).toHaveText(['contact@exemple.fr', 'second@exemple.fr']);
 });
 
+test('E9 un prix saisi au demi-centime sur une ligne libre : le champ montre le prix enregistré (1,005 donne 1,01)', { tag: '@sans-telephone' }, async ({ page }) => {
+  await semer();
+  const id = await nouveauBrouillon(page);
+  await ajouterLibre(page);
+  const champ = lignes(page).last().locator('[data-champ="prix-vente"]');
+  await champ.fill('1,005');
+  await champ.press('Enter');
+  await expect(champ).toHaveValue('1,01');
+  await champ.fill('2,675');
+  await champ.press('Tab');
+  await expect(champ).toHaveValue('2,68');
+  await enregistre(page);
+  expect((await lireDocument(`devis_devis/${id}`)).sections.flatMap((s) => s.lignes)[0].prixAchat).toBe(2.68);
+});

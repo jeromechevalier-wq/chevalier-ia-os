@@ -93,7 +93,7 @@ test('R5-E1 le menu : « Rapports » juste sous le tableau de bord, allumé seul
   await poserBase(page);
   await ouvrir(page);
   if (!estTelephone(page) && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Afficher le menu' }).click();
-  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports']);
+  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Tableau de bord des achats', 'Rapports']);
   await expect(page.locator('.menu .menu-entree[data-chemin="tableauachats/rapports"]')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]')).not.toHaveAttribute('aria-current', 'page');
   await capturer(page, info, 'E1-menu');

@@ -1,14 +1,19 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : la zone de décision d'une carte.
 // SEUL fichier du module qui écrit : une décision passe par la porte (actionsBase().appelerActionMetier('decider_hausse', …)), jamais d'écriture directe.
-// « À négocier » (étape 3, 22/12/2026) ouvre la fenêtre commune « Ouvrir la négociation » et ses gestes communs ; decider_hausse reste pour « Accepter » et pour une base pas encore à jour.
+// « Négocier » (étape 3, 22/12/2026) ouvre la fenêtre commune « Ouvrir la négociation » et ses gestes communs ; decider_hausse reste pour « Accepter » et pour une base pas encore à jour.
 // La personne qui décide vient du jeton vérifié par la porte, jamais du corps. Ce que la zone montre est décidé par hausses-logique.js (testé par node).
 // Après une réussite, seule la zone de la carte est redessinée (la liste et la courbe ne bougent pas) ; une erreur s'affiche en bandeau et les boutons reviennent ;
 // un refus « prix_change » ou « pas_en_hausse » relit aussi les prix de l'onglet, pour que la carte soit à jour.
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { h, remplir, toast, valeurManquante, confirmer } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
 import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_RETIRE_FILTRES, TEXTE_SANS_ACHAT_BULLE, TEXTE_SANS_ACHAT_LIBELLE, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille, clotNegociation, remplaceNegociation, negociationFinie, confirmationCarte } from './hausses-logique.js';
 import { LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-article.js';
+import { demanderContacter, demanderEvidence } from '../achatscommun/negociation-evidence.js';
+import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { naviguer } from '../../os/router.js';
+import { TEXTES_A_VERIFIER, detailAVerifier } from '../achatscommun/a-verifier.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { TEXTES as TEXTES_NEGOCIER, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -24,9 +29,51 @@ export async function chargerMoi() {
 
 // Lot 2 de la simplification de la fiche (19/12/2026) : la négociation (contacter, texte à copier, noter le résultat) vit sur l'écran Négociations ; ici, seulement « À négocier » et le lien « Voir la négociation → ».
 
-async function decider(hausse, decision) {
+async function decider(hausse, decision, neg) {
   await connexionPrete();
-  return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision));
+  return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision, neg));
+}
+
+/** L'écran des négociations d'un fournisseur, onglet « En cours ». */
+const adresseEnCours = (fournisseurId) => `${adresseNegociationsFournisseur(fournisseurId)}/en-cours`;
+/** Après « Ouvrir la négociation » (liste, fiche d'article) : chez ce fournisseur, fenêtre « Contacter » ouverte. Fournisseur inconnu : faux, on reste où l'on est. */
+export function allerContacter(fournisseurId, resultat) {
+  if (!fournisseurId || !resultat?.decision_id) return false;
+  demanderContacter(fournisseurId, resultat.decision_id);
+  naviguer(adresseEnCours(fournisseurId));
+  return true;
+}
+
+/** « Accepter » clôt une négociation ouverte : on demande d'abord. Vrai s'il n'y a rien à demander, ou si la personne a confirmé. */
+export async function confirmerDecision(decision, hausse, neg, unite = '') {
+  if (decision !== 'acceptee' || !clotNegociation(hausse, neg)) return true;
+  return confirmer(TITRE_CLORE, confirmationCarte(hausse, unite), { libelleOk: TITRE_CLORE });
+}
+
+/**
+ * Écrit une décision. « À négocier » passe par la fenêtre « Ouvrir la négociation » (rien n'est écrit avant son bouton). Rend null si rien n'a été écrit, sinon { r, fenetre } ; lève si la porte refuse.
+ */
+export async function envoyerDecision({ decision, hausse, neg, articleId, nom, fournisseur, vivant }) {
+  if (decision === 'a_negocier') {
+    // Étape 3 (22/12/2026) : la fenêtre « Ouvrir la négociation » ; rien n'est écrit avant son bouton.
+    const gestes = creerGestesNegociation();
+    const { decision: _, ...cible } = corpsDecision(hausse, decision);
+    const terminee = remplaceNegociation(hausse, neg) || negociationFinie(neg);
+    const f = await fenetreOuvrirNegociation({ articleId, cible, nom, fournisseur, terminee, suggerer: gestes.suggerer, ouvrir: gestes.ouvrir, vivant });
+    if (f === null) return null;
+    if (f.ok === false) throw f.erreur;
+    if (f.ok) { toast(messageOuverture(f.resultat)); return { r: f.resultat, fenetre: true }; }
+    // Base pas encore à jour : le geste d'avant, sans fenêtre.
+    if (negociationFinie(neg) && !remplaceNegociation(hausse, neg)) { toast(TEXTES_OUVRIR.pasEncore); return null; } // l'ancienne porte rendrait la négociation terminée sans rien ouvrir
+  }
+  return { r: await decider(hausse, decision, neg), fenetre: false };
+}
+
+/** Range dans le tableau lu (`hausses`) la décision qu'on vient d'écrire, sans relire la base. */
+export function noterDecision(hausses, articleId, decision, r) {
+  const i = (hausses ?? []).findIndex((x) => x.article_fournisseur_id === articleId);
+  if (i >= 0) hausses[i] = apresDecision(hausses[i], decision, { moi, id: r?.decision_id ?? null });
+  return hausses?.[i];
 }
 
 /**
@@ -34,8 +81,8 @@ async function decider(hausse, decision) {
  * de l'onglet ; `carte` : les chiffres affichés sur la carte (date et prix du dernier achat) ; `filtres` : les filtres du haut. Rend null s'il n'y a rien à montrer.
  */
 /** Refus de la porte qui disent que la carte n'est plus à jour : l'écran relit alors les prix (surPerime). */
-export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat']);
-export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, dernierAchat = null, fournisseurId = null, nom = '', fournisseur = '' }) {
+export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat', 'negociation_ouverte']);
+export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, dernierAchat = null, fournisseurId = null, nom = '', fournisseur = '', contacterApres = false }) {
   const index = () => (hausses ?? []).findIndex((x) => x.article_fournisseur_id === articleId);
   // Vue absente ou illisible (043 pas installée, panne) : pas de zone, comme avant. Vue lue mais article sans ligne (aucun achat sur la période) : la zone reste, « – ⓘ » (060).
   if (!Array.isArray(hausses)) return null;
@@ -44,7 +91,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
   const racine = h('div', { class: 'ta-hausse', dataset: { role: 'hausse', article: articleId } });
   feuilleCommune(); // les couleurs des pastilles d'état vivent dans la feuille commune des Achats (PR « pastilles par fournisseur », 06/12/2026)
   let ouvert = false;
+  /** Un compte lecteur lit l'état (pastille, phrase, lien) : aucun bouton qui écrit, ni la phrase qui dit comment décider. */
   function dessiner() {
+    peindre();
+    if (compteLecteur()) for (const x of racine.querySelectorAll('.ta-hausse-boutons, [data-action="hausse-changer"], [data-role="carte-raison"], [data-role="hausse-filtres"]')) x.remove();
+  }
+  function peindre() {
     const hausse = hausses[index()] ?? null;
     // Négociation des hausses (048, PR B1) : l'état vient de v_negociations (lue après l'affichage), jamais recalculé ici. `neg` : la négociation de la décision en cours ;
     // `res` : sa pastille de résultat (Négocié, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à décider » (prix négocié dépassé).
@@ -59,41 +111,34 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     poserPied(ouverte, neg);
     // Négociation déjà lancée (état lu dans la base, ou décision « À négocier » en cours) : un seul lien mène à l'écran Négociations, où l'on contacte et note le résultat.
     const aNegocier = Boolean(hausse) && (Boolean(neg) || (hausse.decision === 'a_negocier' && !hausse.a_traiter));
-    const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' } }, TEXTE_VOIR_NEGOCIATION) : null;
-    /** Un bouton « Accepter la hausse du prix » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
+    // 229 : hausse à vérifier sans négociation : les deux libellés (la pastille est à la place du pourcentage), les deux factures, pas de surcoût ; aucune décision proposée.
+    if (hausse?.a_verifier && !neg && !hausse.decision) {
+      racine.hidden = false;
+      remplir(racine, detailAVerifier(hausse.a_verifier), h('p', { class: 'ta-hausse-phrase' }, TEXTES_A_VERIFIER.surcout));
+      return;
+    }
+    const chez = fournisseurId ?? neg?.fournisseur_id ?? null; // le lien mène chez CE fournisseur, la ligne de l'article en évidence
+    const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(chez ? adresseEnCours(chez) : LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' },
+      onclick: () => { if (chez) demanderEvidence(hausse.decision_id ?? neg?.decision_id ?? null); } }, TEXTE_VOIR_NEGOCIATION) : null;
+    /** Un bouton « Ne pas négocier » ou « Négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
     const boutonDecision = (b, boutons, actuelle) => h('button', {
       type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(actuelle === b.decision),
       onclick: async () => {
         // Clore est toujours explicite : on demande avant de clore une négociation ouverte.
-        if (b.decision === 'acceptee' && clotNegociation(hausse, neg)) {
-          if (!(await confirmer(TITRE_CLORE, confirmationCarte(hausse, carte?.unite ?? ''), { libelleOk: TITRE_CLORE }))) return;
-        }
+        if (!(await confirmerDecision(b.decision, hausse, neg, carte?.unite ?? ''))) return;
         for (const x of boutons) x.disabled = true;
         const libelle = boutons.find((x) => x.dataset.decision === b.decision);
         const avant = libelle.textContent; libelle.textContent = TEXTE_EN_COURS;
         const liberer = () => { libelle.textContent = avant; for (const x of boutons) x.disabled = false; };
         try {
-          let r = null;
-          let ouverte = false;
-          if (b.decision === 'a_negocier') {
-            // Étape 3 (22/12/2026) : la fenêtre « Ouvrir la négociation » ; rien n'est écrit avant son bouton.
-            const gestes = creerGestesNegociation();
-            const { decision, ...cible } = corpsDecision(hausse, b.decision);
-            const terminee = remplaceNegociation(hausse, neg) || negociationFinie(neg);
-            const f = await fenetreOuvrirNegociation({ articleId, cible, nom, fournisseur, terminee, suggerer: gestes.suggerer, ouvrir: gestes.ouvrir, vivant: () => racine.isConnected });
-            if (f === null) { liberer(); return; }
-            if (f.ok === false) throw f.erreur;
-            if (f.ok) { r = f.resultat; ouverte = true; toast(messageOuverture(r)); }
-            // Base pas encore à jour : le geste d'avant, sans fenêtre.
-            else if (negociationFinie(neg) && !remplaceNegociation(hausse, neg)) { liberer(); toast(TEXTES_OUVRIR.pasEncore); return; } // l'ancienne porte rendrait la négociation terminée sans rien ouvrir
-          }
-          if (!ouverte) r = await decider(hausse, b.decision);
-          const i = index();
-          if (i >= 0) hausses[i] = apresDecision(hausses[i], b.decision, { moi, id: r?.decision_id ?? null });
+          const fait = await envoyerDecision({ decision: b.decision, hausse, neg, articleId, nom, fournisseur, vivant: () => racine.isConnected });
+          if (!fait) { liberer(); return; }
+          noterDecision(hausses, articleId, b.decision, fait.r);
           ouvert = false;
           dessiner();
           surDecision(hausses[index()]);
+          if (contacterApres && fait.fenetre) allerContacter(fournisseurId ?? neg?.fournisseur_id ?? null, fait.r);
         } catch (err) {
           liberer();
           toast(err?.message || 'La décision n’a pas pu être enregistrée.', { type: 'erreur' });
@@ -119,7 +164,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       const boutons = [];
       const [negocier, accepter] = BOUTONS_DECISION; // « À négocier » toujours à gauche (20/12/2026)
       const dejaNegocier = h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton ta-hausse-bouton-negocier', disabled: true, dataset: { action: 'decider-hausse', decision: 'a_negocier' }, 'aria-pressed': 'true' }, negocier.libelle);
-      // « Accepter la hausse du prix » n'existe que sur un prix en hausse ; sous un filtre il reste, grisé, avec sa raison.
+      // « Ne pas négocier » n'existe que sur un prix en hausse ; sous un filtre il reste, grisé, avec sa raison.
       const accept = hausse.en_hausse !== true ? null : possible ? boutonDecision(accepter, boutons, null) : h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton', disabled: true, dataset: { action: 'decider-hausse', decision: 'acceptee' } }, accepter.libelle);
       if (accept) boutons.push(accept);
       const raisons = [possible || hausse.en_hausse !== true ? null : TEXTE_RETIRE_FILTRES]

@@ -2,6 +2,16 @@
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : miroirs, liens et historique de connexion restent dans leurs tables, avec leurs cadenas,
 -- que plus aucun rôle ne lit ni n'écrit. Il remet les deux vues de 187 MOT POUR MOT, retire le refus de créer un chantier en mode relié, les vues et les fonctions de 207.
 -- Le rôle robot_tiers et les listes fermées (robot:tiers) restent : des lignes les citent. ORDRE : AVANT 187-revenir (qui le joue tout seul). Pour tout remettre : migrations/207_logiciel_chantier.sql.
+-- Depuis 221 : si 221 est installée, son retour arrière est joué D'ABORD (vues et fonctions remises sur la table `chantiers`).
+select (to_regclass('public.v_chantiers_en_vigueur') is not null) as revenir_221_d_abord \gset
+\if :revenir_221_d_abord
+\ir 221-revenir.sql
+\endif
+-- Depuis 209 : si 209 est installée, son retour arrière est joué D'ABORD, dans la même transaction (ses vues lisent les liens de 207).
+select (to_regclass('public.v_envois_tiers') is not null) as revenir_209_d_abord \gset
+\if :revenir_209_d_abord
+\ir 209-revenir.sql
+\endif
 -- Depuis 208 : si 208 est installée, son retour arrière est joué D'ABORD, dans la même transaction (ses vues lisent les vues et le mode de 207).
 select (to_regclass('public.v_heures_saisies') is not null) as revenir_208_d_abord \gset
 \if :revenir_208_d_abord
@@ -12,6 +22,12 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.chantiers_tiers') is null then raise exception '207-revenir : la migration 207 n''est pas installée'; end if;
 end $$;
+-- Depuis 219 : si 219 est installée, son retour arrière est joué D'ABORD (sa vue et ses fonctions lisent les liens de 207).
+select (to_regclass('public.v_creations_tiers') is not null) as revenir_219_d_abord \gset
+\if :revenir_219_d_abord
+\ir 219-revenir.sql
+do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+\endif
 -- Depuis 210 : si 210 est installée, son retour arrière est joué D'ABORD, dans la même transaction (sa vue et son refus lisent les liens et le mode de 207).
 select (to_regclass('public.v_chantiers_statut') is not null) as revenir_210_d_abord \gset
 \if :revenir_210_d_abord

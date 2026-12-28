@@ -12,6 +12,7 @@
       "firebase.json",
       "firebase.*.json",
       "**/.*",
+      "**/.*/**",
       "**/node_modules/**",
       "tests/**",
       "docs/**",
@@ -38,6 +39,9 @@
       { "source": "/.well-known/oauth-protected-resource/mcp", "run": { "serviceId": "mcp", "region": "europe-west9" } },
       { "source": "/.well-known/oauth-authorization-server", "run": { "serviceId": "mcp", "region": "europe-west9" } },
       { "source": "/oauth/**", "run": { "serviceId": "mcp", "region": "europe-west9" } },
+      { "source": "/assistant", "run": { "serviceId": "mcp", "region": "europe-west9" } },
+      { "source": "/.well-known/oauth-protected-resource/assistant", "run": { "serviceId": "mcp", "region": "europe-west9" } },
+      { "source": "/.well-known/oauth-authorization-server/assistant", "run": { "serviceId": "mcp", "region": "europe-west9" } },
       { "source": "/porte", "run": { "serviceId": "porte", "region": "europe-west9" } },
       { "source": "/depot/**", "run": { "serviceId": "depotdocument", "region": "europe-west9" } },
       { "source": "/tableau-de-bord", "run": { "serviceId": "tableaudebord", "region": "europe-west9" } }
@@ -49,7 +53,7 @@
           { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
           { "key": "X-Content-Type-Options", "value": "nosniff" },
           { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-          { "key": "Permissions-Policy", "value": "accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=(), interest-cohort=()" }
+          { "key": "Permissions-Policy", "value": "accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(self), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=(), interest-cohort=()" }
         ]
       },
       {

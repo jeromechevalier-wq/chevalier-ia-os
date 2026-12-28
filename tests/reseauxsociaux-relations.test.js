@@ -177,9 +177,9 @@ describe('F3 F7 cartes et mise en page', () => {
     assert.doesNotMatch(css, /font\s*:\s*[^;]*\d+(px|rem)/);
   });
 
-  test('F7 un seul bouton jaune (« + Relation »), la recherche et les vues viennent de la barre commune du CRM', () => {
+  test('F7 aucun bouton jaune (on crée avec « + Nouveau »), la recherche et les vues viennent de la barre commune du CRM', () => {
     const src = sansCommentaires(lire('js/modules/reseauxsociaux/relations-ecran.js'));
-    assert.equal((src.match(/bouton-principal/g) || []).length, 1);
+    assert.equal((src.match(/bouton-principal/g) || []).length, 0);
     assert.match(src, /barreListe\(/);
     assert.match(src, /basculeVues\(/);
     assert.doesNotMatch(src, /type:\s*['"]search['"]/);

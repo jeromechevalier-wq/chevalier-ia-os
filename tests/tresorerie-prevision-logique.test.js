@@ -249,10 +249,10 @@ describe('G graphique « plus bas / plus haut »', () => {
     const tard = calculerJours({ aujourdhui: '2026-12-16', solde_calcule: 1000, mouvements: [M('x', '2027-01-05', -5000)] });
     assert.equal(creuxDuMois(tard, '2026-12-31'), null, 'un creux du mois suivant ne compte pas pour ce mois');
   });
-  test('G7 la date de la dernière facture connue (hors dépenses qui reviennent) ; rien si on ne peut pas la calculer', () => {
+  test('G7 la date de la dernière facture connue (hors dépenses récurrentes) ; rien si on ne peut pas la calculer', () => {
     assert.equal(derniereFacture(JEU()), '2027-01-15');
-    assert.equal(n(phraseDerniereFacture('2027-01-15')), 'Après le 15/01 : seulement les dépenses qui reviennent (les factures ne sont pas encore arrivées).');
-    assert.equal(derniereFacture({ ...JEU(), mouvements: JEU().mouvements.filter((m) => m.repetition) }), null, 'que des dépenses qui reviennent');
+    assert.equal(n(phraseDerniereFacture('2027-01-15')), 'Après le 15/01 : seulement les dépenses récurrentes (les factures ne sont pas encore arrivées).');
+    assert.equal(derniereFacture({ ...JEU(), mouvements: JEU().mouvements.filter((m) => m.repetition) }), null, 'que des dépenses récurrentes');
     assert.equal(derniereFacture({ ...JEU(), mouvements: JEU().mouvements.map(({ repetition, ...m }) => m) }), null, 'l’origine n’est pas connue');
     assert.equal(derniereFacture({ ...JEU(), mouvements: [M('x', '2027-05-01', -1)] }), null, 'après la fin du graphique');
     assert.equal(derniereFacture({ ...JEU(), mouvements: [M('x', '2026-12-01', -1)] }), '2026-12-16', 'toutes les factures connues sont en retard : le repère est aujourd’hui');
@@ -277,10 +277,10 @@ describe('G graphique « plus bas / plus haut »', () => {
 });
 
 describe('G relecture Fable du 16/12 (PR 1210)', () => {
-  test('G7 les dépenses qui reviennent ne sont créées que jusqu’au dernier jour du 2e mois suivant : second trait et « Après le 28/02 : les dépenses qui reviennent ne sont pas encore comptées. » (aujourd’hui = 31/12)', () => {
+  test('G7 les dépenses récurrentes ne sont créées que jusqu’au dernier jour du 2e mois suivant : second trait et « Après le 28/02 : les dépenses récurrentes ne sont pas encore comptées. » (aujourd’hui = 31/12)', () => {
     const prev = { aujourdhui: '2026-12-31', fin_repetitions: '2027-02-28', solde_calcule: 100, mouvements: [] };
     assert.equal(finRepetitionsMontree(prev), '2027-02-28');
-    assert.equal(n(phraseFinRepetitions('2027-02-28')), 'Après le 28/02 : les dépenses qui reviennent ne sont pas encore comptées.');
+    assert.equal(n(phraseFinRepetitions('2027-02-28')), 'Après le 28/02 : les dépenses récurrentes ne sont pas encore comptées.');
     const o = optionBasHaut(regrouper(calculerJours(prev), 'semaine'), { ...COULEURS, fond: '#fff' }, { repereRepetitions: '2027-02-28' });
     const trait = o.series[0].markLine.data.find((d) => d.xAxis);
     assert.equal(trait.xAxis, 'semaine-2027-02-22');

@@ -6,8 +6,8 @@ import { TEXTES, lireMontant, montantPourChamp } from './fiche-logique.js';
 export async function fenetreVendu({ vendu, enregistrer }) {
   let enCours = false;
   let bouton = null;
-  const probleme = h('p', { id: 'rentabilite-probleme', class: 'rentabilite-avis', role: 'status', dataset: { role: 'vendu-probleme' } }, TEXTES.montantInvalide);
-  const refus = h('p', { class: 'rentabilite-avis', role: 'alert', hidden: true, dataset: { role: 'vendu-refus' } });
+  const probleme = h('p', { id: 'rentabilite-probleme', class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'vendu-probleme' } }, TEXTES.montantInvalide);
+  const refus = h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert', hidden: true, dataset: { role: 'vendu-refus' } });
   const maj = () => {
     const invalide = lireMontant(champ.value) === null;
     probleme.hidden = !invalide;

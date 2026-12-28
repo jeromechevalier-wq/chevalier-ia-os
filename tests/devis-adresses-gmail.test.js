@@ -79,10 +79,14 @@ describe('4 message de limite du serveur', () => {
 
 describe('1 5 câblage du composant', () => {
   test('1 le composant n’importe que ui.js et sa logique pure ; il ne connaît ni l’éditeur, ni n8n, ni le mot « CRM »', () => {
-    const t = sansCommentaires(lire('js/modules/devis/saisie-adresses.js'));
+    // Le composant est monté dans le socle (27/12/2026, brique « e-mail ») : à l'ancien endroit reste un renvoi d'une ligne, et les mêmes règles valent pour les deux endroits.
+    const t = sansCommentaires(lire('js/os/saisie-adresses.js'));
     const imports = [...t.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-    assert.deepEqual(imports.sort(), ['../../os/ui.js', './saisie-adresses-logique.js']);
-    for (const f of ['saisie-adresses.js', 'saisie-adresses-logique.js']) assert.ok(!/CRM|n8n|fetch\(|webhook/i.test(sansCommentaires(lire(`js/modules/devis/${f}`))), f);
+    assert.deepEqual(imports.sort(), ['./outils-ecran.js', './saisie-adresses-logique.js', './ui.js']);
+    assert.deepEqual([...sansCommentaires(lire('js/modules/devis/saisie-adresses.js')).matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../../os/saisie-adresses.js']);
+    assert.deepEqual([...sansCommentaires(lire('js/modules/devis/saisie-adresses-logique.js')).matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../../os/saisie-adresses-logique.js']);
+    assert.deepEqual([...sansCommentaires(lire('js/os/saisie-adresses-logique.js')).matchAll(/from '([^']+)'/g)], [], 'la logique reste pure : aucun import');
+    for (const dossier of ['js/os', 'js/modules/devis']) for (const f of ['saisie-adresses.js', 'saisie-adresses-logique.js']) assert.ok(!/CRM|n8n|fetch\(|webhook/i.test(sansCommentaires(lire(`${dossier}/${f}`))), `${dossier}/${f}`);
   });
   test('1 5 la fenêtre ET l’éditeur utilisent le même composant (les anciens blocs « + E-mail du destinataire » ont disparu)', () => {
     const fenetre = lire('js/modules/devis/email-preparer-ecran.js');

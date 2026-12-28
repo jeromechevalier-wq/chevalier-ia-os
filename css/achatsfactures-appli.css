@@ -173,6 +173,7 @@
 .ff-gauche > .bloc-repliable:first-of-type { margin-block-start: 0; } /* entre deux blocs : l'espace commun (--espace-blocs) ; la colonne de droite ne perd sa marge du haut qu'en deux colonnes (ci-dessous) */
 .ff-bloc .af-fiche-dl { border: 0; border-radius: 0; overflow: visible; }
 .ff .af-fiche-ligne { grid-template-columns: 96px minmax(0, 1fr); padding-inline: 0; }
+.fc-client-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); padding: var(--esp-3) 0; }
 .ff-note { padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
 .ff [data-role='historique-iban-bloc'] .bloc-repliable-resume { color: var(--texte2); }
 .ff .af-histo { border: 0; border-radius: 0; }

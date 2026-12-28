@@ -61,8 +61,7 @@ test('E1 la vue Liste montre les deux devis, le plus récemment modifié d’abo
   await expect(lignes(page).nth(0).locator('[data-colonne="ttc"]')).toContainText('150');
   await expect(page.locator('[data-valeur="pagination"]')).toHaveText('1 à 2 sur 2 éléments');
   await expect(page.locator('[data-champ="par-page"]')).toHaveValue('25');
-  await expect(page.locator('[data-action="nouveau-devis"]')).toBeEnabled(); // l'éditeur existe
-  await expect(page.locator('[data-action="nouveau-devis"]')).not.toContainText('bientôt disponible');
+  await expect(page.locator('[data-action="nouveau-devis"]')).toHaveCount(0); // créer un devis : « + Nouveau », à gauche
   await capturer(page, info, 'E1-vue-liste');
 });
 

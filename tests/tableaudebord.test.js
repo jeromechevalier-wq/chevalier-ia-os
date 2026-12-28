@@ -29,7 +29,7 @@ function creerBase() {
   };
 }
 
-function monde({ contexte = 'crm', modules = { interne: ['tableaudebord'], audrey: ['tableaudebord'], martin: ['tableaudebord'], sansmodule: [] }, parMinute = 1000 } = {}) {
+function monde({ contexte = 'crm', modules = { interne: ['tableaudebord'], alma: ['tableaudebord'], martin: ['tableaudebord'], sansmodule: [] }, parMinute = 1000 } = {}) {
   const base = creerBase();
   const temps = { t: T0 };
   const journaux = [];
@@ -38,7 +38,7 @@ function monde({ contexte = 'crm', modules = { interne: ['tableaudebord'], audre
     limiteur: creerLimiteurMemoire({ parMinute, maintenant: () => temps.t }),
   });
   const cles = {};
-  for (const p of ['interne', 'audrey', 'martin', 'sansmodule']) {
+  for (const p of ['interne', 'alma', 'martin', 'sansmodule']) {
     const cle = genererCleTableau(p);
     const e = enregistrementTableau(cle, p, new Date(T0 - 86_400_000));
     base.cles.set(e.id, e.donnees);
@@ -111,7 +111,7 @@ describe('tableau de bord : contrôles de la porte', () => {
   });
   test('dans le CRM (base 1), seul le propriétaire « interne » peut écrire', async () => {
     const m = monde();
-    assert.equal((await m.ecrire(m.cles.audrey.cle, [GITHUB])).statut, 401);
+    assert.equal((await m.ecrire(m.cles.alma.cle, [GITHUB])).statut, 401);
     assert.equal((await m.ecrire(m.cles.interne.cle, [GITHUB])).statut, 200);
   });
   test('forme de la requête : corps non objet, champ inconnu (dont « proprietaire »), action absente ou inconnue', async () => {
@@ -119,7 +119,7 @@ describe('tableau de bord : contrôles de la porte', () => {
     const c = m.cles.interne.cle;
     assert.equal((await m.appeler(c, null)).statut, 400);
     assert.equal((await m.appeler(c, [])).statut, 400);
-    assert.equal((await m.appeler(c, { action: 'indicateurs.ecrire', proprietaire: 'audrey', donnees: { indicateurs: [GITHUB] } })).statut, 400);
+    assert.equal((await m.appeler(c, { action: 'indicateurs.ecrire', proprietaire: 'alma', donnees: { indicateurs: [GITHUB] } })).statut, 400);
     assert.equal((await m.appeler(c, { donnees: {} })).statut, 400);
     assert.equal((await m.appeler(c, { action: 'indicateurs.supprimer' })).statut, 400);
     assert.equal((await m.appeler(c, { action: 'toString' })).corps.erreur, 'action_inconnue');
@@ -207,10 +207,10 @@ describe('tableau de bord : indicateurs.ecrire', () => {
   });
   test('chez un client (plateforme), sous clients/<id>/ et jamais chez un autre', async () => {
     const m = monde({ contexte: 'plateforme' });
-    await m.ecrire(m.cles.audrey.cle, [GITHUB]);
+    await m.ecrire(m.cles.alma.cle, [GITHUB]);
     await m.ecrire(m.cles.martin.cle, [{ ...GITHUB, id: 'autre' }]);
-    assert.deepEqual([...m.base.docs.keys()].sort(), ['clients/audrey/tableaudebord_indicateurs/cles_github_lecture', 'clients/martin/tableaudebord_indicateurs/autre']);
-    assert.equal(m.base.docs.get('clients/audrey/tableaudebord_indicateurs/cles_github_lecture').proprietaire, 'audrey');
+    assert.deepEqual([...m.base.docs.keys()].sort(), ['clients/alma/tableaudebord_indicateurs/cles_github_lecture', 'clients/martin/tableaudebord_indicateurs/autre']);
+    assert.equal(m.base.docs.get('clients/alma/tableaudebord_indicateurs/cles_github_lecture').proprietaire, 'alma');
   });
   test('un nouveau relevé met à jour l\'ancien : un champ disparu (échéance) est remis à null, il ne reste pas', async () => {
     const m = monde();
@@ -372,7 +372,7 @@ describe('tableau de bord : releves.ajouter (historique)', () => {
   test('validation : champ inconnu, doublon dans la liste, date absente, liste de plus de 200', async () => {
     const m = monde();
     const c = m.cles.interne.cle;
-    for (const liste of [[{ ...R1, proprietaire: 'audrey' }], [R1, R1], [{ indicateurId: 'x', valeur: 1 }], Array.from({ length: 201 }, (_, i) => ({ ...R1, indicateurId: `i${i}` }))]) {
+    for (const liste of [[{ ...R1, proprietaire: 'alma' }], [R1, R1], [{ indicateurId: 'x', valeur: 1 }], Array.from({ length: 201 }, (_, i) => ({ ...R1, indicateurId: `i${i}` }))]) {
       assert.equal((await m.releves(c, liste)).statut, 400);
     }
     assert.equal(m.base.docs.size, 0);
@@ -498,7 +498,7 @@ describe('tableau de bord : l\'outil de clés (--usage tableaudebord)', () => {
   test('usage inconnu, ou plateforme des clients : refusé, aucune clé créée', async () => {
     const a = atelier();
     assert.equal(await executer(['creer', '--projet', 'crm', '--proprietaire', 'interne', '--usage', 'autre', '--ecrire'], a.ctx), 1);
-    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'audrey', '--usage', 'tableaudebord', '--ecrire'], a.ctx), 1);
+    assert.equal(await executer(['creer', '--projet', 'plateforme', '--proprietaire', 'alma', '--usage', 'tableaudebord', '--ecrire'], a.ctx), 1);
     assert.equal(a.base.size, 0);
   });
 });

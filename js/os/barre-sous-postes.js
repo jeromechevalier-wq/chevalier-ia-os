@@ -23,8 +23,9 @@ export function creerBarreSousPostes({ surFermer, surChoixSousCache = (s) => { i
   let caches = [];
   let noeuds = []; // un nœud par sous-onglet, dans l'ordre : la fiche, puis les éléments
 
-  const elements = () => [{ cle: CLE_FICHE, titre: poste.fiche.titre, adresse: poste.fiche.adresse, icone: poste.fiche.icone, fiche: true }, ...poste.sous.map((s) => ({ ...s, fiche: false }))];
-  const estActif = (s) => (s.fiche ? poste.sousActif === null : poste.sousActif === s.cle);
+  // La fiche, puis les volets fixes (comme elle : sans croix, noms jamais coupés), puis les éléments ouverts.
+  const elements = () => [{ cle: CLE_FICHE, titre: poste.fiche.titre, adresse: poste.fiche.adresse, icone: poste.fiche.icone, fiche: true }, ...(poste.volets ?? []).map((s) => ({ ...s, fiche: true, volet: true })), ...poste.sous.map((s) => ({ ...s, fiche: false }))];
+  const estActif = (s) => (s.fiche && !s.volet ? poste.sousActif === null : poste.sousActif === s.cle);
 
   function fabriquer(s, abrege) {
     const actif = estActif(s);

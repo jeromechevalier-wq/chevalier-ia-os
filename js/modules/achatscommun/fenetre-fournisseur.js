@@ -18,7 +18,7 @@ export const LIBELLE_SANS_SIREN = 'Fournisseur sans SIREN (étranger, particulie
  * `sansSiren()` (facultatif) : ferme la fenêtre et ouvre le formulaire d'avant (fournisseur sans SIREN, nom d'agence libre) ; sans lui, pas de lien.
  * Rend une promesse : la réponse de la base après un succès ({ fournisseur_id, agence_id } et les valeurs saisies sous `saisie`), null si on ferme sans créer.
  */
-export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansSiren = null }) {
+export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansSiren = null, libelleExistant = LIBELLE_OUVRIR_FICHE }) {
   feuilleCommune();
   let occupe = false;
   let resultat = null;
@@ -91,7 +91,7 @@ export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansS
       occupe = false; bouton.disabled = false;
       const message = e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT;
       if (e?.code === 'fournisseur_existe' && e.detail && typeof ouvrirExistant === 'function') {
-        dire([message, ' ', h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'ouvrir-fiche-existante' }, onclick: () => { fermer(null); ouvrirExistant(e.detail); } }, LIBELLE_OUVRIR_FICHE)]);
+        dire([message, ' ', h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'ouvrir-fiche-existante' }, onclick: () => { fermer(null); ouvrirExistant(e.detail); } }, libelleExistant)]);
       } else dire(message);
       return false;
     }

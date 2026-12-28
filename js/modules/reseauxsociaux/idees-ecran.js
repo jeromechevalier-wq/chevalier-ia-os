@@ -13,21 +13,12 @@ import * as P from './posts-logique.js';
 import * as I from './idees-logique.js';
 import { enregistrerIdee, changerEtatIdee } from './idees-actions.js';
 import { ongletsReseauxSociaux, chargement, pastillePilier, pastilleFormat, pastilleService, COULEUR_GRISE, champTexte, champListe, lienExterne } from './commun.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Choix gardés jusqu'au rechargement de la page (remis à zéro à la déconnexion : `oublierFiltresIdees`).
 let criteres = I.criteresIdees();
 let contrainte = null;
 let creneauDemande = null; // libellé du créneau de l'écran Aujourd'hui pour lequel on imagine un post (rappelé au-dessus de la contrainte)
-
-// Feuille de style commune aux deux écrans, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-reseauxsociaux="reseauxsociaux-idees"]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/reseauxsociaux-idees.css', import.meta.url).href;
-  l.dataset.reseauxsociaux = 'reseauxsociaux-idees';
-  document.head.append(l);
-}
 
 export function oublierFiltresIdees() {
   criteres = I.criteresIdees();
@@ -214,17 +205,22 @@ function carteContrainte(c, { relancer, creer, creneau = null }) {
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tirer-encore' }, onclick: relancer }, icone('refresh-cw', { taille: 16 }), 'Tirer à nouveau')));
 }
 
+/** « + Nouveau › Idée » (25/12/2026) : la fenêtre « Nouvelle idée », là où l'on est. */
+export async function creerIdeeDepuisLeMenu() {
+  chargerFeuille('reseauxsociaux-idees', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-idees' });
+  if (await ouvrirIdee()) (await import('../../os/apres-creation.js')).direAjout('Idée ajoutée', 'reseauxsociaux/idees');
+}
+
 // ---------------------------------------------------------------- écran
 
 export function rendreIdees(conteneur) {
-  ajouterFeuille();
+  chargerFeuille('reseauxsociaux-idees', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-idees' });
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zone = h('div', { class: 'zone-idees' });
   const zoneContrainte = h('div', { class: 'zone-contrainte' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
 
   const nouvelle = (prerempli = null) => ouvrirIdee({ prerempli });
-  const boutonIdee = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvelle-idee' }, onclick: () => nouvelle() }, icone('plus', { taille: 16 }), 'Idée');
   const boutonTirer = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tirer-contrainte' }, onclick: () => { creneauDemande = null; lancerTirage(); } }, icone('sparkles', { taille: 16 }), 'Tirer une contrainte');
 
   async function lancerTirage() {
@@ -265,7 +261,7 @@ export function rendreIdees(conteneur) {
   }
 
   conteneur.append(h('div', { class: 'page page-liste page-reseauxsociaux page-idees' },
-    enteteListe({ titre: 'Idées', compteur, actions: [boutonTirer, boutonIdee] }),
+    enteteListe({ titre: 'Idées', compteur, actions: [boutonTirer] }),
     ongletsReseauxSociaux('reseauxsociaux/idees'), zoneContrainte, barre.element, zone));
 
   function rendre() {

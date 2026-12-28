@@ -148,7 +148,7 @@ export const TEXTES = Object.freeze({
   moisValide: 'Mois validé',
   modifieApresValidation: 'Modifié après validation',
   fichierANouveau: 'fichier à télécharger à nouveau',
-  entreeEnregistre: 'Entrée = enregistrer · Échap = annuler',
+  entreeEnregistre: 'Entrée ou clic ailleurs = enregistrer · Échap = annuler',
   remettreValeur: 'Remettre cette valeur',
   historiqueCase: 'Historique de cette case',
   aucuneCorrection: 'Aucune correction pour ce mois.',

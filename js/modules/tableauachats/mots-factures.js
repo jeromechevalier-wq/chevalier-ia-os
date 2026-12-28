@@ -5,7 +5,7 @@ import { ETATS_FACTURE } from '../achatscommun/mots-sans-validation.js';
 const s = (n, un, plusieurs) => (n === 1 ? un : plusieurs);
 
 export const MOTS_AVANT = Object.freeze({
-  statuts: Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' }),
+  statuts: Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Rejetée' }),
   filtreStatut: 'Statut',
   aDecider: 'À décider', aideADecider: 'Factures en attente de décision (hors taxes).',
   voirADecider: (n) => `Voir les ${n} ${s(n, 'facture', 'factures')} à décider`,
@@ -16,12 +16,12 @@ export const MOTS_AVANT = Object.freeze({
   colonneAccepte: 'Compté',
   delai: 'Délai de décision', aideDelai: 'Délai médian entre l’arrivée d’une facture et la décision, sur les 90 derniers jours.',
   sousDelai: (n) => `${n} décisions`, aucunDelai: 'Aucune décision sur les 90 derniers jours.',
-  aideSansChantier: 'Montant des factures non refusées qui n’ont aucun chantier : elles ne comptent dans aucun budget. Toutes les périodes : la Période ne s’applique pas ici (le filtre Chantier, lui, oui).',
+  aideSansChantier: 'Montant des factures non rejetées qui n’ont aucun chantier : elles ne comptent dans aucun budget. Toutes les périodes : la Période ne s’applique pas ici (le filtre Chantier, lui, oui).',
   alerte: 'Comptées malgré alerte', aideAlerte: 'Factures comptées ce mois-ci alors qu’un contrôle avait donné une alerte.', sousAlerte: () => undefined,
   aideBudget: 'Part du budget déjà comptée, sur toute la vie du chantier (le filtre Chantier s’applique ; la Période ne les concerne pas).',
   aideDepenses: 'Factures qui comptent, hors taxes. Les chantiers les plus petits sont regroupés dans « Autres ».',
   parStatut: 'Factures par mois et par statut',
-  refus: 'Taux de refus par mois', aideRefus: 'Refusées sur décidées. Un mois sans décision n’a pas de point.', serieRefus: 'Taux de refus',
+  refus: 'Taux de rejet par mois', aideRefus: 'Rejetées sur décidées. Un mois sans décision n’a pas de point.', serieRefus: 'Taux de rejet',
   aideAttente: 'Factures à valider, par durée d’attente. Toutes les périodes : la Période ne s’applique pas ici, pour qu’aucune facture à valider ne soit cachée (le filtre Chantier, lui, oui).',
   rappel: (n) => `${n} à valider`,
   horsPeriode: (n) => `${n} ${s(n, 'facture à valider', 'factures à valider')} hors de la période.`,

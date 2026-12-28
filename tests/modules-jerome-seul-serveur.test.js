@@ -204,8 +204,8 @@ describe('MJ10 la fiche ecran n\'est écrite que par la porte des « autres noms
 });
 
 describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` ; Courrier et pont Trésorerie inchangés', () => {
-  test('MJ12 verrou statique : le mot n\'apparaît dans functions/src que dans config.js, outils-maison.js, gestionnaire.js, compteurs-menu.js et index.js', () => {
-    const PERMIS = ['functions/src/coeur/config.js', 'functions/src/mcp/outils-maison.js', 'functions/src/mcp/gestionnaire.js', 'functions/src/base/compteurs-menu.js', 'functions/src/index.js'];
+  test('MJ12 verrou statique : le mot n\'apparaît dans functions/src que dans config.js, outils-maison.js, gestionnaire.js, compteurs-menu.js, index.js et assistant-branchement.js', () => {
+    const PERMIS = ['functions/src/coeur/config.js', 'functions/src/mcp/outils-maison.js', 'functions/src/mcp/gestionnaire.js', 'functions/src/base/compteurs-menu.js', 'functions/src/index.js', 'functions/src/assistant-branchement.js'];
     const tous = (dossier) => readdirSync(join(RACINE, dossier)).flatMap((n) => {
       const chemin = `${dossier}/${n}`;
       return statSync(join(RACINE, chemin)).isDirectory() ? tous(chemin) : chemin.endsWith('.js') ? [chemin] : [];
@@ -213,17 +213,28 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     const trouves = tous('functions/src').filter((f) => /\bjeromeSeul\b|modules_jerome_seul/.test(lire(f)));
     for (const f of trouves) assert.ok(PERMIS.includes(f), `${f} lit le réglage des modules réservés`);
     assert.ok(trouves.includes('functions/src/coeur/config.js') && trouves.includes('functions/src/mcp/outils-maison.js'));
+    // La seconde adresse « /assistant » lit la réserve pour l'APPLIQUER, comme /mcp : un non-titulaire ne voit pas le module réservé.
+    const branchement = lire('functions/src/assistant-branchement.js');
+    assert.match(branchement, /const reserves = reservesDeLaMaison\(reglage\);\n  if \(reserves\.length && !\(await emailDans\(titulaires, email, 'normalisee'\)\)\) \{/);
     // Le Courrier, la porte, le pont, l'e-mail du lundi gardent la lecture à trois clés (aucune clé `jeromeSeul`).
     const idx = lire('functions/src/index.js');
     assert.match(idx, /const lireModulesActifsCourrier = async \(\) => \{\n  const r = await lireReglageDevisEcran\(donnees\);/);
     assert.match(idx, /lireReglage: \(\) => lireReglageDevisEcran\(donnees\)/);
-    // Deux lecteurs, et eux seuls : les compteurs du menu et les portes « Échéances » (E1-A), qui appliquent la même réserve au titulaire.
-    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 2, 'index.js : lireReglageMaisonEcran( deux fois (compteurs du menu et Échéances)');
-    for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances']) {
+    // Six lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5), le module témoin (gabarit 2C), le service des Visites et les Visites par l'assistant (même réserve au titulaire, rejouée à chaque appel et au dépôt).
+    assert.match(idx, /repertoire: serviceCrmsqlBase, lireReglage: \(\) => lireReglageMaisonEcran\(donnees\),/);
+    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 6, 'index.js : lireReglageMaisonEcran( six fois (compteurs du menu, Échéances, gestes de l\'assistant, module témoin, Visites et Visites par l\'assistant)');
+    for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances', 'creerGestesEcheances', 'creerServiceTemoin']) {
       const bloc = new RegExp(`= ${service}\\(\\{([\\s\\S]*?)\\n\\}\\);`).exec(idx);
       assert.ok(bloc, `${service} est branché`);
       assert.match(bloc[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/, service);
     }
+    // La réserve est réellement appliquée par les gestes de l'assistant, avec la liste des titulaires (comportement : tests/mcp-echeances.test.js).
+    assert.match(lire('functions/src/base/echeances-assistant.js'), /achatsReserves\(reservesDeLaMaison\(r\)\) && !\(await emailDans\(comptesTitulaires, /);
+    assert.match(idx, /= creerGestesEcheances\(\{[\s\S]*?comptesTitulaires: comptesJeromeSeul,\n\}\);/);
+    // Le module témoin applique la même réserve (comportement : tests/temoin-service.test.js).
+    assert.match(lire('functions/src/base/temoin-base.js'), /reservesDeLaMaison\(r, allumes\)\.includes\(MODULE_TEMOIN\) && !\(await emailDans\(comptesTitulaires, /);
+    assert.match(idx, /= creerServiceTemoin\(\{[\s\S]*?comptesTitulaires: comptesJeromeSeul,\n/);
+    assert.match(idx, /moduleAllume: creerVisitesOuvertes\(\{ lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\), comptesTitulaires: comptesJeromeSeul, journal: /, 'Visites');
   });
 
   /** Les modules allumés, lus EXACTEMENT comme index.js (lireModulesActifsCourrier : verrouillé par le test statique ci-dessus). */

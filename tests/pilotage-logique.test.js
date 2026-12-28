@@ -1,4 +1,5 @@
 // Module Pilotage (23/11/2026) : règles pures (injection des lignes, habillage non destructif, lecture de la réponse, messages d'erreur) et contrôles statiques du module.
+import { calculerVariation as variationDemi } from '../js/modules/pilotage/formats.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -219,4 +220,9 @@ describe('contrôles statiques du module', () => {
   test('css/pilotage.css : aucune taille de texte ni poids en dur', () => {
     assert.doesNotMatch(lire('css/pilotage.css'), /font-size:\s*\d|font-weight:\s*\d/);
   });
+});
+
+test('arrondi des demis : de 0,16 à 0,21 la variation vaut 31,25 % tout juste', () => {
+  const v = variationDemi([{ m: 1, t: 0.16 }, { m: 2, t: 0.21 }], { colonne: 't', periodeColonne: 'm', hausse: 'mauvais' });
+  assert.equal(v.pourcent, 31.25);
 });

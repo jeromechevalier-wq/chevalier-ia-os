@@ -63,13 +63,13 @@ export function etatAutre(lue) {
  * `lecteur` : compte en lecture seule (relecture Fable de la PR 1343) : les deux gestes d'écriture sont grisés, « Comparer » reste (il ne fait que lire).
  * Le reste (facture déjà traitée, panne) : c'est la porte qui refuse, la phrase est dite dans l'alerte (comme les autres boutons de la fiche).
  */
-export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteur = false } = {}) {
-  const raisonAutre = autre === 'disparue' ? TEXTES_DOUBLON.autreDisparue : autre === 'rejetee' ? TEXTES_DOUBLON.autreRejetee : null;
-  const ecriture = (raison) => (lecteur ? TEXTES_DOUBLON.lecteur : raison);
+export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteur = false, textes = TEXTES_DOUBLON } = {}) {
+  const raisonAutre = autre === 'disparue' ? textes.autreDisparue : autre === 'rejetee' ? textes.autreRejetee : null;
+  const ecriture = (raison) => (lecteur ? textes.lecteur : raison);
   return Object.freeze({
     comparer: raisonAutre,
     garder: ecriture(raisonAutre),
-    rejeter: ecriture(statutCelleCi === 'refusee' ? TEXTES_DOUBLON.dejaRejetee : null),
+    rejeter: ecriture(statutCelleCi === 'refusee' ? textes.dejaRejetee : null),
   });
 }
 
@@ -78,8 +78,8 @@ export const corpsRejeterCelleCi = (f, autreId) => corpsRejet({ f, code: 'doublo
 export const corpsGarder = (autre, celleCiId) => corpsRejet({ f: autre, code: 'doublon', phrase: null, autreId: celleCiId });
 
 /**
- * Les adresses des deux sous-onglets ouverts par « Comparer », dans l'onglet du fournisseur de la facture affichée (les deux factures ont le même fournisseur, par définition
- * du doublon de numéro) : { autre, celleCi } ; null si la facture n'a pas d'identifiant. On ouvre l'autre d'abord, puis celle-ci : la facture regardée reste l'onglet actif.
+ * Les adresses des deux sous-onglets ouverts par « Comparer », dans l'onglet du fournisseur de la facture affichée (fiche, sinon nom lu) : { autre, celleCi } ; null si la facture
+ * n'a pas d'identifiant. L'autre facture est rangée dans CE même onglet pour être voisine, même si son nom de fournisseur diffère (soupçon « même numéro et même total » sans SIREN). On ouvre l'autre d'abord, puis celle-ci : la facture regardée reste l'onglet actif.
  */
 export function adressesComparer(f, autreId) {
   if (!f || autreId === null || autreId === undefined || String(autreId) === '' || String(autreId) === String(f.id)) return null;
@@ -88,7 +88,7 @@ export function adressesComparer(f, autreId) {
   return celleCi && autre ? { autre: autre.adresse, celleCi: celleCi.adresse } : null;
 }
 
-// Les factures ouvertes par « Comparer » : leur alerte reste celle d'aujourd'hui (texte + lien, AUCUN bouton : dessin v3, page 3 ; décision du 22/12).
+// Les factures ouvertes par « Comparer » : leur alerte et leurs lignes de contrôle restent texte + lien, AUCUN bouton (dessin v3, page 3 ; décision du 22/12).
 // Une facture rouverte depuis la liste (ouverture normale) sort de cette mémoire ; l'arrêt du module la vide. Rien n'est lu ni écrit nulle part.
 let ouvertesParComparer = new Set();
 export function noterComparaison(ids) { ouvertesParComparer = new Set([...ouvertesParComparer, ...ids.filter((x) => x !== null && x !== undefined).map(String)]); }

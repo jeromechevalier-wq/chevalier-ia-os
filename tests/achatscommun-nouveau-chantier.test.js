@@ -22,7 +22,9 @@ test('RC3-N1 contrôles et corps de creer_chantier : égaux à ceux du module Ch
 });
 
 test('RC3-N2 Factures et Rentabilité prennent la fenêtre dans achatscommun ; aucun import entre les deux modules ; la phrase d’aide des Factures est gardée', () => {
-  for (const f of ['js/modules/achatsfactures/fenetres.js', 'js/modules/rentabilite/liste.js']) assert.match(lire(f), /import \{[^}]*fenetreNouveauChantier[^}]*\} from '\.\.\/achatscommun\/nouveau-chantier\.js'/, f);
+  // L6 (K9) : la liste « Rentabilité » ouvre la grande fenêtre commune ; la petite fenêtre reste celle du « + Créer » d'une facture.
+  assert.match(lire('js/modules/rentabilite/liste.js'), /import \{ ouvrirFenetreChantier \} from '\.\.\/achatscommun\/chantier-gestes\.js'/);
+  for (const f of ['js/modules/achatsfactures/fenetres.js']) assert.match(lire(f), /import \{[^}]*fenetreNouveauChantier[^}]*\} from '\.\.\/achatscommun\/nouveau-chantier\.js'/, f);
   assert.doesNotMatch(lire('js/modules/achatsfactures/fenetres.js'), /function fenetreNouveauChantier/);
   for (const f of readdirSync(new URL('../js/modules/rentabilite/', import.meta.url))) assert.doesNotMatch(lire(`js/modules/rentabilite/${f}`), /from '\.\.\/achats(factures|chantiers)\//, f);
   assert.doesNotMatch(lire('js/modules/achatscommun/nouveau-chantier.js'), /from '\.\.\/achats(factures|chantiers)\/|from '\.\.\/rentabilite\//);

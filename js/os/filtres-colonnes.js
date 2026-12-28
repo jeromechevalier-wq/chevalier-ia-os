@@ -46,27 +46,38 @@ export function bornesInversees(type, de, a) {
  * Groupe « de … à … » (`type: 'montant'`, en euros) ou « du … au … » (`type: 'date'`, AAAA-MM-JJ). Les deux bornes sont facultatives.
  * `surChange({ de, a })` à chaque changement ; `cles` : `data-cle` des deux champs (par défaut `<cle>De` et `<cle>A`).
  */
-export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChange = () => {}, cles = null }) {
+export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChange = () => {}, cles = null, texte = false }) {
   const date = type === 'date';
+  // `texte` (dates seulement) : champs « jj/mm/aaaa » au lieu du champ date du navigateur ; les valeurs rendues restent AAAA-MM-JJ (une saisie impossible vaut « vide »).
+  const enTexte = date && texte;
+  const montrer = (v) => (enTexte && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : v);
+  const lire = (v) => {
+    if (!enTexte) return v;
+    const m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(v);
+    if (!m) return '';
+    const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const d = new Date(`${iso}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(iso) ? iso : '';
+  };
   const cleDe = cles?.de ?? `${cle}De`;
   const cleA = cles?.a ?? `${cle}A`;
   let valeurs = { de, a };
-  const attributs = date ? { type: 'date' } : { type: 'number', step: '0.01', inputmode: 'decimal' };
-  const champDe = h('input', { ...attributs, class: 'champ', value: de, 'aria-label': `${libelle} : ${date ? 'du' : 'de'}`, dataset: { cle: cleDe } });
-  const champA = h('input', { ...attributs, class: 'champ', value: a, 'aria-label': `${libelle} : ${date ? 'au' : 'à'}`, dataset: { cle: cleA } });
+  const attributs = enTexte ? { type: 'text', placeholder: 'jj/mm/aaaa', inputmode: 'numeric', autocomplete: 'off' } : date ? { type: 'date' } : { type: 'number', step: '0.01', inputmode: 'decimal' };
+  const champDe = h('input', { ...attributs, class: 'champ', value: montrer(de), 'aria-label': `${libelle} : ${date ? 'du' : 'de'}`, dataset: { cle: cleDe } });
+  const champA = h('input', { ...attributs, class: 'champ', value: montrer(a), 'aria-label': `${libelle} : ${date ? 'au' : 'à'}`, dataset: { cle: cleA } });
   const avertissement = h('p', { class: 'aide filtre-bornes-inversees', role: 'status', dataset: { role: 'bornes-inversees' }, hidden: true }, TEXTE_BORNES_INVERSEES[date ? 'date' : 'montant']);
   const bornes = () => {
     avertissement.hidden = !bornesInversees(type, valeurs.de, valeurs.a);
-    if (!date) return;
+    if (!date || enTexte) return;
     champA.min = valeurs.de || ''; champDe.max = valeurs.a || '';
   };
   // Dates seulement : un menu de périodes toutes faites (Aujourd'hui, Mois courant…) remplit les deux champs. Modifier une date à la main repasse sur « Personnalisé » (si elle ne tombe pas pile sur une période).
   let menu = null;
-  const changer = () => { valeurs = { de: champDe.value, a: champA.value }; bornes(); menu?.majDepuisChamps(valeurs.de, valeurs.a); surChange({ ...valeurs }); };
+  const changer = () => { valeurs = { de: lire(champDe.value), a: lire(champA.value) }; bornes(); menu?.majDepuisChamps(valeurs.de, valeurs.a); surChange({ ...valeurs }); };
   if (date) {
     menu = menuPeriodes({ libelle, de, a, ecrire: (du, au) => {
       // Les deux min/max sont levés avant d'écrire : une ancienne borne ne doit pas faire refuser la nouvelle valeur.
-      champDe.max = ''; champA.min = ''; champDe.value = du; champA.value = au; changer();
+      champDe.max = ''; champA.min = ''; champDe.value = montrer(du); champA.value = montrer(au); changer();
     } });
   }
   champDe.addEventListener('change', changer);

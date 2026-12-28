@@ -141,6 +141,12 @@ if (/^import /m.test(formatsPilotage)) throw new Error('js/modules/pilotage/form
 writeFileSync(join(destination, 'pilotage-formats.js'), formatsPilotage);
 console.log('functions/partage/pilotage-formats.js mis à jour (copie exacte de js/modules/pilotage/formats.js)');
 
+// Échéances (E5) : les vues de l'écran, rejouées par l'assistant. Copie telle quelle, sans import.
+const echeancesRegles = readFileSync(join(racine, 'js', 'modules', 'echeances', 'vues-regles.js'), 'utf8');
+if (/^import /m.test(echeancesRegles)) throw new Error('js/modules/echeances/vues-regles.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
+writeFileSync(join(destination, 'echeances-regles.js'), echeancesRegles);
+console.log('functions/partage/echeances-regles.js mis à jour (copie exacte de js/modules/echeances/vues-regles.js)');
+
 // Types d'articles du Devis 0.2.0 (PR 7a, 28/11/2026) : la correspondance codes de la base <-> types du Devis 0.1.0, écrite une seule fois
 // (js/modules/devisbase/types-base.js) pour l'écran et le service (functions/src/base/devis-base.js). Import de ../devis/ouvrages.js réécrit.
 // Copie ajoutée seulement à functions/partage/ : PAS vers la plateforme clients (functions/src/base/ n'y existe pas).
@@ -166,18 +172,21 @@ const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'ac
   ['contact-lu.js', 'achats-contact-lu.js']];
 for (const [source, copie] of COPIES_ACHATS) {
   const texte = readFileSync(join(dossierAchats, source), 'utf8');
-  if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js'|\.\.\/crm\/recherche-texte\.js'|\.\.\/achatscommun\/(pieces-refusees|categories-achats)\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
-  writeFileSync(join(destination, copie), copieRecherche(texte).replaceAll("from '../achatscommun/pieces-refusees.js'", "from './pieces-refusees.js'").replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'").replaceAll("from '../achatscommun/categories-achats.js'", "from './achats-categories.js'"));
+  if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js'|\.\.\/crm\/recherche-texte\.js'|\.\.\/achatscommun\/(pieces-refusees|categories-achats|vues-communes)\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
+  writeFileSync(join(destination, copie), copieRecherche(texte).replaceAll("from '../achatscommun/pieces-refusees.js'", "from './pieces-refusees.js'").replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'").replaceAll("from '../achatscommun/categories-achats.js'", "from './achats-categories.js'").replaceAll("from '../achatscommun/vues-communes.js'", "from './achats-vues-communes.js'"));
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js, achats-etat-ia.js, achats-historique-facture.js et achats-contact-lu.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
 // 195 (24/12/2026) : le rapport des achats par catégorie. L'assistant choisit les mois, additionne et dit les phrases avec EXACTEMENT les fichiers de l'écran (purs), copiés avec leurs imports réécrits.
 // Pas vers la plateforme clients (functions/src/base/ n'y existe pas ; les Achats n'y sont pas).
-const COPIES_RAPPORT = [['achatscommun/categories-achats.js', 'achats-categories.js'], ['achatscommun/base-supabase.js', 'achats-base-supabase.js'], ['achatscommun/noms-courts.js', 'achats-noms-courts.js'],
-  ['achatscommun/csv.js', 'achats-csv.js'], ['achatscommun/formats-prix.js', 'achats-formats-prix.js'], ['tableauachats/une-page-logique.js', 'achats-une-page-logique.js'],
+// PR 1E (27/12/2026) : csv.js est sorti des Achats, le vrai fichier est js/os/csv.js (fichier pur, sans import) ; js/modules/achatscommun/csv.js n'est plus qu'un renvoi d'une ligne,
+// qui ne doit JAMAIS partir au serveur. La copie part donc du vrai fichier (« ../os/csv.js », lu depuis js/modules/) ; les imports '../achatscommun/csv.js' des autres fichiers sont réécrits comme avant.
+if (/^import /m.test(readFileSync(join(racine, 'js', 'os', 'csv.js'), 'utf8'))) throw new Error('js/os/csv.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
+const COPIES_RAPPORT = [['achatscommun/categories-achats.js', 'achats-categories.js'], ['achatscommun/vues-communes.js', 'achats-vues-communes.js'], ['achatscommun/base-supabase.js', 'achats-base-supabase.js'], ['achatscommun/noms-courts.js', 'achats-noms-courts.js'],
+  ['../os/csv.js', 'achats-csv.js'], ['achatscommun/formats-prix.js', 'achats-formats-prix.js'], ['tableauachats/une-page-logique.js', 'achats-une-page-logique.js'],
   ['tableauachats/rapport-mots.js', 'achats-rapport-mots.js'], ['tableauachats/rapport-logique.js', 'achats-rapport-logique.js']];
 const IMPORTS_RAPPORT = { './base-supabase.js': './achats-base-supabase.js', '../achatscommun/noms-courts.js': './achats-noms-courts.js', '../achatscommun/categories-achats.js': './achats-categories.js',
-  '../achatscommun/formats-prix.js': './achats-formats-prix.js', '../achatscommun/csv.js': './achats-csv.js', './une-page-logique.js': './achats-une-page-logique.js', './rapport-mots.js': './achats-rapport-mots.js' };
+  '../achatscommun/formats-prix.js': './achats-formats-prix.js', '../achatscommun/csv.js': './achats-csv.js', './une-page-logique.js': './achats-une-page-logique.js', './rapport-mots.js': './achats-rapport-mots.js', '../achatscommun/vues-communes.js': './achats-vues-communes.js' };
 for (const [source, copie] of COPIES_RAPPORT) {
   const texte = readFileSync(join(racine, 'js', 'modules', source), 'utf8').replace(/from '([^']+)'/g, (tout, chemin) => {
     if (!IMPORTS_RAPPORT[chemin]) throw new Error(`js/modules/${source} : import inattendu (${chemin})`);
@@ -186,6 +195,20 @@ for (const [source, copie] of COPIES_RAPPORT) {
   writeFileSync(join(destination, copie), texte);
 }
 console.log(`functions/partage/achats-rapport-logique.js et ses dépendances mis à jour (${COPIES_RAPPORT.length} copies, imports réécrits)`);
+
+// « /assistant » PR 4 (26/12/2026) : la fiche d'un chantier. Les calculs de la fiche (factures reliées, dépenses par mois, mots du niveau) sont ceux de l'écran :
+// fichiers purs copiés, imports réécrits. Pas vers la plateforme clients.
+const COPIES_FICHE_CHANTIER = [['achatschantiers/fiche-logique.js', 'achats-fiche-logique.js'], ['achatscommun/chantiers-logique.js', 'achats-chantiers-logique.js'],
+  ['achatscommun/favoris.js', 'achats-favoris.js'], ['achatscommun/lettres.js', 'achats-lettres.js']];
+const IMPORTS_FICHE_CHANTIER = { './logique.js': './achats-chantiers-logique.js', '../achatscommun/lettres.js': './achats-lettres.js', './favoris.js': './achats-favoris.js', '../crm/recherche-texte.js': './recherche-texte.js' };
+for (const [source, copie] of COPIES_FICHE_CHANTIER) {
+  const texte = readFileSync(join(racine, 'js', 'modules', source), 'utf8').replace(/from '([^']+)'/g, (tout, chemin) => {
+    if (!IMPORTS_FICHE_CHANTIER[chemin]) throw new Error(`js/modules/${source} : import inattendu (${chemin})`);
+    return `from '${IMPORTS_FICHE_CHANTIER[chemin]}'`;
+  });
+  writeFileSync(join(destination, copie), texte);
+}
+console.log(`functions/partage/achats-fiche-logique.js et ses dépendances mis à jour (${COPIES_FICHE_CHANTIER.length} copies, imports réécrits)`);
 
 // MCP1-B (19/12/2026) : l'adresse de l'écran pour l'assistant (`adresse_ecran` de lister_factures_achat) : le MÊME schéma et la MÊME écriture que l'écran (AM3). Deux fichiers, copiés avec leurs imports
 // réécrits (adresse-schema.js : ./logique.js et l'outil commun js/os/etat-adresse.js, qui n'importe rien). Tout autre import est refusé. Pas vers la plateforme clients (functions/src/base/ n'y existe pas).
@@ -257,11 +280,14 @@ const ENTREES_PAGE_FACTURE = ['achatsfactures/lectures-page.js'];
 // 138 (statut des contrôles des factures, A1a, 21/12/2026) : le calcul du statut rangé (remplissage par le serveur, functions/src/base/controles-factures.js), copié de la même façon :
 // le serveur calcule les pastilles avec EXACTEMENT les fichiers de l'écran.
 const ENTREES_STATUT_CONTROLES = ['achatsfactures/statut-controles.js'];
+// « /assistant » PR 4 (26/12/2026) : les calculs du tableau de bord, des fournisseurs et des dépenses sont ceux de l'écran, copiés de la même façon.
+const ENTREES_ASSISTANT = ['tableauachats/une-page-logique.js', 'tableauachats/colonnes.js', 'tableauachats/filtrage.js', 'tableauachats/calculs.js', 'achatsfournisseurs/logique.js',
+  'achatscommun/fiche-de-facture.js', 'achatscommun/fiche-fournisseur-logique.js', 'achatscommun/courbe-prix.js'];
 const IMPORTS_DEMANDE_PERMIS = ['../../os/acces-base.js', '../../os/badges.js'];
 const dossierModules = join(racine, 'js', 'modules');
 const destinationModules = join(destination, 'modules');
 rmSync(destinationModules, { recursive: true, force: true });
-const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE, ...ENTREES_STATUT_CONTROLES];
+const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE, ...ENTREES_STATUT_CONTROLES, ...ENTREES_ASSISTANT];
 const copies = new Set();
 while (aCopier.length) {
   const rel = aCopier.pop();
@@ -297,6 +323,8 @@ for (const f of ['logique.js', 'projets.js', 'recherche-texte.js', 'pieces-refus
   mkdirSync(join(destinationServeur, 'partage'), { recursive: true });
   copyFileSync(join(destination, f), join(destinationServeur, 'partage', f));
 }
+// Importé par l'outil Échéances du serveur MCP (copié chez les clients, où il n'est pas proposé) : hors de la liste, dont l'ordre et les voisins sont verrouillés par des tests.
+copyFileSync(join(destination, 'echeances-regles.js'), join(destinationServeur, 'partage', 'echeances-regles.js'));
 // La porte des workflows n8n chez les clients (functions-plateforme/src/porte.js) : la même logique que chez Jérôme (clés, contrôles, actions), copiée telle quelle à côté du serveur.
 cpSync(join(destination, 'porte'), join(destinationServeur, 'partage', 'porte'), { recursive: true });
 console.log('functions-plateforme/serveur/partage/porte/ mis à jour (copie de functions/partage/porte/)');

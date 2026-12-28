@@ -2,6 +2,7 @@
 // Ce fichier ne garde que la ligne de la page Déploiement. Tout ce qui dessine (la liste, la fiche d'un fournisseur, les réglages) est dans ecrans.js, chargé quand on l'ouvre
 // (js/os/ecrans-differes.js). Routes : achatsfournisseurs/liste, et achatsfournisseurs/liste/<identifiant> pour la fiche d'un fournisseur (A67). Aucune donnée dans Firebase.
 import { rechercherAchats } from '../achatscommun/recherche-achats.js';
+import { baseSupabaseConnue, RAISON_SUPABASE } from '../achatscommun/base-supabase.js';
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { ETAPES_DEPLOIEMENT_ACHATS } from '../achatscommun/deploiement.js';
 
@@ -20,7 +21,11 @@ export function reglagesTests(zone, ctx) {
   import('./ecrans.js').then((m) => m.reglagesTests(zone, ctx), (e) => console.warn('Achats : fournisseurs de test non chargés', e?.message));
 }
 
-export const actionsRapides = []; // rien à créer depuis l'écran : les fournisseurs naissent des factures lues
+export const actionsRapides = [];
+// « + Nouveau » (spec « bouton unique », 25/12/2026). Grisé avec sa raison chez Supabase, dès qu'un écran l'a appris.
+export const creationsDuModule = [{
+  id: 'fournisseur', libelle: 'Fournisseur', icone: 'building-2', desactive: baseSupabaseConnue, raison: RAISON_SUPABASE, action: E.action((m) => m.creerFournisseur()),
+}];
 
 export function demarrer() { /* aucune donnée à écouter : tout est lu dans la base à l'ouverture de l'écran */ }
 

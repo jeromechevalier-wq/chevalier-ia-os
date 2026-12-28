@@ -56,7 +56,12 @@ const INSTALLER = path.join(ICI, 'installer.js');
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
-const lancer = (n, a) => baseJetable.siInterrompu(spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV }));
+// La sortie d'un programme doit être lue EN ENTIER : au-delà de 1 Mo (réglage de départ de Node), spawnSync le coupe et rend « status null », que
+// « if (x.status) » laisse passer. L'empreinte du schéma dépasse 3 Mo : deux empreintes coupées ne comparaient qu'une partie du schéma. Un programme coupé
+// ou jamais lancé arrête l'essai.
+const SORTIE_MAX = 256 * 1024 * 1024;
+const entier = (x) => { baseJetable.siInterrompu(x); if (x.error) throw x.error; return x; };
+const lancer = (n, a) => entier(spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, maxBuffer: SORTIE_MAX }));
 
 // DEUX serveurs jetables dans le groupe A (le seul qui joue contre la voisine ; les autres n'allument que le premier) : l'instance d'ESSAI (elle ne contient que des bases d'essai, comme l'exige installer.js) et une instance « VOISINE » qui porte
 // des bases témoins qui ne sont PAS des bases d'essai (« achats », « chevalier_ia_demo_db »…) : rien ne doit jamais y être touché.
@@ -85,12 +90,12 @@ function verifier(nom, fn) {
 try {
   let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   if (r.status) throw new Error(r.stderr);
-  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_connections=on`]);
+  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c autovacuum=off -c log_connections=on`]);
   if (r.status) throw new Error(r.stderr);
   if (AVEC_VOISINE) {
     r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
     if (r.status) throw new Error(r.stderr);
-    r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off`]);
+    r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off -c autovacuum=off`]);
     if (r.status) throw new Error(r.stderr);
   }
   const psqlSur = (ou, p) => (qui, base, args) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', ou, '-p', String(p), '-U', qui, '-d', base, ...args]);
@@ -129,7 +134,7 @@ try {
     }
     assert.equal(sqlT('postgres', "select count(*) from pg_tables where schemaname = 'public'"), '0', 'postgres (voisine) : aucune table');
     assert.equal(sqlT('postgres', "select count(*) from pg_database where datname ~ 'essai_db$'"), '0', 'aucune base d\'essai créée dans l\'instance voisine');
-    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers')"), '0', 'aucun rôle créé dans l\'instance voisine');
+    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage')"), '0', 'aucun rôle créé dans l\'instance voisine');
     assert.equal(sqlT('postgres', `select count(*) from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = '${COMPTE}'`), '0', 'le compte n\'est membre de rien dans l\'instance voisine');
   };
   const ENV_VOISINE = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racineT, INSTALLER_PORT: String(portT), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
@@ -141,7 +146,7 @@ try {
   const analyser = (base) => { if (/^chevalier_ia_[a-z0-9]+essai_db$/.test(base || '')) psqlEn('plan_admin', base, ['-c', 'vacuum analyze']); };
   const installer = (args, env = ENV_INSTALLER) => {
     if (env.INSTALLER_PORT === String(port) && args.includes('--base')) analyser(args[args.indexOf('--base') + 1]);
-    const x = baseJetable.siInterrompu(spawnSync(process.execPath, [INSTALLER, ...args], { encoding: 'utf8', env }));
+    const x = entier(spawnSync(process.execPath, [INSTALLER, ...args], { encoding: 'utf8', env, maxBuffer: SORTIE_MAX }));
     sorties.push(x.stdout, x.stderr);
     return x;
   };
@@ -257,7 +262,7 @@ try {
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.match(x.stdout, /Répétition à blanc réussie : RIEN n'a été écrit/);
     assert.equal(nbTables(BASE), '0');
-    for (const role of ['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers']) assert.equal(roleExiste(role), false, `rôle ${role} resté`);
+    for (const role of ['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) assert.equal(roleExiste(role), false, `rôle ${role} resté`);
   });
 
   verifier('I-6 répétition qui échoue (compte de connexion inconnu) + --pour-de-bon : rien n\'est installé', () => {
@@ -327,11 +332,11 @@ try {
     assert.ok(Number(lire('registre_tables')) > 0, 'registre de l\'espace');
     assert.ok(Number(lire('mode_emploi_champs')) > 0, 'mode d\'emploi de l\'espace');
     assert.equal(lire('courrier_etiquettes'), '3', 'étiquettes de départ du Courrier');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) assert.equal(membre(role), true, `membre de ${role}`);
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) assert.equal(membre(role), true, `membre de ${role}`);
     assert.equal(membre('indicateurs'), false, 'pas membre de indicateurs');
     // « with inherit false, set true » : le compte (créé SANS noinherit) n'hérite d'aucun droit ; sans « set role », il ne lit rien.
     assert.equal(sql('postgres', `select rolinherit from pg_roles where rolname = '${COMPTE}'`), 't', 'le compte lui-même hérite par défaut (la preuve porte sur le grant)');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) {
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) {
       assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'usage')::text || pg_has_role('${COMPTE}', '${role}', 'set')::text`), 'falsetrue', `${role} : inherit false, set true`);
     }
     for (const lecture of ['select count(*) from public.registre_tables', 'select count(*) from public.fournisseurs', 'select count(*) from public.journal_modifications']) {
@@ -393,7 +398,7 @@ try {
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.equal(sql(BASE, "select count(*) from pg_tables where tablename = 'temoin_essai'"), '0', 'le témoin a disparu avec l\'ancienne base');
     memeEmpreinte(empreinte(BASE), empreinteInstallee, 'après remise à zéro');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) {
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) {
       assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'usage')::text || pg_has_role('${COMPTE}', '${role}', 'set')::text`), 'falsetrue', `${role} : inherit false, set true`);
     }
     temoinsIntacts();
@@ -573,13 +578,13 @@ try {
     voisineIntacte('après 058 rejouée');
   });
 
-  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les trois manquantes sont créées', () => {
+  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les quatre manquantes sont créées', () => {
     const ligne = (role) => sql('postgres', `select coalesce(string_agg(admin_option::text || inherit_option::text || set_option::text, ','), 'absent') from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = '${role}' and c.rolname = '${COMPTE}'`);
     // L'état mesuré sur l'instance partagée : porte et robot_reflets avec inherit true, set true ; ni robot_courrier ni robot_lecture ; robot_lecture vers robot_reflets sans héritage ni set.
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) sql('postgres', `revoke ${role} from ${COMPTE}`);
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) sql('postgres', `revoke ${role} from ${COMPTE}`);
     for (const role of ['porte', 'robot_reflets']) sql('postgres', `grant ${role} to ${COMPTE} with inherit true, set true`);
     sql('postgres', 'revoke robot_reflets from robot_lecture; grant robot_reflets to robot_lecture with inherit false, set false');
-    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent', 'absent']);
+    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent', 'absent', 'absent']);
     const lectureRobot = () => sql('postgres', "select inherit_option::text || set_option::text from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'robot_reflets' and c.rolname = 'robot_lecture'");
     const avant = appartenances();
     const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
@@ -588,7 +593,7 @@ try {
     const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.deepEqual(['porte', 'robot_reflets'].map(ligne), ['falsetruetrue', 'falsetruetrue'], 'les options préexistantes sont inchangées (inherit reste true)');
-    assert.deepEqual(['robot_courrier', 'robot_lecture', 'robot_tiers'].map(ligne), ['falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue'], 'les trois manquantes sont créées : inherit false, set true');
+    assert.deepEqual(['robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage'].map(ligne), ['falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue'], 'les quatre manquantes sont créées : inherit false, set true');
     assert.equal(lectureRobot(), 'falsefalse', 'robot_lecture vers robot_reflets : inchangé');
     voisineIntacte('après l\'état réel');
     // Un rejeu ne change plus rien.
@@ -608,7 +613,7 @@ try {
   const ETAT = path.join(ICI, 'etat-migrations.js');
   const RATTRAPAGE = path.join(ICI, 'rattrapage-suivi-migrations.js');
   const lancerNode = (script, args, env = ENV_INSTALLER) => {
-    const x = baseJetable.siInterrompu(spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env }));
+    const x = entier(spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env, maxBuffer: SORTIE_MAX }));
     sorties.push(x.stdout, x.stderr);
     return x;
   };
@@ -688,7 +693,7 @@ try {
   });
 
   verifier('I-24 DROITS : aucun droit pour porte, robot_reflets, robot_courrier, robot_lecture, indicateurs ni le compte de connexion ; le propriétaire seul écrit', () => {
-    for (const q of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'indicateurs', COMPTE]) {
+    for (const q of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage', 'indicateurs', COMPTE]) {
       for (const p of ['select', 'insert', 'update', 'delete', 'truncate']) assert.equal(sql(BASE, `select has_table_privilege('${q}', '${SUIVI}', '${p}')`), 'f', `${q} ${p}`);
       assert.equal(sql(BASE, `select has_schema_privilege('${q}', 'outillage', 'usage')`), 'f', `${q} usage du schéma`);
       for (const fn of ['suivi_enregistrer(integer, text, text, timestamptz, text, text)', 'suivi_rattraper(integer, text, text, text)']) {
@@ -696,7 +701,7 @@ try {
       }
     }
     // Pour de vrai : le rôle de la porte, une fois endossé, ne voit même pas le schéma.
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) {
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) {
       const x = psqlEn(COMPTE, BASE, ['-c', `set role ${role}; select count(*) from ${SUIVI}`]);
       assert.notEqual(x.status, 0, role); assert.match(x.stderr, /permission denied for schema outillage/, role);
     }

@@ -10,7 +10,7 @@ test('1 chaque cas a son message', () => {
   assert.equal(messageAjout({ dejaConnue: true }), MESSAGE_DEJA_CONNUE);
   assert.equal(messageAjout({ lectureEnAttente: true }), MESSAGE_AJOUT_A_LIRE);
   assert.equal(messageAjout({ lectureEnAttente: true }, { allume: true }), TEXTES_SANS_VALIDATION.ajouteeALire);
-  assert.equal(messageAjout(lue), 'Facture ajoutée : elle est dans « À valider »');
+  assert.equal(messageAjout(lue), 'Facture ajoutée : elle est dans « Factures en cours »');
   assert.equal(messageAjout(lue, { allume: true }), TEXTES_SANS_VALIDATION.ajoutee);
   assert.equal(messageAjout({}), 'Facture ajoutée : la lecture automatique est à compléter');
 });

@@ -14,7 +14,7 @@ import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from 
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
-import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
+import { SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { SQL_LIGNES_POUR_REPERES, noterReperesFacture, autresNumerosDuFichier, LISTE_ENTETE_SQL, estNatureEntete } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { repererFacture } from './lecture-factures/reperes.js';
@@ -35,7 +35,6 @@ export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
 export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const MESSAGE_NON_INSTALLEE = 'Le rattrapage n\'est pas installé dans cet espace.';
-export const MESSAGE_MOTEUR_N8N = 'La lecture des factures de cet espace n\'est pas encore faite par notre code : le rattrapage attend.';
 export const MESSAGE_PLAFOND_COUT = 'Le coût réel dépasse deux fois l\'estimation : j\'ai arrêté. Rien n\'est perdu.';
 export const MESSAGE_COUT_IMPOSSIBLE = 'Le coût ne peut pas être noté dans cet espace : je n\'appelle pas l\'IA.';
 
@@ -270,12 +269,10 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
     // — Les briques communes —
     const limiteDuJour = async () => { try { const v = await lireLimiteJour(); return limiteValide(v) ? v : LECTURES_IA_PAR_JOUR; } catch { return LECTURES_IA_PAR_JOUR; } };
     const entete = async (cx) => {
-      if ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code') return 'moteur_n8n';
       if ((await cx.interroger(SQL.installe)).rows[0]?.installe !== true) return 'non_installe';
       return null;
     };
     const exiger = (probleme) => {
-      if (probleme === 'moteur_n8n') throw new ErreurPorte(409, 'moteur_n8n', MESSAGE_MOTEUR_N8N);
       if (probleme === 'non_installe') throw new ErreurPorte(409, 'non_installee', MESSAGE_NON_INSTALLEE);
     };
     const lireFichier = async (fichierPath) => {
@@ -303,7 +300,6 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const plafond = await plafondCentimes();   // C5a : lu hors de la transaction de la base
         const r = await lecture(async (cx) => {
           const probleme = await entete(cx);
-          if (probleme === 'moteur_n8n') return { moteur: 'moteur_n8n' };
           if (probleme === 'non_installe') return { moteur: 'notre_code', non_installe: true };
           const suiteLot = (await cx.interroger(SQL.lot_suite)).rows[0]?.lot ?? null;
           let aRattraper;
@@ -340,7 +336,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
             plafond_ia_eur: plafond === null ? null : plafond / 100, ...(plafond === null ? { plafond_illisible: true } : {}), plafond_ia_min_eur: PLAFOND_IA_MIN_EUR, plafond_ia_max_eur: PLAFOND_IA_MAX_EUR,
           };
         });
-        noter('ok', r.non_installe ? 'non_installe' : (r.moteur === 'moteur_n8n' ? 'moteur_n8n' : 'etat'));
+        noter('ok', r.non_installe ? 'non_installe' : 'etat');
         return { ok: true, ...r };
       }
 

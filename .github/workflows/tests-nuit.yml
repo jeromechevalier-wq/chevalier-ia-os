@@ -216,12 +216,22 @@ jobs:
     with:
       ref: main
 
+  # Essais de la base (26/12/2026) : tous les outils/base/tester-*.mjs ; l'essai d'installation seulement au passage programmé, une fois par nuit.
+  nuit-essais:
+    name: Nuit essais base
+    needs: changement
+    if: needs.changement.outputs.lancer == 'true'
+    uses: ./.github/workflows/base-essais.yml
+    with:
+      ref: main
+      installation: ${{ github.event_name == 'schedule' }}
+
   alerte:
     # Nuit rouge : ouvre une issue GitHub (GitHub t'envoie un email) pour que tu le saches sans aller dans Actions.
     name: Alerte si la nuit est rouge
-    needs: [nuit-navigateur, nuit-sans-navigateur, nuit-base]
+    needs: [nuit-navigateur, nuit-sans-navigateur, nuit-base, nuit-essais]
     # Un job qui dépasse son délai est « cancelled », pas « failure » : sans ce test, aucune issue ne s'ouvrait (runs 14 à 20). Une annulation à la main ouvre donc aussi une issue. Dépend de TOUS les jobs de tests.
-    if: ${{ always() && (needs.nuit-navigateur.result == 'failure' || needs.nuit-navigateur.result == 'cancelled' || needs.nuit-sans-navigateur.result == 'failure' || needs.nuit-sans-navigateur.result == 'cancelled' || needs.nuit-base.result == 'failure' || needs.nuit-base.result == 'cancelled') }}
+    if: ${{ always() && (needs.nuit-navigateur.result == 'failure' || needs.nuit-navigateur.result == 'cancelled' || needs.nuit-sans-navigateur.result == 'failure' || needs.nuit-sans-navigateur.result == 'cancelled' || needs.nuit-base.result == 'failure' || needs.nuit-base.result == 'cancelled' || needs.nuit-essais.result == 'failure' || needs.nuit-essais.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -234,4 +244,4 @@ jobs:
         run: |
           gh issue create --repo "${{ github.repository }}" \
             --title "Tests de nuit rouges ($(date -u +%F))" \
-            --body "Le test de nuit a échoué ou le délai a été dépassé (job annulé) : parcours navigateur, séries sans navigateur ou tests de la base (jobs « Nuit base »). Détail et captures : $LIEN. Chercher quelle fusion de la journée est en cause ; au besoin, annuler cette fusion (revert) puis fusionner, ce qui redéploie le CRM."
+            --body "Le test de nuit a échoué ou le délai a été dépassé (job annulé) : parcours navigateur, séries sans navigateur, tests de la base (jobs « Nuit base ») ou essais de la base (jobs « Nuit essais base »). Détail et captures : $LIEN. Chercher quelle fusion de la journée est en cause ; au besoin, annuler cette fusion (revert) puis fusionner, ce qui redéploie le CRM."

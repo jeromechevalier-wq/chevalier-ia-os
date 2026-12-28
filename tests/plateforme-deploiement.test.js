@@ -86,7 +86,19 @@ describe('Le CRM garde exactement sa configuration', () => {
     const regles = ignores.map((g) => g.replace(/\/\*\*$/, '')).filter((g) => !g.startsWith('**'));
     const publies = readdirSync(RACINE).filter((n) => !n.startsWith('.') && n !== 'node_modules'
       && !regles.some((g) => (g.includes('*') ? motif(g).test(n) : g === n)));
-    assert.deepEqual(publies.sort(), [...ELEMENTS_PUBLIES].sort());
+    // Un seul fichier du CRM n'est pas repris : l'icône de la saisie des Visites (téléphone et tablette). Les Visites sont absentes chez les clients de la plateforme.
+    const absents = ['manifest-visites.webmanifest'];
+    assert.deepEqual(publies.sort(), [...ELEMENTS_PUBLIES, ...absents].sort());
+  });
+});
+
+describe('Les dossiers cachés (.git, .claude) ne sont jamais publiés', () => {
+  test('les trois configurations Hosting ignorent les fichiers cachés ET le contenu des dossiers cachés', () => {
+    for (const f of ['firebase.json', 'firebase.plateforme.json', 'firebase.serveur-test.json']) {
+      const ignores = json(f).hosting.ignore;
+      assert.ok(ignores.includes('**/.*'), f);
+      assert.ok(ignores.includes('**/.*/**'), f);
+    }
   });
 });
 
@@ -214,7 +226,14 @@ describe('firebase.plateforme.json : ce qui est publié sur chevalier-ia-app', (
     assert.deepEqual(fb.hosting.rewrites[0], json('firebase.json').hosting.rewrites.find((r) => r.source === '/espace/**'));
   });
   test('mêmes en-têtes de sécurité et de cache que le CRM', () => {
-    assert.deepEqual(fb.hosting.headers, json('firebase.json').hosting.headers);
+    // Seule différence : le CRM ouvre la position et le micro à sa propre page (saisie des Visites) ; les Visites sont absentes chez les clients, la plateforme les garde fermés.
+    const attendus = structuredClone(json('firebase.json').hosting.headers);
+    const politique = attendus.find((h) => h.source === '**').headers.find((h) => h.key === 'Permissions-Policy');
+    for (const droit of ['geolocation', 'microphone']) {
+      assert.ok(politique.value.includes(`${droit}=(self)`), droit);
+      politique.value = politique.value.replace(`${droit}=(self)`, `${droit}=()`);
+    }
+    assert.deepEqual(fb.hosting.headers, attendus);
   });
 });
 

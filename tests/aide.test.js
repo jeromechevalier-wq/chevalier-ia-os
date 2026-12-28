@@ -44,8 +44,17 @@ test('aide : la saisie à la main seulement si la fonction est là ; le Courrier
   const sans = articlesVisibles(['achatsfactures']);
   assert.equal(sans.some((a) => a.id === 'saisir-une-facture'), saisieMainPresente());
   const phrases = (liste, id) => liste.find((a) => a.id === id).parties.flatMap((p) => p.etapes.map(([phrase]) => phrase)).join(' ');
-  assert.equal(phrases(sans, 'ajouter-une-facture').includes('J’ai le PDF'), saisieMainPresente());
+  assert.ok(phrases(sans, 'ajouter-une-facture').includes('Glisse tes factures ici'));
+  if (saisieMainPresente()) assert.ok(phrases(sans, 'saisir-une-facture').includes('la saisir à la main'));
   const bons = (liste) => liste.find((a) => a.id === 'bons-de-livraison');
   assert.ok(!`${bons(sans).intro} ${phrases(sans, 'bons-de-livraison')}`.includes('Courrier'));
   assert.ok(`${bons(articlesVisibles(['achatsfactures', 'courrier'])).intro}`.includes('Courrier'));
+});
+
+test('aide : Fournisseurs, Articles et Tableau de bord suivent leur module ; la section de l’échéancier s’appelle « Comptabilité »', () => {
+  const ids = (m) => articlesVisibles(m).map((a) => a.id);
+  assert.deepEqual(ids(['tableauachats']), ['lire-le-tableau-de-bord']);
+  assert.deepEqual(ids(['achatsfournisseurs']), ['retrouver-un-fournisseur', 'lire-la-fiche-fournisseur']);
+  assert.deepEqual(ids(['achatsarticles']), ['suivre-le-prix-dun-article', 'rapprocher-des-articles']);
+  assert.equal(SECTIONS.find((s) => s.id === 'tresorerie').titre, 'Comptabilité');
 });

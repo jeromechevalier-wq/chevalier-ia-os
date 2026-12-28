@@ -2,7 +2,7 @@
 // (copie de celui de achatsfactures.spec.js, qui n'est pas modifié). Une capture par test dans captures/achatsfactures-vues/ (ordinateur seulement, non commitées sauf celles que la PR cite).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre, creer } from './outils.js';
 import { FICHE, poserFauxReseau, appels } from './_faux-reseau-factures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-vues/', import.meta.url));
@@ -273,7 +273,7 @@ test('P2.16 boutons conservés : « Exporter » exporte ce qui est affiché (vue
   await champ(page).fill('zzz');
   await expect(page.locator('[data-action="exporter-factures"]')).toBeDisabled();
   await champ(page).fill('');
-  await page.locator('[data-action="ajouter-facture"]').click();
+  await creer(page, 'Facture');
   await expect(page.getByRole('dialog')).toBeVisible();
   await capturer(page, 'P2.16-ajout');
   await page.keyboard.press('Escape');

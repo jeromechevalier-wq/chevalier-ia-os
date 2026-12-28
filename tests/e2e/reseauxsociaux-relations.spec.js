@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, écran « Relations » (nuit du 11/11/2026), chez Jérôme (racine, Affaires actif). Un test par critère du cahier (F1 à F7), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-relations/ (« -telephone » sur téléphone). Données fictives uniquement.
 // Le même écran chez un client sans Affaires : tests/e2e/reseauxsociaux-relations-client.spec.js. Les règles pures : tests/reseauxsociaux-relations.test.js.
-import { test, expect, connecter, creerPersonne, creerActivite, ecrireDocument, lireDocument, listerDocuments, jour, estTelephone, attendreCalme, FIRESTORE, PROJET, cocherFiltre } from './outils.js';
+import { test, expect, connecter, creerPersonne, creerActivite, ecrireDocument, lireDocument, listerDocuments, jour, estTelephone, attendreCalme, FIRESTORE, PROJET, cocherFiltre, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-relations';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -58,7 +58,7 @@ test('F1 six personnes fictives : chacune dans la bonne colonne, le compte d’e
     expect(await colonne(page, id).locator('.carte-relation').count()).toBe(Number(texte[0]));
   }
   await expect(page.locator('.compteur-liste')).toHaveText('6 relations');
-  await expect(page.locator('.bouton-principal')).toHaveCount(1); // un seul bouton jaune : « + Relation »
+  await expect(page.locator('[data-action="nouvelle-relation"]')).toHaveCount(0); // créer une relation : « + Nouveau », à gauche
   await capture(page, 'F1-colonnes');
 });
 
@@ -223,10 +223,10 @@ test('F7 quatre colonnes au plus ; sur téléphone elles défilent horizontaleme
 
 test('Cas vide : aucune relation = phrase et lien « Importer » ; le bouton « + Relation » ajoute une personne qui reçoit la source LinkedIn et tombe dans « À écrire »', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.getByText('Aucune relation LinkedIn pour le moment. Importe ton archive LinkedIn ou ajoute une relation.')).toBeVisible();
+  await expect(page.getByText('Aucune relation LinkedIn pour le moment. Importe ton archive LinkedIn, ou ajoute une relation avec « + Nouveau », à gauche.')).toBeVisible();
   await expect(page.locator('[data-action="importer"]')).toHaveAttribute('href', /#\/reseauxsociaux\/import$/);
   await capture(page, 'F1-cas-vide');
-  await page.locator('[data-action="nouvelle-relation"]').click();
+  await creer(page, 'Relation LinkedIn');
   await page.locator('#creation-nom').fill('Karim Exemple');
   await page.locator('.voile-dialogue').getByRole('button', { name: 'Enregistrer' }).click();
   await expect(colonne(page, 'a_ecrire').locator('.carte-relation')).toHaveCount(1);

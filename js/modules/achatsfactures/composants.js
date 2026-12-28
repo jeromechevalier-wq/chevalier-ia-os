@@ -44,7 +44,7 @@ export function selecteurTri({ options, valeur, sens, surChangement }) {
 
 /** Bouton « Filtres » (entonnoir, pastille de compte quand des filtres sont posés). Renvoie { element, majCompte(n) }. */
 export function boutonFiltres({ auClic }) {
-  const element = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: auClic });
+  const element = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', dataset: { action: 'filtres' }, onclick: auClic });
   function majCompte(n = 0) { remplir(element, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null); }
   majCompte(0);
   return { element, majCompte };

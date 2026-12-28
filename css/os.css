@@ -64,6 +64,9 @@ img { max-width: 100%; }
 .bouton-danger { background: transparent; border-color: var(--retard); color: var(--retard); }
 .bouton-danger:hover:not(:disabled) { background: var(--retard-fond); }
 .bouton-petit { min-height: var(--h-ctrl-petit); padding: 4px var(--esp-5); font-size: var(--fs-menu); }
+/* « Déplier ▾ / Replier ▴ » (js/os/bouton-deplier.js) : même largeur ouvert ou fermé, rien ne glisse. */
+.bouton.bouton-deplier { flex: none; width: 84px; padding-inline: 0; justify-content: center; white-space: nowrap; }
+.bouton-deplier-fleche { font-size: var(--fs-micro); }
 .bouton-icone {
   display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none;
   border: 0; border-radius: var(--rayon-petit); background: transparent; color: var(--texte2); cursor: pointer;
@@ -306,6 +309,15 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .bouton-plus { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--esp-3); min-height: 38px; margin: var(--esp-2) var(--esp-5) 0; border: 0; border-radius: var(--rayon); background: var(--accent); color: var(--sur-accent); font: inherit; font-weight: var(--poids-moyen); cursor: pointer; transition: background var(--transition); }
 .bouton-plus:hover { background: var(--accent-survol); }
 .bouton-plus[hidden] { display: none; }
+/* Ce que « + Nouveau » crée, écrit dessous (25/12/2026) ; le petit « + » n'existe que menu replié. */
+.ligne-plus { flex: none; margin: var(--esp-2) var(--esp-5) 0; color: var(--texte2); font-size: var(--fs-petit); text-align: center; line-height: 1.35; }
+.menu-plus-mini { flex: none; display: none; place-items: center; width: 34px; height: 34px; margin-bottom: var(--esp-2); border: 0; border-radius: var(--rayon); background: var(--accent); color: var(--sur-accent); cursor: pointer; }
+.menu-plus-mini:hover { background: var(--accent-survol); }
+.menu-plus-mini[hidden] { display: none; }
+@media (min-width: 768px) {
+  .coquille[data-menu='replie'] .menu-plus-mini:not([hidden]) { display: grid; }
+  .coquille[data-menu='replie'].menu-survol .menu-plus-mini { visibility: hidden; }
+}
 .menu-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--esp-5) var(--esp-4); display: flex; flex-direction: column; }
 /* Pas de titres de groupes (18/10/2026) : des blocs d'entrées séparés par une fine ligne. Une ligne n'apparaît qu'entre deux blocs qui ont des entrées
    (un bloc vide n'est pas fabriqué, voir shell.js). */
@@ -360,6 +372,7 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 /* Pas de version téléphone (01/12/2026) : bandeau fermable sur un petit écran tactile (js/os/bandeau-ordinateur.js). La page de 1280 px y est rétrécie à ~30 % :
    texte de 44 px et croix de 160 px pour rester lisibles et touchables. Le bandeau est fixé en haut ; la page et le menu sont décalés de sa hauteur (il ne recouvre aucun bouton). */
 .bandeau-ordinateur { position: fixed; top: 0; left: 0; right: 0; z-index: 50; box-sizing: border-box; height: var(--h-bandeau-ordinateur); display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 8px 8px 8px 40px; background: color-mix(in srgb, var(--attention) 38%, var(--panneau)); color: var(--texte); border-bottom: 2px solid var(--attention); font-size: var(--fs-bandeau-ordinateur); font-weight: var(--poids-moyen); line-height: 1.2; }
+.bandeau-ordinateur-visite { flex: none; display: inline-flex; align-items: center; min-height: 130px; padding: 0 40px; border-radius: 24px; background: var(--accent); color: var(--sur-accent); text-decoration: none; white-space: nowrap; }
 .bandeau-ordinateur-texte { min-width: 0; flex: 1; }
 .bandeau-ordinateur-fermer { flex: none; width: 160px; height: 160px; display: grid; place-items: center; border: 0; border-radius: 24px; background: transparent; color: inherit; font-size: var(--fs-bandeau-ordinateur-croix); font-weight: var(--poids-normal); line-height: 1; cursor: pointer; }
 .bandeau-ordinateur-fermer:hover { background: var(--survol); }
@@ -431,7 +444,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
   .menu-compte { justify-content: flex-start; }
   .menu-groupe:not(.montre) { display: flex; }
   .menu [data-infobulle]:hover::after { display: none; }
-  .menu-repli, .menu-modules, .menu-titre-module, .menu .bouton-plus, .menu-poignee { display: none; }
+  .menu-repli, .menu-modules, .menu-titre-module, .menu .bouton-plus, .menu .ligne-plus, .menu-poignee { display: none; }
   .coquille[data-menu='elargi'] .menu-nav { margin-right: 0; }
   .voile-menu { position: fixed; inset: 0; z-index: 35; background: var(--voile); }
   .coquille.menu-ouvert .voile-menu { display: block; }
@@ -539,6 +552,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 /* 177 : les liens « texte lu → choix » : l'étoile à droite du choix ; une ligne contredite est orange (et son nombre en gras, avec sa phrase : jamais la couleur seule). */
 .liens-ia-table th, .liens-ia-table td { padding-inline: var(--esp-2); }
 .liens-ia-table [data-role='nom-lu-ecrit'] { overflow-wrap: anywhere; min-width: 130px; }
+.lien-pastille-personne { display: inline-block; padding: 0 var(--esp-3); border: 1px solid var(--accent-trait); border-radius: 999px; font-size: var(--fs-petit); }
 .noms-lus-table .lien-choix { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .carnet-comptes .lien-choix { display: flex; justify-content: space-between; } /* 181 : les étoiles du carnet des comptes l'une sous l'autre */
 .carnet-toute-facture { display: inline-block; padding: 0 var(--esp-2); border: 2px dashed var(--accent-trait); border-radius: var(--rayon-petit); } /* 186 : le lien du fournisseur, en tête de ses articles */
@@ -788,6 +802,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .recherche-globale { flex: 0 1 460px; }
 .bouton-aide { margin-left: auto; flex: none; justify-self: end; }
 .bouton-plus-mobile, .bouton-recherche-mobile { display: none; }
+.bouton-plus-mobile[hidden] { display: none !important; }
 @media (max-width: 767px) {
   .barre-outils { display: none; padding: var(--esp-3) var(--esp-5); height: auto; }
   .coquille.recherche-ouverte .barre-outils { display: flex; }
@@ -1392,6 +1407,17 @@ body.page-espace { background: #241b2e; color: #fff; }
 .bloc-repliable-resume[hidden] { display: none; }
 .bloc-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
 .bloc-repliable-corps[hidden] { display: none; }
+/* Réglages > Mon espace : le bloc « Boîte d'envoi des e-mails » (27/12/2026). Vert = branchée (bon), orange = pas encore branchée ou e-mail d'essai pas parti (attention, à faire). */
+[data-role="boite-envoi-zone"] { display: contents; }
+.boite-envoi { margin-block-start: 0; }
+.boite-envoi[data-etat="branchee"] .bloc-repliable-resume, .boite-envoi-etat[data-etat="branchee"] { color: var(--succes); }
+.boite-envoi-etat { margin: 0; font-weight: var(--poids-moyen); }
+.boite-envoi-attention { margin: 0; color: var(--attention); }
+.boite-envoi-attention[hidden] { display: none; }
+.boite-envoi .aide { margin: 0; }
+.boite-envoi-champs { display: flex; flex-direction: column; gap: var(--esp-6); max-inline-size: 460px; }
+.boite-envoi-champ[hidden] { display: none; }
+.boite-envoi-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
 /* Une bulle ouverte (ⓘ du titre) flotte au-dessus de la suite, dans la largeur du cadre. */
 .bloc-repliable .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; max-block-size: 70vh; overflow: auto; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 

@@ -25,6 +25,7 @@ import { ouvrirCreationOrganisation } from '../crm/organisations.js';
 import {
   TYPE_SAUT, totauxDevis, erreursFinalisation, decisionChampFinalisation, erreursChantier, estExpire, UNITES_DUREE, MOMENTS_ACOMPTE, TYPES_ACOMPTE, detailAcomptes, erreursAcomptes, listeAcomptes, TAUX_TVA_DEFAUT, niveauSection, dureeEnTexte,
   affichageDe, gestionDechetsActive, ajustementActif, valeursAjustement, margeEffective, vueClient, MAX_COPIE, MAX_DESTINATAIRES, transitionPossible, TYPES_DECHETS, NOM_DEVIS_MAX, nettoyerNomDevis, emetteurImprime, estErreurEntreprise, ROUTE_MON_ENTREPRISE, sansAffaire,
+  arrondiCentime,
 } from './logique.js';
 import { formaterMontant } from './document.js';
 import { menuUnite } from './menu-unite.js';
@@ -46,6 +47,8 @@ import { ERREUR_ECRITURE, creerDevisSansAffaire, dupliquerDevis, supprimerBrouil
 import { pastilleStatutDevis, appliquerPastilleStatut } from './pastille-statut.js';
 import { ouvrirPanneauLateral } from './panneau-lateral.js';
 import { contenuHistorique } from './historique-logique.js';
+import { chargement } from '../../os/outils-ecran.js';
+import { dateFr } from '../../os/formats-communs.js';
 
 const ERREUR_LECTURE = 'Les devis n’ont pas pu être lus. Vérifie ta connexion puis recharge la page.';
 const MESSAGE_INTROUVABLE = 'Ce devis est introuvable : il a peut-être été retiré, ou le lien n’est pas le bon.';
@@ -109,7 +112,7 @@ function rendreCreation(conteneur) {
   let fini = false;
   let arret = () => {};
   async function lancer() {
-    remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' })));
+    remplir(zone, chargement({ forme: 'page' }));
     if (!D.estPretDevis()) { arret = D.surChangement(() => { if (D.estPretDevis() && !fini) { arret(); lancer(); } }); return; }
     fini = true;
     if (await creerDevisSansAffaire({ remplacer: true })) return;
@@ -170,11 +173,11 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   function charger() {
     const d = devisCourant();
     // Les réglages en font partie : le mot du métier s'écrit dans les boutons dès le premier affichage.
-    if (!D.estPretDevis() || !D.etat.reglagesPrets || !CRM.estPret()) { remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }))); return; }
+    if (!D.estPretDevis() || !D.etat.reglagesPrets || !CRM.estPret()) { remplir(racine, chargement({ forme: 'page' })); return; }
     if (!d) {
       if (D.etat.erreurLectureDevis) { remplir(racine, h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lecture' } }, ERREUR_LECTURE)); return; }
       if (Date.now() - moment < DELAI_INTROUVABLE_MS) {
-        remplir(racine, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' })));
+        remplir(racine, chargement({ forme: 'page' }));
         if (!delaiIntrouvable) delaiIntrouvable = setTimeout(() => { delaiIntrouvable = null; charger(); }, DELAI_INTROUVABLE_MS - (Date.now() - moment) + 50);
         return;
       }
@@ -525,8 +528,8 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       apresSuppression,
       surcharges: {
         supprimer: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le brouillon n’a pas été supprimé.`, { type: 'erreur', duree: 8000 }); return; } supprimerBrouillon(x, apresSuppression); }, // attend l'écriture en cours avant de supprimer
-        dupliquer: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x); },
-        dupliquer_prix_du_jour: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { prixDuJour: true }); },
+        dupliquer: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { depart }); },
+        dupliquer_prix_du_jour: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { prixDuJour: true, depart }); },
       },
     }));
     ouvrirMenu(ancre, entrees);
@@ -814,10 +817,16 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         return pv === null ? '' : `${euros(pv)} / ${a.unite || 'u'}`;
       },
       ajouter: (choisis) => {
-        if (remplacer) {
-          const nouvelle = Ed.ligneDepuisArticle(choisis[0], { id: remplacer, articles: D.etat.articles, devis: travail });
+        // La ligne à remplacer a pu être supprimée depuis (le devis reste modifiable à côté du panneau) : les articles s'ajoutent alors comme d'habitude, aucun n'est perdu.
+        const ancienne = remplacer ? Ed.trouverLigne(travail.sections, remplacer)?.ligne : null;
+        if (ancienne) {
+          const [premiere, ...suite] = choisis.map((a, i) => Ed.ligneDepuisArticle(a, { id: i ? nouvelId() : remplacer, articles: D.etat.articles, devis: travail }));
+          const nouvelle = Ed.avecQuantiteDe(premiere, ancienne); // la quantité déjà tapée reste
           delete nouvelle.genre;
-          appliquer(travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) })));
+          let sections = travail.sections.map((sec) => ({ ...sec, lignes: (sec.lignes ?? []).map((x) => (x.id === remplacer ? nouvelle : x)) }));
+          let precedente = remplacer;
+          for (const l of suite) { sections = Ed.insererAutour(sections, l, precedente, 'apres'); precedente = l.id; } // plusieurs articles cochés : les suivants se posent juste dessous
+          appliquer(sections);
           bibliotheque?.fermer();
           toast('Ligne remplie depuis le catalogue', { duree: 2500 });
           return;
@@ -834,10 +843,9 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   const champ = (etiquette, controle, { id: idc = null, aide = null } = {}) => h('div', { class: 'bloc-champ' }, h('label', { class: 'etiquette', for: idc }, etiquette), controle, aide);
 
   // ------------------------------------------------ en-tête du document : à gauche les dates, à droite le client et l'affaire
-  const jourFr = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j ?? '') ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : '');
   const jourIso = (fr) => (/^\d{2}\/\d{2}\/\d{4}$/.test(fr) ? `${fr.slice(6)}-${fr.slice(3, 5)}-${fr.slice(0, 2)}` : '');
   function dateDuDevis() {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(travail.dateEmission ?? '')) return jourFr(travail.dateEmission);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(travail.dateEmission ?? '')) return dateFr(travail.dateEmission);
     const v = travail.finaliseLe ?? travail.creeLe;
     const date = v?.toDate ? v.toDate() : v instanceof Date ? v : new Date();
     return date.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -924,10 +932,10 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       h('div', { class: 'bloc-champ' }, h('label', { class: 'etiquette', for: 'devis-nom' }, 'Nom du devis (interne, jamais imprimé)'), ref.nom),
       ref.erreurNom,
       ligne('En date du ', valeurSurPlace({ etiquette: 'En date du ', nom: 'dateEmission', texte: () => dateDuDevis(), champs: champDate('dateEmission', () => travail.dateEmission ?? jourIso(dateDuDevis()), (v) => { travail.dateEmission = v; }, 'Date du devis') })),
-      ligne('Valable jusqu’au ', valeurSurPlace({ etiquette: 'Valable jusqu’au ', nom: 'expireLe', texte: () => jourFr(travail.expireLe), champs: champDate('expireLe', () => travail.expireLe, (v) => { travail.expireLe = v; }, 'Valable jusqu’au') })),
-      ligne('Début des travaux le ', valeurSurPlace({ etiquette: 'Début des travaux le ', nom: 'debutTravaux', texte: () => jourFr(travail.chantier?.debutTravaux), champs: champDate('debutTravaux', () => travail.chantier?.debutTravaux, ecrireChantier('debutTravaux'), 'Début des travaux') })),
+      ligne('Valable jusqu’au ', valeurSurPlace({ etiquette: 'Valable jusqu’au ', nom: 'expireLe', texte: () => dateFr(travail.expireLe), champs: champDate('expireLe', () => travail.expireLe, (v) => { travail.expireLe = v; }, 'Valable jusqu’au') })),
+      ligne('Début des travaux le ', valeurSurPlace({ etiquette: 'Début des travaux le ', nom: 'debutTravaux', texte: () => dateFr(travail.chantier?.debutTravaux), champs: champDate('debutTravaux', () => travail.chantier?.debutTravaux, ecrireChantier('debutTravaux'), 'Début des travaux') })),
       ligne('Durée estimée à ', valeurSurPlace({ etiquette: 'Durée estimée à ', nom: 'duree', texte: () => dureeEnTexte(travail.chantier?.dureeEstimee) ?? '', champs: champsDuree })),
-      ligne('Date limite de fin de chantier le ', valeurSurPlace({ etiquette: 'Date limite de fin de chantier le ', nom: 'finChantierAu', texte: () => jourFr(travail.chantier?.finChantierAu), champs: champDate('finChantierAu', () => travail.chantier?.finChantierAu, ecrireChantier('finChantierAu'), 'Date limite de fin de chantier') })),
+      ligne('Date limite de fin de chantier le ', valeurSurPlace({ etiquette: 'Date limite de fin de chantier le ', nom: 'finChantierAu', texte: () => dateFr(travail.chantier?.finChantierAu), champs: champDate('finChantierAu', () => travail.chantier?.finChantierAu, ecrireChantier('finChantierAu'), 'Date limite de fin de chantier') })),
       ref.erreursChantier,
       ref.lienDescription,
       ref.objet);
@@ -1637,7 +1645,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       message: lourd ? `La section et ses ${n} ligne${n > 1 ? 's' : ''} seront retirées du devis.` : `Retirer ${nom} du devis.`,
       libelleOk: 'Supprimer', danger: true, messageFait: lourd ? 'Section retirée' : e.type === TYPE_SAUT ? 'Saut de page retiré' : 'Ligne retirée',
       faire: () => { appliquer(Ed.supprimerElement(travail.sections, e.id)); },
-      defaire: () => { appliquer(avant); },
+      defaire: () => { appliquer(Ed.remettreElement(travail.sections, avant, e.id)); }, // seulement ce qui a été retiré : ce qui a été tapé ou ajouté depuis reste
     });
   }
 
@@ -1714,7 +1722,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         ev.target.removeAttribute('title');
         const nouvelle = Ed.avecPrixVente(lig, v, travail.modeMarge);
         changerLigne(l.id, { prixAchat: nouvelle.prixAchat, marge: nouvelle.marge });
-        ev.target.value = saisiePrix(v);
+        ev.target.value = saisiePrix(arrondiCentime(v)); // le prix enregistré (1,005 donne 1,01) : toFixed seul écrirait 1,00
       },
     });
     const taux = [...new Set([...D.etat.reglages.tauxProposes, ...TAUX_TVA_DEFAUT])].sort((a, b) => b - a);
@@ -1809,7 +1817,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     const titre = h('h3', { class: 'titre-bloc' }, 'Gestion des déchets');
     if (!ouvert) {
       const phrases = lignesDechets();
-      const bouton = h('button', { type: 'button', class: 'bouton-lien', dataset: { action: 'definir-dechets' }, onclick: () => dessinerDechets(true) }, phrases.length ? 'Modifier' : 'Définir');
+      const bouton = h('button', { type: 'button', class: 'bouton-lien', 'aria-label': `${phrases.length ? 'Modifier' : 'Définir'} : gestion des déchets`, dataset: { action: 'definir-dechets' }, onclick: () => dessinerDechets(true) }, phrases.length ? 'Modifier' : 'Définir');
       remplir(bloc, h('div', { class: 'titre-ligne' }, titre, bouton),
         phrases.length
           ? h('div', { class: 'dechets-phrases', dataset: { valeur: 'dechets' } }, phrases.map((l) => h('div', { dataset: { dechetsLigne: '' } }, l)))

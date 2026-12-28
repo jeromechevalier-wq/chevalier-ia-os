@@ -13,6 +13,7 @@ import { ErreurDevis, OPERATIONS, reponsePublique, detailErreur } from '../serve
 import { OPERATIONS_TEST } from '../serveur/src/coeur/mode-test.js';
 import { demanderPreparation } from '../serveur/src/coeur/devis-email.js';
 import { Refus } from './appels.js';
+import { clientActif } from './client-actif.js';
 import { MOTIF_IDENTIFIANT_CLIENT } from './etiquettes.js';
 
 export const MODULE_DEVIS = 'devis';
@@ -32,6 +33,7 @@ export async function controlerAppelant({ db, auth, client, roles = ['editeur'],
   if (client === 'interne') throw REFUS_NEUTRE(); // « interne » est réservé à Jérôme : c'est l'espace dont les secrets n'ont pas de suffixe (n8n-sortie.js)
   const membre = await db.doc(`clients/${client}/membres/${email}`).get();
   if (!membre.exists || !roles.includes(membre.get('role'))) throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   const fiche = await db.doc(`clients/${client}`).get();
   if (!fiche.exists || fiche.get('modules')?.[module] !== true) throw REFUS_NEUTRE();
   return { email, client };
@@ -81,6 +83,7 @@ export async function transitionDevis({ db, auth, donnees, operation, maintenant
   if (typeof client !== 'string' || !MOTIF_IDENTIFIANT_CLIENT.test(client)) throw new Refus('invalid-argument', 'Demande invalide.');
   const membre = await db.doc(`clients/${client}/membres/${email}`).get();
   if (!membre.exists || membre.get('role') !== 'editeur') throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   const fiche = await db.doc(`clients/${client}`).get();
   if (!fiche.exists || (!OPERATIONS_SANS_MODULE_DEVIS.includes(operation) && fiche.get('modules')?.[MODULE_DEVIS] !== true)) throw REFUS_NEUTRE();
   try {

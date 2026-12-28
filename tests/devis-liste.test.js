@@ -29,7 +29,7 @@ describe('L1 tri', () => {
   });
   test('L1 initiales et « il y a »', () => {
     assert.equal(Li.initialesDe('jerome.chevalier@gmail.com'), 'JC');
-    assert.equal(Li.initialesDe('ingrid@x.fr'), 'I');
+    assert.equal(Li.initialesDe('ines@x.fr'), 'I');
     assert.equal(Li.initialesDe(''), '');
     assert.equal(Li.depuis(MAINT - 30000, MAINT), 'à l’instant');
     assert.equal(Li.depuis(MAINT - 5 * 60000, MAINT), 'il y a 5 min');

@@ -90,8 +90,8 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.deepEqual(r, { n: 3, premiere: { type: 'ligne', ligneId: 'l2' } });
     assert.deepEqual(resteAChoisir([{ rangee: 'toute_la_facture', ou: 'a_choisir' }]), { n: 1, premiere: { type: 'facture' } });
     assert.deepEqual(resteAChoisir([rang({ ou: 'stock' })]), { n: 0, premiere: null });
-    assert.equal(phraseReste(3), 'Reste : 3 lignes à choisir');
-    assert.equal(phraseReste(1), 'Reste : 1 ligne à choisir');
+    assert.equal(phraseReste(3), 'Reste : chantier à choisir sur 3 lignes');
+    assert.equal(phraseReste(1), 'Reste : chantier à choisir sur 1 ligne');
     assert.equal(phraseReste(0), '');
   });
 
@@ -456,7 +456,7 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
     assert.equal(MOTS_ETAPE.rondControles, '1 · Contrôles');
     assert.equal(MOTS_ETAPE.rondBons, '2 · Bons de livraison');
     assert.equal(MOTS_ETAPE.rondChantiers, '3 · Chantier');
-    assert.equal(phraseReste(11), 'Reste : 11 lignes à choisir');
+    assert.equal(phraseReste(11), 'Reste : chantier à choisir sur 11 lignes');
   });
 
   test('AF4.6 AF4.16 aucun calcul d’héritage dans les fichiers modifiés ; aucun mot en dur des catégories ; aucun prénom, aucun nom d’outil externe ni nom de client', () => {
@@ -521,7 +521,7 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
 
   test('C12 les mots du dessin validé, écrits une seule fois (affectation-mots.js)', () => {
     // A10 (variante B du 22/12/2026) : plus de « ✓ Valider » par bon (un seul bouton par étape, textes dans js/modules/regles/textes.js).
-    assert.deepEqual({ ...MOTS_PROPOSITION }, { etoile: '✨', luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
+    assert.deepEqual({ ...MOTS_PROPOSITION }, { luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
     const etape = lire('js/modules/achatsfactures/affectation-etape.js');
     for (const m of ['MOTS_PROPOSITION.luSurLeBon', 'MOTS_PROPOSITION.marqueListe', 'MOTS_PROPOSITION.ferme', 'MOTS_ETAPE.reprendre', 'TEXTES_VALIDER.bouton']) assert.ok(etape.includes(m), m);
     // Aucune règle de rapprochement dans l'écran : ni comparaison de noms, ni « dépôt ». A10 : le texte lu sur le bon est MONTRÉ (lusParBon, affectation-donnees.js), jamais comparé.
@@ -603,4 +603,25 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
     await creerDonneesAffectation({ client: client(), actions: { appelerActionMetier: async (n, c) => { gestes.push([n, c]); } } }).reglerModeLien('n1', 'sans_ia', 'manuel');
     assert.deepEqual(gestes, [['retirer_nom_chantier_lu', { id: 'n1' }], ['regler_mode_choix_ia', { id: 'n1', mode: 'sans_ia', mode_vu: 'manuel' }]]);
   });
+});
+
+// 220 (26/12/2026) : les personnes écrites sur les bons (rangement seulement : la base décide).
+test('R2-2 R2-6 R2-8 personnes lues : rangées par bon, étoiles sans automatique, les chantiers du jour en haut dans l’ordre donné (un terminé n’y est pas)', async () => {
+  const { personnesDeFacture, liensPersonnes, duJour, dateDuBon } = await import('../js/modules/achatsfactures/personnes-lues.js');
+  const p1 = { source: 'tiers', ref: 'p1', nom: 'Bruno Lefèvre' };
+  const lu = personnesDeFacture({ ok: true, personnes: [p1], bons: [{ bon: '12', texte: 'PRIS PAR BRUNO', raison: 'sans_ia', lien_id: 'l1', personne: null }] });
+  assert.deepEqual([...lu.parBon.keys()], ['12']);
+  assert.deepEqual(liensPersonnes(lu).map((l) => [l.endroit, l.mode_ia, l.sansAuto]), [['bon:12', 'sans_ia', true]]);
+  assert.equal(personnesDeFacture(null), null);
+  assert.equal(personnesDeFacture({ ok: true }), null); // réponse vide : rien à montrer, pas de second dessin
+  assert.equal(personnesDeFacture({ ok: true, personnes: [p1], bons: [] }), null);
+  assert.deepEqual(liensPersonnes(null), []);
+  const ouverts = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const r = duJour({ ids: ['c', 'termine', 'a'] }, ouverts);
+  assert.deepEqual([r.enHaut.map((c) => c.id), r.reste.map((c) => c.id)], [['c', 'a'], ['b']]);
+  assert.equal(dateDuBon({ date: '2026-03-19' }), '19/03/2026');
+  assert.equal(dateDuBon({ date: '19/03' }), null);
+  // Le trait « fin des favoris » reste quand le dernier favori monte dans le groupe du jour.
+  const favoris = [{ id: 'f1', favori: true }, { id: 'f2', favori: true, finFavoris: true }, { id: 'x' }];
+  assert.deepEqual(duJour({ ids: ['f2'] }, favoris).reste.map((c) => [c.id, Boolean(c.finFavoris)]), [['f1', true], ['x', false]]);
 });

@@ -52,8 +52,18 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
   facture_archivee: 'Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l\'instant.',
-  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, ou son compte) : remets-le sur « Comme au-dessus » pour relire.',
+  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, sa tâche, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » (ou enlève le choix de BL de la ligne) pour relire.',
 });
+/** 245 : la tâche d'une facture (troisième réponse, seulement avec un logiciel de chantier relié). « sans_tache » : bon ou ligne ; « a_choisir » : toute la facture. */
+export const REPONSES_TACHE = Object.freeze(['tache', 'sans_tache', 'comme_au_dessus', 'a_choisir']);
+export const MESSAGES_TACHE = Object.freeze({
+  tache_autre_chantier: 'Cette tâche n\'est pas sur ce chantier : recharge la page.',
+  tache_sans_chantier: 'Choisis d\'abord le chantier.',
+  tache_hors_mode_relie: 'La tâche se choisit seulement avec un logiciel de chantier relié.',
+});
+export const MESSAGE_TACHE_PAS_INSTALLEE = 'Le choix de la tâche n\'est pas encore installé dans cette base.';
+export const MESSAGE_TACHE_PAR_ECRAN = 'La tâche se choisit depuis la fiche de la facture.';
+
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
 
 // AF3b (16/12/2026) : les mots de l'étape « Chantier » de la fiche d'une facture (écrits une fois ici ; l'écran est dans affectation-etape.js).
@@ -76,6 +86,10 @@ export const MOTS_ETAPE = Object.freeze({
   legendeAFaire: 'à faire',
   colLigne: 'Ligne', colQte: 'Qté', colTotal: 'Total HT', colOu: 'Chantier · Catégorie',
   caseChantier: 'Chantier', caseCategorie: 'Catégorie',
+  // 245 : la case « Tâche » (sous « Catégorie »), seulement avec un logiciel de chantier relié.
+  caseTache: 'Tâche', sansTache: 'Sans tâche', tacheRetiree: (nom) => `${nom} (tâche retirée)`, tacheTerminee: 'terminée', chercherTache: 'Chercher une tâche', aucuneTacheTrouvee: 'Aucune tâche trouvée.',
+  griseTache: Object.freeze({ choisir: 'Choisis d\'abord le chantier.', stock: 'Pas de tâche pour le stock.', pas_relie: 'Ce chantier n\'est pas relié au logiciel de chantier.', aucune: 'Aucune tâche sur ce chantier.' }),
+  tachesIllisibles: 'Les tâches n\'ont pas pu être lues.', etoileTache: 'Aucune proposition automatique pour la tâche.',
   toute: 'Toute la facture',
   aideToute: 'la réponse descend sur tous les bons et lignes ; ce qui est posé plus bas reste',
   autres: 'Autres lignes (sans bon)',
@@ -101,8 +115,6 @@ export const MOTS_ETAPE = Object.freeze({
   qteAbsente: 'Quantité non lue sur la facture.',
   ligneSansRangee: 'Cette ligne n\'est pas encore dans la répartition : recharge la page.',
   // AF3b-2 (16/12/2026) : ligne par ligne, partage d'une ligne en quantités, bandeau « Partage retiré · Annuler ».
-  detailler: 'Détailler par ligne',
-  replier: 'Replier',
   partager: 'Partager cette ligne en quantités…',
   partageSansQuantite: 'Pas de quantité : cette ligne ne peut pas se partager.',
   partageQuantiteNulle: 'Quantité négative ou nulle : cette ligne ne peut pas se partager.',
@@ -146,8 +158,8 @@ export const MOTS_ETAPE = Object.freeze({
 export const phraseAVerifier = (n) => `${n} à vérifier`;
 /** Relecture Fable PR 1340 (n° 5) : sur une facture qui compte, le bouton dit le même mot que la synthèse de « Nos contrôles » (controles.js `synthese`) : « N relevé(s) ». */
 export const phraseReleves = (n) => `${n} relevé${n > 1 ? 's' : ''}`;
-/** « Reste : N lignes à choisir » (rien quand N = 0). */
-export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
+/** « Reste : chantier à choisir sur N lignes » (rien quand N = 0) ; symétrique du « Reste » des BL (26/12/2026). */
+export const phraseReste = (n) => (n > 0 ? `Reste : chantier à choisir sur ${n} ligne${n > 1 ? 's' : ''}` : '');
 /** 24/12/2026 : la phrase sous le titre de l'étape (rien sans bon). */
 export const phraseMemeEndroit = (n) => (n > 0 ? `Chantier et catégorie au même endroit · ${n} bon${n > 1 ? 's' : ''}` : '');
 /** La première entrée d'une liste dit ce que la case devient : « Comme la facture (Matériaux) », « Comme le bon (chantier A) ». `mot` : MOTS_ETAPE.commeLeBon ou commeLaFacture. */
@@ -178,10 +190,9 @@ export const phraseTropPartage = (ecart, cible, unite) => `Il y a ${ecart} ${uni
 /** Le bandeau qui suit le retrait d'un partage. */
 export const phraseBandeauPartage = (designation) => `Partage retiré · Ligne « ${designation} »`;
 
-// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (✨ en pointillés) ; rien n'est enregistré avant « Valider ».
+// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (en pointillés) ; rien n'est enregistré avant « Valider ».
 // A10 (variante B validée le 22/12/2026) : plus de « ✓ Valider » sur chaque bon ; UN seul bouton par étape, « ✓ Valider les propositions (n) » (textes : js/modules/regles/textes.js).
 export const MOTS_PROPOSITION = Object.freeze({
-  etoile: '✨',
   luSurLeBon: 'Proposé, lu sur le bon.',
   propose: 'Proposé',
   marqueListe: '(lu sur le bon)',
@@ -196,3 +207,33 @@ export const MOTS_LU_FACTURE = Object.freeze({
     return `Lu sur la facture : « ${texte} »${suite ? ` (${suite})` : ''}`;
   },
 });
+
+// ------------------------------------------------------------ 220 (26/12/2026, spec et dessin « chantier proposé d'après Pris par ») : la personne écrite sur un bon.
+export const MOTS_PERSONNE = Object.freeze({
+  quiEstCe: 'Qui est-ce ?',
+  unePersonne: 'une personne',
+  pasLui: 'ce n’est pas lui',
+  annuler: 'annuler',
+  chercher: 'Chercher une personne',
+  aucun: 'Aucun résultat',
+  uneSeule: 'Proposé parce qu’une seule personne de l’équipe s’appelle ainsi. Tu valides avec la coche, ou tu choisis quelqu’un d’autre.',
+  panne: 'Les noms des personnes n’ont pas pu être lus. Recharge la page dans un instant.',
+  nom: 'Personnes',
+  plusDHeures: 'le plus d’heures',
+  tousLesChantiers: 'Tous les chantiers',
+  pasEncore: 'Pas encore : tu valides à chaque fois.',
+  lu: (ou, texte) => `Lu sur ${ou === 'facture' ? 'la facture' : 'le bon'} : « ${texte} »`,
+  aDesHeures: (nom, date) => `${nom} a des heures sur ce chantier le ${date}.`,
+  titreDuJour: (nom, date) => `${nom} a des heures ici le ${date}`,
+});
+/** La suite de la parenthèse « (une personne : …) », d'après la raison donnée par la base ; « '' » : rien à ajouter. `date` : le jour du bon, ou null. */
+export function raisonPersonne(raison, date) {
+  return {
+    personne_sans_heure: date ? `aucune heure le ${date}` : 'aucune heure ce jour-là',
+    personne_chantier_ferme: 'son chantier de ce jour-là est terminé',
+    personne_chantier_non_relie: 'un de ses chantiers de ce jour-là n’est pas relié',
+    personne_heures_pas_copiees: 'heures pas encore copiées pour ce jour',
+    personne_sans_date: 'pas de date de bon : aucun chantier proposé',
+    personne_sans_heures_connues: 'pas d’heures connues pour cette personne',
+  }[raison] ?? '';
+}

@@ -45,7 +45,8 @@ async function demarrer(page, { ancienne = false, route } = {}) {
     const f = window.__accesBase.fetchImpl;
     window.__accesBase.fetchImpl = async (url, init) => {
       const u = new URL(url);
-      if (u.pathname === '/rest/v1/factures' && (u.searchParams.get('select') ?? '') === 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at') { // la liste (la fiche lit en plus etablissement_id)
+      // La liste et la fiche lisent les mêmes colonnes (F2, 26/12/2026) : la liste est la lecture faite depuis son adresse.
+      if (u.pathname === '/rest/v1/factures' && (u.searchParams.get('select') ?? '') === 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at,etablissement_id' && location.hash.startsWith('#/achatsfournisseurs')) {
         window.__appels.push({ chemin: u.pathname, methode: init?.method ?? 'GET', liste: true });
         const fs = window.__lignesListe.flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: 'a_valider', date_facture: l.derniere_facture_le.slice(0, 10), created_at: l.derniere_facture_le })));
         return new Response(JSON.stringify(fs), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${fs.length - 1}/${fs.length}` } });

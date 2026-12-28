@@ -32,7 +32,7 @@ export const outilsAutorises = (profil, outils = OUTILS) => outils.filter((o) =>
  * Aucun outil ne sort du CRM : openWorldHint toujours faux.
  */
 export function annotationsDe(outil) {
-  const lecture = outil.lectureSeule === true || outil.profils.includes('lecture'); // lectureSeule : outil de lecture qui n'est PAS ouvert au profil lecture (Tableau de bord, super admin) ; le filtre par profil reste `profils`
+  const lecture = outil.lectureSeule ?? outil.profils.includes('lecture'); // lectureSeule : vrai = lecture NON ouverte au profil lecture (Tableau de bord, super admin) ; faux = ouvert à ce profil mais laisse une trace ; le filtre par profil reste `profils`
   const destructif = /^supprimer_/.test(outil.nom) || OUTILS_DESTRUCTIFS.includes(outil.nom);
   return { readOnlyHint: lecture, destructiveHint: !lecture && destructif, idempotentHint: lecture, openWorldHint: false };
 }

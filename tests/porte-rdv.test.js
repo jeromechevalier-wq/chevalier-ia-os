@@ -33,6 +33,7 @@ function creerBase() {
     lister: async (chemin, { limite = 100 } = {}) => dansTable(chemin).slice(0, limite).map(([c]) => { const { updateTime, ...sans } = lire(c); return sans; }),
     listerPar: async (chemin, champ, valeur, { limite = 500 } = {}) => dansTable(chemin).filter(([, x]) => x.d[champ] === valeur).slice(0, limite).map(([c]) => { const { updateTime, ...sans } = lire(c); return sans; }),
     ecrireLot: async (operations) => {
+      if (operations.length < 1 || operations.length > 20) throw new Error('Lot invalide'); // même limite que le vrai adaptateur
       for (const o of operations) {
         if (o.type === 'creer' && docs.has(o.chemin)) { const e = new Error('existe'); e.code = 6; throw e; }
         if (o.type === 'maj' && !docs.has(o.chemin)) { const e = new Error('absent'); e.code = 5; throw e; }
@@ -213,6 +214,33 @@ describe('rdv.confirmerEnvoi : rejouable', () => {
     const apres = await m.action('rdv.aEnvoyer');
     assert.ok(!apres.messages.some((x) => x.typeMessage === 'confiance'), 'le SMS abandonné n\'est plus jamais redemandé');
     assert.deepEqual(apres.messages.map((x) => x.typeMessage), ['alerte'], 'seule l\'alerte « un SMS n\'est pas parti » est due');
+  });
+  test('« echec » rejoué (réponse perdue après l\'écriture) : un seul essai est compté, le SMS n\'est pas abandonné', async () => {
+    const m = monde(); m.semer('r1', {}, [['p1', 'M. Durand', '+33600000001']]);
+    const id = (await m.action('rdv.aEnvoyer')).messages[0].messageId;
+    await m.action('rdv.confirmerEnvoi', { messageId: id, statut: 'echec', message: 'réseau' });
+    for (let k = 0; k < ESSAIS_MAX; k += 1) {
+      assert.deepEqual(await m.action('rdv.confirmerEnvoi', { messageId: id, statut: 'echec', message: 'réseau' }), { messageId: id, statut: 'echec', deja: true });
+    }
+    const doc = m.base.docs.get(`rdv_messages/${id}`).d;
+    assert.deepEqual([doc.etatEnvoi, doc.essais], ['echec', 1]);
+    m.temps.t += 11 * 60_000;
+    assert.equal((await m.action('rdv.aEnvoyer')).messages[0].messageId, id, 'il reste des essais : le SMS revient');
+  });
+  test('« echec » en retard : un « ok » écrit entre la lecture et l\'écriture n\'est jamais écrasé (pas de second SMS)', async () => {
+    const m = monde(); m.semer('r1', {}, [['p1', 'M. Durand', '+33600000001']]);
+    const id = (await m.action('rdv.aEnvoyer')).messages[0].messageId;
+    const lire = m.base.lireDoc;
+    let passe = false;
+    m.base.lireDoc = async (c) => {
+      const lu = await lire(c);
+      if (!passe && c === `rdv_messages/${id}`) { passe = true; await m.base.majDoc(c, { etatEnvoi: 'envoye', reserveJusqua: null }); }
+      return lu;
+    };
+    assert.deepEqual(await m.action('rdv.confirmerEnvoi', { messageId: id, statut: 'echec' }), { messageId: id, statut: 'ok', deja: true });
+    assert.equal(m.base.docs.get(`rdv_messages/${id}`).d.etatEnvoi, 'envoye');
+    m.temps.t += 11 * 60_000;
+    assert.ok(!(await m.action('rdv.aEnvoyer')).messages.some((x) => x.messageId === id), 'un SMS parti n\'est jamais renvoyé');
   });
   test('un message inconnu ou une réponse reçue : refus clair (404)', async () => {
     const m = monde();
@@ -870,5 +898,95 @@ describe('D2 STOP : trace des SMS bloqués', () => {
     const r = await m.action('rdv.confirmerEnvoi', { messageId: 'man_a', statut: 'echec' });
     assert.equal(r.deja, true);
     assert.equal(m.base.docs.get('rdv_messages/man_a').d.etatEnvoi, 'bloque');
+  });
+});
+
+describe('réponse reçue écrite en plusieurs lots : le second échoue', () => {
+  const NUMERO = '+33600000001';
+  const envoi = { numero: NUMERO, texte: '1', idFournisseur: 'lots-1', recuLe: iso(T0) };
+  const ids = Array.from({ length: 10 }, (_, i) => `r${i + 1}`);
+  /** Le même numéro dans 10 rendez-vous ouverts ; le 2e lot de la réponse tombe en panne une fois. */
+  const coupe = () => {
+    const m = monde();
+    for (const id of ids) m.semer(id);
+    const vrai = m.base.ecrireLot;
+    let n = 0;
+    m.base.ecrireLot = async (ops) => { if (++n === 2) throw new Error('panne'); return vrai(ops); };
+    return m;
+  };
+  const part = (m, id) => m.base.docs.get(`rdv_participants/${id}-p1`).d;
+  const traces = (m) => [...m.base.docs.values()].filter((x) => x.d.idFournisseur === 'lots-1');
+
+  test('le renvoi applique la suite, une seule trace par rendez-vous, puis répond « déjà vu »', async () => {
+    const m = coupe();
+    await assert.rejects(() => m.action('rdv.enregistrerReponse', envoi), /panne/);
+    assert.ok(ids.some((id) => part(m, id).etatReponse === 'attente'), 'la coupure laisse bien une suite à appliquer');
+    m.temps.t += 60000;
+    const renvoi = await m.action('rdv.enregistrerReponse', envoi);
+    assert.deepEqual([renvoi.deja, renvoi.rattache], [false, 'ambigu']);
+    for (const id of ids) assert.equal(part(m, id).etatReponse, 'incomprise', id);
+    assert.equal(traces(m).length, 11);
+    assert.deepEqual(traces(m).map((x) => x.d.rendezVousId).sort(), ['r1', ...ids].sort());
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, true);
+    assert.equal(traces(m).length, 11);
+  });
+
+  test('au renvoi, une réponse saisie entre-temps reste, et un rendez-vous parti après la réception n’est pas touché', async () => {
+    const m = coupe();
+    await assert.rejects(() => m.action('rdv.enregistrerReponse', envoi), /panne/);
+    const restant = ids.find((id) => part(m, id).etatReponse === 'attente');
+    m.base.docs.get(`rdv_participants/${restant}-p1`).d = { ...part(m, restant), etatReponse: 'saisie', creneauxOk: [2] };
+    m.temps.t += 60000;
+    m.semer('r99', { envoiDemandeLe: iso(T0 + 30000) });
+    await m.action('rdv.enregistrerReponse', envoi);
+    assert.deepEqual([part(m, restant).etatReponse, part(m, restant).creneauxOk], ['saisie', [2]]);
+    assert.equal(part(m, 'r99').etatReponse, 'attente');
+  });
+});
+
+describe('beaucoup de personnes au même numéro dans UN SEUL rendez-vous : plus de 20 écritures', () => {
+  const NUMERO = '+33600000001';
+  const envoi = { numero: NUMERO, texte: '1', idFournisseur: 'gros-1', recuLe: iso(T0) };
+  const personnes = Array.from({ length: 12 }, (_, i) => `p${i + 1}`);
+  const semerGroupe = () => { const m = monde(); m.semer('r1', {}, personnes.map((p) => [p, p, NUMERO])); return m; };
+  const part = (m, p) => m.base.docs.get(`rdv_participants/r1-${p}`).d;
+  const traces = (m) => [...m.base.docs.values()].filter((x) => x.d.idFournisseur === 'gros-1');
+  const uneFoisChacune = (m) => assert.deepEqual(traces(m).map((x) => x.d.participantId).filter(Boolean).sort(), personnes.map((p) => `r1-${p}`).sort());
+
+  test('la réponse est acceptée : chaque personne a sa trace, le renvoi répond « déjà vu »', async () => {
+    const m = semerGroupe();
+    const r = await m.action('rdv.enregistrerReponse', envoi);
+    assert.deepEqual([r.deja, r.rattache], [false, 'ambigu']);
+    for (const p of personnes) assert.equal(part(m, p).etatReponse, 'incomprise', p);
+    assert.equal(traces(m).length, 13);
+    uneFoisChacune(m);
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, true);
+    assert.equal(traces(m).length, 13);
+  });
+
+  test('coupure au milieu du rendez-vous : le renvoi applique le reste, sans rien refaire', async () => {
+    const m = semerGroupe();
+    const vrai = m.base.ecrireLot;
+    let n = 0;
+    m.base.ecrireLot = async (ops) => { if (++n === 2) throw new Error('panne'); return vrai(ops); };
+    await assert.rejects(() => m.action('rdv.enregistrerReponse', envoi), /panne/);
+    const faites = personnes.filter((p) => part(m, p).etatReponse !== 'attente');
+    assert.ok(faites.length > 0 && faites.length < personnes.length, 'la coupure tombe bien au milieu du rendez-vous');
+    m.base.docs.get(`rdv_participants/r1-${faites[0]}`).d = { ...part(m, faites[0]), etatReponse: 'saisie', creneauxOk: [2] };
+    m.temps.t += 60000;
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, false);
+    assert.deepEqual([part(m, faites[0]).etatReponse, part(m, faites[0]).creneauxOk], ['saisie', [2]], 'pas appliquée deux fois');
+    for (const p of personnes.slice(1).filter((x) => x !== faites[0])) assert.equal(part(m, p).etatReponse, 'incomprise', p);
+    assert.equal(traces(m).length, 13);
+    uneFoisChacune(m);
+    assert.equal((await m.action('rdv.enregistrerReponse', envoi)).deja, true);
+  });
+
+  test('STOP d’un numéro partagé par deux personnes : l’état du rendez-vous tient compte des deux', async () => {
+    const m = monde();
+    m.semer('r1', {}, [['p1', 'A', NUMERO], ['p2', 'B', NUMERO], ['p3', 'C', '+33600000003']]);
+    m.base.docs.get('rdv_participants/r1-p3').d = { ...part(m, 'p3'), etatReponse: 'comprise', creneauxOk: [1] };
+    await m.action('rdv.enregistrerReponse', { ...envoi, texte: 'STOP' });
+    assert.equal(m.base.docs.get('rdv_rendezvous/r1').d.etat, 'a_valider');
   });
 });

@@ -19,7 +19,7 @@
 <h2 id="1-a-quoi-ca-sert">1. À quoi ça sert</h2>
 <p>Les workflows n8n (collecte de la veille, résumés…) doivent <strong>lire et écrire dans les données d'un module</strong> (par exemple la veille), dans la base Firebase. Pour cela, ils passent par une <strong>porte</strong> : une petite fonction Firebase qui vérifie qui appelle, puis fait seulement les actions prévues.</p>
 <p>Une <strong>clé</strong> est ce que le workflow présente à la porte. Une clé par <strong>propriétaire</strong> :</p>
-<ul><li>un <strong>client</strong> (par exemple <code>audrey</code>) : la clé lui permet d'écrire dans <strong>ses</strong> données, et dans les modules qu'il a achetés ;</li><li><strong>toi</strong> (propriétaire « interne ») : pour tes propres workflows (veille interne, produit, perso), dans ton CRM.</li></ul>
+<ul><li>un <strong>client</strong> (par exemple <code>alma</code>) : la clé lui permet d'écrire dans <strong>ses</strong> données, et dans les modules qu'il a achetés ;</li><li><strong>toi</strong> (propriétaire « interne ») : pour tes propres workflows (veille interne, produit, perso), dans ton CRM.</li></ul>
 <p>La clé est <strong>la même pour tous les modules d'un client</strong> : quand on active un nouveau module, on ne change rien. On la règle une fois dans n8n.</p>
 <h2 id="2-comment-c-est-fait-le-principe">2. Comment c'est fait (le principe)</h2>
 <pre><code> workflow n8n ──(clé)──▶  PORTE  ──▶ 1. la clé existe et n'est pas révoquée ?
@@ -30,7 +30,7 @@
 <ul><li>La porte n'offre <strong>que des actions précises</strong> (lire les sources, ajouter un contenu, ajouter un résumé…), jamais « écris où tu veux » : une clé volée ne peut donc rien faire d'autre.</li><li>Il y a <strong>une porte dans chaque base</strong> : une dans ton CRM (base 1, <code>chevalier-ia-os</code>) pour tes workflows, une dans la plateforme (base 2, <code>chevalier-ia-app</code>) pour ceux des clients. Les clés sont indépendantes d'une base à l'autre.</li></ul>
 <h2 id="3-a-quoi-ressemble-une-cle">3. À quoi ressemble une clé</h2>
 <p><code>cle-n8n.&lt;propriétaire&gt;.&lt;43 caractères aléatoires&gt;</code></p>
-<ul><li><code>cle-n8n.audrey.Xr4k…</code> : une clé du client <code>audrey</code> ; <code>cle-n8n.interne.…</code> : une clé de tes workflows.</li><li>Le début (<code>cle-n8n.audrey.</code>) est une <strong>étiquette</strong> : elle te permet de reconnaître à quel client une clé appartient en ouvrant n8n, et aide les outils de détection de secrets. <strong>Ce n'est pas elle qui ouvre la porte</strong> : c'est la partie aléatoire. Écrire <code>cle-n8n.audrey.</code> devant n'importe quoi n'ouvre rien.</li><li>Aucun espace dans la clé (un en-tête HTTP n'en accepte pas). Un point sépare le nom du client des caractères aléatoires : un identifiant de client ne contient jamais de point, donc il n'y a aucune ambiguïté.</li></ul>
+<ul><li><code>cle-n8n.alma.Xr4k…</code> : une clé du client <code>alma</code> ; <code>cle-n8n.interne.…</code> : une clé de tes workflows.</li><li>Le début (<code>cle-n8n.alma.</code>) est une <strong>étiquette</strong> : elle te permet de reconnaître à quel client une clé appartient en ouvrant n8n, et aide les outils de détection de secrets. <strong>Ce n'est pas elle qui ouvre la porte</strong> : c'est la partie aléatoire. Écrire <code>cle-n8n.alma.</code> devant n'importe quoi n'ouvre rien.</li><li>Aucun espace dans la clé (un en-tête HTTP n'en accepte pas). Un point sépare le nom du client des caractères aléatoires : un identifiant de client ne contient jamais de point, donc il n'y a aucune ambiguïté.</li></ul>
 <p><strong>Ce qui est enregistré dans la base</strong> (table <code>plateforme_cles</code>, un document par clé) : <strong>jamais la clé</strong>, seulement son <strong>empreinte</strong> (SHA-256, 64 caractères) qui sert d'identifiant du document, le propriétaire, un <strong>identifiant court</strong> (les 8 premiers caractères de l'empreinte, pour s'y retrouver), la date de création, la date de <strong>dernier usage</strong> (à 5 minutes près), l'état (active ou révoquée) et la date de révocation. Si quelqu'un lisait toute la table, il ne pourrait pas reconstituer une clé.</p>
 <p><strong>Conséquence importante : une clé perdue ne se retrouve pas.</strong> Personne ne peut la relire, ni toi, ni Claude. On en crée une autre (section 5).</p>
 <p>Les navigateurs n'ont <strong>aucun accès</strong> à cette table : dans la base 2, les règles refusent tout par défaut ; dans la base 1, une règle spécifique la ferme à tes comptes (<code>plateforme_cles</code> est exclue du joker de <code>firestore.rules</code>, avec un test). <strong>Cette règle doit être publiée avant de créer la première clé</strong> (section 7).</p>
@@ -39,11 +39,11 @@
 <p><strong>Règle d'or : tout est une simulation tant que tu n'ajoutes pas <code>--ecrire</code>.</strong> Lance toujours la simulation d'abord.</p>
 <p>Le paramètre <code>--projet</code> choisit la base : <code>crm</code> (ton CRM, base 1, propriétaire « interne » seulement) ou <code>plateforme</code> (les clients, base 2, le client doit déjà exister).</p>
 <h3 id="voir-les-cles">Voir les clés</h3>
-<pre><code>node scripts/cles.js lister --projet plateforme --proprietaire audrey
+<pre><code>node scripts/cles.js lister --projet plateforme --proprietaire alma
 node scripts/cles.js lister --projet crm</code></pre>
 <p>Chaque ligne : identifiant court, <code>active</code> ou <code>révoquée</code>, dernier usage, et <strong><code>(EN SERVICE)</code></strong> si la clé a servi dans les dernières 24 h. Sans <code>--proprietaire</code>, l'outil liste tous les propriétaires du projet.</p>
 <h3 id="creer-une-cle">Créer une clé</h3>
-<pre><code>node scripts/cles.js creer --projet plateforme --proprietaire audrey --ecrire</code></pre>
+<pre><code>node scripts/cles.js creer --projet plateforme --proprietaire alma --ecrire</code></pre>
 <ul><li>La valeur complète (<code>Bearer </code> + la clé) est <strong>copiée dans ton presse-papiers</strong> et <strong>n'est pas affichée</strong> (pour qu'elle ne reste pas dans l'historique du Terminal). Colle-la tout de suite dans n8n (section suivante) : <strong>elle ne s'affichera plus jamais</strong>.</li><li>Si tu préfères la voir : ajoute <code>--afficher</code>.</li><li>Si le presse-papiers ne marche pas, l'outil le dit et <strong>ne crée rien</strong>.</li><li>Maximum <strong>3 clés actives</strong> par propriétaire.</li></ul>
 <h3 id="la-mettre-dans-n8n">La mettre dans n8n</h3>
 <p>Dans n8n : <em>Credentials</em> &gt; <em>Add credential</em> &gt; <strong>Header Auth</strong>.</p>
@@ -53,7 +53,7 @@ node scripts/cles.js lister --projet crm</code></pre>
 <p>Cas : par précaution, tous les six mois, ou parce que tu ne retrouves plus la clé.</p>
 <ol><li><code>creer ... --ecrire</code> : une <strong>nouvelle clé</strong> est créée. <strong>L'ancienne reste valable.</strong></li><li>Dans n8n, remplace la valeur du credential du client par la nouvelle clé.</li><li>Attends que les workflows aient tourné, puis <code>lister</code> : regarde le <strong>dernier usage de l'ancienne clé</strong>. Si elle n'a plus servi depuis un bon moment, plus aucun workflow ne l'utilise.</li><li>Révoque l'ancienne (ci-dessous).</li></ol>
 <h3 id="revoquer-une-cle">Révoquer une clé</h3>
-<pre><code>node scripts/cles.js revoquer --projet plateforme --proprietaire audrey --cle ab12cd34 --ecrire</code></pre>
+<pre><code>node scripts/cles.js revoquer --projet plateforme --proprietaire alma --cle ab12cd34 --ecrire</code></pre>
 <p>(<code>ab12cd34</code> = l'identifiant court donné par <code>lister</code>.) La révocation agit <strong>tout de suite</strong> : la clé est refusée dès l'appel suivant. La clé n'est pas supprimée : elle est marquée révoquée.</p>
 <ul><li>Si la clé a servi dans les dernières 24 h, <strong>l'outil refuse</strong> et te dit que des workflows vont s'arrêter. Si tu es sûr, ajoute <code>--forcer</code>.</li><li>Si c'est la dernière clé active, l'outil te prévient que plus aucun workflow ne pourra entrer.</li></ul>
 <h3 id="les-cas-particuliers">Les cas particuliers</h3>

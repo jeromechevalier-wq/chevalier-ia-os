@@ -14,6 +14,7 @@ import {
   ErreurReponse, classerErreurAppel, preparerFamille, groupesFamilles, messagesRefus, nomARenommer, nomNettoye, texteTypeFamille,
   OPTIONS_TYPE_FAMILLE, MESSAGE_SANS_FAMILLE, MESSAGE_FAMILLES_POSEES,
 } from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 const HAUT = '__haut__'; // place des messages et du formulaire « + Famille » (premier niveau)
 
@@ -245,7 +246,7 @@ export function reglagesFamillesDevisBase(page) {
         ? h('div', { class: 'devisbase-erreur', role: 'alert', dataset: { etat: 'erreur' } },
           h('p', { class: 'mon-espace-erreur' }, icone('triangle-alert', { taille: 18 }), h('span', { dataset: { role: 'message-erreur' } }, erreurLecture.message)),
           h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-familles' }, onclick: () => { erreurLecture = null; rendre(); charger(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'))
-        : h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement des familles…')));
+        : chargement({ texte: 'Chargement des familles…' }));
       return;
     }
     const pied = [h('p', { class: 'erreur erreur-champ', role: 'alert', dataset: { erreur: `famille-${HAUT}` } }, erreurs.get(HAUT) ?? ''), formulaireAjout(null)];

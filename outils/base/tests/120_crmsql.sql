@@ -647,8 +647,9 @@ begin
   perform pg_temp.egal((select count(*)::int from pg_constraint k where k.conrelid in (select ('public.' || x)::regclass from unnest(pg_temp.tables120()) x) and k.contype = 'c' and not k.convalidated), 0,
                        'C1-15 toutes les contraintes des cinq tables sont validées');
   -- C1-16 : aucune règle restrictive ; le compte des six règles de lecture du robot de copie est inchangé (aucune règle de ce genre sur les tables du répertoire).
-  perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and tablename like 'crmsql\_%'), 5, 'C1-16 une seule règle par table du répertoire');
-  perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and tablename like 'crmsql\_%' and (permissive <> 'PERMISSIVE' or policyname <> 'espace_courant')), 0, 'C1-16 aucune règle restrictive');
+  -- 214 : crmsql_affaires (demandes des visites) porte le préfixe sans être une table du répertoire ; ses propres règles sont prouvées par les tests 214 et 51.
+  perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and tablename like 'crmsql\_%' and tablename <> 'crmsql_affaires'), 5, 'C1-16 une seule règle par table du répertoire');
+  perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and tablename like 'crmsql\_%' and tablename <> 'crmsql_affaires' and (permissive <> 'PERMISSIVE' or policyname <> 'espace_courant')), 0, 'C1-16 aucune règle restrictive');
   perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' and qual like '%tresorerie_acces_copie%'
                            and tablename in ('tresorerie_societes', 'tresorerie_soldes', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_historique', 'tresorerie_repetitions')), 6,
                        'C1-16 le compte SQL_SAUVEGARDE_INSTALLEE reste à six');
@@ -659,7 +660,7 @@ declare v_n integer;
 begin
   perform set_config('app.espace_id', p_espace, true);
   execute format('select count(*)::int from public.%I where espace_id = %L and %s', p_table, p_espace,
-    case p_table when 'registre_tables' then 'nom_table like ''crmsql\_%''' else 'objet like ''crmsql\_%''' end) into v_n;
+    case p_table when 'registre_tables' then 'nom_table like ''crmsql\_%'' and nom_table <> ''crmsql_affaires''' else 'objet like ''crmsql\_%'' and objet <> ''crmsql_affaires''' end) into v_n;
   perform set_config('app.espace_id', '', true);
   return v_n;
 end $$;
@@ -671,10 +672,10 @@ begin
     perform pg_temp.egal(pg_temp.nb_structure(v_e, 'mode_emploi_objets'), 5, 'C1-17 mode d''emploi (objets) : cinq dans ' || v_e);
     perform pg_temp.egal(pg_temp.nb_structure(v_e, 'mode_emploi_champs') > 20, true, 'C1-17 mode d''emploi (champs) rempli dans ' || v_e);
   end loop;
-  perform pg_temp.egal((select count(*)::int from pg_temp.registre() r where r.nom_table like 'crmsql\_%' and r.nature = 'source' and r.raison_sans_cle_metier is not null and r.cle_metier is null), 5, 'C1-17 registre modèle : source, raison remplie, aucune clé');
-  perform pg_temp.egal((select count(*)::int from pg_temp.mode_objets() o where o.objet like 'crmsql\_%' and not o.creer), 5, 'C1-17 aucun « Créer » : une fiche se saisit par « + Créer » ou par l''assistant');
-  perform pg_temp.egal((select count(distinct o.phrase_sans_creer)::int from pg_temp.mode_objets() o where o.objet like 'crmsql\_%'), 1, 'C1-17 une seule phrase');
-  perform pg_temp.egal((select count(*)::int from pg_temp.controle_cles() c where c.table_nom like 'crmsql\_%'), 0, 'C1-17 le contrôle des clés métier ne se plaint d''aucune des cinq tables');
+  perform pg_temp.egal((select count(*)::int from pg_temp.registre() r where r.nom_table like 'crmsql\_%' and r.nom_table <> 'crmsql_affaires' and r.nature = 'source' and r.raison_sans_cle_metier is not null and r.cle_metier is null), 5, 'C1-17 registre modèle : source, raison remplie, aucune clé');
+  perform pg_temp.egal((select count(*)::int from pg_temp.mode_objets() o where o.objet like 'crmsql\_%' and o.objet <> 'crmsql_affaires' and not o.creer), 5, 'C1-17 aucun « Créer » : une fiche se saisit par « + Créer » ou par l''assistant');
+  perform pg_temp.egal((select count(distinct o.phrase_sans_creer)::int from pg_temp.mode_objets() o where o.objet like 'crmsql\_%' and o.objet <> 'crmsql_affaires'), 1, 'C1-17 une seule phrase');
+  perform pg_temp.egal((select count(*)::int from pg_temp.controle_cles() c where c.table_nom like 'crmsql\_%' and c.table_nom <> 'crmsql_affaires'), 0, 'C1-17 le contrôle des clés métier ne se plaint d''aucune des cinq tables');
 end $$;
 -- Les listes de migrations rejouées de 51 et 56 contiennent la 120 (aussi vérifié par tests/base-espace-partout.test.js).
 

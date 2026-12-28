@@ -13,15 +13,15 @@ const lecteur = (m) => async (e) => m.get(e) ?? null;
 
 describe('porte : format des clés', () => {
   test('cle-n8n.<propriétaire>.<43 caractères>, et le nom de la table suit la règle de nommage', () => {
-    const c = genererCle('audrey', OCTETS);
-    assert.match(c, /^cle-n8n\.audrey\.[A-Za-z0-9_-]{43}$/);
+    const c = genererCle('alma', OCTETS);
+    assert.match(c, /^cle-n8n\.alma\.[A-Za-z0-9_-]{43}$/);
     assert.equal(PREFIXE, 'cle-n8n');
     assert.equal(TABLE_CLES, 'plateforme_cles');
-    assert.deepEqual(analyserCle(c), { proprietaire: 'audrey' });
+    assert.deepEqual(analyserCle(c), { proprietaire: 'alma' });
   });
   test('des clés aléatoires ne se répètent pas', () => {
     const vues = new Set();
-    for (let i = 0; i < 2000; i++) vues.add(genererCle('audrey'));
+    for (let i = 0; i < 2000; i++) vues.add(genererCle('alma'));
     assert.equal(vues.size, 2000);
   });
   test('un identifiant de client avec tirets et tirets bas fonctionne (le point sépare sans ambiguïté)', () => {
@@ -29,16 +29,16 @@ describe('porte : format des clés', () => {
     assert.deepEqual(analyserCle(c), { proprietaire: 'cabinet-martin_2' });
   });
   test('propriétaire invalide refusé à la fabrication', () => {
-    for (const p of ['', 'Audrey', 'a.b', 'a b', '-x', 'é', 'x'.repeat(41), null, undefined]) assert.throws(() => genererCle(p, OCTETS), /invalide/, String(p));
-    assert.throws(() => genererCle('audrey', Buffer.alloc(31)), /32 octets/);
+    for (const p of ['', 'Alma', 'a.b', 'a b', '-x', 'é', 'x'.repeat(41), null, undefined]) assert.throws(() => genererCle(p, OCTETS), /invalide/, String(p));
+    assert.throws(() => genererCle('alma', Buffer.alloc(31)), /32 octets/);
   });
   test('l\'analyse est stricte : rien ne passe « à peu près »', () => {
-    const bonne = genererCle('audrey', OCTETS);
+    const bonne = genererCle('alma', OCTETS);
     const secret = bonne.split('.')[2];
     const refuses = [
       '', null, undefined, 42, `${bonne} `, ` ${bonne}`, `${bonne}\n`, bonne.toUpperCase(), bonne.slice(0, -1), `${bonne}x`,
-      `cle-n8n.Audrey.${secret}`, `cle-n8n..${secret}`, `cle-n8n.audrey.${secret}.autre`, `cle_n8n.audrey.${secret}`, `cia_${secret}`,
-      `cle-n8n.audrey.${secret.slice(0, 42)}!`, `cle-n8n.${'a'.repeat(41)}.${secret}`, 'Bearer ' + bonne,
+      `cle-n8n.Alma.${secret}`, `cle-n8n..${secret}`, `cle-n8n.alma.${secret}.autre`, `cle_n8n.alma.${secret}`, `cia_${secret}`,
+      `cle-n8n.alma.${secret.slice(0, 42)}!`, `cle-n8n.${'a'.repeat(41)}.${secret}`, 'Bearer ' + bonne,
     ];
     for (const r of refuses) assert.equal(analyserCle(r), null, JSON.stringify(r));
   });
@@ -54,8 +54,8 @@ describe('porte : format des clés', () => {
 
 describe('porte : enregistrement (la clé n\'est jamais gardée)', () => {
   test('le document ne contient que l\'empreinte et des informations sans danger', () => {
-    const c = genererCle('audrey', OCTETS);
-    const e = enregistrementDe(c, 'audrey', new Date('2026-10-14T10:00:00Z'));
+    const c = genererCle('alma', OCTETS);
+    const e = enregistrementDe(c, 'alma', new Date('2026-10-14T10:00:00Z'));
     assert.equal(e.id, empreinte(c));
     assert.match(e.id, /^[0-9a-f]{64}$/);
     assert.deepEqual(Object.keys(e.donnees).sort(), ['actif', 'creeLe', 'dernierUsage', 'idCourt', 'proprietaire', 'revoqueLe']);
@@ -67,11 +67,11 @@ describe('porte : enregistrement (la clé n\'est jamais gardée)', () => {
 });
 
 describe('porte : vérification d\'une clé présentée', () => {
-  const c = genererCle('audrey', OCTETS);
-  const e = enregistrementDe(c, 'audrey');
+  const c = genererCle('alma', OCTETS);
+  const e = enregistrementDe(c, 'alma');
   test('clé valide : acceptée, avec son propriétaire et son identifiant court', async () => {
     const r = await verifierCle(c, lecteur(base(e.id, e.donnees)));
-    assert.deepEqual(r, { ok: true, proprietaire: 'audrey', idCourt: e.donnees.idCourt, empreinte: e.id, dernierUsage: null });
+    assert.deepEqual(r, { ok: true, proprietaire: 'alma', idCourt: e.donnees.idCourt, empreinte: e.id, dernierUsage: null });
   });
   test('clé inconnue, mal formée ou révoquée : refusée, pour des raisons différentes dans le journal seulement', async () => {
     assert.deepEqual(await verifierCle(c, lecteur(new Map())), { ok: false, raison: 'inconnue' });
@@ -84,7 +84,7 @@ describe('porte : vérification d\'une clé présentée', () => {
     await verifierCle(undefined, async () => { lectures++; return null; });
     assert.equal(lectures, 0);
   });
-  test('étiquette changée : « cle-n8n.martin.<secret d\'Audrey> » n\'ouvre rien (l\'empreinte ne correspond à aucun document)', async () => {
+  test('étiquette changée : « cle-n8n.martin.<secret d\'Alma> » n\'ouvre rien (l\'empreinte ne correspond à aucun document)', async () => {
     const secret = c.split('.')[2];
     const truquee = `cle-n8n.martin.${secret}`;
     assert.deepEqual(await verifierCle(truquee, lecteur(base(e.id, e.donnees))), { ok: false, raison: 'inconnue' });
@@ -97,8 +97,8 @@ describe('porte : vérification d\'une clé présentée', () => {
     for (const actif of [undefined, null, 'true', 1, 'oui']) assert.equal((await verifierCle(c, lecteur(base(e.id, { ...e.donnees, actif })))).ok, false, String(actif));
   });
   test('deux clés du même propriétaire sont valables en même temps (changement de clé sans coupure)', async () => {
-    const c2 = genererCle('audrey');
-    const e2 = enregistrementDe(c2, 'audrey');
+    const c2 = genererCle('alma');
+    const e2 = enregistrementDe(c2, 'alma');
     const m = new Map([[e.id, e.donnees], [e2.id, e2.donnees]]);
     assert.equal((await verifierCle(c, lecteur(m))).ok, true);
     assert.equal((await verifierCle(c2, lecteur(m))).ok, true);

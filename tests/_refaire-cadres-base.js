@@ -1,7 +1,7 @@
 // B6a : la FAUSSE BASE des tests de « refaire les cadres » (tests/achatsfactures-reperes-refaire*.test.js). Elle répond aux requêtes EXACTES du service et range tout en mémoire.
 // Exemples ANONYMES et minimaux (« L1 », quantité 1, identifiants fabriqués) : ces tests portent sur la MÉCANIQUE (états, droits, niveaux, ce qui est gardé ou posé, journal, essai, curseur),
 // JAMAIS sur la place d'un cadre sur une vraie facture (la liste des cadres du jour est DONNÉE par un faux `reperer`). La qualité des cadres se juge sur de vraies factures, hors dépôt.
-import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
+import { SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
 import { SQL_CADRES_ACTIFS, SQL_CADRES_PAR_IDS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL, SQL_MEME_NUMERO, SQL_NUMERO_CORRIGE } from '../functions/src/base/factures-reperes-refaire.js';
 import { SQL_SELECTION } from '../functions/src/base/factures-reperes-refaire-lot.js';
@@ -63,7 +63,6 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
       // Retour arrière : on défait SEULEMENT ce que cette transaction a écrit (une autre transaction a pu écrire entre-temps).
       if (sql === 'rollback') { for (const f of cx.annuler.reverse()) f(); cx.annuler = []; fermer(); return { rows: [] }; }
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
-      if (sql === SQL_MOTEUR) return { rows: [{ moteur: e.moteur }] };
       if (sql === SQL_REPERES.installee) return { rows: [{ installe: e.installee }] };
       // L11 : la liste des natures de la base (`numeroConnu` faux : base sans 133, pas de « facture » ; CAD : avec, la base a aussi la 154, date et totaux).
       if (sql === SQL_REPERES.natures_connues) return { rows: [{ natures: e.numeroConnu ? ['bl', 'chantier', 'facture', 'ligne', 'date', 'total_ht', 'total_tva', 'total_ttc'] : ['bl', 'chantier', 'ligne'] }] };

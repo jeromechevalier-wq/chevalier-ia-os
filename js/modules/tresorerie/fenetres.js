@@ -10,15 +10,15 @@ import {
   MOYENS_CHOIX, libelleMoyen, TEXTES_FENETRES as T, TEXTES_AJOUT as TA, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, gestesBarres, estEncaissement,
 } from './logique-fenetres.js';
-import { creerCaseAvecQui, pastilleDeType } from './case-avec-qui.js';
+import { creerCaseFiche, pastilleDeType } from '../../os/case-fiche/case-fiche.js';
 import { creerDonneesAvecQui } from './donnees-avec-qui.js';
-import { ajoutPret, classerEchecAjout, corpsAjout } from './logique-avec-qui.js';
+import { ajoutPret, classerEchecAjout, corpsAjout, libelleAvecQui } from './logique-avec-qui.js';
 import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
 
 export const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
 /** Des choix en pastilles (comme le dessin 5) : une seule valeur ; la pastille choisie s'allume. */
-export function pastilles({ nom, options, valeur, role, surChoix }) {
-  const groupe = h('div', { class: 'tresorerie-actions', role: 'radiogroup', dataset: { role } });
+export function pastilles({ nom, libelle = null, options, valeur, role, surChoix }) {
+  const groupe = h('div', { class: 'tresorerie-actions', role: 'radiogroup', 'aria-label': libelle, dataset: { role } });
   for (const o of options) {
     const entree = h('input', { type: 'radio', name: nom, value: o.valeur, checked: o.valeur === valeur, onchange: () => { surChoix(o.valeur); for (const l of groupe.children) l.classList.toggle('choisie', l.dataset.valeur === o.valeur); } });
     groupe.append(h('label', { class: `tresorerie-action${o.valeur === valeur ? ' choisie' : ''}`, dataset: { valeur: o.valeur } }, entree, o.libelle));
@@ -120,10 +120,13 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       case 'date': return etat.date ? {} : null;
       case 'plusieurs': return etat.parts.length >= 2 && etat.parts.every((p) => Number.isInteger(p.montant) && p.montant > 0) ? {} : null;
       case 'retirer': return etat.raison.trim() ? {} : null;
-      case 'corriger': return corrections(e).length ? {} : null;
+      case 'corriger': return !montantIllisible(e) && corrections(e).length ? {} : null;
       default: return {};
     }
   }
+  /** Un montant tapé qu'on ne sait pas lire : rien ne s'enregistre (sinon les autres champs partaient et ce montant était perdu sans un mot). Case vide = montant laissé tel quel. */
+  const montantIllisible = (e) => e.origine !== 'achats' && (etat.champs.montantTape ?? '').trim() !== '' && !Number.isInteger(etat.champs.montant);
+
   /** Les champs réellement changés (liste de [clé, valeur envoyée, texte lisible]). */
   function corrections(e) {
     const c = etat.champs;
@@ -168,7 +171,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   const selectSociete = () => {
     const societes = societesDuChoix(data.societes, data.echeances);
     if (!societes.length) return h('p', { class: 'tresorerie-aide', dataset: { role: 'aucune-societe' } }, T.aucuneSociete);
-    const s = h('select', { class: 'champ', dataset: { role: 'choix-societe' }, onchange: (ev) => { etat.cle = ev.target.value; etat.id = null; etat.action = null; initialiserChamps(); const dispo = pasPayees(); if (dispo.length === 1) { etat.id = dispo[0].echeance_id; initialiserChamps(); } dessiner(); } },
+    const s = h('select', { class: 'champ', 'aria-label': 'Société', dataset: { role: 'choix-societe' }, onchange: (ev) => { etat.cle = ev.target.value; etat.id = null; etat.action = null; initialiserChamps(); const dispo = pasPayees(); if (dispo.length === 1) { etat.id = dispo[0].echeance_id; initialiserChamps(); } dessiner(); } },
       h('option', { value: '' }, T.choisirSociete), societes.map((x) => h('option', { value: x.cle, selected: x.cle === etat.cle }, x.nom)));
     return champEcrire(s);
   };
@@ -257,13 +260,13 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const saisi = estMouvementSaisi(e);
     const c = etat.champs;
     const bloque = (el) => { if (achats) { el.disabled = true; el.classList.remove('tresorerie-case-ecrire'); } return el; };
-    const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') c.montant = parseEuros(el.value); majPhrase(); majBouton(); }); return el; };
+    const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') { c.montantTape = el.value; c.montant = parseEuros(el.value); } majPhrase(); majBouton(); }); return el; };
     return h('div', { class: 'tresorerie-panneau', dataset: { role: 'corriger' } },
       // Achats retirés au compte (réservés au titulaire, `modules_jerome_seul`, 16/12/2026) : l'aide reste, sans lien vers un module que ce compte ne voit pas.
       achats ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-achats' } }, T.corrigerAchatsAide,
         ...(!moduleRetireAuCompte('achatsfactures') ? [' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)] : [])) : null,
       e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
-      rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: Number.isInteger(c.montant) ? eurosChamp(c.montant) : '', dataset: { role: 'saisie-montant' } }))))),
+      rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: c.montantTape ?? (Number.isInteger(c.montant) ? eurosChamp(c.montant) : ''), dataset: { role: 'saisie-montant' } }))))),
       saisi ? null : rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
       saisi ? null : rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
       e.nb_parts > 1 || e.solde ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
@@ -382,11 +385,11 @@ export function boutonAjouter({ donnees, surFait }) {
 export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', avecQui = null }) {
   const entree = sens === 'entree';
   const titre = entree ? T.titreEncaissement : T.titreDecaissement;
-  const f = { montant: null, echeance: '', confirmerDoublon: false };
+  const f = { montant: null, echeance: '', nomConfirme: null };   // nomConfirme : le nom pour lequel « Créer quand même » a été cliqué
   let majBouton = () => {};
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const donneesQui = avecQui ?? creerDonneesAvecQui();
-  const caseQui = creerCaseAvecQui({ sens, donnees: donneesQui, surChange: () => majBouton() });
+  const caseQui = creerCaseFiche({ libelle: libelleAvecQui(sens), donnees: donneesQui, surChange: () => majBouton() });
   const saisie = (cle, el) => { el.addEventListener('input', () => { f[cle] = cle === 'montant' ? parseEuros(el.value) : el.value; majBouton(); }); return champEcrire(el); };
   const caseMontant = saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', 'aria-required': 'true', dataset: { role: 'saisie-montant' } }));
   const caseEcheance = saisie('echeance', h('input', { type: 'date', class: 'champ', 'aria-required': 'true', dataset: { role: 'saisie-echeance' } }));
@@ -399,13 +402,14 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', 
   let inconnu = false;   // la réponse d'un envoi s'est perdue : on ne sait pas si c'est enregistré
   async function executer() {
     const { choix: ch, creation } = caseQui.etat;
-    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, confirmerDoublon: f.confirmerDoublon }));
+    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, confirmerDoublon: creation?.nom.trim() === f.nomConfirme }));
   }
   // Un refus de nom déjà pris : la ligne « Une fiche porte déjà ce nom » avec ses deux boutons (rien n'est écrit) ; une réponse perdue : le tableau est relu et la fenêtre reste ouverte.
   const messageErreur = (e) => {
     const c = classerEchecAjout(e);
     if (c.sorte === 'doublon') {
-      caseQui.montrerDoublon({ ficheExistante: c.ficheExistante, creerQuandMeme: () => { f.confirmerDoublon = true; racine.closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click(); } });
+      const nomRefuse = caseQui.etat.creation?.nom.trim() ?? null;
+      caseQui.montrerDoublon({ ficheExistante: c.ficheExistante, creerQuandMeme: () => { f.nomConfirme = nomRefuse; racine.closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click(); } });
       return '';
     }
     if (c.sorte === 'inconnu') { inconnu = true; surFait?.(null); return TA.inconnuEnregistre; }
@@ -434,7 +438,7 @@ export async function ouvrirRetirees({ donnees, surFait }) {
           h('div', { class: 'tresorerie-retiree-texte' }, h('strong', {}, l.nom ?? valeurManquante(BULLES.nom, 'Société')), ' ', l.numero ?? valeurManquante(BULLES.numero, 'N° de facture'), ', ', l.date_piece ? `du ${dateCourte(l.date_piece)}` : valeurManquante(bulleManquante({ origine: l.origine }, 'date'), 'Date de la facture'),
             h('span', { class: 'tresorerie-retiree-montant' }, m ?? valeurManquante(bulleManquante({ origine: l.origine }, 'montant'), 'Montant'))),
           h('small', { class: 'tresorerie-aide' }, l.auto ? T.retireeAuto : (l.raison ?? '')),
-          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'remettre' }, onclick: async () => {
+          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': [`${T.remettreLigne} :`, l.nom, l.numero, l.date_piece ? `du ${dateCourte(l.date_piece)}` : null, m].filter(Boolean).join(' '), dataset: { role: 'remettre' }, onclick: async () => {
             erreur.hidden = true;
             try { const res = await donnees.remettre(l.ligne_id); modifie = true; direAvertissements(res); await charger(); } catch (e) { erreur.textContent = messageEcriture(e); erreur.hidden = false; }
           } }, icone('rotate-ccw', { taille: 14 }), T.remettreLigne));

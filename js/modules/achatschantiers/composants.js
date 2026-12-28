@@ -3,6 +3,7 @@
 // Aucun appel réseau ici.
 import { h, icone, remplir } from '../../os/ui.js';
 import { libelleEtoile } from './favoris.js';
+import { chargement as chargementCommun } from '../../os/outils-ecran.js';
 
 /** Étoile d'un chantier : jaune et pleine quand il est en favori, vide sinon. Un clic appelle `surBascule`. */
 export function boutonEtoile({ favori, libelle, surBascule }) {
@@ -43,7 +44,7 @@ export function selecteurTri({ options, valeur, sens, surChangement }) {
 
 /** Bouton « Filtres » (entonnoir, pastille de compte quand des filtres sont posés). Renvoie { element, majCompte(n) }. */
 export function boutonFiltres({ auClic }) {
-  const element = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: auClic });
+  const element = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', dataset: { action: 'filtres' }, onclick: auClic });
   function majCompte(n = 0) { remplir(element, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null); }
   majCompte(0);
   return { element, majCompte };
@@ -58,7 +59,7 @@ export const etatErreur = (message, surReessayer) => h('div', { class: 'etat-vid
   h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: surReessayer }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
 
 /** Chargement. */
-export const chargement = () => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement des chantiers…'));
+export const chargement = () => chargementCommun({ texte: 'Chargement des chantiers…' });
 
 /** Télécharge un texte comme fichier (le fichier ne part nulle part : c'est le navigateur qui l'enregistre). */
 export function telechargerTexte(nom, contenu, type = 'text/csv;charset=utf-8') {

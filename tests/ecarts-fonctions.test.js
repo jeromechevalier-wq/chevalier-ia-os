@@ -27,6 +27,7 @@ const PARTAGEES = [
 
 /** Seulement chez Jérôme : raison par ligne. « normal » = voulu ; « ÉCART » = à brancher chez les clients (voir docs/audit-ecarts-fonctions.md). */
 const RESERVEES_JEROME = {
+  comptageMensuel: 'ÉCART connu (rapport mensuel) : nombres d\'un mois lus dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   mcp: 'normal : le MCP de Jérôme ; chez les clients c\'est `mcpclients` (même code de functions/src/mcp, un lien par client)',
   automatisationsInterneHoraire: 'normal : copie horaire des workflows de Jérôme ; chez les clients c\'est `automatisationsCopieHoraire`',
   automatisationsAdmin: 'normal : écran Automatisations de Jérôme (tous les propriétaires) ; chez les clients c\'est `automatisationsRafraichir`',
@@ -57,8 +58,11 @@ const RESERVEES_JEROME = {
   achatsCarnetsPassage: 'ÉCART connu (machine à calculer les hausses PR 2a, 22/12/2026) : passage du jour des carnets du coût des hausses (0 h 40), dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   tresorerieCopieControle: 'ÉCART connu (Trésorerie PR 8, 12/12/2026) : contrôle de la copie de nuit de la Trésorerie (trois fois par jour), dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   tresorerieCourrielLundi: 'ÉCART connu (Trésorerie PR 9, 12/12/2026) : e-mail du lundi de la Trésorerie, lu dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
+  echeancesCourrielHebdo: 'ÉCART connu (Échéances E4) : e-mail de rappel lu dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   tresorerieSauvegardeDrive: 'ÉCART connu (Trésorerie T1b, 15/12/2026) : copie de nuit de la Trésorerie vers un dossier Google Drive, lue dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   devisBase: 'ÉCART connu (Devis 0.2.0) : catalogue du Devis dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
+  visitesPdf: 'ÉCART connu (module Visites, PR B) : PDF d\'un compte rendu lu dans la base Cloud SQL ; absent chez les clients de la plateforme (voir .github/A-FAIRE.md)',
+  visitesBase: 'ÉCART connu (module Visites, PR 1) : demandes et visites dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   crmsqlBase: 'ÉCART connu (répertoire cœur, C2) : fiches des personnes et des organisations dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   baseAccorderAcces: 'normal (24/11/2026) : donne ou retire à UN compte l\'accès à la base d\'un espace, Jérôme seul ; avant d\'ouvrir aux clients : conditions de .github/A-FAIRE.md',
   reseauxsociauxReleverMesures: 'ÉCART connu : même relevé lancé à la main par Jérôme, absent chez les clients pour la même raison',

@@ -23,6 +23,7 @@ import { vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse, lireAvant, joindreAvant } from './hausses-etat-lecture.js';
 
 import { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from './negociations-donnees.js';
+import { USAGE_HAUSSE, referencesDesContacts, envoisParReference } from './negociation-envoi-email.js';
 
 const acces = () => import('../../os/acces-base.js');
 // PERF1 · P5 : la lecture des lettres (table, colonnes, tri) dans negociations-donnees.js (lu aussi par le serveur), réexportée ici telle quelle.
@@ -34,17 +35,23 @@ export const COLONNES_JOURNAL = Object.freeze(['id', 'decision_id', 'article_fou
 export const COLONNES_JOURNAL_APPEL = Object.freeze([...COLONNES_JOURNAL, 'appel_id', 'annule_id', 'annule']);
 export const VUE_CONTACTS = 'v_contacts_fournisseur';
 export const COLONNES_CONTACTS = Object.freeze(['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le']);
+/** 234 (E5) : les contacts avec leur agence. Lue d'abord ; une base sans 234 retombe sur la vue d'avant (les contacts se lisent alors sans agence). */
+export const VUE_CONTACTS_AGENCE = 'v_contacts_fournisseur_agence';
+export const COLONNES_CONTACTS_AGENCE = Object.freeze([...COLONNES_CONTACTS, 'etablissement_id', 'agence_nom', 'agence_ville', 'agence_active']);
 
 /**
- * Les contacts d'un fournisseur (N1, 078) : { lecture: 'ok' | 'panne' | 'absente', lignes }. Facultatif : une base sans 078 (`absente`) ou une panne ne cache jamais le cadre,
- * l'écran dit « Aucun contact » ou « Contacts : – ⓘ ». Ne lève jamais.
+ * Les contacts d'un fournisseur (N1, 078) : { lecture: 'ok' | 'panne' | 'absente', lignes, avecAgence }. Facultatif : une base sans 078 (`absente`) ou une panne ne cache jamais le cadre,
+ * l'écran dit « Aucun contact » ou « Contacts : – ⓘ ». `avecAgence` (E5) : lus par la vue de 234, chaque contact porte son agence ; base sans 234 : la vue d'avant, sans agence. Ne lève jamais.
  */
 export async function lireContactsFournisseur(fournisseurId, client) {
   try {
     const c = client ?? (await clientParDefaut());
-    const r = await c.lire('v_contacts_fournisseur', { colonnes: [...COLONNES_CONTACTS], filtres: [['fournisseur_id', 'eq', String(fournisseurId)]], tri: [{ col: 'principal', asc: false }, 'cree_le', 'id'] });
+    const options = (colonnes) => ({ colonnes: [...colonnes], filtres: [['fournisseur_id', 'eq', String(fournisseurId)]], tri: [{ col: 'principal', asc: false }, 'cree_le', 'id'] });
+    let r = null, avecAgence = true;
+    try { r = await c.lire(VUE_CONTACTS_AGENCE, options(COLONNES_CONTACTS_AGENCE)); } catch { r = null; } // absente ou illisible : la vue d'avant décide (elle dira « panne » si c'est une panne)
+    if (!r) { avecAgence = false; r = await c.lire('v_contacts_fournisseur', options(COLONNES_CONTACTS)); }
     if (r.tronque) return { lecture: 'panne', lignes: [] };
-    return { lecture: 'ok', lignes: r.lignes ?? [] };
+    return { lecture: 'ok', lignes: r.lignes ?? [], avecAgence };
   } catch (e) {
     if (vueAbsente(e)) return { lecture: 'absente', lignes: [] };
     console.warn('Négociations : contacts illisibles', e?.code ?? e?.message);
@@ -149,45 +156,76 @@ export async function lireLettresFournisseurs(presents, client) {
  * Tout pour le cadre d'UN fournisseur (fiche commune, fiche d'appel) : { lignes (enLigne), totaux (la ligne du fournisseur de v_negociations_totaux, ou null), calculs (Map article → ligne brute de
  * v_hausses_calcul_surcout, ou null si illisible), lettres, lettresFiables, mois (période de l'espace), carnets et annuels (étape 4 des hausses : negociation-carnets-donnees.js) }.
  * `carnets: 'enjeux'` (la carte de la fiche) : seulement de quoi dire l'enjeu par an, le même que l'écran Négociations, sans les achats ni les coûts de l'année ; `false` : rien n'est lu. Lève une erreur seulement si les négociations ne peuvent pas être lues.
+ * `progressif: true` (l'écran Négociations du fournisseur, première lecture) : rend dès que les lignes et tout ce que les boutons utilisent sont lus ; `attente` ({ annuels, lettres, totaux }) dit ce qui est
+ * encore EN LECTURE (ni panne ni vide) et `suites` les promesses [clé, champs à ajouter] qui le complètent. Sans lui (la carte, une relecture après un geste) : tout d'un coup, comme avant.
  */
-export async function lireNegociationFournisseur(fournisseurId, client, { carnets = true } = {}) {
+export async function lireNegociationFournisseur(fournisseurId, client, { carnets = true, progressif = false } = {}) {
   const id = String(fournisseurId);
   const c = client ?? (await clientParDefaut());
   const brutes = await lireNegociations({ fournisseurs: [id] }, c);
   const lignes = brutes.map(enLigne).filter(Boolean);
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
-  await periodePrete(c);
-  const [t, k, f, j, d, a, u, n, ct, ca] = await Promise.allSettled([
-    lireTotauxNegociations(c),
+  const presents = [{ fournisseur_id: id, fournisseur: nom }];
+  // La période en même temps que tout ce qui ne s'en sert pas ; « Hausse sur un an » et les lettres l'attendent (elles la lisent dans la session).
+  const periode = periodePrete(c);
+  const lireTotaux = () => lireTotauxNegociations(c).then((t) => t.parFournisseur.get(id) ?? null, () => null);
+  const lireLettres = () => periode.then(() => lireLettresFournisseurs(presents, c)).catch(() => ({ lettres: lettresFournisseurs([], null, presents), fiables: false }));
+  const lireNoms = () => attendreNomsCourts(c).catch(() => null); // le nom court des autres fournisseurs (062) ; facultatif : sans lui, les vrais noms
+  const [, t, k, f, j, d, a, u, n, ct, ca] = await Promise.allSettled([
+    periode,
+    progressif ? null : lireTotaux(),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
-    lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
+    progressif ? null : lireLettres(),
     lireJournalNegociation(lignes.map((l) => l.article_fournisseur_id), c),
     lireDiscussionsArticles(lignes.map((l) => l.article_fournisseur_id).filter(Boolean), c), // état, contact, note, origine et somme remboursée (052, 053), terminées comprises ; facultatif
     articles.length ? lireAvoirsFournisseur(id, c) : Promise.resolve({ lecture: 'ok', lignes: [] }), // « Avoir envisageable » (066) ; facultatif
-    lireHausseFournisseur(id, c, brutes), // « Hausse sur un an » ; facultatif
-    attendreNomsCourts(c), // le nom court des autres fournisseurs (062) ; facultatif : sans lui, les vrais noms
+    periode.then(() => lireHausseFournisseur(id, c, brutes)), // « Hausse sur un an » ; facultatif
+    progressif ? null : lireNoms(),
     lireContactsFournisseur(id, c), // N1 (078) ; facultatif
     carnets ? lireCarnetsNegociations(id, c, { sansAchats: carnets === 'enjeux' }) : null, // 137 et 162 ; facultatif, ne lève jamais
   ]);
-  const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
+  const lettres = !progressif && f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, presents), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
   const fournisseurDe = await lireFournisseursDesMoinsChers(calculs, c);
   const hausse = u.status === 'fulfilled' ? u.value : null;
   const aDecider = (hausse?.ligne?.statuts?.a_decider ?? []).map((x) => x.id);
-  const [haussesEtat, annuels] = await Promise.all([lireHaussesADecider(aDecider, c), carnets === 'enjeux' ? lireEnjeux(aDecider, c).then((enjeux) => ({ enjeux })) : carnets ? lireCarnetsAnnuels(aDecider, c) : null]);
-  return {
+  const journal = j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false, appelDisponible: false };
+  const lireAnnuels = () => (carnets === 'enjeux' ? lireEnjeux(aDecider, c).then((enjeux) => ({ enjeux })) : carnets ? lireCarnetsAnnuels(aDecider, c) : Promise.resolve(null));
+  const [haussesEtat, annuels, envois] = await Promise.all([lireHaussesADecider(aDecider, c), progressif ? null : lireAnnuels(), lireEnvoisDesContacts(journal.evenements, c)]);
+  const r = {
+    envois, // E5 : quels contacts du journal viennent d'un e-mail parti (Map `appel_id` → { partiLe, destinataires }) ; vide si rien, ou si la lecture n'est pas possible
     contacts: ct.status === 'fulfilled' ? ct.value : { lecture: 'panne', lignes: [] }, haussesEtat: haussesEtat?.etats ?? null, articlesADecider: haussesEtat?.articles ?? [],
     lignes, nom, fournisseurDe, carnets: ca.status === 'fulfilled' ? ca.value : null, annuels,
-    hausse: u.status === 'fulfilled' ? u.value : null,
-    totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
+    hausse,
+    totaux: !progressif && t.status === 'fulfilled' ? t.value : null,
     calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
-    nomsCourts: n.status === 'fulfilled' ? n.value : null,
+    nomsCourts: !progressif && n.status === 'fulfilled' ? n.value : null,
     avoirs: a.status === 'fulfilled' ? a.value : { lecture: 'panne', lignes: [] },
-    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false, appelDisponible: false },
+    journal,
     discussions: d.status === 'fulfilled' ? { lecture: d.value.absente ? 'absente' : 'ok', lignes: d.value.lignes } : { lecture: 'panne', lignes: [] },
   };
+  if (progressif) {
+    // Lancées APRÈS l'essentiel (la file ne sert que 3 lectures à la fois) ; les coûts de l'année d'abord : des boutons les attendent.
+    r.attente = { annuels: true, lettres: true, totaux: true };
+    r.suites = [
+      lireAnnuels().then((x) => ['annuels', { annuels: x }], () => ['annuels', { annuels: { lecture: 'panne', parArticle: new Map(), enjeux: { lecture: 'panne', parArticle: new Map() } } }]),
+      Promise.all([lireLettres(), lireNoms()]).then(([l, noms]) => ['lettres', { lettres: l.lettres, lettresFiables: l.fiables, nomsCourts: noms }]),
+      lireTotaux().then((totaux) => ['totaux', { totaux }]),
+    ];
+  }
+  return r;
+}
+
+/**
+ * E5 : parmi les contacts du journal qui portent une référence (`appel_id`), lesquels viennent d'un e-mail parti. UNE lecture par la porte (`courriel_suivi`), seulement s'il y a des références.
+ * Pas de droit, base ou serveur pas à jour, panne : Map vide (le fil dit alors « message copié », comme avant). Ne lève jamais.
+ */
+export async function lireEnvoisDesContacts(evenements, client) {
+  const references = referencesDesContacts(evenements);
+  if (!references.length || typeof client?.action !== 'function') return new Map();
+  try { return envoisParReference(await client.action('courriel_suivi', { usage: USAGE_HAUSSE, references })); } catch { return new Map(); }
 }
 
 /** « Hausse sur un an » de la fiche : les mêmes statuts et les mêmes détails que la liste et le Kanban. { ligne, details } ou null si les négociations ne se lisent pas. Ne lève jamais. */

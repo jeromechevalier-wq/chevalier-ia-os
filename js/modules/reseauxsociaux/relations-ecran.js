@@ -14,6 +14,7 @@ import * as D from './donnees.js';
 import * as R from './logique.js';
 import * as RL from './relations-logique.js';
 import { ongletsReseauxSociaux, chargement } from './commun.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 const VUES = [['kanban', 'Kanban', 'square-kanban'], ['liste', 'Liste', 'list']];
 const GRIS = 'var(--bordure-forte)';
@@ -34,14 +35,7 @@ const vueMemorisee = () => {
 };
 
 // Feuille de style de l'écran, ajoutée au premier affichage (la feuille commune du module est posée par index.js).
-function ajouterFeuille(nom) {
-  if (document.querySelector(`link[data-reseauxsociaux="${nom}"]`)) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
-  l.dataset.reseauxsociaux = nom;
-  document.head.append(l);
-}
+const chargerFeuilleRs = (nom) => chargerFeuille(nom, { repere: 'reseauxsociaux', valeur: nom });
 
 const nomOrganisation = (p) => CRM.organisation(p.organisationId)?.nom || '';
 /** La fiche d'une personne n'est servie que si le module Affaires est actif : sans lui le nom reste du texte (même règle que l'écran Aujourd'hui). */
@@ -130,7 +124,8 @@ function pastillesActives(c) {
 }
 
 /** Ajoute une relation : la fenêtre « Ajouter une personne » du CRM, telle quelle ; la personne créée reçoit ensuite la source « LinkedIn » pour figurer ici. */
-async function ajouterRelation() {
+/** « + Nouveau › Relation LinkedIn » (25/12/2026) : la fiche « Ajouter une personne », notée « LinkedIn ». */
+export async function ajouterRelation() {
   try {
     const id = await ouvrirCreationPersonne();
     if (id) await CRM.majPersonne(id, { source: 'LinkedIn' });
@@ -168,7 +163,7 @@ function bandeauCategories() {
 }
 
 export function rendreRelations(conteneur) {
-  ajouterFeuille('reseauxsociaux-relations');
+  chargerFeuilleRs('reseauxsociaux-relations');
   vue = vue ?? vueMemorisee();
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zone = h('div', { class: 'zone-relations' });
@@ -183,7 +178,6 @@ export function rendreRelations(conteneur) {
     recherche: { placeholder: 'Rechercher une relation', libelleAria: 'Rechercher une relation (nom ou organisation)', valeur: criteres.recherche, surSaisie: (v) => poser({ ...criteres, recherche: v }) },
     elements: { filtres: boutons.element, vues: zoneVues, pastilles },
   });
-  const bouton = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvelle-relation' }, onclick: ajouterRelation }, icone('plus', { taille: 16 }), 'Relation');
 
   function poser(nouveaux) { criteres = RL.criteresRelations(nouveaux); rendre(); }
 
@@ -199,7 +193,7 @@ export function rendreRelations(conteneur) {
     const gardees = RL.filtrerRelations(toutes, criteres, nomOrganisation);
     remplir(compteur, RL.texteCompteRelations(gardees.length), gardees.length !== toutes.length ? ` sur ${toutes.length}` : '');
     if (!toutes.length) {
-      remplir(zone, etatVide('Aucune relation LinkedIn pour le moment. Importe ton archive LinkedIn ou ajoute une relation.', { action: h('a', { class: 'bouton bouton-secondaire', href: lien('reseauxsociaux/import'), dataset: { action: 'importer' } }, icone('upload', { taille: 16 }), 'Importer') }));
+      remplir(zone, etatVide('Aucune relation LinkedIn pour le moment. Importe ton archive LinkedIn, ou ajoute une relation avec « + Nouveau », à gauche.', { action: h('a', { class: 'bouton bouton-secondaire', href: lien('reseauxsociaux/import'), dataset: { action: 'importer' } }, icone('upload', { taille: 16 }), 'Importer') }));
       return;
     }
     if (!gardees.length) { remplir(zone, etatVide('Aucune relation ne correspond à ces filtres.')); return; }
@@ -209,7 +203,7 @@ export function rendreRelations(conteneur) {
   }
 
   conteneur.append(h('div', { class: 'page page-liste page-reseauxsociaux page-relations' },
-    enteteListe({ titre: 'Relations', compteur, actions: [bouton] }), ongletsReseauxSociaux('reseauxsociaux/relations'), zoneBandeau, barre.element, zone));
+    enteteListe({ titre: 'Relations', compteur }), ongletsReseauxSociaux('reseauxsociaux/relations'), zoneBandeau, barre.element, zone));
   const arrets = [D.surChangement(rendre), CRM.surChangement(rendre)];
   rendre();
   D.chargerEtiquettes().catch((e) => console.warn(e)); // relit les étiquettes à l'ouverture : elles ont pu être créées depuis le démarrage (une lecture, puis l'écran se redessine)

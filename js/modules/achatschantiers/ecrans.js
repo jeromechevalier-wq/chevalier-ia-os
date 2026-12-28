@@ -8,25 +8,18 @@ import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { memoireChantiers } from './memoire.js';
+import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { rendreFicheChantier } from './fiche-chantier.js';
 import { reglagesExportChantiers, fichierChantiers } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-achatschantiers]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/achatschantiers.css', import.meta.url).href;
-  l.dataset.achatschantiers = '1';
-  document.head.append(l);
-  // La fiche du chantier est la fiche commune des Achats (mise en page af-… et ff-… dans css/achatsfactures-appli.css), chargée ici aussi, avec la marque de CE module.
-  const f = document.createElement('link');
-  f.rel = 'stylesheet';
-  f.href = new URL('../../../css/achatsfactures-appli.css', import.meta.url).href;
-  f.dataset.achatschantiersFiche = '1';
-  document.head.append(f);
-}
+// La fiche du chantier est la fiche commune des Achats (mise en page af-… et ff-… dans css/achatsfactures-appli.css), chargée ici aussi, avec la marque de CE module.
+const chargerFeuilles = () => {
+  chargerFeuille('achatschantiers');
+  chargerFeuille('achatsfactures-appli', { repere: 'achatschantiers-fiche' });
+};
 
 /** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
 export function reglages(page, ctx) {
@@ -41,19 +34,20 @@ function quitter() {
 }
 
 export function afficher(conteneur, segs, ctx = {}) {
+  noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni « Modifier »
   // Crochet de test (émulateurs seulement, comme window.__fournisseursAncienne) : `window.__chantiersAncienne = true` rejoue l'ANCIENNE façon (un clic de ligne ouvre la fenêtre « Modifier ») pour ses tests.
   const poste = MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null);
   // La fiche d'un chantier : achatschantiers/chantier/<id> (un identifiant, rien d'autre ; plus long ou segment vide = adresse inconnue : la liste).
   if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') {
     quitter();
-    ajouterFeuille();
+    chargerFeuilles();
     montee = rendreFicheChantier(conteneur, { chantierId: segs[1], poste });
     conteneur.scrollTop = 0;
     return quitter;
   }
   if (segs[0] !== 'liste') { naviguer('achatschantiers/liste', { remplacer: true }); return quitter; }
   quitter();
-  ajouterFeuille();
+  chargerFeuilles();
   montee = rendreEcran(conteneur, { seul: segs[1] ?? null, poste });
   conteneur.scrollTop = 0;
   return quitter;

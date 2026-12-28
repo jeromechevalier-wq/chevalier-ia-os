@@ -27,7 +27,7 @@ export class ErreurLecturePartielle extends Error {
   constructor(quoi) { super(`Lecture incomplète : ${quoi}`); this.code = 'lecture_partielle'; this.quoi = quoi; }
 }
 export async function calculerPastillesListe(d, identite, { strict = false } = {}) {
-  const lue = await d.chargerFactures();
+  const lue = await d.chargerFactures({ avecBl: false }); // la colonne « BL » ne sert à aucun contrôle
   if (strict && lue.analysesLues !== true) throw new ErreurLecturePartielle('analyses');
   if (strict && lue.sansPdfLu === false) throw new ErreurLecturePartielle('saisies sans PDF'); // A4
   if (strict && !Array.isArray(lue.agences)) throw new ErreurLecturePartielle('agences'); // B1a : le contrôle « Agence » serait gris pour toute la liste
@@ -47,7 +47,7 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
   }
   const essais = es.status === 'fulfilled' ? es.value : null;
   const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(lue.liste)));
-  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));
+  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus);
   return { liste: lue.liste, complete: lue.complete, analysesLues: lue.analysesLues, pastilles };
 }
 

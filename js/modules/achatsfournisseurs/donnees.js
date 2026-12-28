@@ -4,14 +4,14 @@
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
-import { creerDonneesFiche, lecturesFiche, COLONNES_FACTURES_FICHE } from '../achatscommun/fiche-fournisseur-donnees.js';
-import { ibansLusSurLesFactures } from './logique.js';
+import { creerDonneesFiche, lecturesFiche, COLONNES_FACTURES_FICHE, TABLE_AGENCES_FICHE } from '../achatscommun/fiche-fournisseur-donnees.js';
+import { compterFactures, ibansLusSurLesFactures } from './logique.js';
 import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireDetailsHausse } from '../achatscommun/hausse-an.js';
 import { lireStatutsFournisseurs, lireTout } from '../achatscommun/statuts-fournisseurs.js';
-import { VUE_HAUSSES } from '../achatscommun/hausses-etat-lecture.js';
+import { VUE_HAUSSES, lireAVerifier } from '../achatscommun/hausses-etat-lecture.js';
 import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
@@ -29,16 +29,19 @@ export const COLONNES_FOURNISSEUR = ['id', 'siren', 'nom']; // A35 : le SIREN se
 export async function lireFournisseurs() {
   await connexionPrete();
   const base = clientBase();
-  const [facturesLues, noms, essais, nomsCourts] = await Promise.all([
-    base.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES_FICHE.filter((c) => c !== 'etablissement_id'), tri: [{ col: 'created_at', asc: false }, 'id'] }),
+  const [facturesLues, noms, essais, nomsCourts, agences] = await Promise.all([
+    base.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES_FICHE, tri: [{ col: 'created_at', asc: false }, 'id'] }),
     base.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEUR, tri: ['id'] }),
     lireEssais(base), // A41 : jamais en échec (null = aucun fournisseur d'essai connu)
     attendreNomsCourts(base), // 062 : le dictionnaire des noms courts (lu en parallèle ; jamais d'exception ; vrais noms après un délai court)
+    // F2 : les agences rattachent à sa fiche une facture sans SIREN ; illisibles : le SIREN seul.
+    base.lire(TABLE_AGENCES_FICHE, { colonnes: ['id', 'siret', 'fournisseur_id'], tri: ['id'] }).then((r) => r.lignes, () => []),
   ]);
   const file = { lignes: ibansLusSurLesFactures(facturesLues.lignes, noms.lignes), message: facturesLues.message };
   return {
     file: file.lignes,
     fournisseurs: noms.lignes,
+    comptes: compterFactures(facturesLues.lignes, noms.lignes, agences),
     essais,
     nomsCourts,
     message: [...new Set([file, noms].map((r) => r.message).filter(Boolean))].join(' '),
@@ -96,12 +99,13 @@ export async function lirePoidsADecider() {
   try {
     await connexionPrete();
     const base = clientBase();
-    const [candidats, poids] = await Promise.all([
+    const [candidats, poids, aVerifier] = await Promise.all([
       lireTout(base, VUE_HAUSSES, { colonnes: ['article_fournisseur_id'], filtres: [['a_traiter', 'eq', true]], tri: ['article_fournisseur_id'] }),
       lireTout(base, 'v_td_articles_poids', { colonnes: ['article_fournisseur_id', 'poids'], tri: ['article_fournisseur_id'] }),
+      lireAVerifier(base.lire.bind(base)), // 229 : une hausse à vérifier n'est pas « à décider »
     ]);
     const de = new Map(poids.map((x) => [String(x.article_fournisseur_id), ['A', 'B', 'C'].includes(x.poids) ? x.poids : 'C']));
-    return { etat: 'ok', classes: new Map(candidats.map((x) => [String(x.article_fournisseur_id), de.get(String(x.article_fournisseur_id)) ?? 'C'])) };
+    return { etat: 'ok', classes: new Map(candidats.filter((x) => !aVerifier.has(String(x.article_fournisseur_id))).map((x) => [String(x.article_fournisseur_id), de.get(String(x.article_fournisseur_id)) ?? 'C'])) };
   } catch (e) {
     console.warn('Fournisseurs : « Poids € » indisponible', e?.code ?? e?.message);
     return { etat: e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee' ? 'absent' : 'erreur', classes: new Map() };

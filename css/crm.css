@@ -674,6 +674,8 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 
 /* Bouton « Vue ▾ » (titre de l'écran) et phrase sous le titre des listes à vues (spec vues, listes et onglets, PR P2) : nouvelles classes seulement. */
 .titre-vue { margin: 0; }
+/* L6 : le titre « Vue » des deux listes de chantiers, avec son ⓘ (achatscommun/chantiers-vues.js). */
+.chantiers-titre { display: flex; align-items: center; gap: var(--esp-3); }
 .bouton-vue { display: inline-flex; align-items: center; gap: var(--esp-3); font: inherit; color: inherit; background: none; border: 1px solid var(--bordure); border-radius: var(--rayon-petit); padding: var(--esp-1) var(--esp-4); cursor: pointer; }
 .bouton-vue:hover, .bouton-vue:focus-visible, .bouton-vue[aria-expanded="true"] { background: var(--survol); }
 .bouton-vue-fleche { font-size: .7em; color: var(--texte2); }

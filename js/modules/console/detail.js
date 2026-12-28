@@ -4,6 +4,7 @@
 // Les noms viennent du serveur (`consoleBatiments`, Jérôme seul) : jamais écrits ici. Le dessin reste dans schema.js (aucun texte), la mise en forme dans logique.js.
 import { h, remplir } from '../../os/ui.js';
 import * as L from './logique.js';
+import { chargement } from '../../os/outils-ecran.js';
 
 /**
  * Le bloc des bâtiments, à poser dans la section du schéma. Rend { element, afficher(reponse), erreur(message, reessayer), chargement() }.
@@ -43,9 +44,10 @@ export function blocBatiments() {
       // Versions des modules d'une maison (28/11/2026), recopiées par le relevé ; « — » tant qu'il n'y en a pas.
       d.versionsModules ? h('div', { dataset: { champ: 'versions-modules' } }, h('h4', {}, 'Versions des modules'), h('p', {}, d.versionsModules)) : null,
       h('div', { dataset: { champ: 'releve' } }, h('h4', {}, 'Version'),
-        rel.vide ? h('p', { class: 'aide', dataset: { vide: '1' } }, 'Aucun relevé pour l\'instant : la copie se fait toutes les heures.')
+        rel.illisible ? h('p', { class: 'aide', dataset: { motif: '1' } }, `Motif : ${rel.illisible}.`)
+          : rel.vide ? h('p', { class: 'aide', dataset: { vide: '1' } }, 'Aucun relevé pour l\'instant : la copie se fait toutes les heures.')
           : h('div', {}, ...rel.lignes.map((t) => h('p', {}, t)), rel.motif ? h('p', { class: 'aide', dataset: { motif: '1' } }, `Motif : ${rel.motif}.`) : null)),
-      h('div', { dataset: { champ: 'historique' } }, h('h4', {}, 'Historique'),
+      rel.illisible ? null : h('div', { dataset: { champ: 'historique' } }, h('h4', {}, 'Historique'),
         rel.historique.length ? h('ol', {}, ...rel.historique.map((t) => h('li', {}, t))) : h('p', { class: 'aide' }, 'Aucun changement enregistré.')),
       h('div', { class: 'ligne-boutons' }, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'fermer-detail' }, onclick: fermer }, 'Fermer')));
     detail.dataset.detail = `${type}:${cle}`;
@@ -63,7 +65,7 @@ export function blocBatiments() {
         'aria-expanded': 'false', dataset: { action: 'ouvrir-batiment', type: b.type, cle: b.cle }, onclick: () => ouvrir(b.type, b.cle),
       }, h('span', { class: 'console-batiment-nom' }, b.libelle))));
     const infos = [
-      propre.maisons.length ? null : h('p', { class: 'aide', dataset: { registreVide: '1' } }, L.TEXTE_REGISTRE_VIDE),
+      propre.maisons.length || L.registreIllisible(r) ? null : h('p', { class: 'aide', dataset: { registreVide: '1' } }, L.TEXTE_REGISTRE_VIDE),
       ...propre.motifs.map((m) => h('p', { class: 'aide', dataset: { motif: '1' } }, `Motif : ${m}.`)),
     ].filter(Boolean);
     boutons.after(...infos);
@@ -79,7 +81,7 @@ export function blocBatiments() {
     chargement() {
       retirerInfos();
       remplir(boutons);
-      boutons.after(h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement des bâtiments')));
+      boutons.after(chargement({ forme: 'page', texte: 'Chargement des bâtiments' }));
     },
     afficher(r) { retirerInfos(); afficher(r); },
     erreur(message, reessayer) {

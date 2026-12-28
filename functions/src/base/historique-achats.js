@@ -15,7 +15,7 @@
 //  5. journal du serveur : { evenement, action, statut, code, dureeMs } ; jamais un nom, un montant, un numéro, une phrase de motif ni un e-mail.
 // Réservé à la maison qui a la base (RESERVEES_JEROME) : rien dans functions-plateforme/ (.github/A-FAIRE.md).
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
-import { ErreurPorte } from './porte-requetes.js';
+import { ErreurPorte, VUE_CHANTIERS_EN_VIGUEUR } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { comptageInstalle } from './compter-facture.js';
 import { enCentimes } from './tresorerie-base.js';
@@ -59,6 +59,7 @@ const COLONNES = Object.freeze([
   ['valeur_lue', 'text', null, 'x.valeur_lue', null, "x.avant ->> 'agence'", null],
   ['valeur', 'text', null, 'x.valeur', null, "x.apres ->> 'agence'", null],
   ['question', 'text', null, null, 'x.question', null, null],
+  ['tache_nom', 'text', null, null, "to_jsonb(x) ->> 'tache_nom'", null, null], // 245 : lu par to_jsonb, la colonne manque sur une base sans 245
   ['niveau', 'text', null, null, 'x.niveau', null, null],
   ['bon_numero', 'text', null, null, 'x.bon_numero', null, null],
   ['ligne_position', 'integer', null, null, 'x.ligne_position', null, null],
@@ -97,7 +98,7 @@ function brancheSql(j) {
 const sqlHistorique = (journaux) => `with page as (select * from (${journaux.map(brancheSql).join(' union all ')}) u order by u.quand desc, u.source collate "C" desc, u.rang desc limit $6::int) `
   + "select p.cle, p.source, to_char(p.quand at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') as quand, (extract(epoch from p.quand) * 1000000)::bigint::text as quand_us, p.rang::text as rang, "
   + 'p.facture_id::text as facture_id, p.qui, p.par_ou, p.action, p.motif_type, p.motif, p.malgre_alerte, p.original_id::text as original_id, p.champ, p.ligne_id::text as ligne_id, p.lot_id::text as lot_id, '
-  + 'p.valeur_lue, p.valeur, p.question, p.niveau, p.bon_numero, coalesce(p.ligne_position, l."position") as ligne_position, p.reponse, p.chantier_id::text as chantier_id, p.categorie, p.parts, p.origine, '
+  + 'p.valeur_lue, p.valeur, p.question, p.tache_nom, p.niveau, p.bon_numero, coalesce(p.ligne_position, l."position") as ligne_position, p.reponse, p.chantier_id::text as chantier_id, p.categorie, p.parts, p.origine, '
   + 'p.controle, p.etat_constate, p.constat, p.raison_acquittement, '
   + 'f.fournisseur, f.numero, f.montant_ttc::text as montant_ttc, f.type_document, (f.id is not null) as facture_trouvee, c.nom as chantier, o.numero as original_numero '
   + 'from page p left join public.factures f on f.id = p.facture_id left join public.chantiers c on c.id = p.chantier_id '
@@ -106,7 +107,11 @@ const sqlHistorique = (journaux) => `with page as (select * from (${journaux.map
 /** Les quatre journaux d'avant (base sans 142), et les cinq. */
 export const SQL_HISTORIQUE_ACHATS = sqlHistorique(JOURNAUX);
 export const SQL_HISTORIQUE_ACHATS_142 = sqlHistorique([...JOURNAUX, JOURNAL_ACQUITTEMENTS]);
-export const sqlHistoriquePour = (cat) => (cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS) ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS);
+export const sqlHistoriquePour = (cat) => {
+  const sql = cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS) ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS;
+  // 221 : le nom en vigueur du chantier (celui du logiciel de chantier pour un chantier relié), quand la base a la vue.
+  return cat?.relations?.has?.(VUE_CHANTIERS_EN_VIGUEUR) ? sql.replace('left join public.chantiers c ', `left join public.${VUE_CHANTIERS_EN_VIGUEUR} c `) : sql;
+};
 // Lecture 2 : tout l'historique des factures de la page (décisions ; corrections par la vue de l'historique lisible, qui dit `en_vigueur`).
 export const SQL_DECISIONS_DES_FACTURES = 'select id::text as id, facture_id::text as facture_id, decision, rang::text as rang from public.factures_decisions '
   + `where facture_id = any($1::uuid[]) order by facture_id, rang desc limit ${LIGNES_MAX_HISTORIQUE + 1}`;
@@ -196,6 +201,7 @@ export function construireHistoriqueAchats(lu, { limite = LIMITE_DEFAUT } = {}) 
       original_id: texteOuNull(r.original_id), original_numero: texteOuNull(r.original_numero),
       question: texteOuNull(r.question), niveau: texteOuNull(r.niveau), bon_numero: texteOuNull(r.bon_numero), reponse: texteOuNull(r.reponse), chantier: texteOuNull(r.chantier), categorie: texteOuNull(r.categorie),
       parts: nbParts, origine: texteOuNull(r.origine),
+      ...(r.question === 'tache' ? { tache: texteOuNull(r.tache_nom) } : {}), // 245
       // Acquitter 2 (`raison` plus bas est celle de « défaisable » : la raison de la personne a son propre nom).
       controle: texteOuNull(r.controle), etat_constate: texteOuNull(r.etat_constate), constat: texteOuNull(r.constat), raison_acquittement: texteOuNull(r.raison_acquittement),
       defait: etat.defait, defaisable: etat.defaisable, raison: etat.raison, geste: etat.geste,

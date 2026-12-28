@@ -53,7 +53,7 @@ describe('R5b la liste « Catégorie à choisir »', () => {
     assert.ok(RPC_INTERDITES_N8N.includes(FONCTION_LISTE));
     assert.ok(!RPC_PERMISES_N8N.includes(FONCTION_LISTE));
     assert.ok(!RPC_ASSISTANT.includes(FONCTION_LISTE));
-    assert.equal(OUTILS_ACHATS.length, 87);
+    assert.equal(OUTILS_ACHATS.length, 95); // 28/12 : + lire_comptes_a_proposer_achat, deposer_comptes_proposes_achat ; 232 : + lire_suggestions_comptes_achat, piloter_suggestions_comptes_achat
     assert.equal(estEcriture(`/rest/v1/rpc/${FONCTION_LISTE}`, {}), false);
   });
 

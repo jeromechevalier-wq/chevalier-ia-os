@@ -169,6 +169,84 @@ test.describe('Google branché (simulé)', () => {
     expect((await lireGoogle(page)).autorisations).toHaveLength(1);
   });
 
+  test('L4 bis deux « Entrée » (ou deux clics) pendant la création du dossier : un seul dossier dans Drive', async ({ page }) => {
+    await creerProjet('pr1', { titre: '' });
+    await connecter(page);
+    await reglerDrive(page);
+    await aller(page, FICHE);
+    if (!(await page.locator('[data-role="choix-dossier"]').count())) await page.locator('[data-action="ajouter-dossier"]').click();
+    await page.locator('[data-action="creer-dossier-ouvrir"]').click(); // fiche sans nom : un champ s'ouvre pour l'écrire
+    await page.locator('[data-champ="nom-dossier"]').fill('Zoulou');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await lireDocument('projets_projets/pr1')).urlDossier).not.toBe('');
+    await page.waitForTimeout(1000);
+    expect(drive.requetes.map((r) => r.corps.name)).toEqual(['Zoulou', 'Contrat', 'Livrables']);
+  });
+
+  test('L4 ter deux « Entrée » pendant la copie d’un document : une seule copie dans Drive, une seule ligne', async ({ page }) => {
+    await creerProjet('pr1', { titre: 'Refonte' });
+    await connecter(page);
+    await reglerDrive(page);
+    await aller(page, FICHE);
+    if (!(await page.locator('[data-role="choix-dossier"]').count())) await page.locator('[data-action="ajouter-dossier"]').click();
+    await page.locator('[data-action="creer-dossier-ouvrir"]').click();
+    await champDoc('projets_projets', 'pr1', 'urlDossier', dossierDrive(1));
+    await choisirDansGoogle(page, [unDocument('FICHIER_AAAAAAAAAA', 'Maquette.pdf', 'https://drive.google.com/file/d/FICHIER_AAAAAAAAAA/view')]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await expect(page.locator('[data-champ="copier"]')).toBeChecked();
+    await page.getByLabel('Nom du document').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => ((await lireDocument('projets_projets/pr1')).documents || []).length).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    expect(drive.copies).toHaveLength(1);
+    expect((await lireDocument('projets_projets/pr1')).documents).toHaveLength(1);
+  });
+
+  /** Fiche avec son dossier de travail, un fichier choisi dans la fenêtre Google, et la copie RETENUE jusqu'à `lacher()`. */
+  async function formulaireAvecCopieLente(page, context) {
+    let lacher;
+    const barriere = new Promise((r) => { lacher = r; });
+    await context.route('https://www.googleapis.com/drive/v3/files/*/copy**', async (route) => { if (route.request().method() !== 'OPTIONS') await barriere; await route.fallback(); });
+    await creerProjet('pr1', { titre: 'Refonte' });
+    await connecter(page);
+    await reglerDrive(page);
+    await aller(page, FICHE);
+    if (!(await page.locator('[data-role="choix-dossier"]').count())) await page.locator('[data-action="ajouter-dossier"]').click();
+    await page.locator('[data-action="creer-dossier-ouvrir"]').click();
+    await champDoc('projets_projets', 'pr1', 'urlDossier', dossierDrive(1));
+    await choisirDansGoogle(page, [unDocument('FICHIER_AAAAAAAAAA', 'Maquette.pdf', 'https://drive.google.com/file/d/FICHIER_AAAAAAAAAA/view')]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await expect(page.locator('[data-champ="copier"]')).toBeChecked();
+    return lacher;
+  }
+  const nomsDocuments = async () => ((await lireDocument('projets_projets/pr1')).documents || []).map((d) => d.libelle);
+
+  test('L4 quater « Annuler » pendant la copie d’un document : la ligne n’est pas ajoutée', async ({ page, context }) => {
+    const lacher = await formulaireAvecCopieLente(page, context);
+    await page.locator('[data-action="valider-lien"]').click();
+    await page.locator('[data-action="annuler-lien"]').click();
+    lacher();
+    await expect.poll(() => drive.copies.length).toBe(1);
+    await page.waitForTimeout(1500);
+    expect(await nomsDocuments()).toEqual([]);
+  });
+
+  test('L4 quinquies un autre document choisi pendant la copie du premier : son formulaire et sa saisie restent', async ({ page, context }) => {
+    const lacher = await formulaireAvecCopieLente(page, context);
+    await page.locator('[data-action="valider-lien"]').click();
+    await choisirDansGoogle(page, [unDocument('FICHIER_BBBBBBBBBB', 'Contrat.pdf', 'https://drive.google.com/file/d/FICHIER_BBBBBBBBBB/view')]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await expect(page.getByLabel('Nom du document')).toHaveValue('Contrat.pdf');
+    await page.getByLabel('Note (facultative)').fill('à signer');
+    lacher();
+    await expect.poll(nomsDocuments).toEqual(['Maquette.pdf']); // le premier est bien ajouté
+    await page.waitForTimeout(500);
+    await expect(page.getByLabel('Nom du document')).toHaveValue('Contrat.pdf');
+    await expect(page.getByLabel('Note (facultative)')).toHaveValue('à signer');
+  });
+
   test('L5 « Créer un dossier dans Google Drive » : autorisation refusée, Google qui refuse, sous-dossier manquant ; rien d\'enregistré à tort', async ({ page }) => {
     test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // le faux Google répond 403 puis 500 : le navigateur le note dans sa console
     await creerProjet('pr1', { titre: 'Refonte' });
@@ -637,5 +715,28 @@ test.describe('Google branché (simulé)', () => {
     await champDoc('projets_projets', 'pr2', 'urlDossier', dossierDrive(4));
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${process.env.HOME}/chantiers-crm/captures-corrections-dossiers-2/P6-parent-recree${page.viewportSize().width < 768 ? '-telephone' : ''}.png`, animations: 'disabled' });
+  });
+
+  test('L21 ajout refusé par la base : le nom et la note tapés restent, et un nouvel essai ne recopie pas le fichier', async ({ page, erreursConsole }) => {
+    await creerProjet('pr1', { titre: 'Refonte', urlDossier: 'https://drive.google.com/drive/folders/1AbC_dEf-1234567' });
+    await connecter(page);
+    await aller(page, FICHE);
+    const form = page.locator('[data-role="form-lien"][data-mode="document"]');
+    await choisirDansGoogle(page, [{ ...unDocument('FICHIER_AAAAAAAAAA', 'Devis.pdf', 'https://drive.google.com/file/d/FICHIER_AAAAAAAAAA/view'), parentId: 'AUTRE_DOSSIER_123' }]);
+    await page.locator('[data-action="ajouter-document-google"]').click();
+    await form.getByLabel('Nom du document').fill('Devis signé');
+    await form.getByLabel('Note (facultative)').fill('envoyé au client');
+    const maison = await lireDocument('reglages_maison/maison');
+    await ecrireDocument('reglages_maison/maison', { comptes_autorises: [] }); // la base refuse l'écriture
+    await form.locator('[data-action="valider-lien"]').click();
+    await expect(page.locator('.toast-erreur', { hasText: 'Enregistrement impossible' })).toBeVisible();
+    await expect(form.getByLabel('Nom du document')).toHaveValue('Devis signé');
+    await expect(form.getByLabel('Note (facultative)')).toHaveValue('envoyé au client');
+    await ecrireDocument('reglages_maison/maison', maison);
+    await form.locator('[data-action="valider-lien"]').click();
+    await champDoc('projets_projets', 'pr1', 'documents', [{ libelle: 'Devis signé', url: 'https://drive.google.com/file/d/COPIE_1_abcdefghij/view', note: 'envoyé au client', ajouteLe: expect.any(String) }]);
+    await expect(form).toHaveCount(0);
+    expect(drive.copies).toHaveLength(1);
+    erreursConsole.length = 0; // le refus (403) est voulu
   });
 });

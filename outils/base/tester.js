@@ -41,6 +41,7 @@ if (i_seul >= 0 && (!SEUL || SEUL.startsWith('--'))) {
 const { duSocle, repartir } = require('./choisir-tests.js');   // le socle et la répartition : un seul endroit
 const { scriptDuRejeu } = require('./liste-migrations.js');   // le rejeu complet joué par les tests (\i :toutes_migrations)
 const baseJetable = require('./base-jetable.js');
+const { sansAutovacuum } = require('./sans-autovacuum.js');   // éteint pendant les tests qui rejouent toutes les migrations
 // --liste "a.sql b.sql" : seulement ces fichiers (choisis par choisir-tests.js sur une PR). --partie 2/5 : la 2e part sur 5 (de la liste, ou de tous).
 const valeur = (nom) => { const i = process.argv.indexOf(nom); return i >= 0 ? (process.argv[i + 1] || '') : null; };
 const LISTE = valeur('--liste') === null ? null : valeur('--liste').split(/\s+/).filter(Boolean);
@@ -129,8 +130,13 @@ async function principal() {
     if (dem.status !== 0) throw new Error(`Démarrage refusé :\n${dem.stderr}\n${fs.existsSync(journal) ? fs.readFileSync(journal, 'utf8') : ''}`);
     console.log(`Base jetable démarrée (PostgreSQL ${BIN.includes('/17/') ? '17' : '?'}, prise locale ${racine}, port ${port}).`);
 
-    const psql = (base, fichier) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port),
-      '-U', ADMIN, '-d', base, '-v', `toutes_migrations=${rejeu}`, '-f', fichier], { PGOPTIONS: '-c client_min_messages=warning' });
+    const sqlSuper = (sql) => {
+      const r = commandeEn('plan_admin', 'postgres', sql);
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout;
+    };
+    const psql = (base, fichier) => sansAutovacuum(sqlSuper, fichier, () => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port),
+      '-U', ADMIN, '-d', base, '-v', `toutes_migrations=${rejeu}`, '-f', fichier], { PGOPTIONS: '-c client_min_messages=warning' }));
     const commandeEn = (qui, base, sql) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port),
       '-U', qui, '-d', base, '-c', sql]);
     const commande = (base, sql) => commandeEn(ADMIN, base, sql);
@@ -194,7 +200,7 @@ async function principal() {
       // Pour les TESTS seulement (« set role porte ») ; robot_courrier (054, Courrier PR 1) est le quatrième rôle, robot_lecture (058, PR 7b) le cinquième et robot_tiers (207) le sixième : depuis PostgreSQL 16, celui qui crée un rôle sans être superutilisateur
       // en devient administrateur mais ne peut pas « devenir » ce rôle. Il se donne ce droit (SET), sans hériter de ses droits.
       // Les migrations, elles, sont déjà jouées SANS ce droit.
-      const g = commande('plan', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
+      const g = commande('plan', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers, robot_comptage to current_user with set true, inherit false');
       if (g.status !== 0) throw new Error(`Droit SET sur les rôles refusé :\n${g.stderr}`);
     }
     // Chaque fichier de test part d'une copie neuve de la base migrée (les données d'un test ne gênent pas le suivant).

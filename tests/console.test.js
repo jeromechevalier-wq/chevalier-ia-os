@@ -9,7 +9,9 @@ import { creerAppelConsole, COMPTES_CONSOLE as LIRE_COMPTES_CONSOLE } from '../f
 const COMPTES_CONSOLE = await LIRE_COMPTES_CONSOLE(); // chantier 0 : liste lue dans la fiche reglages_maison/maison (celle des essais : _fiche-essai.js)
 import { peutVoirConsole } from '../js/modules/console/acces.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
-import { LIGNES_FILET, etatLigne, lignesAvecEtat, resumeFilet, texteEtat, PLATEFORMES, plateformeValide, lignesVersions, ligneVersion, texteEtatVersion, texteHistorique, LIBELLES_BATIMENTS, TEXTE_VERSION_VIDE, tableauVersionsModules, lignesExportVersionsModules, texteModulesReleve, TEXTE_MODULES_VIDE } from '../js/modules/console/logique.js';
+import { LIGNES_FILET, etatLigne, lignesAvecEtat, resumeFilet, texteEtat, PLATEFORMES, plateformeValide, lignesVersions, ligneVersion, texteEtatVersion, texteHistorique, LIBELLES_BATIMENTS, TEXTE_VERSION_VIDE, tableauVersionsModules, lignesExportVersionsModules, texteModulesReleve, TEXTE_MODULES_VIDE, detailBatiment, registreIllisible, conformiteIllisible } from '../js/modules/console/logique.js';
+import { MOTIFS_BATIMENTS } from '../functions/src/console/batiments.js';
+import { MOTIFS_CONFORMITE } from '../functions/src/console/conformite.js';
 import { IDS_MODULES, MODULES_DECLARES, modulesActifsDuClient, verifierActivation, interrupteursDuClient, moduleDeRoute } from '../js/os/registre.js';
 import { MODULES, MODULES_CLIENT } from '../js/os/modules.js';
 
@@ -95,7 +97,34 @@ describe('Console : accès côté écran et registre (C4)', () => {
 
   test('C4 la coque ne monte la Console que pour le compte de Jérôme', () => {
     const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-    assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques \}\)/);
+    assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques, \.\.\.OPTION_ESSAI \}\)/); // 27/12/2026 : + l'option du mode d'essai (module témoin), vide hors des émulateurs
+  });
+});
+
+describe('Console : une panne n\'est pas un vide', () => {
+  test('relevés illisibles : le détail le dit, il n\'annonce pas « aucun relevé »', () => {
+    const d = detailBatiment({ motifs: [MOTIFS_BATIMENTS.releves] }, 'immeuble');
+    assert.deepEqual(d.releve, { vide: true, illisible: MOTIFS_BATIMENTS.releves, lignes: [], motif: null, historique: [] });
+    assert.equal(detailBatiment({ motifs: [] }, 'immeuble').releve.illisible, undefined);
+  });
+
+  test('registre illisible : signalé comme tel, pas comme un registre vide', () => {
+    assert.equal(registreIllisible({ motifs: [MOTIFS_BATIMENTS.registre] }), true);
+    assert.equal(registreIllisible({ motifs: [MOTIFS_BATIMENTS.releves] }), false);
+    assert.equal(registreIllisible({ motifs: [] }), false);
+  });
+
+  test('tableau de conformité illisible : reconnu par le motif du serveur', () => {
+    assert.equal(conformiteIllisible({ passage: null, lignes: [], motifs: [MOTIFS_CONFORMITE.conformite] }), true);
+    assert.equal(conformiteIllisible({ passage: null, lignes: [], motifs: [MOTIFS_CONFORMITE.registre] }), false);
+    assert.equal(conformiteIllisible({ passage: null, lignes: [] }), false);
+  });
+
+  test('une vérification faite hier soir n\'est pas « aujourd\'hui » (jour de Paris)', () => {
+    const matin = new Date('2026-11-16T07:00:00Z'); // 08:00 à Paris
+    const lire = (verifieLe) => texteEtat(lignesAvecEtat([{ id: 'budget', verifieLe }], matin).find((l) => l.id === 'budget'));
+    assert.equal(lire('2026-11-15T21:00:00Z'), 'Vérifié hier'); // 22:00 à Paris, la veille
+    assert.equal(lire('2026-11-15T23:30:00Z'), 'Vérifié aujourd\'hui'); // 00:30 à Paris, le jour même
   });
 });
 

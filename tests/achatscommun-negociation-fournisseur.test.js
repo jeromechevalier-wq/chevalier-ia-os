@@ -304,6 +304,35 @@ describe('B9 : lecture', () => {
     assert.equal(r.lettresFiables, false);
     assert.equal(r.lettres.get('f-a').lettre, 'A');
   });
+  test('3 vitesse : en progressif, le cadre reçoit d’abord l’essentiel ; totaux, dépenses et coûts de l’année arrivent ensuite et donnent le même résultat', async () => {
+    const complet = await lireNegociationFournisseur('f-a', fauxClient({ reponses }));
+    assert.equal(complet.attente, undefined, 'sans « progressif » (carte de la fiche, relecture après un geste) : le contrat d’avant');
+    assert.equal(complet.suites, undefined);
+    const c = fauxClient({ reponses });
+    const r = await lireNegociationFournisseur('f-a', c, { progressif: true });
+    assert.deepEqual(r.attente, { annuels: true, lettres: true, totaux: true });
+    assert.equal(r.totaux, null);
+    assert.equal(r.annuels, null);
+    assert.equal(r.lignes.length, 3);
+    for (const x of ['carnets', 'journal', 'discussions', 'haussesEtat', 'calculs', 'avoirs', 'contacts', 'hausse']) assert.notEqual(r[x], undefined, `${x} est là dès le premier affichage`);
+    const champs = Object.assign({}, ...(await Promise.all(r.suites)).map(([, x]) => x));
+    for (const x of ['totaux', 'annuels', 'lettres', 'lettresFiables', 'nomsCourts']) assert.deepEqual(champs[x], complet[x], x);
+  });
+  test('4 vitesse : la période se lit en même temps que ce qui ne s’en sert pas ; les lettres et la hausse sur un an l’attendent', async () => {
+    let lacher;
+    const barriere = new Promise((ok) => { lacher = ok; });
+    const c = fauxClient({ reponses });
+    const lire = c.lire.bind(c);
+    c.lire = async (vue, options) => { const r = await lire(vue, options); if (vue === 'v_reglages_achats') await barriere; return r; };
+    const fini = lireNegociationFournisseur('f-a', c);
+    await new Promise((ok) => setTimeout(ok, 50));
+    const avant = c.appels.map((a) => a.vue);
+    for (const v of ['v_negociations_totaux', 'v_hausses_calcul_surcout']) assert.ok(avant.includes(v), `${v} n’attend pas la période`);
+    for (const v of ['v_td_fournisseurs_factures', 'v_hausses_a_traiter']) assert.ok(!avant.includes(v), `${v} attend la période`);
+    lacher();
+    assert.equal((await fini).mois, 24);
+    poserPeriodeAchats(12);
+  });
   test('B9-4 l’espace entier (Dirigeant) : toutes les négociations, la ligne « espace » des totaux et les lettres par dépense', async () => {
     const c = fauxClient({ reponses: { ...reponses, v_negociations: [PARPAING, CIMENT, TRELLIS], v_negociations_totaux: [{ total: true, economies_an: '1700' }] } });
     const r = await lireNegociationsEspace(c);

@@ -4,17 +4,18 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, rallumerChangementDeMode, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const RESERVE = 'Seul l’administrateur de l’appli change le mode.';
-const PAS_POSSIBLE = 'Le mode relié n\'est pas encore possible.';
-const SANS_CONNEXION = 'Le mode relié est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.';
+const PAS_POSSIBLE = 'Le mode « Outil tiers : Suivi Chantier » n\'est pas encore possible.';
+const SANS_CONNEXION = 'Le mode « Outil tiers : Suivi Chantier » est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.';
 test.use({ viewport: { width: 1400, height: 900 } });
 
-async function ouvrir(page, options = {}, { compte = JEROME, modules = ['achatsfactures', 'rentabilite'], theme = 'clair' } = {}) {
+async function ouvrir(page, options = {}, { compte = JEROME, modules = ['achatsfactures', 'rentabilite'], theme = 'clair', ouvert = true } = {}) {
+  if (ouvert) await rallumerChangementDeMode(page); // `ouvert: false` : l'appli telle qu'elle est livrée
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
   await poserFauxRentabilite(page, options);
   await connecter(page, compte, { route: 'reglages/rentabilite', attendreAccueil: false });
@@ -30,7 +31,7 @@ const oui = (fenetre) => fenetre.getByRole('button', { name: 'Oui, passer en aut
 
 test('RC4-C1 module allumé : la section et sa carte, feuille du module chargée en arrivant par les Réglages', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 2 })).toBeVisible();
   await expect(carte(page).getByRole('heading', { level: 2 })).toHaveText('D\'où viennent les chiffres');
   await expect(page.locator('link[data-rentabilite]')).toHaveCount(1);
   await expect(page.locator('[data-role="aucun-reglage"]')).toHaveCount(0);
@@ -47,7 +48,9 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await ouvrir(page);
   await expect(bloc(page, 'autonome')).toHaveAttribute('aria-current', 'true');
   await expect(bloc(page, 'relie')).not.toHaveAttribute('aria-current', /.*/);
-  await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.');
+  await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.');
+  await expect(bloc(page, 'autonome').locator('strong')).toHaveText('Autonome');
+  await expect(bloc(page, 'relie').locator('strong')).toHaveText('Outil tiers : Suivi Chantier');
   await expect(bloc(page, 'relie')).toContainText('Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.');
   await expect(bloc(page, 'relie').locator('[data-role="pas-possible"]')).toHaveText('Pas encore possible');
   await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(PAS_POSSIBLE);
@@ -63,6 +66,14 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await expect(bloc(page, 'relie').locator('.bulle-info')).toHaveText('La connexion au logiciel de chantier n\'est pas encore faite.');
   await expect(bloc(page, 'relie').locator('.bulle-info')).toBeVisible();
   await page.screenshot({ path: join(DOSSIER, 'r2-bulle-pas-possible.png') });
+});
+
+test('223-9 la date de départ du mode, en lecture seule', async ({ page }) => {
+  await ouvrir(page, { mode: 'relie', depuisLe: '2025-01-01' }, { compte: CHARLES });
+  await expect(carte(page).locator('[data-role="mode-depuis"]')).toHaveText('Mode « Outil tiers : Suivi Chantier » en service depuis le 01/01/2025.');
+  await expect(carte(page).locator('input')).toHaveCount(0);
+  await expect(bouton(page)).toHaveCount(0);
+  await capturer(page, '223-reglages-date');
 });
 
 test('RC4-C4 et C5 mode autonome, autre compte : la phrase, aucun bouton', async ({ page }) => {
@@ -130,7 +141,7 @@ test('RC4-C10 refus du serveur : sa phrase dans la fenêtre, qui reste ouverte ;
   await oui(fenetre).click();
   await expect(fenetre.getByRole('alert')).toHaveText(RESERVE);
   await expect(oui(fenetre)).toBeEnabled();
-  await expect(fenetre.getByRole('alert')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  await expect(fenetre.getByRole('alert')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, 'r6-refus');
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
   await expect(bloc(page, 'relie')).toHaveAttribute('aria-current', 'true');
@@ -171,7 +182,8 @@ test('RC4-C11 base sans la migration 187 : la phrase, sans erreur dans la consol
 test('RC4-C12 aucun rouge, thème sombre, ni nom d’outil, 1 400 px sans défilement horizontal', async ({ page }) => {
   await ouvrir(page, { mode: 'relie' });
   await expect(bouton(page)).toBeVisible();
-  await expect(carte(page)).not.toContainText(/suivi ?chantier|CRM/i);
+  // 26/12, propriétaire : le nom de l'outil ne paraît que dans le nom du mode.
+  expect((await carte(page).textContent()).replaceAll('Outil tiers : Suivi Chantier', '')).not.toMatch(/suivi ?chantier|CRM/i);
   for (const [mode, theme] of [['relie', 'clair'], ['relie', 'sombre']]) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     const rouges = await page.locator('#reglages-rentabilite-mode, #reglages-rentabilite-mode *').evaluateAll((els) => els.flatMap((e) => {
@@ -183,3 +195,20 @@ test('RC4-C12 aucun rouge, thème sombre, ni nom d’outil, 1 400 px sans défil
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await capturer(page, 'r8-sombre');
 });
+
+// 26/12/2026 : le changement de mode est fermé dans l'appli (le fichier réel, sans retouche).
+const AVEC_NOUS = 'Le changement de mode se fait avec Chevalier IA, pour vérifier les chiffres avant et après.';
+for (const [nom, mode, compte] of [['relie-administrateur', 'relie', JEROME], ['relie-autre-compte', 'relie', CHARLES], ['autonome-administrateur', 'autonome', JEROME], ['autonome-autre-compte', 'autonome', CHARLES]]) {
+  test(`grisé ${nom} : mode en service affiché, bouton visible et sans effet, la raison`, async ({ page }) => {
+    await ouvrir(page, { mode }, { compte, ouvert: false });
+    await expect(bloc(page, mode)).toHaveAttribute('aria-current', 'true');
+    await expect(bouton(page)).toBeVisible();
+    await expect(bouton(page)).toBeDisabled();
+    await expect(bouton(page)).toHaveAttribute('aria-disabled', 'true');
+    await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(AVEC_NOUS);
+    await bouton(page).click({ force: true });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await appels(page, 'regler_mode_rentabilite')).toHaveLength(0);
+    await capturer(page, `grise-${nom}`);
+  });
+}

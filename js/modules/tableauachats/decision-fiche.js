@@ -1,5 +1,6 @@
 // La décision sur le prix, sur la fiche d'un article (menu « Prix en hausse », 08/12/2026). Rien de neuf : la MÊME zone que les cartes de « Prix et hausses »
 // (hausses.js : mêmes boutons, mêmes portes, mêmes grisés avec leur raison), les mêmes chiffres (base, sinon calcul de la courbe) et les mêmes badges.
+import { marquerArticles } from '../achatscommun/a-verifier.js';
 import { h, icone, remplir, toast } from '../../os/ui.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { recompterNegociations, lirePeriodeAchats } from '../achatscommun/periode-base.js';
@@ -68,7 +69,7 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
     if (numero !== numeroCharge) return;
     remplir(avisNegociations, null);
     const filtres = memoireParDefaut().prix;
-    const tous = evolutionArticles(filtrerLignesPrix(donnees.lignes, filtres), donnees.attributs);
+    const tous = marquerArticles(evolutionArticles(filtrerLignesPrix(donnees.lignes, filtres), donnees.attributs), donnees.aVerifier);
     const lignes = filtrerLignesPrix(donnees.lignes, { ...filtres, periode: undefined });
     const fenetre = fenetrePeriode();
     remplir(racine, donnees.tronque ? alerte(AVERTISSEMENT_TRONQUE) : null, donnees.tronque && donnees.message ? alerte(donnees.message) : null, avisNegociations, membres.map((m) => {
@@ -77,7 +78,7 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
       const serie = a ? seriesGroupe(achats, [a], new Map())[0] : null;
       const carte = chiffresDeLaBase((donnees.hausses ?? []).find((x) => x.article_fournisseur_id === m.id) ?? null, donnees.cartes?.get(m.id) ?? null, serie?.unite ?? '')
         ?? (a ? chiffresCarte(a, serie, achats, fenetre) : null);
-      const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null, nom: a ? articleAvecReference(a) : m.nom ?? '', fournisseur: m.fournisseur ?? a?.fournisseur ?? '',
+      const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null, nom: a ? articleAvecReference(a) : m.nom ?? '', fournisseur: m.fournisseur ?? a?.fournisseur ?? '', contacterApres: true,
         negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])),
         surDecision: () => { recompter(); void lireNegociations(donnees); surChange(); },
         surPerime: () => { toast('Le prix a changé : la fiche est relue.'); void charger(); } });

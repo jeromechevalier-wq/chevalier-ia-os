@@ -105,6 +105,34 @@ try {
   };
   const propre = async () => { const x = await etat(); assert.equal(x.u, 'porte_fn'); assert.equal(x.e, ''); assert.equal(x.q, ''); };
 
+  // Depuis le 26/12/2026 la porte refuse toute écriture de facture venue de n8n : les factures d'essai sont posées dans la base sous le même rôle et la même voie (robot_reflets, « n8n »),
+  // avec les mêmes droits et les mêmes gardes qu'avant. Même forme de réponse qu'un appel de la porte.
+  const enBaseN8n = async (methode, url, _entetes, corps) => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const valeur = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
+    try {
+      return await acces.dansTransaction(await configuration(), { voie: 'n8n', utilisateur: 'n8n' }, false, async (cx) => {
+        const rpc = url.match(/^\/rest\/v1\/rpc\/(\w+)/);
+        if (rpc) {
+          const cles = Object.keys(corps);
+          await cx.interroger(`select public.${rpc[1]}(${cles.map((k, i) => `${k} => $${i + 1}`).join(', ')})`, cles.map((k) => valeur(corps[k])));
+          return { statut: 200, json: null };
+        }
+        if (methode === 'PATCH') {
+          const cles = Object.keys(corps);
+          await cx.interroger(`update public.factures f set ${cles.map((k) => `${k} = r.${k}`).join(', ')} from jsonb_populate_record(null::public.factures, $1::jsonb) r where f.id = $2::uuid`, [JSON.stringify(corps), url.split('id=eq.')[1]]);
+          return { statut: 204, json: null };
+        }
+        const faites = [];
+        for (const ligne of [corps].flat()) {
+          const cles = Object.keys(ligne).join(', ');
+          faites.push(...(await cx.interroger(`insert into public.factures (${cles}) select ${cles} from jsonb_populate_record(null::public.factures, $1::jsonb) returning id`, [JSON.stringify(ligne)])).rows);
+        }
+        return { statut: 201, json: faites };
+      });
+    } catch (e) { return { statut: 400, json: { message: e.message, detail: e.detail } }; }
+  };
+
   let idA = null;
   // ———————————————— Courrier PR 1 (054) : la voie du robot, par creerAccesBase (aucune entrée HTTP), contre la vraie base.
   await verifier('C1.1 robot_courrier : set local role robot_courrier, par où = robot:courrier ; C1.2 lecture des factures refusée (42501) ; la connexion revient propre', async () => {
@@ -369,6 +397,24 @@ try {
     await assert.rejects(agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' }), (e) => e.code === 'deja_rangee_bl');
     await propre();
   });
+  await verifier("C4.2 bis le MÊME fichier dans deux e-mails, rangé comme BL au même instant (deux connexions réelles) : une seule ligne dans achats_bl_recus, l'autre répond « Déjà dans les bons »", async () => {
+    const stockageMeme = { ...stockage4, async memeContenu(bucket, prefixe, contenu) {
+      return [...fichiersCourrier].filter(([k, v]) => k.startsWith(`${bucket}/${prefixe}`) && v.equals(contenu)).map(([k]) => k.slice(bucket.length + 1));
+    } };
+    const actionsMeme = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3, stockage: stockageMeme });
+    const contenu = Buffer.from('%PDF-1.7 bon C4 meme fichier (inventé)');   // à part : les autres pièces d'essai ont toutes le même contenu
+    const pieces = [];
+    for (const n of [1, 2]) {
+      await courrier3.deposer('1', courrierEmail({ messageId: `<c4-meme-${n}@exemple.test>`, objet: `C4 meme ${n}`, pieces: [{ nom: 'bon.pdf', type: 'application/pdf', contenu, taille: contenu.length }] }));
+      pieces.push(pieceDe(`C4 meme ${n}`));
+    }
+    const avant = adminCourrier('select count(*) from public.achats_bl_recus');
+    const rs = await Promise.all(pieces.map((piece_id) => actionsMeme.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'courrier_trier', piece_id, etiquette: 'bl' })));
+    assert.deepEqual(rs.map((r) => r.rangement.texte).sort(), ['Déjà dans les bons : rien n’a été créé en double', 'Rangé comme BL']);
+    assert.equal(rs[0].rangement.id, rs[1].rangement.id);
+    assert.equal(Number(adminCourrier('select count(*) from public.achats_bl_recus')), Number(avant) + 1);
+    await propre();
+  });
   await verifier("C4.3 Achats échoue (fichier introuvable) : le tri est gardé, le rangement porte l'erreur (v_courrier : à valider) ; « Réessayer » au même instant qu'un nouveau tri (deux connexions) : UN seul gagne, jamais de scan sans rangement", async () => {
     const piece = await deposer4('C4 reessai', 3);
     ac.panne = true;
@@ -472,10 +518,10 @@ try {
   let fRefusee = null;
   let fAValider = null;
   await verifier('A6-0 préparation : n8n ajoute deux factures (vue factures) puis en refuse une (décision avec la personne)', async () => {
-    const r1 = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A6-1', 'A6-2'].map((numero) => ({ fournisseur: 'Fournisseur A6', numero, date_facture: '2026-11-02', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, fournisseur: { siren: '770000006' } } })));
+    const r1 = await enBaseN8n('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A6-1', 'A6-2'].map((numero) => ({ fournisseur: 'Fournisseur A6', numero, date_facture: '2026-11-02', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, fournisseur: { siren: '770000006' } } })));
     assert.equal(r1.statut, 201, JSON.stringify(r1.json));
     [fRefusee, fAValider] = r1.json.map((l) => l.id);
-    const r2 = await appel('PATCH', `/rest/v1/factures?id=eq.${fRefusee}`, N, { statut: 'refusee', motif_refus: 'Doublon pour l’essai A6', decide_par: 'lea@exemple.fr', decide_par_id: '00000000-0000-4000-8000-000000000a06' });
+    const r2 = await enBaseN8n('PATCH', `/rest/v1/factures?id=eq.${fRefusee}`, N, { statut: 'refusee', motif_refus: 'Doublon pour l’essai A6', decide_par: 'lea@exemple.fr', decide_par_id: '00000000-0000-4000-8000-000000000a06' });
     assert.ok(r2.statut === 204 || r2.statut === 200, JSON.stringify(r2.json));
     assert.equal(admin(`select statut from public.factures where id = '${fRefusee}'`), 'refusee');
   });
@@ -663,6 +709,43 @@ try {
     assert.equal(dernierJournal('contacts_fournisseur', contact), 'desactivation|lea@exemple.fr|ecran');
     assert.equal(Number(admin(`select count(*) from public.contacts_fournisseur where fournisseur_id = '${i6.four}' and actif`)), avant);
   });
+  // ———————————————— 234 (E5a) : l'agence d'un contact par la vraie porte (critère 34a) : la fonction au nom neuf, la clé de plus, la vue neuve ; n8n refusé
+  await verifier('E5a-P1 (234) agence d’un contact : l’écran ajoute avec l’agence du fournisseur (journal creation puis modification), la vue neuve la rend ; agence d’un autre fournisseur ou inconnue refusée en français, rien d’écrit ; l’assistant la retire (assistant:claude) ; n8n 403', async () => {
+    const actifs = () => Number(admin(`select count(*) from public.contacts_fournisseur where fournisseur_id = '${i6.four}' and actif`));
+    const avant = actifs();
+    const ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and actif and fusionne_dans is null order by cree_le, id limit 1`);
+    assert.match(ag, /^[0-9a-f-]{36}$/);
+    const autre = await appel('POST', '/action/creer_agence', NAV('lea'), { nom_fournisseur: 'Fournisseur E5a Autre', nom_agence: 'Agence E5a', ville: 'Ville E5a' });
+    assert.equal(autre.statut, 200, JSON.stringify(autre.json));
+    const a = await appel('POST', '/action/ajouter_contact_fournisseur', NAV('lea'), { fournisseur_id: i6.four, email: 'contact-e5a@exemple.test', etablissement_id: ag });
+    assert.equal(a.statut, 200, JSON.stringify(a.json));
+    const contact = a.json.contact_id;
+    assert.match(contact, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select etablissement_id from public.contacts_fournisseur where id = '${contact}'`), ag);
+    assert.equal(admin(`select string_agg(action, ',' order by id) from public.journal_modifications where table_nom = 'contacts_fournisseur' and enregistrement_id = '${contact}' and action in ('creation', 'modification') and qui = 'lea@exemple.fr' and par_ou = 'ecran'`), 'creation,modification');
+    const vue = await appel('GET', `/rest/v1/v_contacts_fournisseur_agence?select=id,email,principal,etablissement_id,agence_nom,agence_ville,agence_active&fournisseur_id=eq.${i6.four}&order=principal.desc,id`, NAV('lea'));
+    assert.equal(vue.statut, 200, JSON.stringify(vue.json));
+    const lu = vue.json.find((c) => c.id === contact);
+    assert.deepEqual([lu?.etablissement_id, lu?.agence_active, typeof lu?.agence_nom], [ag, true, 'string'], JSON.stringify(vue.json));
+    // Refus : l'agence d'un autre fournisseur, une agence inconnue ; rien n'est écrit (l'ajout est annulé avec le refus).
+    const r1 = await appel('POST', '/action/ajouter_contact_fournisseur', NAV('lea'), { fournisseur_id: i6.four, nom: 'Refusé E5a', etablissement_id: autre.json.agence_id });
+    assert.deepEqual([r1.statut, r1.json.code, r1.json.message], [409, 'agence_autre_fournisseur', 'Cette agence n’est pas une agence de ce fournisseur.']);
+    const r2 = await appel('POST', '/action/modifier_contact_fournisseur', NAV('lea'), { id: contact, champs: { etablissement_id: '00000000-0000-4000-8000-00000000e5a0' } });
+    assert.deepEqual([r2.statut, r2.json.code], [404, 'agence_introuvable']);
+    assert.equal(Number(admin(`select count(*) from public.contacts_fournisseur where nom = 'Refusé E5a'`)), 0);
+    assert.equal(admin(`select etablissement_id from public.contacts_fournisseur where id = '${contact}'`), ag, 'le lien n’a pas bougé');
+    // n8n : jamais, ni par /action ni par /rpc ; ni la vue neuve.
+    const n = await appel('POST', '/action/ajouter_contact_fournisseur', N, { fournisseur_id: i6.four, nom: 'Intrus', etablissement_id: ag });
+    assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire']);
+    for (const f of ['ajouter_contact_fournisseur_agence', 'contact_fournisseur_agence']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_fournisseur_id: i6.four, p_etablissement_id: ag })).statut, 403, f);
+    assert.notEqual((await appel('GET', '/rest/v1/v_contacts_fournisseur_agence?select=id', N)).statut, 200, 'n8n ne lit pas la vue neuve');
+    // L'assistant, par la même porte : retirer l'agence (null), puis retirer le contact.
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'modifier_contact_fournisseur', id: contact, champs: { etablissement_id: null } }), { ok: true, contact_id: contact });
+    assert.equal(admin(`select coalesce(etablissement_id::text, 'vide') from public.contacts_fournisseur where id = '${contact}'`), 'vide');
+    assert.equal(dernierJournal('contacts_fournisseur', contact), 'modification|lea@exemple.fr|assistant:claude');
+    assert.equal((await appel('POST', '/action/retirer_contact_fournisseur', NAV('lea'), { id: contact })).statut, 200);
+    assert.equal(actifs(), avant);
+  });
   await verifier('V5-3 assistant Claude : modifier_agence (ville, SIRET encore vide) → par_ou = assistant:claude ; SIRET rempli ensuite → 409 « Ce champ ne change plus après sa création. »', async () => {
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'modifier_agence', id: agV5, champs: { ville: 'Ville V5 bis', siret: `${siren}00099` } }), { ok: true });
@@ -808,7 +891,7 @@ try {
   await verifier('A1-0 préparation : n8n ajoute trois factures « à valider » du fournisseur de I6 (vue factures)', async () => {
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     a1.ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and actif and fusionne_dans is null order by cree_le, id limit 1`);
-    const r = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A1-1', 'A1-2', 'A1-3', 'A1-1b'].map((numero) => ({ fournisseur: 'Fournisseur A1', numero, date_facture: '2026-11-03', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, fournisseur: { siren } } })));
+    const r = await enBaseN8n('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A1-1', 'A1-2', 'A1-3', 'A1-1b'].map((numero) => ({ fournisseur: 'Fournisseur A1', numero, date_facture: '2026-11-03', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, fournisseur: { siren } } })));
     assert.equal(r.statut, 201, JSON.stringify(r.json));
     [a1.f1, a1.f2, a1.f3, a1.f4] = r.json.map((l) => l.id);
     assert.match(a1.ag, /^[0-9a-f-]{36}$/);
@@ -857,7 +940,7 @@ try {
     if (decl.status) throw new Error(decl.stderr);
     assert.equal(admin(`select count(*) from public.ibans_faux where fournisseur_id = '${i6.four}' and iban = '${i6.iban}'`), '1');
     // Deux factures SANS SIREN lu, payables sur cet IBAN déclaré faux (pour le fournisseur de I6) : la règle 041 joue.
-    const r0 = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A80-E', 'A80-C'].map((numero) => ({ fournisseur: 'Fournisseur A80', numero, date_facture: '2026-11-30', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, iban: i6.iban } })));
+    const r0 = await enBaseN8n('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A80-E', 'A80-C'].map((numero) => ({ fournisseur: 'Fournisseur A80', numero, date_facture: '2026-11-30', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, iban: i6.iban } })));
     assert.equal(r0.statut, 201, JSON.stringify(r0.json));
     const [fe, fc] = r0.json.map((l) => l.id);
     assert.equal(admin(`select coalesce(fournisseur_siren, 'aucun') || '|' || iban_normalise from public.factures where id = '${fe}'`), `aucun|${i6.iban}`);
@@ -1247,6 +1330,18 @@ try {
     ng = { decision, resultat: r.json.resultat_id };
     await propre();
   });
+  await verifier('NG-P2b accepter une hausse sans avoir vu la négociation ouverte → 409 negociation_ouverte (verrou et lecture sous le rôle porte) ; avec negociation_vue, la fonction de la base répond ; rien n’est écrit', async () => {
+    const avant = admin('select count(*) from public.decisions_hausses where archive_le is null');
+    const corps = { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 };
+    const r = await appel('POST', '/action/decider_hausse', NAV('lea'), corps);
+    assert.deepEqual([r.statut, r.json.code], [409, 'negociation_ouverte'], JSON.stringify(r.json));
+    const lot = await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [{ article_fournisseur_id: a1.art, date_prix_dernier: '2026-11-20', prix_dernier: 1 }] });
+    assert.deepEqual([lot.statut, lot.json.code, lot.json.details], [409, 'negociation_ouverte', { article_fournisseur_id: a1.art }], JSON.stringify(lot.json));
+    const vu = await appel('POST', '/action/decider_hausse', NAV('lea'), { ...corps, negociation_vue: ng.decision });
+    assert.ok(['pas_en_hausse', 'aucun_achat', 'prix_change'].includes(vu.json.code), JSON.stringify(vu.json));
+    assert.equal(admin('select count(*) from public.decisions_hausses where archive_le is null'), avant, 'rien n’est écrit');
+    await propre();
+  });
   await verifier('NG-P3 n8n : /action/noter_resultat_decision 403 personne_obligatoire avant la base, /rpc 403, rien n’est écrit', async () => {
     const avant = admin('select count(*) from public.resultats_decisions');
     const n = await appel('POST', '/action/noter_resultat_decision', N, { decision_id: ng.decision, resultat: 'obtenu', prix_obtenu: 90 });
@@ -1324,11 +1419,11 @@ try {
     if (z.status) throw new Error(z.stderr);
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     const jour = admin("select ((now() at time zone 'Europe/Paris')::date - 3)::text");
-    const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' },
+    const f = await enBaseN8n('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' },
       { fournisseur: 'Fournisseur MARQI', numero: 'SP-1', date_facture: jour, montant_ht: 1106, montant_tva: 0, montant_ttc: 1106, extraction: { numero: 'SP-1', fournisseur: { siren } } });
     assert.equal(f.statut, 201, JSON.stringify(f.json));
     const facture051 = f.json[0].id;
-    const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: facture051, p_qui: 'n8n', p_lignes: [
+    const l = await enBaseN8n('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: facture051, p_qui: 'n8n', p_lignes: [
       { reference_fournisseur: 'REF-SP-1', designation: 'Ciment essai SP', quantite: 10, unite: 'sac', prix_unitaire_ht: 100, montant_ht: 1000, taux_tva: 20 },
       { reference_fournisseur: 'REF-SP-2', designation: 'Sable essai SP', quantite: 1, unite: 't', prix_unitaire_ht: 106, montant_ht: 106, taux_tva: 20 }] });
     assert.equal(l.statut, 200, JSON.stringify(l.json));
@@ -1540,13 +1635,13 @@ try {
     for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'accepter_hausses']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
     await propre();
   });
-  await verifier('A1-7 voie n8n encore ouverte (023 installée, pas de bascule) : l’ancien PATCH de décision et l’ancien /rpc/rouvrir_facture marchent encore', async () => {
-    const p = await appel('PATCH', `/rest/v1/factures?id=eq.${a1.f2}`, N, { statut: 'refusee', motif_refus: 'Ancienne voie A1-7', decide_par: 'lea@exemple.fr', decide_par_id: '00000000-0000-4000-8000-000000000a17' });
-    assert.ok(p.statut === 200 || p.statut === 204, JSON.stringify(p.json));
-    assert.equal(facture(a1.f2).split('|')[0], 'refusee');
+  await verifier('A1-7 (26/12/2026) sans la bascule non plus, n8n ne décide ni ne rouvre une facture : PATCH et /rpc/rouvrir_facture 403, rien ne change', async () => {
+    const p = await appel('PATCH', `/rest/v1/factures?id=eq.${a1.f2}`, N, { statut: 'refusee', motif_refus: 'Ancienne voie A1-7' });
+    assert.deepEqual([p.statut, p.json.code], [403, 'ecriture_refusee'], JSON.stringify(p.json));
     const r = await appel('POST', '/rest/v1/rpc/rouvrir_facture', N, { p_facture_id: a1.f2, p_motif: 'Ancienne voie A1-7', p_qui: 'lea@exemple.fr' });
-    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.deepEqual([r.statut, r.json.code], [403, 'fonction_refusee'], JSON.stringify(r.json));
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
+    await propre();
   });
   // ———————————————— A49 (migration 028) : créer un fournisseur avant sa première facture (personnes seulement). SIREN et IBAN d'essai inventés. Depuis le 12/12/2026, sans IBAN ni case « vérifié au téléphone ».
   await verifier('A49-R écran : creer_fournisseur → créé, sans IBAN ; un IBAN ou la case « vérifié au téléphone » envoyés → 400 (rien ne change) ; SIREN en double 409 avec l’identifiant ; n8n 403', async () => {
@@ -1570,7 +1665,7 @@ try {
     await propre();
   });
   // Dernière partie : la bascule. fermer_voie_n8n() par psql (compte propriétaire), puis un NOUVEAU gestionnaire (catalogue relu, sans attendre 5 minutes).
-  await verifier('A1-8 après fermer_voie_n8n() : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; ajout, relecture, lignes et n8n_executions passent ; /action de n8n encore permis', async () => {
+  await verifier('A1-8 après fermer_voie_n8n() : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; ajout et lignes d’une facture refusés (26/12/2026), n8n_executions passe ; /action de n8n encore permis', async () => {
     admin('select public.fermer_voie_n8n()');
     g = fabriquerGestionnaire();
     const rpc = await appel('POST', '/rest/v1/rpc/rouvrir_facture', N, { p_facture_id: a1.f1, p_motif: 'Après la bascule', p_qui: 'n8n' });
@@ -1581,12 +1676,9 @@ try {
     const ch = await appel('POST', '/rest/v1/chantiers', N, { nom: 'Après la bascule', code: 'A1-8' });
     assert.deepEqual([ch.statut, ch.json.code], [403, 'ecriture_refusee'], JSON.stringify(ch.json));
     const ajout = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur A1', numero: 'A1-8', montant_ht: 100, montant_tva: 20, montant_ttc: 120, statut: 'a_valider', extraction: { numero: 'A1-8' } });
-    assert.equal(ajout.statut, 201, JSON.stringify(ajout.json));
-    const id = ajout.json[0].id;
-    const relu = await appel('PATCH', `/rest/v1/factures?id=eq.${id}`, N, { extraction: { numero: 'A1-8', relu: true }, montant_ht: 101 });
-    assert.ok(relu.statut === 200 || relu.statut === 204, JSON.stringify(relu.json));
-    const lignes = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: id, p_lignes: [{ reference_fournisseur: 'REF-A1', designation: 'Sable A1', quantite: 1, unite: 'kg', prix_unitaire_ht: 101, montant_ht: 101, taux_tva: 20 }], p_qui: 'n8n' });
-    assert.equal(lignes.statut, 200, JSON.stringify(lignes.json));
+    assert.deepEqual([ajout.statut, ajout.json.code], [403, 'ecriture_refusee'], JSON.stringify(ajout.json));
+    const lignes = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: a1.f1, p_lignes: [], p_qui: 'n8n' });
+    assert.deepEqual([lignes.statut, lignes.json.code], [403, 'fonction_refusee'], JSON.stringify(lignes.json));
     const ex = await appel('POST', '/rest/v1/n8n_executions', N, { workflow_id: 'wf-a1', workflow_nom: 'Essai A1', execution_id: 'ex-a1-8', resultat: 'ok' });
     assert.ok(ex.statut === 201 || ex.statut === 204, JSON.stringify(ex.json));
     const c = await appel('POST', '/action/creer_chantier', N, { nom: 'Chantier A1-8 n8n' });
@@ -1597,12 +1689,12 @@ try {
     assert.equal(facture(a1.f2), 'refusee|lea@exemple.fr||true');
     await propre();
   });
-  await verifier('A1-8 retour arrière : rouvrir_voie_n8n() → l’ancienne voie de n8n remarche (/rpc/rouvrir_facture)', async () => {
+  await verifier('A1-8 retour arrière : rouvrir_voie_n8n() → une facture reste hors de portée de n8n (/rpc/rouvrir_facture 403, 26/12/2026)', async () => {
     admin('select public.rouvrir_voie_n8n()');
     g = fabriquerGestionnaire();
     const r = await appel('POST', '/rest/v1/rpc/rouvrir_facture', N, { p_facture_id: a1.f2, p_motif: 'Retour arrière A1-8', p_qui: 'lea@exemple.fr' });
-    assert.equal(r.statut, 200, JSON.stringify(r.json));
-    assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
+    assert.deepEqual([r.statut, r.json.code], [403, 'fonction_refusee'], JSON.stringify(r.json));
+    assert.equal(facture(a1.f2).split('|')[0], 'refusee');
     await propre();
   });
   // ———————————————— 052 (« À négocier ») : mettre une ligne à négocier, noter le contact, la somme remboursée (une personne seulement). v_discussions n'est PAS ouverte à l'écran
@@ -1622,11 +1714,11 @@ try {
     assert.match(decision, /^[0-9a-f-]{36}$/);
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     const jour = admin("select ((now() at time zone 'Europe/Paris')::date - 3)::text");
-    const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' },
+    const f = await enBaseN8n('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' },
       { fournisseur: 'Fournisseur MARQI', numero: 'AN-1', date_facture: jour, montant_ht: 1100, montant_tva: 0, montant_ttc: 1100, extraction: { numero: 'AN-1', fournisseur: { siren } } });
     assert.equal(f.statut, 201, JSON.stringify(f.json));
     const facture = f.json[0].id;
-    const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: facture, p_qui: 'n8n', p_lignes: [
+    const l = await enBaseN8n('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: facture, p_qui: 'n8n', p_lignes: [
       { reference_fournisseur: 'REF-AN-1', designation: 'Ciment essai AN', quantite: 10, unite: 'sac', prix_unitaire_ht: 110, montant_ht: 1100, taux_tva: 20 }] });
     assert.equal(l.statut, 200, JSON.stringify(l.json));
     const ligne = admin(`select id from public.lignes_facture where facture_id = '${facture}' and position = 1`);
@@ -1760,10 +1852,10 @@ try {
     const chantier = admin("select id from public.chantiers where espace_id = 'esp-a' and statut = 'en_cours' order by id limit 1");
     const jour = (n) => admin(`select ((now() at time zone 'Europe/Paris')::date - ${n})::text`);
     const acheter = async (numero, date, quantite, prix, compte = true) => {
-      const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur MARQI', numero, date_facture: date, montant_ht: quantite * prix, montant_tva: 0,
+      const f = await enBaseN8n('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur MARQI', numero, date_facture: date, montant_ht: quantite * prix, montant_tva: 0,
         montant_ttc: quantite * prix, extraction: { numero, fournisseur: { siren } } });
       assert.equal(f.statut, 201, JSON.stringify(f.json));
-      const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: f.json[0].id, p_qui: 'n8n', p_lignes: [
+      const l = await enBaseN8n('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: f.json[0].id, p_qui: 'n8n', p_lignes: [
         { reference_fournisseur: 'REF-NP-1', designation: 'Ciment essai NP', quantite, unite: 'sac', prix_unitaire_ht: prix, montant_ht: quantite * prix, taux_tva: 20 }] });
       assert.equal(l.statut, 200, JSON.stringify(l.json));
       if (!compte) return f.json[0].id;

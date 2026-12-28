@@ -4,8 +4,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  creerServiceEcheances, ACTIONS_ECHEANCES, ACTIONS_ECHEANCES_A_BLANC, ACTIONS_ECHEANCES_REFUSEES_A_BLANC, FORMES_ECHEANCES, TAILLE_MAX_FICHIER,
+  creerServiceEcheances, creerGardeFournisseurs, ACTIONS_ECHEANCES, ACTIONS_ECHEANCES_A_BLANC, ACTIONS_ECHEANCES_REFUSEES_A_BLANC, FORMES_ECHEANCES, TAILLE_MAX_FICHIER,
 } from '../functions/src/base/echeances-base.js';
+import { creerServiceAchatsBase } from '../functions/src/base/achats-base.js';
 import { REFUS_BASE_ECHEANCES } from '../functions/src/base/echeances-erreurs.js';
 
 const ID = '00000000-0000-4000-8000-0000000000e1';
@@ -15,7 +16,7 @@ const ASSISTANT = { voie: 'assistant', email: QUI, profil: 'ecriture' };
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(91, 65)]);   // 100 octets
 
 /** `repondre(sql, valeurs)` rend les lignes (ou lève) ; le reste (rôle, réglages de la transaction) rend vide. */
-function monter({ repondre = () => null, modules = ['echeances'], reglage, stockage, comptes = [QUI], installe = true, reserves = [], titulaires = [] } = {}) {
+function monter({ repondre = () => null, modules = ['echeances'], reglage, stockage, comptes = [QUI], installe = true, reserves = [], titulaires = [], courrielBranche } = {}) {
   const sqls = [];
   const journal = [];
   const depots = [];
@@ -44,6 +45,7 @@ function monter({ repondre = () => null, modules = ['echeances'], reglage, stock
     modulesReserves: () => reserves,
     comptesTitulaires: titulaires,
     journal: (e) => journal.push(e),
+    ...(courrielBranche ? { courrielBranche } : {}),
   });
   return { service, sqls, journal, depots, ouvertures: () => ouvertures };
 }
@@ -137,6 +139,19 @@ describe('E1A-S3 l\'assistant (A21)', () => {
   });
 });
 
+describe('E4-9 la lecture des réglages de l\'e-mail', () => {
+  const repondre = (sql) => (sql.includes('echeances_reglages') ? [{ courriel_actif: true, courriel_adresses: [QUI] }] : sql.includes('echeances_envois') ? [{ dernier: null }] : []);
+  test('« branché » vient du branchement : vrai, faux, en panne ; du secret, un booléen seulement ; rien au journal', async () => {
+    for (const [courrielBranche, attendu] of [[async () => true, true], [async () => false, false], [async () => 'ESPA_SECRET', false], [async () => { throw new Error('absent'); }, false], [undefined, false]]) {
+      const p = monter({ repondre, courrielBranche });
+      const r = await p.service.executer(NAV, { action: 'echeances_lire_reglages' });
+      assert.equal(r.branche, attendu);
+      assert.doesNotMatch(JSON.stringify(r), /SMTP|SECRET|mot_de_passe/i);
+      assert.doesNotMatch(JSON.stringify(p.journal), /SMTP|SECRET|mot_de_passe|exemple\.fr/i);
+    }
+  });
+});
+
 describe('E1A-S4 les fichiers (A22)', () => {
   const repondre = (sql) => (sql.includes('echeances_ajouter_fichier') ? [{ r: { id: ID } }] : []);
   const joindre = (p, octets, plus = {}) => p.service.executer(NAV, { action: 'echeances_joindre_fichier', fiche_id: ID, nom: '../Attestation Salarié A.pdf', contenu: octets.toString('base64'), ...plus });
@@ -212,7 +227,57 @@ describe('E1A-S6 journal et phrases (A24)', () => {
 
 describe('E1A-S7 la recherche avant création (A25)', () => {
   test('« sous-traitant a » trouve le fournisseur non coché, sans tenir compte des accents ni des majuscules', async () => {
-    const p = monter({ repondre: (sql) => (sql.includes('from public.fournisseurs f') ? [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }, { id: ID, nom: 'Fournisseur B', detail: null, sous_traitant: false }] : []) });
-    assert.deepEqual(await p.service.executer(NAV, { action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'sous-traitant a' }), { cibles: [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }] });
+    const p = monter({ repondre: (sql) => (sql.includes('archive_le is not null') ? [{ nom: 'Ancien Fournisseur' }] : sql.includes('from public.fournisseurs f') ? [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }, { id: ID, nom: 'Fournisseur B', detail: null, sous_traitant: false }] : []) });
+    assert.deepEqual(await p.service.executer(NAV, { action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'sous-traitant a' }), { archives: [], cibles: [{ id: ID, nom: 'Sous-Traitant Á', detail: null, sous_traitant: false }] });
+  });
+  test('archivés : seuls les noms qui correspondent au texte, pour l’écran seulement ; limite large pour l’écran seulement', async () => {
+    const lignes = Array.from({ length: 150 }, (_, i) => ({ id: ID, nom: `Fournisseur ${i}`, detail: null, sous_traitant: false }));
+    const p = monter({ repondre: (sql) => (sql.includes('archive_le is not null') ? [{ nom: 'Ancien Fournisseur' }, { nom: 'Autre Maison' }] : sql.includes('from public.fournisseurs f') ? lignes : []) });
+    const demande = (texte) => ({ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte });
+    assert.deepEqual((await p.service.executer(NAV, demande('ancien'))).archives, ['Ancien Fournisseur']);
+    assert.deepEqual((await p.service.executer(NAV, demande(''))).archives, []);
+    assert.equal((await p.service.executer(NAV, demande(''))).cibles.length, 150);
+    const assistant = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, demande(''));
+    assert.deepEqual([Object.keys(assistant), assistant.cibles.length], [['cibles'], 100]);
+    // E5 : les gestes de l'assistant qui retrouvent un fournisseur par son identifiant demandent la liste entière (sans les archivés).
+    const entiere = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, { ...demande(''), tous: true });
+    assert.deepEqual([Object.keys(entiere), entiere.cibles.length], [['cibles'], 150]);
+  });
+});
+
+describe('Relecture 1532 : nom exact et Achats réservés au titulaire', () => {
+  test('le nom exact passe avant la coupe à 100 (fournisseurs, et archivés)', async () => {
+    const noms = [...Array.from({ length: 150 }, (_, i) => `Maison Zed ${i}`), 'Zed'];
+    const p = monter({ repondre: (sql) => (sql.includes('from public.fournisseurs f') ? noms.map((nom) => ({ id: ID, nom, detail: null, sous_traitant: false })) : []) });
+    const demande = { action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'zed' };
+    const assistant = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, demande);
+    assert.deepEqual([assistant.cibles.length, assistant.cibles[0].nom], [100, 'Zed']);
+    const ecran = await p.service.executer(NAV, demande);
+    assert.deepEqual([ecran.archives.length, ecran.archives[0]], [100, 'Zed']);
+  });
+
+  const DEMANDES = [{ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'a' }, { action: 'echeances_alerte_fournisseur', fournisseur_id: ID, avec_fiches: true }];
+
+  test('Achats réservés : liste, archivés et alerte refusés à un autre compte (écran et assistant), base jamais ouverte', async () => {
+    const autre = monter({ modules: ['echeances', 'achatsfactures'], reserves: ['achatsfactures'], titulaires: ['titulaire@exemple.fr'] });
+    for (const appelant of [NAV, ASSISTANT]) for (const d of DEMANDES) assert.deepEqual((await refus(autre.service.executer(appelant, d))).slice(0, 2), [403, 'achats_reserves']);
+    assert.equal(autre.ouvertures(), 0);
+    const titulaire = monter({ reserves: ['achatsfactures'], titulaires: [QUI], repondre: (sql) => (sql.includes('from public.fournisseurs') ? [{ sous_traitant: true }] : []) });
+    await titulaire.service.executer(NAV, DEMANDES[0]);
+  });
+
+  test('Achats réservés : créer un fournisseur et cocher « Sous-traitant » refusés côté Achats à un autre compte', async () => {
+    let ouvertures = 0;
+    const garde = creerGardeFournisseurs({ lireReglageModules: async () => ({ etat: 'present' }), modulesReserves: () => ['achatsfactures'], comptesTitulaires: ['titulaire@exemple.fr'] });
+    const achats = (fournisseursFermes) => creerServiceAchatsBase({
+      lireConfiguration: async () => ({ espace: 'esp-a' }), fournisseursFermes,
+      ouvrirConnexion: async () => { ouvertures += 1; return { interroger: async () => ({ rows: [] }), liberer() {} }; },
+    });
+    const gestes = [{ action: 'creer_fournisseur', siren: '500000005', nom: 'Essai' }, { action: 'modifier_fournisseur', id: ID, champs: { sous_traitant: true } }];
+    for (const g of gestes) assert.deepEqual((await refus(achats(garde).executer(NAV, g))).slice(0, 2), [403, 'achats_reserves'], g.action);
+    const panne = async () => { throw new Error('x'); };
+    assert.equal((await refus(achats(panne).executer(NAV, gestes[1])))[0], 503);
+    assert.equal(ouvertures, 0);
+    assert.equal(await garde('titulaire@exemple.fr'), false);
   });
 });

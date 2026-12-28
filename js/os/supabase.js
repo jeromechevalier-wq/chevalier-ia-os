@@ -24,7 +24,7 @@ export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’e
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
 /** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). `alias_reserve` (PR AL, 15/12/2026) : les autres noms du client, titulaire seul. */
-export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve', 'mode_rentabilite_reserve']); // 187 : le mode de la rentabilité, administrateur seul
+export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve', 'mode_rentabilite_reserve', 'personnes_reservees']); // 220 : les personnes des heures ; 187 : le mode de la rentabilité, administrateur seul
 /**
  * Lecture IA (PR R-C2, 16/12/2026) : les actions `ecarts_*` et `erreurs_*` sont contrôlées par le serveur à chaque appel (titulaire seul, sauf `ecarts_changer_cause`
  * qui reste ouverte aux membres de l'espace) ; quand le serveur les refuse en 403 (`voie_refusee`, `profil_insuffisant`), l'écran dit « réservé », jamais « badge
@@ -32,6 +32,8 @@ export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_re
  */
 export const REFUS_RESERVES_PAR_ACTION = Object.freeze([
   Object.freeze({ prefixes: Object.freeze(['ecarts_', 'erreurs_']), codes: Object.freeze(['voie_refusee', 'profil_insuffisant']) }),
+  // Échéances : module éteint pour ce compte, accès en lecture seule, geste réservé à une personne (ouvert à tous les utilisateurs de l'espace).
+  Object.freeze({ prefixes: Object.freeze(['echeances_']), codes: Object.freeze(['module_eteint', 'lecture_seule', 'personne_obligatoire']) }),
 ]);
 /** Ce refus 403 de l'action `nom` dit-il « réservé » ? */
 export const refusReserve = (nom, code) => REFUS_RESERVES.includes(code)
@@ -141,7 +143,9 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // A2a (25/12/2026) : `recalculer_controles` (demandée à chaque ouverture de la liste des Factures) n'écrit que le statut RANGÉ des contrôles, qu'aucun écran ne lit tant que
 // l'interrupteur `controles_factures_source` est sur « ecran » : comptée comme une écriture, chaque ouverture viderait les instantanés de tous les écrans.
 // À REVOIR le jour où un écran lira le statut rangé.
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
+// 209 : les lectures de « Envoyer les achats » (l'état du lot est relu en boucle pendant un envoi).
+const ENVOIS_DE_LECTURE = new Set(['envois_lire', 'envois_recapitulatif', 'envois_etat', 'envois_historique']);
+const ACTION_DE_LECTURE = (nom, corps) => ENVOIS_DE_LECTURE.has(nom) || nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat' || nom === 'personnes_lues_facture' || nom === 'personnes_lues_retenues' || nom === 'courriel_etat' || nom === 'courriel_suivi'   // courriel_etat (27/12/2026) : l'état de la boîte d'envoi des e-mails, une lecture ; courriel_suivi (E5) : quels contacts viennent d'un e-mail parti, une lecture
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];
@@ -247,6 +251,18 @@ export function etatLectures() {
   let enAttente = 0;
   for (const f of files.values()) { enCours += f.enCours; enAttente += f.attente.length; }
   return { enCours, enAttente, identiquesEnVol: enVol.size };
+}
+
+/**
+ * Le CONTENU (Blob) d'un fichier derrière un lien signé court rendu par une de nos fonctions (PDF d'une visite), pour l'enregistrer sous un nom choisi. https seulement,
+ * sans redirection, sans badge ni clé : le lien suffit.
+ */
+export async function lireLienSigne(lien, reseau = (...a) => globalThis.fetch(...a)) {
+  const adresse = adresseHttps(lien, 'Le lien').toString();
+  let rep;
+  try { rep = await reseau(adresse, { method: 'GET', redirect: 'error' }); } catch { throw new ErreurBase('Connexion à la base impossible, réessaie.', 'reseau'); }
+  if (!rep.ok) throw new ErreurBase('Le fichier n’a pas pu être lu.', 'refus', rep.status);
+  return rep.blob();
 }
 
 /** @param {{ lireConnexion: () => object, obtenirBadge: (forcer?: boolean) => Promise<{ jeton: string, claims?: object }>, fetchImpl?: Function, modeEmulateurs?: boolean }} dep */
@@ -454,7 +470,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return r.corps;
   }
 
-  /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions | ajoutFacture. */
+  /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions. */
   async function demanderTicket(usage) {
     const t = await appeler('demander_ticket_n8n', { p_usage: usage });
     const ticket = typeof t === 'string' ? t : t && (t.ticket || t.demander_ticket_n8n);

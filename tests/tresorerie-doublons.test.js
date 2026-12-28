@@ -202,7 +202,7 @@ describe('T2.L les textes de l\'écran', () => {
   test('T2.L3 origines et raisons en mots', () => {
     assert.equal(texteOrigine('achats'), 'Reçue par les Achats');
     assert.equal(texteOrigine('saisie'), 'Saisie à la main');
-    assert.equal(texteOrigine('repetition'), 'Dépense qui revient');
+    assert.equal(texteOrigine('repetition'), 'Dépense récurrente');
     assert.equal(texteOrigine('reprise'), 'Reprise du classeur');
     assert.equal(texteRaison('numero'), 'même numéro');
     assert.equal(texteRaison('mois'), 'même mois, montant proche');

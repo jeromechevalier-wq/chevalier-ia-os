@@ -6,13 +6,14 @@
 //  1. la pièce est RECOPIÉE de son chemin dans `courrier/` vers `factures/courrier/<e-mail>/<pièce>` (stockage.lire puis stockage.ecrire sans remplacer ; « existe déjà » = déjà fait) :
 //     l'écran des Factures sert le fichier par SON dossier, sans rien changer à ses règles ;
 //  2. FACTURE : un scan est inséré dans factures_scans (source_nom `courriel:courrier` posé ICI, jamais reçu ; source_ref `<e-mail>/<pièce>` ; facture_id vide : le déclencheur de la base
-//     crée la fiche « À valider » ; extraction_erreur `lecture non branchée` : le scan est inséré AVEC elle, la lecture automatique (n8n) ne se déclenche pas ; aucune adresse d'expéditeur,
+//     crée la fiche « À valider » ; extraction_erreur `lecture non branchée` : le scan est inséré AVEC elle, la lecture par le code se fait après (lecture-courrier.js) ; aucune adresse d'expéditeur,
 //     D37). Seul le PDF est lu par Achats : tout autre type est refusé avec le texte de §9 ;
-//  3. BL : une ligne dans achats_bl_recus (tous les types gardés), sans lien.
+//  3. BL : une ligne dans achats_bl_recus (tous les types gardés), sans lien. Le même FICHIER déjà rangé comme bon (par une autre pièce) : rien n'est créé, « Déjà dans les bons »
+//     (bon supprimé : le message « supprimé »). Un fichier déjà rangé comme facture n'est pas concerné.
 // Idempotence (critère 4.3) : on cherche d'abord (source_nom, source_ref) ; sinon on insère ; si deux appels se croisent, l'index unique refuse le second (23505), rattrapé sous un POINT DE
 // SAUVEGARDE (la transaction reste vivante), puis on cherche de nouveau. Jamais `on conflict do nothing` (il masquerait un vrai doublon et ne rendrait pas la ligne existante).
 import { ErreurPorte } from './porte-requetes.js';
-import { factureDuMemeFichier } from './facture-meme-fichier.js';
+import { factureDuMemeFichier, bonDuMemeFichier } from './facture-meme-fichier.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
 
 /** La liste FERMÉE de ce que Courrier appelle chez Achats (critère 4.10). */
@@ -32,6 +33,8 @@ export const MESSAGES_ACHATS_COURRIER = Object.freeze({
   facture_deja_la: 'Déjà dans Factures : rien n\'a été créé en double',
   facture_supprimee: 'Cette facture a été supprimée des Factures : remets-la avec le bouton « Supprimés » de la liste',
   bl_range: 'Rangé comme BL',
+  bl_deja_la: 'Déjà dans les bons : rien n’a été créé en double',
+  bl_deja_la_court: 'Déjà dans les bons',
   bl_supprime: 'Ce bon de livraison a été supprimé : remets-le avec le bouton « Supprimés » de la liste',
 });
 
@@ -109,12 +112,20 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
     }
   }
   if (bl) {
+    const reponseBl = (id, texte, court = texte) => ({ id, fiche_id: null, texte, texte_court: court, lien_libelle: null, lien_cible: null, action_suivante: null });
+    // La pièce déjà rangée par ce courrier garde sa réponse ; sinon, le même fichier sous une autre pièce ne crée rien.
+    const memeFichier = (await cx.interroger(SQL_BL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
+      ? null : await bonDuMemeFichier(cx, { stockage, bucket, contenu: source.contenu });
+    if (memeFichier) {
+      return memeFichier.supprime === true ? reponseBl(memeFichier.id, MESSAGES_ACHATS_COURRIER.bl_supprime)
+        : reponseBl(memeFichier.id, MESSAGES_ACHATS_COURRIER.bl_deja_la, MESSAGES_ACHATS_COURRIER.bl_deja_la_court);
+    }
     const l = await trouverOuInserer(cx, SQL_BL_EXISTANT, SQL_BL_AJOUT, [SOURCE_NOM_COURRIER, ref],
       [SOURCE_NOM_COURRIER, ref, p.courriel_id, p.id, relatif, p.nom_fichier ?? null, contentType, p.recu_le]);
     if (l.deja && (await cx.interroger(SQL_BL_SUPPRIME_INSTALLE)).rows[0]?.ok === true && (await cx.interroger(SQL_BL_SUPPRIME, [l.id])).rows[0]?.supprime === true) {
-      return { id: l.id, fiche_id: null, texte: MESSAGES_ACHATS_COURRIER.bl_supprime, texte_court: MESSAGES_ACHATS_COURRIER.bl_supprime, lien_libelle: null, lien_cible: null, action_suivante: null };
+      return reponseBl(l.id, MESSAGES_ACHATS_COURRIER.bl_supprime);
     }
-    return { id: l.id, fiche_id: null, texte: MESSAGES_ACHATS_COURRIER.bl_range, texte_court: MESSAGES_ACHATS_COURRIER.bl_range, lien_libelle: null, lien_cible: null, action_suivante: null };
+    return reponseBl(l.id, MESSAGES_ACHATS_COURRIER.bl_range);
   }
   // Le MÊME FICHIER est déjà dans Achats (ajout direct, autre courrier…) : aucune seconde fiche, on désigne celle qui existe. La pièce déjà rangée par ce courrier garde sa fiche.
   const deja = (await cx.interroger(SQL_SCAN_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]

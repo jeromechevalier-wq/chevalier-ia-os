@@ -11,6 +11,12 @@ select ((:'autres')::int > 0) as stop \gset
   \echo ARRÊT : une migration plus récente que 141 redéfinit la garde des lignes lues ou la fonction de remplacement (ou le dossier des migrations est introuvable). Rien n est fait.
   select 1/0;
 \endif
+-- Depuis 222 (choix « BL » par ligne) : son retour arrière est joué D'ABORD, sinon la protection de ces choix à la relecture partirait sans le dire.
+do $$ begin
+  if to_regprocedure('public.choisir_bl(uuid, text, uuid, text, text, bigint)') is not null then
+    raise exception '141-revenir : la migration 222 est installée, joue d''abord scripts/222-revenir.sql';
+  end if;
+end $$;
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
 -- (1) La garde des lignes lues : le corps de 100.

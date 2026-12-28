@@ -1,6 +1,6 @@
 // Module Rendez-vous, PR 4 : l'écran demande au SERVEUR de faire partir les SMS. Les fonctions du serveur (rdvEtat, rdvEnvoyer) sont simulées dans le navigateur : aucun appel réel,
 // aucun SMS, ni n8n ni ClickSend. On vérifie ce que l'écran envoie (action, identifiants, texte) et ce qu'il montre selon la réponse. Captures dans tests/e2e/captures/rdv-envoi/.
-import { test, expect, connecter, allerA, listerDocuments, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, allerA, listerDocuments, ecrireDocument, estTelephone, creer } from './outils.js';
 
 const CAPTURES = 'e2e/captures/rdv-envoi';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -38,7 +38,7 @@ test('création : « Envoyer les propositions » est actif quand le serveur dit 
   const demandes = await simulerServeur(page, { branche: true });
   await connecter(page);
   await allerA(page, 'Rendez-vous');
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click();
+  await creer(page, 'Rendez-vous');
   const envoyer = page.getByRole('button', { name: 'Envoyer les propositions' });
   await expect(envoyer).toBeEnabled();
   await expect(envoyer).toHaveClass(/bouton-principal/);
@@ -59,7 +59,7 @@ test('création : si le serveur refuse l’envoi, le rendez-vous est quand même
   const demandes = await simulerServeur(page, { branche: true, reponseEnvoi: () => ({ erreur: { status: 'FAILED_PRECONDITION', message: 'Ce créneau est déjà passé.' } }) });
   await connecter(page);
   await allerA(page, 'Rendez-vous');
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click();
+  await creer(page, 'Rendez-vous');
   const ligne = page.locator('[data-role="participant"]').first();
   await ligne.getByPlaceholder('Nom (contact existant ou nouveau)').fill('Mme Neuve');
   await ligne.getByLabel('Téléphone mobile').fill('06 00 00 00 09');
@@ -75,7 +75,7 @@ test('création : serveur injoignable ou pas branché : « Envoyer » reste gris
   await simulerServeur(page, { branche: false });
   await connecter(page);
   await allerA(page, 'Rendez-vous');
-  await page.getByRole('button', { name: 'Rendez-vous', exact: true }).click();
+  await creer(page, 'Rendez-vous');
   await expect(page.getByRole('button', { name: 'Envoyer les propositions' })).toBeDisabled();
   await expect(page.locator('[data-role="envoi-non-branche"]')).toBeVisible();
   await capture(page, 'creation-envoyer-grise');

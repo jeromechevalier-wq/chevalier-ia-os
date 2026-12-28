@@ -82,7 +82,8 @@ export function jugerReservation({ ecran, maison, modules, forcer = false }) {
   const effectifs = modulesReservesEffectifs(reserves, actifs);
   const entraines = effectifs.filter((id) => !reserves.includes(id));
   if (entraines.length) avertissements.push(`module(s) allumé(s) qui dépendent d'un module réservé, cachés aussi : ${entraines.join(', ')}.`);
-  for (const g of GROUPES_MENU) {
+  // Un groupe à `siActif` (le bloc Devis) n'existe au menu que si ce module est allumé.
+  for (const g of GROUPES_MENU.filter((x) => !x.siActif || actifs.includes(x.siActif))) {
     const allumes = g.modules.filter((id) => actifs.includes(id));
     const pris = allumes.filter((id) => effectifs.includes(id));
     if (pris.length && pris.length < allumes.length) avertissements.push(`le groupe du menu « ${g.nom} » n'est réservé qu'en partie (${pris.length} module(s) sur ${allumes.length} allumé(s)).`);

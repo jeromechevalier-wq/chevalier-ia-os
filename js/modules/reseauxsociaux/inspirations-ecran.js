@@ -17,16 +17,7 @@ import { lignePiste, ouvrirTirerIdees } from './pistes-ecran.js';
 import { ouvrirCarte, boutonCarte } from './carte-ecran.js';
 import { enregistrerInspiration, deplacerInspiration, enregistrerExemple } from './idees-actions.js';
 import { ongletsReseauxSociaux, chargement, pastillePilier, pastilleFormat, pastilleService, COULEUR_GRISE, champTexte, champListe, lienExterne } from './commun.js';
-
-// Feuille de style commune aux deux écrans, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-reseauxsociaux="reseauxsociaux-idees"]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/reseauxsociaux-idees.css', import.meta.url).href;
-  l.dataset.reseauxsociaux = 'reseauxsociaux-idees';
-  document.head.append(l);
-}
+import { chargerFeuille } from '../../os/outils-ecran.js';
 
 // Ce qui reste d'un affichage à l'autre : les filtres, la vue et les sources dépliées (un nouveau lot de pistes ne referme rien).
 let criteres = V.criteresInspirations();
@@ -239,15 +230,20 @@ function carteSource(ligne, reelles, surChangement, { filtre = false, surOuvrirP
   return h('section', { class: `carte-section carte-inspiration rs-source rs-source-${source.type}`, dataset: { inspiration: source.id, type: source.type, ouverte: String(ouverte) } }, entete, corps);
 }
 
+/** « + Nouveau › Source d'inspiration » (25/12/2026) : la fenêtre « Nouvelle source », là où l'on est. */
+export async function creerSourceDepuisLeMenu() {
+  chargerFeuille('reseauxsociaux-idees', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-idees' });
+  if (await ouvrirSource()) (await import('../../os/apres-creation.js')).direAjout('Source ajoutée', 'reseauxsociaux/inspirations');
+}
+
 // ---------------------------------------------------------------- écran
 
 export function rendreInspirations(conteneur) {
-  ajouterFeuille();
+  chargerFeuille('reseauxsociaux-idees', { repere: 'reseauxsociaux', valeur: 'reseauxsociaux-idees' });
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zone = h('div', { class: 'zone-inspirations' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const nouveau = () => ouvrirSource();
-  const bouton = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvelle-inspiration' }, onclick: nouveau }, icone('plus', { taille: 16 }), 'Source');
 
   const filtres = boutonFiltres({ auClic: async () => {
     const r = await fenetreFiltres({
@@ -268,7 +264,7 @@ export function rendreInspirations(conteneur) {
     elements: { filtres: filtres.element, vues, pastilles: zonePastilles },
   });
   conteneur.append(h('div', { class: 'page page-liste page-reseauxsociaux page-inspirations' },
-    enteteListe({ titre: 'Inspirations', compteur, actions: [bouton] }), ongletsReseauxSociaux('reseauxsociaux/inspirations'), barre.element, zone));
+    enteteListe({ titre: 'Inspirations', compteur }), ongletsReseauxSociaux('reseauxsociaux/inspirations'), barre.element, zone));
 
   const retirer = (cle, valeur) => { criteres = { ...criteres, [cle]: cle === 'sansPiste' ? false : criteres[cle].filter((x) => x !== valeur) }; rendre(); };
   function pastillesActives() {

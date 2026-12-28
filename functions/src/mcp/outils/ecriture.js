@@ -17,7 +17,9 @@ const PROFILS = ['ecriture', 'complet'];
 const AVEC_ASSISTANT = ['ecriture', 'assistant-devis', 'complet'];
 const AVEC_AGENT = ['ecriture', 'agent-devis', 'assistant-devis', 'complet'];
 const id = z.string().min(1).max(200);
-const jour = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Attendu AAAA-MM-JJ').describe('Date AAAA-MM-JJ.');
+// Un jour et une heure qui existent vraiment : à l'écran, les champs date et heure n'en laissent pas saisir d'autres (le 31 février et 25:99 sont refusés ici).
+const jour = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Attendu AAAA-MM-JJ').refine((j) => { const d = new Date(`${j}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(j); }, 'Cette date n’existe pas (AAAA-MM-JJ).').describe('Date AAAA-MM-JJ.');
+const HEURE_DU_JOUR = [(h) => h < '24' && h.slice(3) < '60', 'Cette heure n’existe pas (HH:MM, de 00:00 à 23:59).']; // en « refine » : la liste des outils annoncée ne change pas
 const adresses = z.array(z.object({
   id: z.string().max(40).optional(), libelle: z.string().max(60).optional(), adresse: z.string().max(500), parDefaut: z.boolean().optional(),
 })).max(L.MAX_ADRESSES).describe(`Adresses enregistrées (liste complète, qui REMPLACE l'actuelle ; ${L.MAX_ADRESSES} au plus) : { libelle (facultatif, « Adresse » par défaut), adresse (texte, plusieurs lignes possibles), parDefaut (une seule à true) }. Passer l'id d'une adresse existante la garde stable. [] la vide.`);
@@ -172,7 +174,7 @@ export const OUTILS_ECRITURE = [
 
   outil('ajouter_livrable_projet', "Ajoute un livrable à un projet (phase du projet par défaut ; date AAAA-MM-JJ et heure HH:MM facultatives ; assigneA : un membre de l'espace, voir lire_reglages, referentiels.projets.assignes).", {
     projetId: id, titre: z.string().min(1).max(300), phase: z.string().max(40).optional(), date: jour.optional(),
-    heure: z.string().regex(/^\d{2}:\d{2}$/, 'Attendu HH:MM').optional(), assigneA: z.string().max(40).optional(),
+    heure: z.string().regex(/^\d{2}:\d{2}$/, 'Attendu HH:MM').refine(...HEURE_DU_JOUR).optional(), assigneA: z.string().max(40).optional(),
   }, metier.ajouterLivrableProjet),
 
   outil('terminer_livrable_projet', "Marque un livrable de projet comme fait (fait: false pour le remettre à faire), avec son événement dans le fil du projet. Les livrables d'un projet se lisent avec lire_projet (clé « livrables »).", {
@@ -336,7 +338,7 @@ export const OUTILS_ECRITURE = [
   outil('modifier_note', 'Remplace le texte d\'une note existante.', { id, texte: z.string().min(1).max(20000) }, metier.modifierNote),
 
   outil('creer_activite', `Planifie une activité (rappel, appel, rendez-vous…) rattachée à une affaire, une personne ou une organisation. Types : ${L.TYPES_ACTIVITE.map((t) => t.id).join(', ')} (défaut tache) ; date du jour par défaut ; heure HH:MM facultative. Type linkedin : résumé d'un échange LinkedIn déjà passé (200 caractères au plus dans titre, sans copier le message), créé directement FAIT (fait: false pour le planifier) ; sens : envoye ou recu (sens du dernier message), voix : 1 ou 2 (2 = les deux ont écrit).`, {
-    type: z.enum(L.TYPES_ACTIVITE.map((t) => t.id)).optional(), titre: texteCourt.optional(), date: jour.optional(), heure: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    type: z.enum(L.TYPES_ACTIVITE.map((t) => t.id)).optional(), titre: texteCourt.optional(), date: jour.optional(), heure: z.string().regex(/^\d{2}:\d{2}$/).refine(...HEURE_DU_JOUR).optional(),
     affaireId: id.optional(), personneId: id.optional(), organisationId: id.optional(),
     sens: z.enum(['envoye', 'recu']).optional(), voix: z.union([z.literal(1), z.literal(2)]).optional(), fait: z.boolean().optional(),
     test: testCreation,
