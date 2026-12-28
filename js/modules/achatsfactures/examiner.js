@@ -305,7 +305,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // A21 : les trois boutons sous l'alerte « porte déjà ce numéro » (doublon-gestes.js).
     rangeeDoublon: (autreId) => gestesDoublon.rangee(autreId),
   });
-  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci ». Les portes existantes seulement.
+  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci » sous l'alerte ; « Comparer » seul dans « Nos contrôles » (28/12).
   const gestesDoublon = creerGestesDoublon({
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => { if (vivant) rendre(); }, relire: () => relireJusquauBout().then((r) => { demanderComptage(); return r; }), donnees: () => donnees(),
     ecrireRejet: (corps) => ecrireRejet(corps), suiteDuRejet: (f, code, phrase) => suiteDuRejet(f, code, phrase),
@@ -1166,10 +1166,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (nomLu && c.nomAAccepter) demanderPeutNom();
       const ajoutNom = !nomLu ? null : dessinAjoutNom(c, { peut: peutNom, enCours: nomEnCours, erreur: nomErreur, ouvert: nomOuvert },
         { accepter: accepterNomEntreprise, ouvrir: () => { nomOuvert = true; nomErreur = ''; rendre(); poserFocusAnnulerNom(); }, annuler: () => { nomOuvert = false; nomErreur = ''; rendre(); } });
+      // 28/12/2026 : un soupçon de doublon (lignes « Doublon » et « Doublon probable ») a le même « Comparer » que l'alerte « même numéro » ; acquitté, plus de soupçon.
+      const comparer = autre && !c.acquitte && (c.id === 'doublon' || c.id === 'doublon_contenu') ? gestesDoublon.comparaison(autre, c.id) : null;
       return h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
         h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
         h('span', { class: 'controle-texte' }, h('b', {}, c.titre), nomLu ? [' ', iconeInfo(BULLE_TITRE_DESTINATAIRE, c.titre)] : point.bulleTitre ? [' ', iconeInfo(point.bulleTitre, c.titre)] : null, h('span', { class: 'controle-etat' }, ` · ${point.mot ?? TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
-          autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), point.detail, iban.detail, ajoutNom), iban.acote ? null : point.gestes); // IBAN (dessin page 10) : « Acquitter » à côté de « Je reconnais ce nouvel IBAN »
+          autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), comparer, point.detail, iban.detail, ajoutNom), iban.acote ? null : point.gestes); // IBAN (dessin page 10) : « Acquitter » à côté de « Je reconnais ce nouvel IBAN »
     };
     // Acquitter 2 (dessin page 07) : seulement quand on SAIT que le point est nouveau : la facture compte et un point déjà acquitté s'est rallumé.
     const apresCoup = d.f.statut === 'acceptee' && tous.some((c) => c.acquitteAutreConstat);
