@@ -495,7 +495,7 @@ export function emailPreparable() {
     brancheEnCours = appeler('preparerEmailEtat', {})
       .then((r) => { brancheEmail = r?.branche === true; })
       .catch((e) => { if (['permission-denied', 'not-found', 'unauthenticated', 'failed-precondition'].includes(String(e?.code ?? '').replace('functions/', ''))) brancheEmail = false; }) // fonction absente (espace pas encore déployé) ou refusée : on cache le bouton
-      .finally(() => { brancheEnCours = null; });
+      .finally(() => { brancheEnCours = null; globalThis.document?.dispatchEvent(new Event('menus:a-rafraichir')); });
   }
   return brancheEmail;
 }

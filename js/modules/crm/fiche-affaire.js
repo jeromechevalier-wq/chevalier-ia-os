@@ -1,5 +1,5 @@
 // Fiche d'une affaire : barre des étapes, résumé, détails ; à droite : activité, notes et documents (onglets), points clés, historique.
-import { h, icone, remplir, ouvrirMenu, toast, dialogue, confirmer } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, ouvrirMenu, toast, dialogue, confirmer } from '../../os/ui.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 import {
@@ -94,13 +94,14 @@ export function rendreFicheAffaire(conteneur, id) {
       if (avec) montantEl.prepend(libelleEl); else libelleEl.remove();
     }
     majLibelleMontant(a.montant ?? '');
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, [
+    const entreesMenu = () => [
         ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) }] : []),
         entreeMarquerTest(a, (patch) => D.majAffaire(a.id, patch)),
         { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveAffaire(a) },
         { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionAffaire(a) },
-      ]) }, icone('ellipsis', { taille: 20 }));
+      ];
+    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
+      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     // Action d'un module (ex. « Créer un devis ») : le bouton jaune de la page tant que l'affaire est ouverte ; gagnée (« Créer le projet » est jaune) ou perdue (« Rouvrir » est jaune), l'action reste en contour.
     const externe = actionDeAffaire(a.id);
     const boutonExterne = externe ? h('button', { type: 'button', class: `bouton ${L.statutAffiche(a) === 'ouverte' ? 'bouton-principal' : 'bouton-secondaire'}`, 'data-action': 'action-module', onclick: () => externe.action() }, externe.icone ? icone(externe.icone, { taille: 16 }) : null, externe.libelle) : null;

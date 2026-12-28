@@ -1,5 +1,5 @@
 // Écran « Rendez-vous » : Kanban (4 colonnes), Liste (tableau) et Archives. Aucune règle métier ici : elles sont dans logique.js.
-import { h, icone, remplir, ouvrirMenu, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, ouvrirMenu, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { fenetreFiltres, boutonFiltres as boutonFiltresCommun, controleTests } from '../crm/filtres.js';
 import { enteteListe, basculeVues, barreListe } from '../crm/barre-liste.js';
@@ -55,8 +55,8 @@ export function menuRdv(r) {
 }
 
 function carte(r, parts) {
-  const menu = h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${r.client || 'rendez-vous'}`,
-    onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, menuRdv(r)); } }, icone('ellipsis', { taille: 16 }));
+  const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${r.client || 'rendez-vous'}`,
+    onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, menuRdv(r)); } }, icone('ellipsis', { taille: 16 })), () => menuRdv(r));
   const el = h('article', { class: `carte-rdv carte-affaire rdv-etat-${r.etat || 'en_attente'}`, tabindex: '0', dataset: { rdv: r.id }, 'aria-label': r.client || 'Rendez-vous',
     onclick: (e) => { if (!e.target.closest('a, button')) naviguer(cheminRdv(r.id)); },
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === el) naviguer(cheminRdv(r.id)); } },
@@ -159,7 +159,7 @@ export function rendreListeRdv(conteneur, { archives: surArchives = false } = {}
         h('td', { dataset: { libelle: 'Créneau' } }, Number.isFinite(date) ? R.formaterCreneau(date) : ''),
         h('td', { dataset: { libelle: 'Réponses' } }, `${b.reponses} sur ${b.total}${b.desinscrits ? ` · ${b.desinscrits} désinscrit${b.desinscrits > 1 ? 's' : ''} (STOP)` : ''}`),
         h('td', { dataset: { libelle: 'État' } }, h('span', { class: `pastille-statut rdv-etat-${r.etat || 'en_attente'}` }, nomEtat(r.etat || 'en_attente'))),
-        h('td', { class: 'col-actions' }, h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${r.client || 'rendez-vous'}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuRdv(r)) }, icone('ellipsis', { taille: 18 }))));
+        h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${r.client || 'rendez-vous'}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuRdv(r)) }, icone('ellipsis', { taille: 18 })), () => menuRdv(r))));
     });
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-rdv' }, h('thead', {}, entete), h('tbody', {}, corps))));
   }

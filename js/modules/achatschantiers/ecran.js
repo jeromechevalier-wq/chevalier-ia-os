@@ -6,7 +6,7 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
 // colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
 // filtrée) ; chaque colonne se trie ; la ligne ouvre la fenêtre du chantier. Le Kanban, la Liste et les Archives ont les mêmes filtres.
-import { h, icone, iconeInfo, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
+import { annoncerMenu, h, icone, iconeInfo, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, naviguer } from '../../os/router.js';
@@ -248,10 +248,11 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   function boutonMenu(c) {
     if (compteLecteur()) return null; // un compte lecteur ne modifie ni n'archive
     const titre = libelleChantier(c);
-    return h('button', {
+    const entrees = () => actionsChantier(c).map((a) => ({ libelle: LIBELLE_ACTION_CHANTIER[a], icone: ICONE_ACTION[a], action: () => surAction(c, a) }));
+    return annoncerMenu(h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-chantier' },
-      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, actionsChantier(c).map((a) => ({ libelle: LIBELLE_ACTION_CHANTIER[a], icone: ICONE_ACTION[a], action: () => surAction(c, a) }))); },
-    }, icone('ellipsis', { taille: 16 }));
+      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entrees()); },
+    }, icone('ellipsis', { taille: 16 })), entrees);
   }
   /**
    * Part du budget affichée. Relecture Fable de la PR 894 : la vue des chiffres a TOUJOURS une ligne par chantier (jointure à gauche) ; une ligne absente ou
