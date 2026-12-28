@@ -338,7 +338,7 @@ test('P9.18 gestes inchangés : décision par la porte, la phrase et le menu bai
   await versHausses(page);
   await page.locator(ROND).click();
   const carteA = prix(page).locator('.ta-prix-carte[data-article="art-rond"]');
-  await carteA.getByRole('button', { name: /Accepter la hausse du prix/ }).click();
+  await carteA.getByRole('button', { name: /Ne pas négocier/ }).click();
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('decider_hausse');
   await expect(phrase(page)).toContainText('1 article fournisseur dans 1 article interne');
   await chiffreMenu(page, 1);
@@ -355,7 +355,7 @@ test('P9.18 décision refusée : la carte et la phrase restent', async ({ page }
   await demarrer(page, { modes: { refusHausse: { code: 'refus', message: 'Refusé par la base' } } });
   await versHausses(page);
   await page.locator(ROND).click();
-  await prix(page).locator('.ta-prix-carte[data-article="art-rond"]').getByRole('button', { name: /Accepter la hausse du prix/ }).click();
+  await prix(page).locator('.ta-prix-carte[data-article="art-rond"]').getByRole('button', { name: /Ne pas négocier/ }).click();
   await expect(phrase(page)).toContainText('2 articles fournisseurs dans 1 article interne');
 });
 
@@ -456,7 +456,7 @@ test('P9.21 inventaire H1 à H11 : chaque ligne « présente » ou « différent
   // H6 détail du groupe ; H7 boutons de décision et filtre du haut qui bloque
   await choisirVue(page, 'À décider');
   await page.locator(ROND).click();
-  await expect(prix(page).locator('.ta-prix-carte[data-article="art-rond"]').getByRole('button', { name: /Accepter la hausse du prix/ })).toBeVisible();
+  await expect(prix(page).locator('.ta-prix-carte[data-article="art-rond"]').getByRole('button', { name: /Ne pas négocier/ })).toBeVisible();
   // H8 recherche, tri, pagination, filtres communs
   await expect(prix(page).locator('[data-role="recherche"]')).toBeVisible();
   await expect(page.locator('.ta-fb-item[data-filtre="periode"]')).toBeVisible();
