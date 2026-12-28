@@ -277,3 +277,27 @@ test('TU-28 une ligne ajoutée à la main après le dernier bon : le titre « Au
   await expect(casesDeLigne(page, 'af1-l13').locator('[data-role="case-ou"], [data-role="case-quoi"]')).toHaveCount(2);
   await capturer(page, '9-autres-lignes-a-la-main');
 });
+
+test('TU-31 au clavier : Entrée puis Espace sur une ligne en étape « Chantier » montrent puis cachent sa case, et le focus reste sur la ligne', async ({ page }) => {
+  await ouvrir(page); // sans cadre sur le PDF
+  await ouvrirEtape(page);
+  const l = ligneDuPdf(page, 'af1-l4');
+  await l.focus();
+  await page.keyboard.press('Enter');
+  await expect(casesDeLigne(page, 'af1-l4').locator('[data-role="case-ou"]')).toBeVisible();
+  await expect(l).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(casesDeLigne(page, 'af1-l4').locator('[data-role="case-ou"]')).toHaveCount(0);
+  await expect(l).toBeFocused();
+});
+
+test('TU-31 au clavier, ligne qui a son cadre sur le PDF, étape « Comptes » : le focus reste aussi', async ({ page }) => {
+  const REPERE = { ligne_id: 'af1-l4', nature: 'ligne', page: 1, x: '0.100000', y: '0.300000', largeur: '0.600000', hauteur: '0.040000' };
+  await ouvrir(page, 'af1', { reperes: { af1: [REPERE] } });
+  await ouvrirComptes(page);
+  const l = comptes(page).locator('tr[data-ligne="4"]');
+  await l.focus();
+  await page.keyboard.press('Enter');
+  await expect(compteLigne(page, 4)).toBeVisible();
+  await expect(l).toBeFocused();
+});

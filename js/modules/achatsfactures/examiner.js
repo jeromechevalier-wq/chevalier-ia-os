@@ -850,7 +850,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       const montre = plusLigne(l)?.surClic;
       montre?.();
       if (rangeeReperable(l, cliquables)) touchesRepere(e, { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }); else e.preventDefault();
-      if (montre) rendre();
+      // La page est redessinée : le focus clavier revient sur la même ligne.
+      if (montre) { rendre(); racine.querySelector(`[data-gabarit="lignes"] tr[data-ligne="${l.position}"]`)?.focus({ preventScroll: true }); }
     };
     const seClique = (l) => rangeeReperable(l, cliquables) || Boolean(plusLigne(l)?.surClic);
     const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, seClique(l) ? 'ligne-reperable' : null, rangeeReperable(l, cliquables) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null, plusLigne(l)?.classe ?? null].filter(Boolean).join(' ') || null,
