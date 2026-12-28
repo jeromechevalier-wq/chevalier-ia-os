@@ -1,6 +1,8 @@
 // A21 (22/12/2026, dessin v3 validé) : les trois boutons sous l'alerte « Une facture de ce fournisseur porte déjà ce numéro », à sa place actuelle (cadre « La facture » de la fiche) :
 // « ⇄ Comparer les deux factures » (les deux factures dans la vue normale des onglets, rien n'y est ajouté), « Garder celle-ci », « Rejeter celle-ci ».
-// Ces boutons n'existent NULLE PART ailleurs (ni « Nos contrôles », ni la liste, ni les onglets ouverts par « Comparer » : décision du 22/12). Aucune règle métier ici :
+// « Garder » et « Rejeter » n'existent nulle part ailleurs (décision du 22/12). « Comparer » SEUL est aussi, depuis le 28/12/2026 (demande du propriétaire : même comportement quand il y a
+// un soupçon de doublon), sur les lignes « Doublon » et « Doublon probable (même contenu) » de « Nos contrôles » qui montrent « Ouvrir l'autre facture » (`comparaison`).
+// Toujours rien dans la liste ni dans les onglets ouverts par « Comparer ». Aucune règle métier ici :
 // les portes existantes (`rejeter_facture`, `annuler_rejet_facture`) décident ; l'écran confirme, appelle, relit.
 // L'autre facture n'est lue qu'au clic (« Comparer », ou l'ouverture de la confirmation de « Garder ») : aucune lecture de plus à l'affichage de la fiche.
 import { h, icone, iconeInfo, valeurManquante, confirmer } from '../../os/ui.js';
@@ -62,14 +64,14 @@ function ouvrirPuisAttendre(a) {
 /**
  * `page` (donnée par la fiche, examiner.js) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), donnees(), ecrireRejet(corps),
  *   suiteDuRejet(f, code, phrase), apresGarder(f, autre), lecteur() (compte en lecture seule), sousOuvert() (le sous-onglet de la fiche est-il encore ouvert ; absent hors onglet) }.
- * Rend { rangee(autreId) (les boutons, ou null), arreter() }.
+ * Rend { rangee(autreId) (les boutons, ou null), comparaison(autreId, ligne) (« Comparer » seul, pour une ligne de « Nos contrôles », ou null), arreter() }.
  */
 export function creerGestesDoublon(page) {
   installerEcoute();
   const G = page.genre ?? GENRE_FACTURE;
   const T = G.textes;
   const lues = new Map(); // autreId → facture lue au clic (null : introuvable)
-  let erreur = '';
+  let erreur = null; // { ou : 'alerte' ou le nom de la ligne de contrôle, texte } : la phrase se dit là où on a cliqué
   const f = () => page.d()?.f ?? null;
   const sansRemise = surFactureRemise((id) => { if (lues.has(String(id))) { lues.set(String(id), undefined); if (page.vivant()) page.redessiner(); } });
 
@@ -81,12 +83,12 @@ export function creerGestesDoublon(page) {
   }
 
   /** Un geste : grise les boutons pendant l'écriture (un double clic n'écrit qu'une fois), dit la phrase de la porte dans l'alerte si elle refuse. */
-  async function geste(action) {
+  async function geste(action, ou = 'alerte') {
     if (page.occupe() || !page.vivant()) return;
-    erreur = '';
+    erreur = null;
     try { await action(); } catch (e) {
       console.warn('Doublon : geste refusé', e?.code ?? e?.message);
-      erreur = e instanceof Error && e.message ? e.message : T.erreurGeste;
+      erreur = { ou, texte: e instanceof Error && e.message ? e.message : T.erreurGeste };
       if (page.vivant()) page.redessiner();
     }
   }
@@ -102,7 +104,7 @@ export function creerGestesDoublon(page) {
     return etatAutre(autre) === 'ok' ? autre : null;
   }
 
-  const comparer = (autreId) => geste(async () => {
+  const comparer = (autreId, ou) => geste(async () => {
     const celleCi = f();
     if (!celleCi || !(await autreUtilisable(autreId)) || !page.vivant()) return;
     const adresses = adressesComparer(celleCi, autreId);
@@ -115,7 +117,7 @@ export function creerGestesDoublon(page) {
       await ouvrirPuisAttendre(adresses.autre);
       await ouvrirPuisAttendre(adresses.celleCi); // la facture regardée reste l'onglet actif ; un sous-onglet déjà ouvert est retrouvé par la coque (jamais de doublon d'onglet)
     } finally { parComparer = false; }
-  });
+  }, ou);
 
   const rejeterCelleCi = (autreId) => geste(async () => {
     const celleCi = f();
@@ -155,6 +157,24 @@ export function creerGestesDoublon(page) {
     raison ? iconeInfo(raison, libelle) : null,
   ];
 
+  const boutonComparer = (autreId, grise, ou) => bouton('comparer', T.comparer, 'bouton-principal', () => comparer(autreId, ou), grise, icone('arrow-right-left', { taille: 14 }));
+  /** Ce qui se dit au-dessus des boutons : l'autre facture disparue ou rejetée, et la phrase d'un geste refusé à cet endroit. */
+  const messages = (autre, ou) => {
+    const texte = autre === 'disparue' ? T.autreDisparue : autre === 'rejetee' ? T.autreRejetee : null;
+    return [texte ? h('p', { class: 'corr-doublon-etat', dataset: { role: 'etat-autre' } }, texte) : null,
+      erreur?.ou === ou ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'doublon' } }, erreur.texte) : null];
+  };
+
+  /** « Comparer » seul, pour une ligne de « Nos contrôles » (mêmes adresses, même grisé, même mémoire que sous l'alerte) ; null dans une fiche ouverte par « Comparer ». */
+  function comparaison(autreId, ou) {
+    const celleCi = f();
+    if (!celleCi || !autreId || !G.comparer || ouverteParComparer(celleCi.id)) return null;
+    const autre = etatAutre(lues.get(String(autreId)));
+    const g = boutonsGrises({ statutCelleCi: celleCi.statut, autre, textes: T });
+    return h('div', { class: 'corr-doublon-gestes controle-comparer', dataset: { role: 'comparer-du-point' } }, messages(autre, ou),
+      h('div', { class: 'corr-doublon-boutons' }, boutonComparer(autreId, g.comparer, ou)));
+  }
+
   /** Les boutons sous l'alerte (null dans une fiche ouverte par « Comparer » : l'alerte y reste comme aujourd'hui). */
   function rangee(autreId) {
     const celleCi = f();
@@ -162,12 +182,10 @@ export function creerGestesDoublon(page) {
     const lue = lues.get(String(autreId));
     const autre = etatAutre(lue);
     const g = boutonsGrises({ statutCelleCi: celleCi.statut, autre, lecteur: page.lecteur?.() === true, textes: T });
-    const message = autre === 'disparue' ? T.autreDisparue : autre === 'rejetee' ? T.autreRejetee : null;
     return h('div', { class: 'corr-doublon-gestes', dataset: { role: 'gestes-doublon' } },
-      message ? h('p', { class: 'corr-doublon-etat', dataset: { role: 'etat-autre' } }, message) : null,
-      erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'doublon' } }, erreur) : null,
+      messages(autre, 'alerte'),
       h('div', { class: 'corr-doublon-boutons' },
-        G.comparer ? bouton('comparer', T.comparer, 'bouton-principal', () => comparer(autreId), g.comparer, icone('arrow-right-left', { taille: 14 })) : null,
+        G.comparer ? boutonComparer(autreId, g.comparer, 'alerte') : null,
         bouton('garder', T.garder, 'bouton-secondaire corr-doublon-garder', () => garder(autreId), g.garder),
         bouton('rejeter', T.rejeter, 'bouton-secondaire corr-doublon-rejeter', () => rejeterCelleCi(autreId), g.rejeter)));
   }
@@ -181,5 +199,5 @@ export function creerGestesDoublon(page) {
   }
 
   /** « Rejeter » en tête de la fiche d'un bon : le même geste, la même confirmation. */
-  return { rangee, arreter, rejeter: rejeterCelleCi, erreur: () => erreur };
+  return { rangee, comparaison, arreter, rejeter: rejeterCelleCi, erreur: () => erreur?.texte ?? '' };
 }

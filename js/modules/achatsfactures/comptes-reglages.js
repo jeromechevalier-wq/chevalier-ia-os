@@ -6,6 +6,7 @@ import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../a
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
+import { MOTS_LIEN_COMPTE_ARTICLE } from '../regles/textes.js';
 import { creerDonneesComptes } from './comptes-donnees.js';
 import { comptesCsv, lignesComptes, phraseIncomplet, carnetRange, LIEN_FACTURE, MOTS_COMPTES } from './comptes-logique.js';
 import { telechargerTexte } from './composants.js';
@@ -64,7 +65,7 @@ export function reglagesComptes(page, { lecture = false } = {}, { acces = accesP
 
   // ------------------------------------------------------------ le carnet
   const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => porte.reglerModeCompte(id, mode, modeVu), redessiner: () => rangs(), lecture: () => lecture });
-  const lirePourEtoile = () => etoiles.mettre(liens.map((n) => ({ endroit: n.id, ...(touteLaFacture(n) ? LIEN_FACTURE : { texte_lu: n.designation }), lien_id: n.id, choix_id: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true })));
+  const lirePourEtoile = () => etoiles.mettre(liens.map((n) => ({ endroit: n.id, ...(touteLaFacture(n) ? LIEN_FACTURE : { texte_lu: n.designation, mots: MOTS_LIEN_COMPTE_ARTICLE }), valeur: n.compte_archive ? null : `${n.compte_numero} · ${n.compte_libelle}`, fournisseur: fournisseur(n).texte, lien_id: n.id, choix_id: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true })));
   const fournisseur = (n) => libelleAvecSurvol(nomCourtFournisseur(n.fournisseur_id, courts), n.fournisseur_nom);
   async function supprimer(n) {
     if (!(await demander(TEXTES_CARNET.titreConfirmation, touteLaFacture(n) ? TEXTES_CARNET.confirmationFacture : TEXTES_CARNET.confirmation, { libelleOk: TEXTES_CARNET.supprimer, danger: true }))) return;

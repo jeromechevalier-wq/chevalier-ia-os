@@ -133,7 +133,7 @@ test('CF-C1 « Toute la facture » en tête de son fournisseur, « — » en cod
 test('CF-C2 « Supprimer » : la phrase du fournisseur, puis la rangée disparaît ; son étoile se règle comme les autres', async ({ page }) => {
   await ouvrir(page, { carnet: AVEC_REGLE });
   await rangs(page).nth(0).locator('[data-role="etoile-ia"]').click();
-  await expect(page.locator('.menu-etoile-titre')).toHaveText('Pour ce fournisseur, le compte de la facture…');
+  await expect(page.locator('.menu-etoile-titre')).toHaveText(/^Pour les prochaines factures (de |d’).+, le compte de la facture :$/);
   await page.locator('[data-role="choix-etoile"][data-mode="auto"]').click();
   await expect.poll(() => appels(page, '/action/regler_mode_compte')).toEqual([{ id: REGLE.id, mode: 'auto', mode_vu: 'manuel' }]);
   await rangs(page).nth(0).getByRole('button', { name: 'Supprimer : Toute la facture, Fournisseur A' }).click();

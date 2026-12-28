@@ -193,7 +193,7 @@ function etatDeLaLigne(e, rangees) {
 /** 225 : les liens que l'étoile attend (etoile-lien.js), un par ligne sans numéro lu ; `habitudes` : la vue v_bl_habitudes_facture, null : base sans 225. */
 export function liensDesPasDeBl(habitudes, { automatique = false } = {}) {
   if (!Array.isArray(habitudes)) return null;
-  return habitudes.map((h) => ({ endroit: String(h.ligne_id), cle: `pas-de-bl:${h.cle}`, texte_lu: h.designation || 'ligne sans désignation', mots: automatique ? MOTS_LIEN_PAS_DE_BL_AUTO : MOTS_LIEN_PAS_DE_BL,
+  return habitudes.map((h) => ({ endroit: String(h.ligne_id), cle: `pas-de-bl:${h.cle}`, texte_lu: h.designation || 'ligne sans désignation', article: h.designation || null, fournisseur: h.fournisseur, mots: automatique ? MOTS_LIEN_PAS_DE_BL_AUTO : MOTS_LIEN_PAS_DE_BL,
     lien_id: h.lien_id ?? null, choix_id: h.lien_id ? 'pas_de_bl' : null, mode_ia: h.mode_ia ?? null, validations_de_suite: Number(h.validations_de_suite ?? 0), retenable: true }));
 }
 
