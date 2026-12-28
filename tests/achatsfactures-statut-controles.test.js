@@ -149,8 +149,8 @@ describe('A1-8 le remplissage calcule exactement ce que calcule l’écran', () 
   });
   test('A1-8 parité verrouillée : ecran.js fait toujours le même appel que statut-controles.js (sinon, aligner les deux dans la même PR)', () => {
     const ecran = lire('js/modules/achatsfactures/ecran.js');
-    assert.ok(ecran.includes("pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));"));
-    assert.ok(lire('js/modules/achatsfactures/statut-controles.js').includes('agenceRetenue, indexerPointsAcquittes(pa.status === \'fulfilled\' ? pa.value : null), indexerBonsAilleurs(ba.status === \'fulfilled\' ? ba.value : null));'), 'le même dernier argument côté serveur');
+    assert.ok(ecran.includes("pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus);"));
+    assert.ok(lire('js/modules/achatsfactures/statut-controles.js').includes('agenceRetenue, indexerPointsAcquittes(pa.status === \'fulfilled\' ? pa.value : null), indexerBonsAilleurs(ba.status === \'fulfilled\' ? ba.value : null), !lue.testsLus);'), 'le même dernier argument côté serveur');
     assert.ok(ecran.includes('const reconnus = indexerIbansReconnus(reconnusValables(ir.status === \'fulfilled\' ? ir.value : [], originesDeLaListe(toutes)));'));
   });
   test('138 les lectures des fournisseurs et factures de test sont les mêmes fonctions (sorties de essai.js sans changement)', () => {

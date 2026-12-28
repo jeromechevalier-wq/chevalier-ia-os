@@ -14,10 +14,10 @@ export const MAX_NEGOCIATIONS_COURRIEL = 50;
 const SQL_NEGOCIATIONS = `select d.id::text as id, a.fournisseur_id::text as fournisseur_id, d.decision, d.archive_le
   from public.decisions_hausses d join public.articles_fournisseur a on a.id = d.article_fournisseur_id
  where d.id = any($1::uuid[])`;
-// Les factures demandées : de cet espace (sécurité par ligne) ET de ce fournisseur.
+// Les factures demandées : de cet espace (sécurité par ligne) ET de ce fournisseur, non supprimées : une facture supprimée (206) est cachée de la vue `factures`, et une ancienne archivée est écartée par `archivee_le`.
 const SQL_FACTURES = `select f.id::text as id, f.numero, f.fichier_path
   from public.factures f
- where f.id = any($1::uuid[]) and f.fournisseur_id = $2::uuid`;
+ where f.id = any($1::uuid[]) and f.fournisseur_id = $2::uuid and f.archivee_le is null`;
 const SQL_GESTE = 'select public.noter_contacts_groupes($1::uuid[], $2::text) as r';
 
 /** Le nom de la pièce dans l'e-mail : « Facture FA-2026-0412.pdf » (le cœur le nettoie et le borne) ; sans numéro lisible : « Facture.pdf ». */

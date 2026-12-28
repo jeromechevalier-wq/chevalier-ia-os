@@ -535,10 +535,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const toutesLignes = correction?.lignes ?? val(li);
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
     let voisinesLues = val(me);
+    let testsIllisibles = false; // liste des factures de test illisible : aucun SIREN repris sur une preuve (contrôle « SIRET du fournisseur »)
     if (aMarquer(voisinesLues)) {
       const testsEnLecture = lireTestsTous().catch(() => null);
       lancerLaSuite();
       const testsTous = await testsEnLecture;
+      testsIllisibles = !testsTous?.has;
       if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
     }
     lancerLaSuite();
@@ -549,7 +551,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const memesDoublon = saisieSansNumero(f) ? await dn.listerMemeSaisie(f).catch((e) => { console.warn('Facture : lecture des saisies semblables impossible', e?.code ?? e?.message); return null; }) : me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, memeConfirmee: val(mm), sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, testsIllisibles, memeConfirmee: val(mm), sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -680,7 +682,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
   // B1a : l'agence du contrôle : à traiter, celle de la case « Agence » (choisie par la personne ou proposée ; vidée : aucune) ; décidée, celle de la base.
   const agenceDuControle = () => (d.f.statut === 'a_valider' ? choixAgence?.id : d.f.etablissement_id) ?? null;
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, bonsAilleurs: d.bonsAilleurs, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, bonsAilleurs: d.bonsAilleurs, testsIllisibles: d.testsIllisibles, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 

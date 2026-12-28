@@ -56,7 +56,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements, vueTests }) => {
     const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
     for (const [id, champs] of Object.entries(remplacements ?? {})) Object.assign(faux.factures.find((x) => x.id === id), champs);
@@ -135,6 +135,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/action/suggestions_articles' && init.method === 'POST') { const c = JSON.parse(init.body); window.__appels.push({ action: `suggestions_articles:${c.etape}`, ...c }); if (c.etape === 'choisir_nature') window.__naturesE2E = { nature: c.nature, origine: 'personne', raison: null }; return rep({ ok: true, article_id: c.article_id, nature: c.nature, inchange: false }); }
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1.map((l) => (window.__naturesE2E !== undefined ? { ...l, id: `l${l.position}`, article_fournisseur_id: `art${l.position}` } : l)) : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
+      if (u.pathname === '/rest/v1/v_factures_test' && vueTests) return liste([]); // vue des factures de test lisible (vide) ; sans l'option : absente
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFauxEnPanne) return rep({ message: 'panne' }, 500); // A80 N3 : lecture en panne
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(filtre(faux.ibansFaux, u, ['iban']));
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
@@ -2315,6 +2316,24 @@ for (const [nom, etat, capture] of [['Exemple à l’attention de Mme Martin', '
     const ligne = bloc(page, 'controles').locator('li.controle', { hasText: 'Destinataire' }).first();
     await expect(ligne).toHaveAttribute('data-etat', etat);
     if (etat === 'ok') await expect(ligne).toContainText(`Nom et adresse concordants (nom lu : « ${nom} »)`);
+    await ligne.scrollIntoViewIfNeeded();
+    await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
+  });
+}
+
+// Règle 1 des contrôles verts, cas B (28/12/2026) : SIRET lu faux à la fin, SIREN déjà connu d'une facture comptée du même fournisseur. Données inventées.
+for (const [titre, remplacements, etat, texte, capture] of [
+  ['IBAN connu : ligne verte', { a1: { iban_normalise: IBAN_D }, h9: { iban_normalise: IBAN_D } }, 'ok', 'SIREN 500000005 (connu) ; SIRET lu 50000000500009 : faux à la fin, non retenu', 'R1-B1-vert'],
+  ['autre IBAN : ligne rouge « non repris »', { a1: { iban_normalise: IBAN_E }, h9: { iban_normalise: IBAN_D } }, 'anomalie', 'SIRET 50000000500009 invalide ; SIREN connu non repris : IBAN différent', 'R1-B3-rouge'],
+]) {
+  test(`R1-11 écran, SIRET faux à la fin, ${titre}`, async ({ page }, info) => {
+    const lue = listeComplete().find((f) => f.id === 'a1').extraction;
+    const extraction = { ...lue, iban: remplacements.a1.iban_normalise, fournisseur: { ...lue.fournisseur, siret: '50000000500009' } };
+    await ouvrirExaminer(page, 'a1', { vueTests: true, remplacements: { ...remplacements, a1: { ...remplacements.a1, extraction } } }); // liste des tests lisible, comme une vraie base
+    await versVerifications(page);
+    const ligne = bloc(page, 'controles').locator('li.controle', { hasText: 'SIRET du fournisseur' }).first();
+    await expect(ligne).toHaveAttribute('data-etat', etat);
+    await expect(ligne).toContainText(texte);
     await ligne.scrollIntoViewIfNeeded();
     await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
   });

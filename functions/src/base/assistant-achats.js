@@ -796,15 +796,17 @@ export function creerAssistantAchats({
     // FOU1 : facture sans SIREN ni n° de TVA de l'UE : les factures de tout l'espace au même numéro, comme la fiche (lectures-page.js, lecturesMemeNumero).
     const memesNumeroSansSiren = await lireMemesNumero(lire, f).catch((e) => { journal({ action: 'lecture_meme_numero', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' }); return null; });
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
+    // Liste illisible : on le dit au contrôle « SIRET du fournisseur » (aucun SIREN repris sur une preuve qui est peut-être une facture de test) ; « IBAN » garde son repli.
+    let testsIllisibles = false;
     if (Array.isArray(meme) && meme.some((a) => a.statut === 'acceptee')) {
-      const tests = await lireTests(lire, meme.filter((a) => a.statut === 'acceptee').map((a) => a.id)).catch(() => new Set());
+      const tests = await lireTests(lire, meme.filter((a) => a.statut === 'acceptee').map((a) => a.id)).catch(() => { testsIllisibles = true; return new Set(); });
       if (tests.size) meme = meme.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
     }
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
     const ibansReconnus = await lireIbansReconnus(lire, f);
     const refusMeme = facture.statut === 'a_valider' && peutAvoirRefusMeme(f) ? await lireRefusMeme(lire, f.id) : null;
-    return { meme, ...(refusMeme?.length ? { refusMeme } : {}), ...(sansPdf ? { sansPdf } : {}), ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: await lireContenuVoisines(lire, f, siren || ue, meme, lignes) };
+    return { meme, ...(testsIllisibles ? { testsIllisibles } : {}), ...(refusMeme?.length ? { refusMeme } : {}), ...(sansPdf ? { sansPdf } : {}), ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: await lireContenuVoisines(lire, f, siren || ue, meme, lignes) };
   }
 
   /**
@@ -1267,7 +1269,7 @@ export function creerAssistantAchats({
     });
     const agencesLues = agences ? (agences.tronque ? null : agences.agences) : agence ? [agence] : [];
     const controlee = pourControles(f, ctx);
-    const controles = controlerFacture(controlee, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
+    const controles = controlerFacture(controlee, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, testsIllisibles: ctx.testsIllisibles, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
@@ -1458,7 +1460,7 @@ export function creerAssistantAchats({
       const liste = agences.tronque ? null : agences.agences;
       const controlee = pourControles(lu.facture, lu.ctx);
       const controles = controlerFacture(controlee, lu.ctx.meme, lu.ctx.lignes, lu.identite, {
-        agences: liste, agenceChoisie: agenceRetenue(lu.facture, liste, lu.ctx.meme), contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
+        agences: liste, agenceChoisie: agenceRetenue(lu.facture, liste, lu.ctx.meme), contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus, testsIllisibles: lu.ctx.testsIllisibles,
         ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
       return phraseControlesDAbord(controlee, controles);
     });

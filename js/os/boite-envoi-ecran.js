@@ -22,8 +22,12 @@ const REFUS = Object.freeze({
   reglage_refuse: 'Vérifie le type de boîte, le numéro du serveur, l’adresse e-mail et le mot de passe. Rien n’a été enregistré.',
   boite_refusee: 'OVH refuse cette adresse ou ce mot de passe. Rien n’a été enregistré.',
   boite_injoignable: 'OVH ne répond pas pour l’instant. Rien n’a été enregistré : réessaie dans un moment.',
+  pas_installe: 'L’envoi d’e-mails n’est pas encore installé dans cet espace. Rien n’a été enregistré.',
   pas_possible: PHRASE_PAS_POSSIBLE,
 });
+/** La réponse à « Tester et enregistrer » s'est perdue (réseau coupé, réponse illisible, panne du serveur) : le serveur a pu enregistrer avant. */
+const REPONSE_PERDUE = 'La réponse du serveur ne nous est pas arrivée : on ne sait pas si la boîte a été enregistrée.';
+const reponsePerdue = (e) => !REFUS[e?.codeServeur] && !(e?.statut >= 400 && e.statut < 500);
 /** Ce que l'e-mail d'essai est devenu quand il n'est pas parti : une phrase orange, la boîte reste branchée. */
 const ESSAI_PAS_PARTI = Object.freeze({
   plafond: 'La boîte est branchée. L’e-mail d’essai n’est pas parti : le maximum d’e-mails du jour est atteint.',
@@ -121,12 +125,23 @@ export function blocBoiteEnvoi({ etatPage = { vivant: true }, donnees = donneesP
       if (r?.essai === 'parti') toast(`Boîte branchée. Un e-mail d’essai vient de partir à ${etat.de}.`);
       else { ligneEssai.textContent = ESSAI_PAS_PARTI[r?.essai] ?? ESSAI_PAS_PARTI.echec; ligneEssai.hidden = false; toast('Boîte branchée.'); }
     } catch (e) {
+      if (reponsePerdue(e)) return direReponsePerdue();   // le `finally` vide le mot de passe sans attendre la relecture
       const phrase = REFUS[e?.codeServeur] ?? 'L’enregistrement n’a pas abouti. Vérifie ta connexion et réessaie. Rien n’a été enregistré.';
       if (e?.codeServeur === 'boite_refusee') champMotDePasse.dire(phrase);
       else toast(phrase, { type: 'erreur', duree: 0, action: { libelle: 'Fermer', surClic: () => {} } });
     } finally {
       motDePasse.value = '';   // le mot de passe ne reste jamais dans la page, que l'appel ait réussi ou non
     }
+  }
+
+  /** Jamais « rien n'a été enregistré » dans le doute : on relit l'état et on dit ce qu'on a pu lire. Les choix tapés restent, pour réessayer. */
+  async function direReponsePerdue() {
+    let suite = 'L’état vient d’être relu : vérifie-le, et au besoin réessaie « Tester et enregistrer ».';
+    try {
+      etat = lireEtat(await donnees.etat());
+      afficher();
+    } catch { suite = 'L’état n’a pas pu être relu : recharge la page dans un moment pour vérifier.'; }
+    toast(`${REPONSE_PERDUE} ${suite}`, { type: 'erreur', duree: 0, action: { libelle: 'Fermer', surClic: () => {} } });
   }
 
   async function couper() {
