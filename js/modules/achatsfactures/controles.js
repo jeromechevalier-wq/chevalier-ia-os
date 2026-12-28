@@ -27,7 +27,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
 // 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
 // 15 : « Destinataire », le nom écrit autrement (suite d'une liste fermée) à l'adresse de Mon espace (28/12/2026).
-export const VERSION_REGLE = 15;
+// 16 : « SIRET du fournisseur », SIREN déjà connu repris quand le SIRET lu est faux à la fin ou relu sur l'image (28/12/2026).
+export const VERSION_REGLE = 16;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -163,8 +164,9 @@ export function controleTotaux(x, avoir = false, lignes = null, corrige = false)
  *  Ce contrôle ne relit plus que le NUMÉRO lu sur la facture (présent, bonne longueur, clé de Luhn) et les doutes sur l'identité du fournisseur : aucun appel, aucune réponse d'annuaire.
  *  `_essai` (A41) est gardé dans la signature (les appelants le passent) mais ne change plus rien : sans annuaire, un fournisseur d'essai n'a plus de cas à part.
  *  `propre` (FOU1, facultatif) : { identite, siren } = l'identité de l'espace et le SIREN rangé de la facture ; absent : aucun signal « ta propre entreprise ». */
-export function controleSiret(x, _essai = false, nomFacture = null, propre = null) {
-  return avecPropreEntreprise(controleSiretLu(x, nomFacture), propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
+export function controleSiret(x, _essai = false, nomFacture = null, propre = null, connu = null) {
+  const lu = controleSiretLu(x, nomFacture);
+  return avecPropreEntreprise(connu ? avecSirenConnu(lu, x, connu) : lu, propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
 }
 /** FOU1 : le SIREN du fournisseur s'il est celui de l'entreprise elle-même (son SIREN, ou les 9 premiers chiffres de son SIRET), sinon null. Jamais comparé au destinataire LU ;
  *  identité absente ou illisible : null (aucune alerte inventée). */
@@ -213,6 +215,52 @@ function phraseDouteIdentifiants(x) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
   const phrases = Object.keys(AVERTISSEMENTS_IDENTIFIANTS).filter((k) => a.some((v) => v === k || v.startsWith(`${k}:`))).map((k) => AVERTISSEMENTS_IDENTIFIANTS[k]);
   return phrases.length ? ` ; ${phrases.join(' ; ')} : à vérifier` : '';
+}
+// ---- SIREN déjà connu (règle 1, cas B et C, 28/12/2026). Seule la couleur change : la valeur lue n'est jamais modifiée et la clé de la base est déjà la bonne (`sirenDe`).
+/** Un de ces avertissements de lecture : jamais de reprise. */
+const AVERTISSEMENTS_SANS_REPRISE = Object.freeze([...Object.keys(AVERTISSEMENTS_IDENTIFIANTS), 'fournisseur_est_le_client', 'fournisseur_nom_du_client', 'fournisseur_egal_destinataire', 'fournisseur_destinataire_inverses', 'tva_ue']);
+export const PHRASE_SIREN_NON_REPRIS_IBAN = 'SIREN connu non repris : IBAN différent';
+export const PHRASE_SIREN_NON_REPRIS_ILLISIBLE = 'SIREN connu non repris : IBAN illisible';
+/**
+ * Le SIREN lu sur `f` est-il déjà connu, sans rien qui fasse douter ? `{ preuveId }` : oui (une facture qui compte, du même SIREN, au nom cohérent) ; sinon
+ * `{ refus: 'panne' | 'aucune_preuve' | 'nom' | 'iban' }` (`illisible: true` : IBAN présent mais pas lisible en entier). Une facture de test ou un avoir ne prouve rien, une facture
+ * « à valider » ou rejetée non plus. IBAN : absent, masqué « prélèvement », ou valide et déjà porté par une preuve ou reconnu pour ce fournisseur.
+ */
+export function sirenDejaConnu(f, x, memeFournisseur, ibansReconnus = []) {
+  if (!Array.isArray(memeFournisseur)) return { refus: 'panne' };
+  const siren = sirenDe(x);
+  const avertissements = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  const douteux = avertissements.some((v) => AVERTISSEMENTS_SANS_REPRISE.some((k) => v === k || v.startsWith(`${k}:`)));
+  if (!siren || douteux || tvaUeDe(x) || f?.test === true || (f?.fournisseur_siren && f.fournisseur_siren !== siren)) return { refus: 'aucune_preuve' };
+  const preuves = memeFournisseur.filter((a) => a.id !== f.id && a.fournisseur_siren === siren && a.statut === 'acceptee' && a.test !== true && a.type_document !== 'avoir');
+  if (!preuves.length) return { refus: 'aucune_preuve' };
+  const nom = x.fournisseur?.nom;
+  const preuve = typeof nom === 'string' && nom.trim() ? preuves.find((a) => nomsCoherents(nom, a.fournisseur)) : null;
+  if (!preuve) return { refus: 'nom' };
+  const brut = String(x.iban ?? '').trim();
+  const iban = ibanFacture({ iban_normalise: f.iban_normalise, extraction: x });
+  if ((!brut && !iban) || (iban && ibanMasque(iban))) return { preuveId: preuve.id };
+  if (!iban || ibanEtoile(brut) || !ibanValide(iban)) return { refus: 'iban', illisible: true };
+  const porte = preuves.some((a) => normaliserIban(a.iban_normalise) === iban) || (Array.isArray(ibansReconnus) ? ibansReconnus : []).some((r) => r && normaliserIban(r.iban) === iban);
+  return porte ? { preuveId: preuve.id } : { refus: 'iban' };
+}
+/** Cas B : SIRET de 14 chiffres faux à la fin, les 9 premiers justes. Cas C : numéro relu sur l'image. Ailleurs, ou sans preuve : le contrôle d'avant. */
+function avecSirenConnu(c, x, { f, memeFournisseur, ibansReconnus }) {
+  if (!x?.fournisseur) return c;
+  const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
+  const fauxALaFin = c.etat === 'anomalie' && /^\d{14}$/.test(siret) && !siretValide(siret) && luhnValide(siret.slice(0, 9));
+  const relu = c.etat === 'alerte' && (Array.isArray(x.avertissements) ? x.avertissements : []).includes('identite_completee_par_image');
+  if (!fauxALaFin && !relu) return c;
+  // Cas B : un SIREN de 9 chiffres lu à part et différent du début du SIRET faux interdit la reprise (deux lectures qui se contredisent).
+  const sirenLu = String(x.fournisseur.siren ?? '').replace(/\s/g, '');
+  if (fauxALaFin && /^\d{9}$/.test(sirenLu) && sirenLu !== siret.slice(0, 9)) return c;
+  const r = sirenDejaConnu(f, x, memeFournisseur, ibansReconnus);
+  // Le refus s'ajoute à la phrase ; `phraseConstat` garde les mots d'avant, pour qu'un point déjà acquitté le reste.
+  if (r.refus === 'iban') return { ...c, phrase: `${c.phrase} ; ${r.illisible ? PHRASE_SIREN_NON_REPRIS_ILLISIBLE : PHRASE_SIREN_NON_REPRIS_IBAN}`, phraseConstat: c.phrase };
+  if (!r.preuveId) return c;
+  const siren = sirenDe(x);
+  const phrase = fauxALaFin ? `SIREN ${siren} (connu) ; SIRET lu ${siret} : faux à la fin, non retenu` : `SIREN ${siren} relu sur l’image, égal à celui déjà connu`;
+  return { id: c.id, titre: c.titre, etat: 'ok', phrase, preuveId: r.preuveId, detailConstat: detailDe('SIREN', siren) };
 }
 /** N° de TVA d'un fournisseur d'un autre pays de l'UE, lu sur la facture (« tva_ue », mis à plat, majuscules) ; null s'il n'y en a pas ou s'il n'a pas la forme d'un n° (2 lettres de pays + caractères). Sert d'identifiant de repli quand il n'y a pas de SIREN. */
 /**
@@ -1195,7 +1243,7 @@ function controlesSansPdf(f, x, identite) {
   return [totaux, siret, pasDePdf('destinataire', 'Destinataire'), numeroDate];
 }
 
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined, testsIllisibles = false } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
   const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture(f)], pointsAcquittes) : [];
@@ -1203,7 +1251,9 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const x = f.extraction_erreur ? null : f.extraction;
   const sansPdf = f.sans_pdf === true;
   const probleme = sansPdf ? null : problemeLecture(f);
-  const lues = sansPdf ? controlesSansPdf(f, x, identite) : [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
+  const lues = sansPdf ? controlesSansPdf(f, x, identite) : [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }, {
+    f: { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, test: fournisseurEssai || (contenu?.test ?? f.test) === true }, memeFournisseur: testsIllisibles ? null : memeFournisseur, ibansReconnus,
+  }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x, sans_pdf: sansPdf, fournisseur: f.fournisseur, refus_meme: f.refus_meme }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = sansPdf ? pasDePdf('iban', 'IBAN') : controleIban(e, memeFournisseur, { ibansReconnus });

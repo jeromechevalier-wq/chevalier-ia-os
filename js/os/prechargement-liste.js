@@ -694,7 +694,6 @@ export const PRECHARGEMENT = {
     'js/modules/devis/reglages-familles.js',
     'js/modules/devis/reglages.js',
     'js/modules/devis/relances-ecran.js',
-    'js/modules/devis/saisie-adresses-logique.js',
     'js/modules/devis/saisie-adresses.js',
     'js/modules/devis/selecteur-catalogue-logique.js',
     'js/modules/devis/selecteur-catalogue.js',
@@ -707,6 +706,8 @@ export const PRECHARGEMENT = {
     'js/os/apres-creation.js',
     'js/os/formats-communs.js',
     'js/os/outils-ecran.js',
+    'js/os/saisie-adresses-logique.js',
+    'js/os/saisie-adresses.js',
   ] },
   devisbase: { modules: [
     'js/modules/devisbase/index.js',
