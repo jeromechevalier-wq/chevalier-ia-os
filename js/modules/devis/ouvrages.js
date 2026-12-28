@@ -149,7 +149,7 @@ export function calculerOuvrage(ouvrage, articles, reglages) {
     prixVenteHT: versEuros(prixC),
     deboursSecHT: versEuros(achatC),
     margeBruteHT: versEuros(margeC),
-    tauxMarge: achatC > 0 ? Math.round((margeC / achatC) * 10000) / 100 : null,
+    tauxMarge: achatC > 0 ? Math.round((margeC * 10000) / achatC) / 100 : null,
     prixForce: force !== null,
     composants,
     erreurs,

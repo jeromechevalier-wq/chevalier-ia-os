@@ -221,7 +221,15 @@ describe('8 pas de double envoi', () => {
     for (const code of L.CODES_DE_REFUS) assert.equal(L.lireRefus(code).certain, true, code);
     assert.equal(L.lireRefus(undefined).certain, false);
     assert.equal(L.lireRefus('code_inconnu').certain, false);
-    assert.equal(L.lireRefus(undefined).texte, 'L’e-mail n’a pas pu partir. Ton texte est gardé : réessaie dans un instant.');
+  });
+  test('8 réponse perdue : on ne dit pas « pas parti », on dit qu’on ne sait pas, en orange', () => {
+    for (const code of [undefined, null, 'code_inconnu']) {
+      const r = L.lireRefus(code);
+      assert.equal(r.certain, false);
+      assert.equal(r.code, 'sans_reponse');
+      assert.equal(r.ton, 'attention');
+      assert.equal(r.texte, 'On ne sait pas si l’e-mail est parti. Réessaie sans fermer cette fenêtre : il ne partira pas deux fois.');
+    }
   });
   test('8 « Renvoyer quand même » : la demande porte l’accord ; sans lui, jamais', () => {
     assert.equal(L.construireDemande({ usage: 'essai', demandeId: 'd', etat: ETAT() }).renvoyer, false);

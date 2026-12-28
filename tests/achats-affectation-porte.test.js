@@ -235,6 +235,7 @@ describe('AF1 D-AF-10 (décision de Jérôme du 15/12/2026) : un bon qui a son p
     assert.match(lire('outils/base/scripts/089-revenir-facture.sql'), /public\.facture_a_lignes_affectees\(/);
     assert.match(MESSAGES_AFFECTATION.lignes_affectees_a_la_main, /^Une ligne ou un bon de cette facture a son propre chantier/);
     assert.match(REFUS_FOND.affectee_a_la_main[1], /Une ligne ou un bon/);
+    for (const phrase of [MESSAGES_AFFECTATION.lignes_affectees_a_la_main, REFUS_FOND.affectee_a_la_main[1]]) assert.match(phrase, /tâche/, '245 : une tâche posée sur un bon ou une ligne bloque aussi');
   });
 });
 

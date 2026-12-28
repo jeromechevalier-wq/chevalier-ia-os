@@ -386,14 +386,15 @@ export function navigationCourrier(pieces, courante, { recherche = '', tri = TRI
 }
 /**
  * Après un « Valider » : la pièce sort du compte (M baisse). `position` reste celle qu'elle avait, au plus M ; les flèches suivent ce qui reste réellement avant et après.
+ * Une pièce déjà sortie du compte (second « Valider » après « Corriger ») ne change rien.
  * Rend { position, total, precedentId, suivantId } ou null quand il ne reste plus aucune pièce à valider.
  */
 export function navigationApresTri(nav, courante) {
   const i = nav.ids.indexOf(courante);
+  if (i < 0) return nav;
   const reste = nav.ids.filter((id) => id !== courante);
   if (!reste.length) return null;
-  const p0 = i < 0 ? 0 : i;
-  return { position: Math.min(p0 + 1, reste.length), total: reste.length, precedentId: p0 >= 1 ? reste[p0 - 1] : null, suivantId: p0 < reste.length ? reste[p0] : null, ids: reste };
+  return { position: Math.min(i + 1, reste.length), total: reste.length, precedentId: i >= 1 ? reste[i - 1] : null, suivantId: i < reste.length ? reste[i] : null, ids: reste };
 }
 
 // ------------------------------------------------------------------------------------------------ bandeau « boîte non lue »

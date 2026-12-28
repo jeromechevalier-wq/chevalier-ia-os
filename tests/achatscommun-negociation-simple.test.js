@@ -117,3 +117,8 @@ test('132 (relecture C2) : prix d’avant illisible (panne ou vue absente) : rai
   assert.deepEqual(montantArticle('a_decider', 'a1', details), { raison: RAISONS_MONTANT.nonLu });
   assert.deepEqual(montantArticle('a_decider', 'a1', { ...details, avantsLus: true }), { raison: RAISONS_MONTANT.avant });
 });
+
+test('lienTel : « +33 (0)6 … » ne compose pas le 0 entre parenthèses après l’indicatif', () => {
+  assert.equal(lienTel('+33 (0)6 12 34 56 78'), 'tel:+33612345678');
+  assert.equal(lienTel('(0)6 12 34 56 78'), 'tel:0612345678');
+});

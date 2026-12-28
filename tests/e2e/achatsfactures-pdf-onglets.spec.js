@@ -327,6 +327,8 @@ test('G8 étapes puis onglets : la vue suit', async ({ page }) => {
   await onglet(page, 'Fournisseur A').click();
   // 23/12/2026 (« l'écran tel que quitté ») : l'étape « Chantiers » est retrouvée ouverte, à la place du tableau « Les lignes ».
   await factureAffichee(page, 'F-100', 3, '[data-bloc="etape-chantiers"]');
+  // 27/12/2026 (TU-12) : l'étape retrouvée est le tableau unique « Les lignes », avec ses cases ; elle ne remplace plus le tableau.
+  await expect(page.locator('[data-bloc="etape-chantiers"][data-gabarit="lignes"] table.tableau-lignes tbody tr[data-ligne]').first()).toBeVisible();
   await memeVue(page, vue, 'vue laissée à l’étape');
   await capturer(page, 'G8-etapes-et-onglets');
 });

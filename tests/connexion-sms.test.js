@@ -249,7 +249,7 @@ describe('rdvConnexionSms chez les clients : Jérôme seul, jamais un éditeur d
   const fauxFirestore = ({ membres = {} } = {}) => ({
     doc: (chemin) => ({ get: async () => {
       const m = /^clients\/([^/]+)\/membres\/(.+)$/.exec(chemin);
-      const donnee = m ? membres[`${m[1]}/${m[2]}`] : undefined;
+      const donnee = chemin.startsWith('marques/') ? { actif: true } : m ? membres[`${m[1]}/${m[2]}`] : undefined;
       return { exists: Boolean(donnee), get: (champ) => donnee?.[champ] };
     } }),
   });

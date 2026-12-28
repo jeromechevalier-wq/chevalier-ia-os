@@ -338,6 +338,50 @@ test('NC-5 (cas d’erreur et doublon) 25 caractères sont tenus par le champ ; 
   await capture(page, 'NC-5-fiche-article-refus');
 });
 
+test('NC-11 (saisie gardée) une relecture de la fiche pendant qu’on tape le nom court ne l’efface pas ; « Annuler » montre ensuite les données relues', async ({ page }) => {
+  await demarrerArticles(page);
+  await ouvrirArticleLu(page);
+  const lu = page.locator(LU_AR);
+  await lu.locator('[data-action="modifier-nom-court"]').click();
+  const champ = lu.locator('[data-champ="nom-court"]');
+  await champ.fill('Ma saisie en cours');
+  // Un autre écran a écrit : la fiche se relit en silence, avec des données différentes.
+  await page.evaluate(async () => {
+    window.__tablesArticles.articles_fournisseur.find((x) => x.id === 'a1').reference = 'CIM-99';
+    window.__relectures = 0;
+    const f = window.__accesBase.fetchImpl;
+    window.__accesBase.fetchImpl = async (url, init) => { const r = await f(url, init); if (String(url).includes('/v_td_prix_lignes')) window.__relectures += 1; return r; };
+    (await import('/js/modules/achatsarticles/articles-modifies.js')).annoncerArticlesModifies();
+  });
+  await expect.poll(() => page.evaluate(() => window.__relectures)).toBeGreaterThan(0);
+  await page.waitForTimeout(500); // le redessin suit la dernière lecture
+  await expect(champ).toHaveValue('Ma saisie en cours');
+  await lu.locator('[data-action="annuler-nom-court"]').click();
+  await expect(lu.locator('[data-ligne="reference"]')).toContainText('CIM-99');
+  expect(await actionsNc(page)).toEqual([]);
+});
+
+test('NC-12 (double envoi) pendant l’enregistrement du nom court, « Annuler » ne referme pas la saisie et n’en laisse pas partir une seconde', async ({ page }) => {
+  await demarrerArticles(page);
+  await ouvrirArticleLu(page);
+  const lu = page.locator(LU_AR);
+  await page.evaluate(() => {
+    const f = window.__accesBase.fetchImpl;
+    window.__accesBase.fetchImpl = async (url, init) => { if (String(url).includes('/action/')) await new Promise((ok) => { window.__lacher = ok; }); return f(url, init); };
+  });
+  await lu.locator('[data-action="modifier-nom-court"]').click();
+  await lu.locator('[data-champ="nom-court"]').fill('Premier nom');
+  await lu.locator('[data-action="enregistrer-nom-court"]').click();
+  await expect.poll(() => page.evaluate(() => typeof window.__lacher)).toBe('function');
+  await lu.locator('[data-champ="nom-court"]').press('Escape').catch(() => {}); // champ grisé pendant l'envoi
+  await lu.locator('[data-action="annuler-nom-court"]').click({ force: true });
+  await expect(lu.locator('[data-champ="nom-court"]')).toHaveValue('Premier nom'); // toujours en envoi : rien n'est « annulé »
+  await page.evaluate(() => window.__lacher());
+  await expect(lu.locator('[data-ligne="nom-court"] [data-valeur="nom-court"]')).toHaveText('Premier nom');
+  await expect(lu.locator('[data-champ="nom-court"]')).toHaveCount(0);
+  expect(await actionsNc(page)).toHaveLength(1);
+});
+
 test('NC-10 (articles) colonne absente : la fiche de l’article montre la vraie désignation, le champ « Nom court » est grisé avec sa raison, aucun appel ne part', async ({ page }) => {
   await demarrerArticles(page, { colonneAbsente: true });
   await expect(ligneArticle(page, 'a9')).toBeVisible();

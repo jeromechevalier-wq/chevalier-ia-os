@@ -339,3 +339,95 @@ describe('Courrier PR 4 : l\'export', () => {
     assert.deepEqual(x.coupe, { pieces: true, regles: false, journal_regles: false, courriels_sans_piece: false });
   });
 });
+
+// Bons en double, lot D1 : le même FICHIER reçu deux fois ne fait qu'un bon (spec « bons en double » §2.1, critères 1 et 2).
+describe('Bons en double : le même fichier reçu deux fois', () => {
+  const DEJA = 'Déjà dans les bons : rien n’a été créé en double';
+  const PHOTO = Buffer.from('\x89PNG bon (inventé)', 'latin1');
+  /** Un service dont le stockage sait comparer les contenus, comme le vrai. */
+  function monterBons() {
+    const m = monter({ type: 'image/png', contenu: PHOTO });
+    m.stockage.memeContenu = async (bucket, prefixe, contenu) => [...m.stockage.fichiers].filter(([n, f]) => n.startsWith(prefixe) && f.contenu.equals(contenu)).map(([n]) => n);
+    /** Une autre pièce, d'un autre e-mail, avec le même fichier (ou un autre). */
+    m.autre = (contenu = PHOTO) => {
+      const { pieces: [id] } = m.base.poser(ESPACE, { type: 'image/png', stockage: m.stockage });
+      m.stockage.poser(m.e.pieces.get(id).fichier_path, contenu, 'image/png');
+      return id;
+    };
+    return m;
+  }
+  /** La porte d'Achats appelée seule, dans sa transaction. */
+  async function recevoir(m, pieceId, options = {}) {
+    const { recevoirPieceCourrier } = await import('../functions/src/base/achats-pont-courrier.js');
+    const p = m.e.pieces.get(pieceId);
+    const cx = await m.base.ouvrir();
+    await cx.interroger('begin');
+    await cx.interroger('set local role porte');
+    await cx.interroger("select set_config('app.espace_id', $1, true), set_config('app.utilisateur', $2, true)", [ESPACE, 'lea@exemple.test', null, null, 'ecran']);
+    const r = await recevoirPieceCourrier(cx, { stockage: m.stockage, bucket: 'reserve-essai', etiquette: 'bl', piece: { id: p.id, courriel_id: p.courriel_id, nom_fichier: p.nom_fichier, type_mime: p.type_mime, fichier_path: p.fichier_path, recu_le: p.recu_le }, ...options });
+    await cx.interroger(options.aBlanc ? 'rollback' : 'commit');
+    cx.liberer();
+    return r;
+  }
+
+  test('1a même fichier par deux e-mails : un seul bon, « Déjà dans les bons » ; un autre fichier fait un autre bon', async () => {
+    const m = monterBons();
+    const premier = await m.trier(m.piece, 'bl');
+    const r = await m.trier(m.autre(), 'bl');
+    assert.equal(m.e.bls.length, 1);
+    assert.deepEqual([r.rangement.ok, r.rangement.id, r.rangement.texte, r.rangement.texte_court, r.rangement.lien_cible], [true, premier.rangement.id, DEJA, 'Déjà dans les bons', null]);
+    assert.ok(reponseAchatsValide(r.rangement));
+    await m.trier(m.autre(Buffer.from('autre photo (inventée)')), 'bl');
+    assert.equal(m.e.bls.length, 2);
+  });
+
+  test('1c la même pièce rejouée : la réponse d\'avant, inchangée', async () => {
+    const m = monterBons();
+    await recevoir(m, m.piece);
+    const r = await recevoir(m, m.piece);
+    assert.equal(r.texte, 'Rangé comme BL');
+    assert.equal(m.e.bls.length, 1);
+  });
+
+  test('2 même fichier, bon supprimé : le message « supprimé », rien de créé ; un exemplaire visible passe avant un exemplaire supprimé', async () => {
+    const m = monterBons();
+    const premier = await recevoir(m, m.piece);
+    m.e.blSupprimes.add(premier.id);
+    const r = await recevoir(m, m.autre());
+    assert.equal(r.texte, 'Ce bon de livraison a été supprimé : remets-le avec le bouton « Supprimés » de la liste');
+    assert.equal(m.e.bls.length, 1);
+    // Un double d'avant ce contrôle, resté visible : c'est lui qu'on désigne.
+    m.e.bls.push({ id: '99999999-9999-4999-8999-999999999999', source_nom: SOURCE_NOM_COURRIER, source_ref: 'ancien', fichier_path: m.e.bls[0].fichier_path });
+    const s = await recevoir(m, m.autre());
+    assert.deepEqual([s.id, s.texte], ['99999999-9999-4999-8999-999999999999', DEJA]);
+  });
+
+  test('1d le même fichier déjà rangé comme facture, puis reçu comme bon : le bon est créé', async () => {
+    const m = monterBons();
+    const pdf = Buffer.from('%PDF-1.7 facture (inventée)');
+    const facture = m.autre(pdf);
+    m.e.pieces.get(facture).type_mime = 'application/pdf';
+    await m.trier(facture, 'facture');
+    const r = await m.trier(m.autre(pdf), 'bl');
+    assert.equal(r.rangement.texte, 'Rangé comme BL');
+    assert.equal(m.e.bls.length, 1);
+  });
+
+  test('1e stockage en panne : le bon est créé comme avant et l\'échec est au journal ; essai à blanc : rien d\'écrit, la même réponse', async () => {
+    const m = monterBons();
+    await recevoir(m, m.piece);
+    const autre = m.autre();
+    const avant = [...m.stockage.fichiers.keys()].sort();
+    const blanc = await recevoir(m, autre, { aBlanc: true });
+    assert.equal(blanc.texte, DEJA);
+    assert.deepEqual([...m.stockage.fichiers.keys()].sort(), avant);
+    assert.equal(m.e.bls.length, 1);
+    m.stockage.memeContenu = async () => { throw Object.assign(new Error('détail'), { code: 503 }); };
+    const lignes = []; const ecrire = process.stderr.write;
+    process.stderr.write = (t) => { lignes.push(String(t)); return true; };
+    try { assert.equal((await recevoir(m, autre)).texte, 'Rangé comme BL'); } finally { process.stderr.write = ecrire; }
+    assert.equal(m.e.bls.length, 2);
+    assert.equal(lignes.filter((l) => l.includes('stockage_illisible')).length, 1);
+    assert.ok(!lignes.some((l) => l.includes('détail')), 'jamais le message');
+  });
+});

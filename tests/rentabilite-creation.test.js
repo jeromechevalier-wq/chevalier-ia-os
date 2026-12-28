@@ -27,6 +27,7 @@ function base({ demande = null, sql219 = null } = {}) {
       liberer: cx.liberer,
       async interroger(sql, v) {
         if (sql219 && /creation/.test(sql)) throw sql219;
+        if (b.rangementRefuse && sql.includes('tiers_ranger_objets')) throw b.rangementRefuse;
         if (sql.includes('creation_tiers_partir')) {
           if (b.demande && !v[4]) throw Object.assign(new Error('Cette demande est déjà partie'), { code: 'P0001', detail: 'creation_deja_partie' });
           b.demande ??= { creation_id: v[0], ...JSON.parse(v[2]), etat: 'a_verifier', essais: 0, accepte: false, nb_vides: 0 };
@@ -81,11 +82,11 @@ function logiciel({ creation = 'ok', existants = [chantierTiers('c1', { external
   return { fetch, appels, chantiers, creations: () => appels.filter((a) => a.nom === 'create-chantier-external') };
 }
 
-function monter({ b = base(), l = logiciel(), titulaire = true, renvoiOuvert = false, secret = REGLAGE } = {}) {
+function monter({ b = base(), l = logiciel(), titulaire = true, renvoiOuvert = false, secret = REGLAGE, connecteurs } = {}) {
   const journal = [];
   const s = creerServiceCreations({
     lireConfiguration: async () => CONFIG, ouvrirConnexion: b.ouvrir, lireSecret: async () => secret, lireModulesActifs: async () => ['rentabilite'],
-    estCompteAutorise: async () => true, estTitulaire: async () => titulaire, fetch: l.fetch, attendre: async () => {}, maintenant: () => MAINTENANT, journal: (e) => journal.push(e), renvoiOuvert,
+    estCompteAutorise: async () => true, estTitulaire: async () => titulaire, fetch: l.fetch, attendre: async () => {}, maintenant: () => MAINTENANT, journal: (e) => journal.push(e), renvoiOuvert, ...(connecteurs ? { connecteurs } : {}),
   });
   const agir = (action, plus = {}) => s.executer(ECRAN, { action, id: ID, ...plus });
   return { s, b, l, journal, agir, envoyer: () => agir('creations_envoyer', { champs: CHAMPS }) };
@@ -150,6 +151,29 @@ describe('C2 à C6 l’envoi et la vérification', () => {
     assert.equal((await t.agir('creations_verifier')).issue, 'cree');
     assert.deepEqual([t.l.creations().length, t.b.enregistres], [1, ['r-1']]);
   });
+  const noterRefuse = () => {
+    const b = base();
+    const ouvrir = b.ouvrir;
+    b.ouvrir = async () => { const cx = await ouvrir(); return { liberer: cx.liberer, interroger: async (sql, v) => { if (sql.includes('creation_tiers_noter')) throw Object.assign(new Error('x'), { code: 'XX000' }); return cx.interroger(sql, v); } }; };
+    return b;
+  };
+  const ligneEnvoi = (t) => { const e = t.b.echanges.at(-1); return [e.genre, e.resultat, e.raison ?? null]; };
+  test('accepté mais « noter » échoue : la ligne d’historique est quand même refermée', async () => {
+    const t = monter({ b: noterRefuse() });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(ligneEnvoi(t), ['envoi', 'reussi', null]);
+  });
+  test('sans réponse et « noter » échoue : la ligne d’historique est quand même refermée en échec', async () => {
+    const t = monter({ b: noterRefuse(), l: logiciel({ creation: 'delai' }) });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(ligneEnvoi(t), ['envoi', 'echec', 'delai_depasse']);
+  });
+  test('l’envoi lève : la ligne d’historique est refermée en échec', async () => {
+    const connecteurs = { chantier_cle: () => ({ creerChantier: async () => { throw new Error('boum'); } }) };
+    const t = monter({ connecteurs });
+    assert.equal((await t.envoyer()).issue, 'a_verifier');
+    assert.deepEqual(ligneEnvoi(t), ['envoi', 'echec', 'autre']);
+  });
   test('après « parti », une panne ne devient jamais un refus', async () => {
     const b = base();
     const ouvrir = b.ouvrir;
@@ -186,6 +210,16 @@ describe('C7 à C10 vérifications, renvoi, droits', () => {
     const absent = monter({ renvoiOuvert: true, b: base({ demande: demande() }) });
     assert.equal((await absent.agir('creations_renvoyer')).issue, 'accepte');
     assert.deepEqual(absent.l.creations().map((c) => c.corps.external_id), [ID]);
+  });
+  test('retrouvé mais la base ne le range pas : la ligne d’historique est refermée en échec', async () => {
+    for (const [erreur, raison] of [[Object.assign(new Error('refusé'), { code: 'P0001', detail: 'lignes_invalides' }), 'base'], [new Error('boum'), 'autre']]) {
+      const t = monter({ l: logiciel({ creation: 'coupure_apres' }) });
+      await t.envoyer();
+      t.b.rangementRefuse = erreur;
+      assert.equal((await t.agir('creations_verifier')).issue, 'a_verifier');
+      const e = t.b.echanges.at(-1);
+      assert.deepEqual([e.genre, e.resultat, e.raison, t.b.enregistres.length], ['verification', 'echec', raison, 0]);
+    }
   });
   test('nom différent ou deux chantiers : on reste à vérifier', async () => {
     for (const [existants, issue] of [

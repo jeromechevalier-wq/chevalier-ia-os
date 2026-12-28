@@ -16,10 +16,10 @@ export const preparerReglages = E.preparerReglages; // la page Réglages l'atten
 
 export const actionsRapides = []; // rien dans la liste commune à l'espace : les créations d'Achats sont celles du module, ci-dessous
 let lecteur = false; // compte lecteur : « + Nouveau » ne propose pas « Facture » (retenu ici, sans fichier de plus au démarrage)
-/** « + Nouveau » du menu Achats (23/12/2026). Aucun geste du serveur ne reçoit encore un bon de livraison seul (ils arrivent par la boîte de l'entreprise) : l'entrée est grisée, jamais cachée. */
+/** « + Nouveau » du menu Achats (23/12/2026). 233 : un bon de livraison se saisit à la main (même fenêtre que la facture) ; comme « Facture », pas pour un compte lecteur. */
 export const creationsDuModule = [
   { id: 'facture', libelle: 'Facture', icone: 'file-text', action: E.action((m) => m.ouvrirAjoutFacture()), visible: () => !lecteur },
-  { id: 'bon-de-livraison', libelle: 'Bon de livraison (bientôt disponible)', icone: 'inbox', desactive: true },
+  { id: 'bon-de-livraison', libelle: 'Bon de livraison', icone: 'inbox', action: E.action((m) => m.ouvrirAjoutBon()), visible: () => !lecteur },
 ];
 
 // Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. A41 : le compte est retenu pour montrer (ou non) la case « fournisseur d'essai ».

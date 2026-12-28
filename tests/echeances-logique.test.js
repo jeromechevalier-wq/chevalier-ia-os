@@ -69,6 +69,12 @@ describe('liste', () => {
     assert.equal(dureeTexte(24), 'Tous les 2 ans');
     assert.equal(dureeTexte(12), 'Tous les 12 mois');
   });
+  test('un horodatage du serveur (« Ajouté le », « Remplacé le ») donne le jour de Paris, pas celui d\'UTC', () => {
+    assert.equal(dateFr('2027-01-31T23:30:00.000Z'), '01/02/2027');   // hiver : 00 h 30 à Paris
+    assert.equal(dateFr('2027-06-30T22:30:00.000Z'), '01/07/2027');   // été : 00 h 30 à Paris
+    assert.equal(dateFr('2027-01-31T12:00:00.000Z'), '31/01/2027');
+    assert.equal(dateFr(null), '');
+  });
   test('B14 B18 l\'export : « Remarque » quand la date manque, « Test » en dernier', () => {
     const x = lignesExport([ligne(1, { date_fin: null, test: true }), ligne(2)]);
     assert.equal(x.entetes.at(-1), 'Test');

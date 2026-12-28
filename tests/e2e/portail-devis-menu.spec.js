@@ -170,6 +170,14 @@ test.describe('chez un client Devis seul (sans Affaires)', () => {
     await expect(page.locator('th', { hasText: 'Étiquettes' })).toHaveCount(0);
     await page.locator('[data-action="filtres"]').click();
     await expect(page.getByText('Étiquettes', { exact: true })).toHaveCount(0);
+    // Sans le module Affaires, les filtres enregistrés ne sont pas lus : on ne propose pas d'en enregistrer (Personnes et Organisations).
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Appliquer' })).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Enregistrer ce filtre' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-action="filtres-enregistres"]')).toHaveCount(0);
+    await capturer(page, info, 'E7-devis-seul-liste-sans-filtre-enregistre');
+    await page.locator('[data-action="filtres"]').click();
+    await capturer(page, info, 'E7-devis-seul-fenetre-filtres');
     await page.keyboard.press('Escape');
     await creer(page, 'Client');
     await expect(page.getByRole('dialog')).toBeVisible();

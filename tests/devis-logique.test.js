@@ -346,7 +346,7 @@ describe('Nouvelle version et montant d\'affaire', () => {
     assert.equal(D.montantAffaireDepuisDevis([], 0), 0);
     assert.equal(D.montantAffaireDepuisDevis([{ ...fige, statut: 'envoye' }], 5000), 1014.71);
     assert.equal(D.montantAffaireDepuisDevis([{ ...fige, statut: 'accepte' }], 5000), 1014.71);
-    assert.equal(D.montantAffaireDepuisDevis([{ ...fige, statut: 'accepte' }, { ...fige, statut: 'accepte', archive: true }, { ...fige, statut: 'envoye' }], 5000), 2029.42);
+    assert.equal(D.montantAffaireDepuisDevis([{ ...fige, statut: 'accepte' }, { ...fige, id: 'autre-devis', racineId: 'autre-devis', statut: 'accepte', archive: true }, { ...fige, statut: 'envoye' }], 5000), 2029.42);
   });
 });
 

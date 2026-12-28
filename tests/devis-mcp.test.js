@@ -364,6 +364,7 @@ describe('B mentions légales (31/10/2026) : l’assistant', () => {
     refuse(await s.appeler('biblio', 'modifier_devis_brouillon', { id: 'd1', chantier: { dureeEstimee: { valeur: 2, unite: 'siècle' } } }));
     refuse(await s.appeler('biblio', 'modifier_devis_brouillon', { id: 'd1', expireLe: 'bientôt' }));
     refuse(await s.appeler('biblio', 'modifier_devis_brouillon', { id: 'd1', expireLe: '2027-02-31' }), /illisible/); // un jour qui n'existe pas
+    for (const jour of ['2027-13-01', '2027-02-32', '2027-00-10']) refuse(await s.appeler('biblio', 'modifier_devis_brouillon', { id: 'd1', expireLe: jour }), /illisible/); // hors calendrier : le même refus clair, pas une panne
     refuse(await s.appeler('biblio', 'modifier_devis_brouillon', { id: 'd1', chantier: { adresse: 'x' } }));
     assert.equal(s.doc('devis_devis', 'd1').expireLe, '2027-02-01', 'un refus n’écrit rien');
   });

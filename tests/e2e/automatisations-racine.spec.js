@@ -257,3 +257,31 @@ test('Automatisations chez Jérôme administrateur : les filtres se combinent, n
   await expect(page.locator('[data-action="filtres"]')).toBeVisible();
   await expect(page.locator('.autom-ligne')).toHaveCount(1);
 });
+
+test('Automatisations chez Jérôme administrateur : la réponse en retard d\'un ancien filtre ne remplace pas celle du filtre choisi ensuite', { tag: '@sans-telephone' }, async ({ page }) => {
+  let lacher; const attente = new Promise((ok) => { lacher = ok; });
+  let retardee = false;
+  await page.route('**/automatisationsAdmin', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const d = JSON.parse(route.request().postData()).data;
+    if (d.action === 'rafraichir') return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ result: { resultat: 'mis-a-jour', lastSyncedAt: Date.now() } }) });
+    const cible = d.proprietaire && d.proprietaire !== 'tous' ? d.proprietaire : null;
+    const r = { ...DONNEES_CLIENTS, executions: DONNEES_CLIENTS.executions.filter((e) => !cible || e.proprietaire === cible), workflows: DONNEES_CLIENTS.workflows.filter((w) => !cible || w.proprietaire === cible) };
+    if (cible === 'alma') { retardee = true; await attente; }
+    return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ result: r }) });
+  });
+  await connecter(page);
+  await page.evaluate(() => { location.hash = '#/automatisations/historique'; });
+  const filtre = page.getByLabel('Filtrer par propriétaire');
+  await expect(page.locator('.autom-ligne')).toHaveCount(2);
+  await page.getByLabel(/Mise à jour automatique/).uncheck(); // sinon une relecture 10 s plus tard réparerait l'écran pendant l'essai
+  await filtre.selectOption('alma');
+  await expect.poll(() => retardee).toBe(true);
+  await filtre.selectOption('boris');
+  await expect(page.locator('.autom-nom')).toHaveText('Relance Boris');
+  const tardive = page.waitForResponse((r) => /automatisationsAdmin/.test(r.url()) && r.request().postData()?.includes('alma'));
+  lacher();
+  await (await tardive).finished();
+  await page.waitForTimeout(1500); // un « tic » redessine la liste
+  expect(await page.locator('.autom-nom').allTextContents()).toEqual(['Relance Boris']); // lu une seule fois : pas de nouvel essai qui attendrait une relecture
+});

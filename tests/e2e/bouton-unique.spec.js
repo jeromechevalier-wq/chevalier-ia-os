@@ -28,7 +28,7 @@ async function ouvrir(page, { modules = MODULES, route = '' } = {}) {
 
 const PAR_BLOC = {
   crm: ['Personne', 'Organisation', 'Affaire', 'Projet'],
-  achats: ['Facture', 'Bon de livraison (bientôt disponible)', 'Chantier', 'Fournisseur'],
+  achats: ['Facture', 'Bon de livraison', 'Chantier', 'Fournisseur'],
   devis: ['Devis', 'Article'],
   comptabilite: ['Décaissement', 'Encaissement', 'Société', 'Dépense récurrente'],
   reseauxsociaux: ['Idée', 'Source d’inspiration', 'Relation LinkedIn'],
@@ -55,12 +55,12 @@ test('2 chaque bloc montre exactement ses entrées ; la ligne grise et la descri
   await expect(ligne(page)).toContainText('Devis');
 });
 
-test('4 le bon de livraison est grisé et ne fait rien ; 5 module éteint : son entrée est absente', async ({ page }) => {
+test('4 le bon de livraison est actif (saisie à la main, 233) ; 5 module éteint : son entrée est absente', async ({ page }) => {
   await ouvrir(page, { modules: ['affaires', 'achatsfactures'], route: 'achatsfactures/toutes' });
   await moduleDe(page, 'achats').click();
   await plus(page).click();
-  await expect(entrees(page)).toHaveText(['Facture', 'Bon de livraison (bientôt disponible)']);
-  await expect(entrees(page).nth(1)).toBeDisabled();
+  await expect(entrees(page)).toHaveText(['Facture', 'Bon de livraison']);
+  await expect(entrees(page).nth(1)).toBeEnabled();
 });
 
 test('1 plus aucun bouton de création en haut à droite ; 6 liste vide : le bouton du milieu reste', async ({ page }) => {
@@ -106,7 +106,7 @@ test('7 menu replié : un petit « + » ouvre le menu du module de la page, à l
   await page.locator('[data-role="bascule-menu"]').click();
   await expect(mini(page)).toBeVisible();
   await expect(mini(page)).toHaveAccessibleName('Nouveau');
-  await expect(mini(page)).toHaveAccessibleDescription('Créer : Facture, Chantier, Fournisseur');
+  await expect(mini(page)).toHaveAccessibleDescription('Créer : Facture, Bon de livraison, Chantier, Fournisseur');
   await capture(page, 'apres-menu-replie');
   await mini(page).click();
   await expect(entrees(page).first()).toHaveText('Facture');

@@ -19,10 +19,10 @@ async function cliquer(page, bouton) {
 }
 const memePlace = ({ avant, apres }) => { expect(avant).toBeGreaterThan(100); expect(Math.abs(apres - avant), `${avant} → ${apres}`).toBeLessThanOrEqual(2); };
 
-test('DG1 fiche d’une facture défilée : « … » puis « Replier » d’un bon laissent la page où elle est', async ({ page }) => {
+test('DG1 fiche d’une facture défilée : « Déplier » puis « Replier » d’un bon laissent la page où elle est', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await ouvrirEtape(page);
-  for (const [n, mot] of [['8812', 'Replier'], ['8820', 'Replier'], ['8820', '…'], ['8812', '…']]) {
+  for (const [n, mot] of [['8812', /^Replier/], ['8820', /^Replier/], ['8820', /^Déplier/], ['8812', /^Déplier/]]) {
     memePlace(await cliquer(page, detailler(page, n)));
     await expect(detailler(page, n)).toHaveText(mot);
   }
@@ -32,8 +32,8 @@ const LUS = { af1: [
   { bon_numero: '8812', chantier_lu: 'CHANTIER A', chantier_propose_id: CHANTIERS[0].id, source: 'nom', raison: null },
   { bon_numero: '8813', chantier_lu: 'Résidence inconnue du bout de la très longue rue', chantier_propose_id: null, source: null, raison: 'inconnu' }] };
 /** Bord gauche et largeur de tout ce qui se clique, et des titres de colonnes. */
-const colonnes = (page, bloc) => page.locator(`[data-bloc="${bloc}"] .tableau-etape`).evaluate((t) => Object.fromEntries([
-  ...[...t.querySelectorAll('[data-role="titres-colonnes"] th')].map((e, i) => [`titre ${i}`, e]),
+const colonnes = (page, bloc) => page.locator(`[data-bloc="${bloc}"]`).evaluate((t) => Object.fromEntries([
+  ...[...t.querySelectorAll('table.tableau-lignes thead th')].map((e, i) => [`titre ${i}`, e]),
   ...[...t.querySelectorAll('[data-role="case-ou"], [data-role="case-quoi"]')].map((e) => [`case ${e.dataset.cle}`, e]),
   ...[...t.querySelectorAll('[data-role="detailler"]')].map((e) => [`détail ${e.closest('tr').dataset.bon ?? ''}`, e]),
 ].map(([n, e]) => { const r = e.getBoundingClientRect(); return [n, [Math.round(r.left), Math.round(r.width)]]; })));
@@ -59,7 +59,7 @@ for (const largeur of [1240, 1600]) {
     await choisir(page, caseBon(page, '8812'), 'Aucun chantier');
     await expect(lu('8812')).toHaveText('Lu sur le bon : « CHANTIER A »');
     await cliquer(page, detailler(page, '8820'));
-    await expect(detailler(page, '8820')).toHaveText('Replier');
+    await expect(detailler(page, '8820')).toHaveText(/^Replier/);
     if (process.env.CAPTURES_DG) await etape(page).screenshot({ path: `${process.env.CAPTURES_DG}/chantiers-${largeur}-apres.png` });
     // Liste de choix unique (23/12/2026) : la case du bon 8812, validée, prend la place de sa coche verte (elle s'élargit) ; elle ne se déplace pas, et rien d'autre ne bouge.
     const apres = await colonnes(page, 'etape-chantiers');

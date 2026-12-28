@@ -133,6 +133,23 @@ test('L5-11 vide, et historique', async ({ page }) => {
   await expect(page.locator('[data-role="historique"]')).toContainText('F-2612-1');
 });
 
+test('historique : un envoi fait juste après minuit est daté du bon jour (heure de Paris)', async ({ page }) => {
+  await ouvrir(page, { lu: { parts: [] }, historique: [envoi(1, 'envoye_verifie', 1940, { quand: '2026-12-26T23:30:00.000Z', verifie_le: '2026-12-26T23:31:00.000Z' })] });
+  await page.locator('[data-action="historique"]').click();
+  const historique = page.locator('[data-role="historique"]');
+  await expect(historique).toContainText('27/12/2026 · jerome@exemple.test');
+  await expect(historique).toContainText('Envoyée au logiciel de chantier le 27/12/2026');
+});
+
+test('recherche : corriger au milieu du mot garde le curseur à sa place', async ({ page }) => {
+  await ouvrir(page);
+  const champ = page.locator('.envoi-recherche');
+  await champ.pressSequentially('Fourniseur');
+  for (let i = 0; i < 4; i += 1) await champ.press('ArrowLeft'); // « Fourni|seur »
+  await champ.pressSequentially('s');
+  await expect(champ).toHaveValue('Fournisseur');
+});
+
 test('L5-11 lecture en panne : la phrase et Réessayer', { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } }, async ({ page }) => {
   await ouvrir(page, { panne: ['envois_lire'] });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Les achats n’ont pas pu être lus.');

@@ -47,7 +47,7 @@ describe('LC-3 et LC-4 un seul gabarit', () => {
     for (const m of ["'etape-menu-entree'", "'etape-menu-liste'", "'etape-case-zone'", "role: 'listbox'"]) assert.ok(!etape.includes(m) || m === "'etape-menu-entree'", m); // l'entrée « Partager » du pied garde sa classe
     assert.ok(!/addEventListener\('pointerdown'/.test(etape), 'la fermeture au clic ailleurs est dans le gabarit');
     assert.ok(!/champAgence|enregistrer-agence|annuler-agence/.test(fiche), 'plus de champ, « Enregistrer » ni « Annuler » pour l’agence');
-    assert.equal((etape.match(/ouvrirListe\(zone/g) ?? []).length, 2, 'chantiers et catégories');
+    assert.equal((etape.match(/ouvrirListe\(zone/g) ?? []).length, 3, 'chantiers, catégories et tâches (245)');
     assert.equal((fiche.match(/ouvrirListe\(zone/g) ?? []).length, 1);
   });
   test('LC-4 les trois réglages sont dans le gabarit ; l’automatique reste grisé dans le réglage PAR FOURNISSEUR (le moteur de 178 marche par lien)', () => {

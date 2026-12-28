@@ -30,8 +30,9 @@ export const participantsDe = (rdvId) => etat.participants.filter((p) => p.rende
 export const messagesDe = (rdvId) => etat.messages.filter((m) => m.rendezVousId === rdvId);
 /** Numéros qui ont répondu STOP (aucun SMS ne leur est plus envoyé) : la liste tenue par le serveur, la même que celle de `smsDus`. */
 export const desinscrits = () => etat.desinscrits;
-/** Réglages lus (valeurs par défaut pour tout ce qui manque). */
-export const parametres = () => ({ ...R.PARAMETRES_DEFAUT, ...(etat.parametresDoc || {}) });
+let reglagesEnCours = []; // changements demandés, pas encore écrits : un second geste rapide part d'eux, sinon il défait le premier
+/** Réglages lus (valeurs par défaut pour tout ce qui manque), changements en cours d'écriture compris. */
+export const parametres = () => Object.assign({ ...R.PARAMETRES_DEFAUT, ...(etat.parametresDoc || {}) }, ...reglagesEnCours);
 export const estPret = () => etat.pret;
 
 export function surChangement(rappel) {
@@ -75,6 +76,7 @@ export function arreter() {
   Object.assign(etat, vierge());
   Object.assign(prets, { rendezVous: false, participants: false, messages: false, parametres: false });
   oublierEtatEnvoi();
+  reglagesEnCours = [];
   base = '';
 }
 
@@ -180,11 +182,20 @@ export async function archiver(id, archive = true) {
 export async function majParametres(patch) {
   exigerEcriture();
   if (!etat.parametresLus) throw new ErreurRdv('Les réglages ne sont pas encore chargés : réessaie dans un instant.');
-  const existe = (await getDoc(doc(db, chemin('rdv_parametres'), DOC_REGLAGES))).exists();
-  const e = existe
-    ? L.ecritureModifier('rdv_parametres', DOC_REGLAGES, patch, L.MARQUES_MODIFICATION)
-    : L.ecritureCreer('rdv_parametres', DOC_REGLAGES, { ...R.PARAMETRES_DEFAUT, ...patch }, MARQUES);
-  await executer([e], 'majParametresRendezVous');
+  if (patch.rappel || patch.plage) { // 25 : jamais une heure de rappel en dehors de la plage d'envoi (avant de rien montrer ni écrire)
+    const raison = R.raisonRappelHorsPlage({ ...parametres(), ...patch });
+    if (raison) throw new ErreurRdv(raison);
+  }
+  reglagesEnCours.push(patch);
+  try {
+    const existe = (await getDoc(doc(db, chemin('rdv_parametres'), DOC_REGLAGES))).exists();
+    const e = existe
+      ? L.ecritureModifier('rdv_parametres', DOC_REGLAGES, patch, L.MARQUES_MODIFICATION)
+      : L.ecritureCreer('rdv_parametres', DOC_REGLAGES, parametres(), MARQUES); // deux premiers réglages coup sur coup : la création porte les deux
+    await executer([e], 'majParametresRendezVous');
+  } finally {
+    reglagesEnCours = reglagesEnCours.filter((x) => x !== patch);
+  }
 }
 
 // ---------------------------------------------------------------- fiche d'un rendez-vous

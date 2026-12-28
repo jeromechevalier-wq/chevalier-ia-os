@@ -107,3 +107,9 @@ test('RC3-M1 registre : une entrée de menu (la liste) quand le module est allum
   const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}), ...(d.surReglage ? { surReglage: true } : {}) }));
   for (const titulaire of [true, false]) assert.equal(modulesDeLaMaison(TOUS, { titulaire, brut: undefined }).modules.some((x) => x.id === 'rentabilite'), false);
 });
+
+test('arrondi des demis : 11,50 € de marge sur 40 € vendus font 28,75 % au total', () => {
+  const v = (n) => ({ n, manque: null });
+  const t = L.total([{ etat: 'ok', marge: v(11.5), vendu: v(40), achats: v(28.5), mainOeuvre: v(0) }]);
+  assert.equal(t.margePct.n, 28.75);
+});

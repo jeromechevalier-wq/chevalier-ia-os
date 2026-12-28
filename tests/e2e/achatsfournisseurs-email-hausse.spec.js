@@ -456,3 +456,44 @@ test('17.2 « À » vide : la ligne grise dit « Tape l’adresse du fournisseur
   await brique(page).locator('[data-zone="destinataires-email"] .puce-adresse button').click();
   await expect(brique(page).locator('[data-zone="aide-adresse-email"]')).toHaveText('Tape l’adresse du fournisseur.');
 });
+
+// ---------------------------------------------------------------- un envoi qui échoue dit toujours pourquoi (décision du 28/12 : « l'e-mail reste allumé, avec un message d'erreur »)
+const essai = (page) => fen(page).locator('[data-role="message"] [data-action="envoyer-email"]');
+const refus = (page) => fen(page).locator('[data-role="envoi-refuse"]');
+
+test('envoi qui échoue : boîte non réglée (ou envoi pas installé) : « Envoyer » reste là, le clic affiche « L’e-mail n’est pas parti… », rien n’est demandé au serveur ni noté', async ({ page }) => {
+  await ouvrir(page, { boite: null });
+  await expect(refus(page)).toHaveCount(0);
+  await expect(essai(page)).toBeEnabled();
+  await essai(page).click();
+  await expect(refus(page)).toHaveText('L’e-mail n’est pas parti. L’envoi depuis l’appli n’est pas branché dans cet espace. Copie le message et envoie-le depuis ta messagerie.');
+  await expect(refus(page)).toHaveAttribute('role', 'alert');
+  await expect(fen(page).locator('[data-action="copier-texte"]')).toHaveClass(/bouton-principal/);
+  expect(await actions(page)).toEqual([]);
+  await capturer(page, 'envoi-refuse-pas-branchee');
+});
+
+test('envoi qui échoue : état de la boîte illisible (erreur du serveur) : le clic sur « Envoyer » affiche que l’e-mail n’est pas parti', async ({ page }) => {
+  await ouvrir(page, { boite: null, contacter: false });
+  await page.evaluate(() => { window.__courriel.etat = 'panne'; });
+  await liste(page).locator('[data-action="contacter-groupe"]').click();
+  await essai(page).click();
+  await expect(refus(page)).toContainText('L’e-mail n’est pas parti. L’envoi depuis l’appli n’est pas disponible pour l’instant');
+  expect(await actions(page)).toEqual([]);
+});
+
+for (const [titre, panne, phrase] of [
+  ['la boîte refuse le mot de passe', { code: 'boite_refusee' }, 'La boîte d’envoi refuse la connexion'],
+  ['l’envoi n’est plus installé au moment du clic', { code: 'pas_branche' }, 'L’envoi depuis l’appli n’est pas branché dans cet espace.'],
+  ['erreur du serveur', { statut: 500, code: 'base' }, 'On ne sait pas si l’e-mail est parti.'],
+]) {
+  test(`envoi qui échoue, boîte réglée : ${titre} : un message en français s’affiche, la fenêtre et le texte restent`, async ({ page }) => {
+    await ouvrir(page);
+    await page.evaluate((r) => { window.__courriel.refus = r; }, panne);
+    await brique(page).locator('[data-action="envoyer-email"]').click();
+    await expect(brique(page)).toContainText(phrase);
+    await expect(brique(page)).not.toHaveAttribute('data-etat', 'envoye');
+    await expect(brique(page).locator('[data-action="envoyer-email"]')).toBeVisible();
+    await capturer(page, `envoi-refuse-${panne.code}`);
+  });
+}

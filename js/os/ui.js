@@ -4,6 +4,8 @@ import { garderDefilement, redessinSurPlace } from './hauteur-retenue.js';
 
 // Icônes Lucide (licence ISC, https://lucide.dev), tracés intégrés au code.
 export const ICONES = {
+  "mic": '<path d="M12 19v3"/> <path d="M19 10v2a7 7 0 0 1-14 0v-2"/> <rect x="9" y="2" width="6" height="13" rx="3"/>',
+  "square": '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   "ban": '<circle cx="12" cy="12" r="10"/> <path d="m4.9 4.9 14.2 14.2"/>',
   "log-in": '<path d="m10 17 5-5-5-5"/> <path d="M15 12H3"/> <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
   "star": '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
@@ -386,6 +388,26 @@ export function vider(el) {
   return el;
 }
 
+// ---------------------------------------------------------------- fin de session
+
+// Les fenêtres sont posées sur <body>, hors de l'écran : redessiner la page de connexion ne les retire pas. Chacune donne ici de quoi la fermer.
+const aFermerAvecLaSession = new Set();
+
+/** `fermer` sera appelé si la session se ferme pendant que la fenêtre est là. Rend la fonction qui l'oublie (fenêtre refermée autrement). */
+export function fermerAvecLaSession(fermer) {
+  aFermerAvecLaSession.add(fermer);
+  return () => aFermerAvecLaSession.delete(fermer);
+}
+
+/** Session fermée (ici ou dans un autre onglet) : fenêtres, menus et messages se ferment. Une fenêtre qui attend une réponse reçoit « abandon ». */
+export function fermerFenetresDeSession() {
+  relacherLesBoutonsOccupes();
+  for (const fermer of [...aFermerAvecLaSession].reverse()) fermer(); // la dernière ouverte d'abord
+  detacherMenu?.();
+  document.querySelectorAll('#toasts > .toast').forEach((t) => t.remove());
+  if (zoneErreurOccupe) zoneErreurOccupe.textContent = '';
+}
+
 // ---------------------------------------------------------------- toasts
 
 /** lien : { libelle, href } ajoute un lien cliquable dans le message (ex. "Ouvrir la fiche"). */
@@ -400,7 +422,9 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
   const vivants = () => [...zone.querySelectorAll('.toast:not(.sortie)')];
   const protege = (el) => el.classList.contains('toast-erreur') || !!el.querySelector('[data-action="toast-action"]');
   const texte = (el) => el.querySelector('span')?.textContent;
-  vivants().filter((el) => texte(el) === message && el.classList.contains('toast-erreur') === (type === 'erreur') && !el.querySelector('[data-action="toast-action"]') === !action).forEach((el) => el.remove());
+  // Deux « Annuler » au même texte (« Retiré » deux fois) défont deux gestes différents : aucun ne remplace l'autre.
+  const porteUnRetour = (el) => el.querySelector('[data-action="toast-action"]')?.textContent === 'Annuler';
+  vivants().filter((el) => !porteUnRetour(el) && texte(el) === message && el.classList.contains('toast-erreur') === (type === 'erreur') && !el.querySelector('[data-action="toast-action"]') === !action).forEach((el) => el.remove());
   while (vivants().length >= 2) { const ancien = vivants().find((el) => !protege(el)); if (!ancien) break; ancien.remove(); }
   const t = h('div', { class: `toast toast-${type}${lien ? ' avec-lien' : ''}` }, icone(type === 'erreur' ? 'triangle-alert' : 'circle-check', { taille: 16 }), h('span', {}, message),
     lien ? h('a', { class: 'toast-lien', href: lien.href }, lien.libelle) : null,
@@ -421,11 +445,27 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
 
 // ---------------------------------------------------------------- boîtes de dialogue
 
+/** « Tab » au bord d'une fenêtre : on repart de l'autre bout. Un menu ouvert par-dessus (rendu hors de la fenêtre) gère ses touches lui-même. */
+function garderLeFocus(e, boite) {
+  const actif = document.activeElement;
+  if (e.defaultPrevented || (actif && actif !== document.body && !boite.contains(actif))) return;
+  const arrets = [...boite.querySelectorAll('a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable="true"]')]
+    .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+  if (!arrets.length) return;
+  const bord = e.shiftKey ? arrets[0] : arrets.at(-1);
+  if (actif === bord || !boite.contains(actif)) {
+    e.preventDefault();
+    (e.shiftKey ? arrets.at(-1) : arrets[0]).focus();
+  }
+}
+
 /**
  * Boîte de dialogue modale.
  * boutons : [{ libelle, valeur, style: 'principal' | 'danger' | 'discret', desactive, avantFermeture }]
  * Renvoie une promesse résolue avec la valeur du bouton (null si fermée).
  * peutFermer : (facultatif) fonction qui rend false pour REFUSER la fermeture par la croix, Échap ou le clic sur le voile (travail en cours) ; les boutons ne sont pas concernés.
+ * Tant que l'`avantFermeture` d'un bouton travaille, la croix, Échap et le voile ne ferment rien, sans que l'appelant ait à le demander : sinon l'écran croit à un abandon
+ * alors que l'écriture a lieu. Un appelant qui écrit SANS passer par le bouton (« Entrée ») doit, lui, le dire avec `peutFermer`.
  */
 export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: true, style: 'principal' }], classe = '', auMontage, peutFermer } = {}) {
   return new Promise((resoudre) => {
@@ -441,9 +481,10 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
     const boite = h('div', { class: `dialogue ${classe}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitre },
       h('div', { class: 'dialogue-tete' },
         h('h2', { id: idTitre }, titre || ''),
-        h('button', { class: 'bouton-icone', type: 'button', 'aria-label': 'Fermer', onclick: () => fermer(null) }, icone('x'))),
+        h('button', { class: 'bouton-icone', type: 'button', 'aria-label': 'Fermer', onclick: () => abandonner() }, icone('x'))),
       h('div', { class: 'dialogue-corps' }, contenu || ''),
       pied);
+    let boutonsAuTravail = 0;
     const elementsBoutons = boutons.map((b) => {
       const btn = h('button', {
         type: 'button',
@@ -452,7 +493,9 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
         dataset: { valeur: String(b.valeur) },
         onclick: async () => {
           if (b.avantFermeture) {
-            const ok = await b.avantFermeture();
+            let ok;
+            boutonsAuTravail += 1;
+            try { ok = await b.avantFermeture(); } finally { boutonsAuTravail -= 1; }
             if (ok === false) return;
           }
           fermer(typeof b.valeur === 'function' ? b.valeur() : b.valeur, true);
@@ -464,18 +507,25 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
     voile.append(boite);
     document.body.append(voile);
     // Échap ferme la fenêtre du dessus, où que soit le focus (un champ intelligent qui ferme sa liste garde l'événement).
+    // « Tab » reste dans la fenêtre du dessus au lieu de partir sur la page derrière.
     function surTouche(e) {
-      if (e.key !== 'Escape' || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
+      if ((e.key !== 'Escape' && e.key !== 'Tab') || voile !== [...document.querySelectorAll('.voile-dialogue')].at(-1)) return;
+      if (e.key === 'Tab') { garderLeFocus(e, boite); return; }
       e.stopPropagation();
-      fermer(null);
+      abandonner();
     }
     document.addEventListener('keydown', surTouche);
-    voile.addEventListener('mousedown', (e) => { if (e.target === voile) fermer(null); });
+    // « Entrée » qui vient de fermer la fenêtre : sans preventDefault, la même frappe activait le bouton qui retrouve le focus, et la fenêtre (ou son menu) se rouvrait.
+    boite.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ferme) e.preventDefault(); });
+    voile.addEventListener('mousedown', (e) => { if (e.target === voile) abandonner(); });
+    // Croix, Échap, clic à côté. Le `fermer` rendu à `auMontage` (l'appelant sait ce qu'il fait) n'est pas retenu.
+    function abandonner() { if (!boutonsAuTravail) fermer(null); }
     let ferme = false;
     function fermer(valeur, force = false) {
       if (ferme) return;
       if (!force && peutFermer?.() === false) return;
       ferme = true;
+      oublierFenetre();
       document.removeEventListener('keydown', surTouche);
       voile.remove();
       ouvreur?.setAttribute('aria-expanded', 'false');
@@ -483,6 +533,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       fenetreRefermee();
       resoudre(valeur);
     }
+    const oublierFenetre = fermerAvecLaSession(() => fermer(null, true)); // même si `peutFermer` refuse : la session n'existe plus
     auMontage?.({ boite, boutons: elementsBoutons, fermer });
     requestAnimationFrame(() => {
       const cible = boite.querySelector('[autofocus], input, select, textarea') || elementsBoutons.at(-1);
@@ -522,18 +573,22 @@ export function boutonSelonTexte(bouton, champ) {
   return maj;
 }
 
-/** Demande un texte (ex. nom d'un filtre). Renvoie la chaîne ou null. */
-export async function demanderTexte(titre, { libelle = '', valeur = '', libelleOk = 'Enregistrer' } = {}) {
+/**
+ * Demande un texte (ex. nom d'un filtre). Renvoie la chaîne ou null.
+ * `enregistrer(texte)` (facultatif) : appelé avant la fermeture ; s'il rend false (refus), la fenêtre reste ouverte avec la saisie.
+ */
+export async function demanderTexte(titre, { libelle = '', valeur = '', libelleOk = 'Enregistrer', enregistrer } = {}) {
   const champ = h('input', { type: 'text', class: 'champ', value: valeur, 'aria-label': libelle || titre, autofocus: true });
   const r = await dialogue({
     titre,
     contenu: h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, libelle), champ),
     boutons: [
       { libelle: 'Annuler', valeur: null },
-      { libelle: libelleOk, valeur: () => champ.value.trim(), style: 'principal' },
+      { libelle: libelleOk, valeur: () => champ.value.trim(), style: 'principal', avantFermeture: enregistrer && (() => !champ.value.trim() || enregistrer(champ.value.trim())) },
     ],
     auMontage: ({ boutons }) => {
-      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') boutons.at(-1).click(); });
+      // preventDefault : sinon la même frappe « Entrée » activait le bouton qui retrouve le focus, et la fenêtre se rouvrait.
+      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); boutons.at(-1).click(); } });
     },
   });
   return r ? r : null;
@@ -558,6 +613,9 @@ export function estTelephone() {
 
 // ---------------------------------------------------------------- menu contextuel ("⋯")
 
+// Retire le menu ouvert ET ses écoutes : retiré seul de la page, il continuait à capter Tab et Échap (touche Tab morte après un second clic sur son bouton).
+let detacherMenu = null;
+
 /**
  * Petit menu flottant sous un élément (ou au-dessus avec `{ placement: 'haut' }`, pour un bouton placé en bas de l'écran).
  * `alignement` : bord du bouton sur lequel le menu s'aligne, 'droite' (défaut) ou 'gauche' (« + Nouveau », en haut à gauche).
@@ -569,13 +627,17 @@ export function estTelephone() {
  * Clavier : flèches et Tab passent d'une entrée à l'autre, Entrée choisit. Renvoie la fonction de fermeture.
  */
 export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignement = 'droite' } = {}) {
+  detacherMenu?.();
   document.querySelector('.menu-pop')?.remove();
   const menu = h('div', { class: 'menu-pop', role: 'menu', id, dataset: { placement } });
-  const fermer = () => {
+  const detacher = () => {
     menu.remove();
     document.removeEventListener('pointerdown', surClicExterieur, true);
     document.removeEventListener('keydown', surTouche, true);
     ancre.setAttribute?.('aria-expanded', 'false');
+  };
+  const fermer = () => {
+    detacher();
     ancre.focus?.();
   };
   function surClicExterieur(e) { if (!menu.contains(e.target) && !ancre.contains(e.target)) fermer(); }
@@ -599,6 +661,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignem
     }, it.icone ? icone(it.icone, { taille: 16 }) : null, it.libelle, it.nombre !== undefined && it.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(it.nombre)) : null));
   }
   document.body.append(menu);
+  detacherMenu = detacher;
   const r = ancre.getBoundingClientRect();
   const l = menu.offsetWidth;
   if (placement === 'haut') {
@@ -784,12 +847,24 @@ export function champIntelligent({
     actif = -1;
     entree.removeAttribute('aria-activedescendant');
   }
+  /** Des résultats arrivés après la frappe (réponse du serveur) : la liste OUVERTE se redessine et garde le choix fait aux flèches ; une liste fermée (Échap) le reste. */
+  function redessiner() {
+    if (liste.hidden) return;
+    const cle = (d) => (d?.pied ? 'pied' : d?.chemin ?? d?.libelle);
+    const avant = cle(donnees[actif]);
+    ouvrir();
+    const i = avant === undefined ? -1 : donnees.findIndex((d) => cle(d) === avant);
+    if (i >= 0) activer(i);
+  }
+  const creationsEnCours = new Set();   // textes en train d'être créés : une seconde Entrée ou un second clic ne crée pas une deuxième fiche
   async function choisir(k) {
     const d = donnees[k];
     if (!d) return;
     let el = d;
     if (d.creer !== undefined) {
-      el = await surCreation(d.creer);
+      if (creationsEnCours.has(d.creer)) return;
+      creationsEnCours.add(d.creer);
+      try { el = await surCreation(d.creer); } finally { creationsEnCours.delete(d.creer); }
       if (!el) return;
     }
     if (multiple) {
@@ -865,6 +940,7 @@ export function champIntelligent({
   return {
     element: racine,
     entree,
+    redessiner,
     /** Choix courant : élément (ou liste si multiple), null si aucun. */
     choix: () => choix,
     texte: () => entree.value.trim(),
@@ -905,7 +981,8 @@ export function iconeInfo(texte, nom = '', { roleTexte = null, garderLignes = fa
   bouton.addEventListener('mouseleave', () => { if (document.activeElement !== bouton) fermer(); });
   bouton.addEventListener('focus', ouvrir);
   bouton.addEventListener('blur', fermer);
-  bouton.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); fermer(); } });
+  // Échap n'est gardé que s'il ferme la bulle : bulle déjà fermée, il ferme la fenêtre autour.
+  bouton.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bouton.classList.contains('ouvert')) { e.stopPropagation(); fermer(); } });
   bouton.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (bouton.classList.contains('ouvert') && document.activeElement !== bouton) fermer(); else ouvrir(); });
   return bouton;
 }

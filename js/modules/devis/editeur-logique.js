@@ -16,7 +16,7 @@
 // - Trois niveaux (24/10/2026) : section (1), sous-section (1.1, `niveau: 2` dans `sections`), ligne (1.1.1). Une section de niveau 1 emporte ses sous-sections ; une sous-section
 //   ne change jamais de section de niveau 1 en se déplaçant (elle reste entre ses sœurs). Un devis sans `niveau` se comporte exactement comme avant.
 import {
-  coefficientDeMarge, prixVenteUnitaire, prixVenteDeLigne, totauxDevis, versCentimes, erreursChantier, numerosDevis,
+  coefficientDeMarge, prixVenteUnitaire, prixVenteDeLigne, totauxDevis, versCentimes, arrondiCentime, erreursChantier, numerosDevis,
   margeEffective, coefficientDepuisPourcentage, coefficientDepuisMontant, coefficientDepuisSaisie, emailValide, MAX_COPIE, MAX_DESTINATAIRES,
 } from './logique.js';
 import { TYPE_SAUT, estSaut, listeAcomptes, AVERTISSEMENT_SANS_AFFAIRE } from './logique.js';
@@ -115,7 +115,7 @@ export function prixVenteReglable(ligne, prixVente, modeMarge) {
  */
 export function avecPrixVente(ligne, prixVente, modeMarge) {
   if (!prixVenteReglable(ligne, prixVente, modeMarge)) return ligne;
-  if (sansCout(ligne)) return { ...ligne, prixAchat: Math.round(prixVente * 100) / 100, marge: 0 };
+  if (sansCout(ligne)) return { ...ligne, prixAchat: arrondiCentime(prixVente), marge: 0 };
   return { ...ligne, marge: margePourPrixVente(ligne.prixAchat, prixVente, modeMarge) };
 }
 
@@ -148,6 +148,13 @@ export function ligneDepuisArticle(article, { id, articles = [], devis = {} } = 
   const ligne = { ...base, prixAchat: estNombre(article.prixAchat) ? article.prixAchat : 0 };
   if (estNombre(article.marge)) ligne.marge = article.marge;
   return ligne;
+}
+
+/** La ligne `neuve` (reprise d'un article) garde la quantité déjà tapée sur la ligne qu'elle remplace ; la description d'un ouvrage suit. */
+export function avecQuantiteDe(neuve, ancienne) {
+  if (neuve.type === TYPE_TEXTE || !estNombre(ancienne?.quantite)) return neuve;
+  const ligne = { ...neuve, quantite: ancienne.quantite };
+  return neuve.ouvrage ? { ...ligne, description: descriptionDeLigne(ligne) } : ligne;
 }
 
 // ---------------------------------------------------------------- opérations sur la liste (chacune rend une NOUVELLE liste de sections)
@@ -315,6 +322,26 @@ export function supprimerElement(sections, id) {
     if (i === -1) return els;
     const [d, f] = groupe(els, i);
     return [...els.slice(0, d), ...els.slice(f)];
+  });
+}
+
+/**
+ * « Annuler » une suppression : remet dans `sections` (le devis d'aujourd'hui) seulement ce que la suppression de `id` avait retiré de `avant`. Ce qui a été tapé ou ajouté depuis reste.
+ * Une ligne revient après l'élément qui la précédait (encore là). Sans précédent, elle revient en tête. Une section aussi, mais après les lignes et sous-sections écrites depuis à cet endroit : elle ne les prend pas.
+ */
+export function remettreElement(sections, avant, id) {
+  const anciens = aplatir(avant);
+  const i = indexDe(anciens, id);
+  if (i === -1) return assembler(aplatir(sections));
+  const [d, f] = groupe(anciens, i);
+  return surElements(sections, (els) => {
+    const retires = anciens.slice(d, f).filter((e) => indexDe(els, e.id) === -1);
+    if (!retires.length) return els;
+    const precedent = anciens.slice(0, d).reverse().find((e) => indexDe(els, e.id) !== -1);
+    let place = precedent ? indexDe(els, precedent.id) + 1 : 0;
+    const niveau = niveauDe(retires[0]);
+    if (estSection(retires[0])) while (place < els.length && !(estSection(els[place]) && niveauDe(els[place]) <= niveau)) place += 1;
+    return [...els.slice(0, place), ...retires, ...els.slice(place)];
   });
 }
 
@@ -534,9 +561,7 @@ export function repriserSections(sections, articles, devis = {}) {
       const article = l.articleId ? parId.get(l.articleId) : null;
       if (!article || article.actif === false) { disparues.push({ sectionId: s.id, ligneId: l.id, libelle: l.libelle ?? '' }); return l; }
       const { genre: _g, ...neuve } = ligneDepuisArticle(article, { id: l.id, articles, devis });
-      const quantite = estNombre(l.quantite) ? l.quantite : neuve.quantite;
-      const avecQuantite = { ...neuve, quantite };
-      return neuve.ouvrage ? { ...avecQuantite, description: descriptionDeLigne(avecQuantite) } : avecQuantite;
+      return avecQuantiteDe(neuve, l);
     }),
   }));
   return { sections: refaites, disparues };

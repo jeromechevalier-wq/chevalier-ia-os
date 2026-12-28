@@ -218,3 +218,8 @@ describe('B2 le mot du métier dans les messages de validation', () => {
     assert.equal(A.libelleType('fourniture', PRESTATION), 'Fourniture');
   });
 });
+
+test('arrondi des demis : 0,57 € de marge sur 8 € d’achat font 7,13 %', () => {
+  const articles = O.articlesParId([{ id: 'x', libelle: 'Vis', unite: 'u', prixAchat: 8, marge: 0, actif: true }]);
+  assert.equal(O.calculerOuvrage({ composants: [{ articleId: 'x', quantite: 1 }], prixVenteForce: 8.57 }, articles, { marge: 0, modeMarge: 'majoration' }).tauxMarge, 7.13);
+});

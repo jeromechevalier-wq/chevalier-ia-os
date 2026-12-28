@@ -10,6 +10,7 @@ import { logger } from 'firebase-functions';
 import { creerAccesFirestore, avecBase } from '../serveur/src/coeur/donnees.js';
 import { decider, ErreurDecision } from '../serveur/src/coeur/propositions.js';
 import { Refus } from './appels.js';
+import { clientActif } from './client-actif.js';
 import { MOTIF_IDENTIFIANT_CLIENT, moduleActif } from './etiquettes.js';
 
 const REFUS_NEUTRE = () => new Refus('permission-denied', 'Action non autorisée.');
@@ -29,6 +30,7 @@ export async function deciderClient({ db, auth, donnees, maintenant = Date.now, 
   if (client === 'interne') throw REFUS_NEUTRE(); // « interne » est réservé à Jérôme, jamais un espace de client
   const membre = await db.doc(`clients/${client}/membres/${email}`).get();
   if (!membre.exists || membre.get('role') !== 'editeur') throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   const fiche = await db.doc(`clients/${client}`).get();
   if (!fiche.exists || !moduleActif(fiche.get('modules'))) throw REFUS_NEUTRE();
   const decision = typeof donnees?.decision === 'string' && /^[a-z]{1,10}$/.test(donnees.decision) ? donnees.decision : undefined;
