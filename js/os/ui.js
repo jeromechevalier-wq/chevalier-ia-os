@@ -710,7 +710,7 @@ export function annoncerMenu(bouton, entrees) {
   bouton.majAnnonce();
   return bouton;
 }
-globalThis.document?.addEventListener('menus:a-rafraichir', () => document.querySelectorAll('[data-annonce-menu]').forEach((b) => b.majAnnonce?.()));
+globalThis.document?.addEventListener?.('menus:a-rafraichir', () => document.querySelectorAll('[data-annonce-menu]').forEach((b) => b.majAnnonce?.()));
 
 // ---------------------------------------------------------------- champ de saisie intelligent
 
