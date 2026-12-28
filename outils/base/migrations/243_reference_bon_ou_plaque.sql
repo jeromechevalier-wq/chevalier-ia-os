@@ -1,6 +1,7 @@
 -- 243 : un NUMÉRO DE BON DE LIVRAISON ou une PLAQUE DE CAMION rangé dans la colonne référence n'est pas une référence (27/12/2026). PLAN : PAS ENCORE INSTALLÉE.
 -- Installation SEULE, par son fichier : essai à blanc montré (scripts/243-essai.sql), sauvegarde avant, répétition à blanc, une transaction, comptages avant et après identiques.
 -- MODIFIE DES DONNÉES EXISTANTES : NON. Aucune ligne n'est déplacée, aucune fiche modifiée, aucune vue redéfinie. Elle écrit seulement dans sa table neuve (et au journal).
+-- MAIS CE QUI S'AFFICHE PEUT CHANGER dès l'installation (voir « À SAVOIR » plus bas).
 --
 -- LE DÉFAUT : un numéro de bon rangé en référence change à chaque livraison, donc une fiche article neuve par bon (article_pour_ligne, 005 puis 073 : la fiche est celle de la référence).
 -- LA RÈGLE (reference_utile : les deux cas de 073, mot pour mot, puis deux cas neufs) : la référence ne compte pas non plus, et la ligne se groupe par désignation et unité, quand
@@ -9,8 +10,12 @@
 -- Sauf si une fiche de ce fournisseur à cette référence est « vraie référence » ou « laissée telle quelle » (073) : elle reste une référence.
 -- La ligne garde toujours sa référence lue. La preuve « référence qui CONTIENT le numéro du bon » n'est pas automatique (liste « à regarder », plus tard).
 --
--- À SAVOIR AVANT D'INSTALLER : rien ne bouge à l'installation, MAIS une ligne déjà reliée à une fiche « numéro de bon » change de fiche la prochaine fois qu'elle est reliée de nouveau
--- (acceptation, relecture, correction, réouverture). Des hausses peuvent donc bouger peu à peu : scripts/243-essai.sql les montre, et se rejoue après.
+-- À SAVOIR AVANT D'INSTALLER : aucune donnée ne bouge à l'installation, MAIS reference_utile est appelée EN DIRECT, à chaque lecture, par :
+--   les vues v_lignes_prix_reference et v_avoirs_envisageables (229) : une ligne PAS ENCORE RELIÉE est rapprochée d'une autre fiche dès l'installation
+--   (des lignes « à négocier » ou des avoirs envisageables peuvent apparaître, disparaître ou changer tout de suite) ;
+--   la mémoire des catégories (190) : la clé d'une référence écartée devient celle de la désignation.
+-- Et une ligne déjà reliée à une fiche « numéro de bon » change de fiche la prochaine fois qu'elle est reliée de nouveau (acceptation, relecture, correction, réouverture).
+-- scripts/243-essai.sql (partie 6, sur une copie) montre tout cela, et se rejoue après.
 --
 -- Le fournisseur d'un bon LU n'est pas rangé : il est demandé à fournisseur_facture_ia (104) au moment de la question, il peut changer dans la vie d'une facture.
 -- Les bons sont notés par UN déclencheur sur factures_scans (toutes les voies d'arrivée y passent, en ajout seul). L'arrivée d'une facture n'échoue JAMAIS à cause de cette table.
@@ -179,7 +184,8 @@ $$;
 revoke all on public.achats_bons_cites from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 -- Lire : tout rôle qui arrive à reference_utile (directement, par une vue ou par une fonction). Écrire (ajout seul) : tout rôle qui insère un scan.
 grant select on public.achats_bons_cites to porte, robot_reflets, indicateurs;   -- robot_lecture n'appelle pas reference_utile : il ajoute seulement
-grant insert on public.achats_bons_cites to porte, robot_reflets, robot_lecture;
+-- Par COLONNES : un rôle qui n'est pas le propriétaire ne note qu'un bon lu. Il ne choisit ni l'origine (« proprietaire » : dit par le propriétaire seul) ni « défait ».
+grant insert (facture_id, numero, cle) on public.achats_bons_cites to porte, robot_reflets, robot_lecture;
 revoke all on function public.noter_bons_cites(uuid, jsonb), public.factures_scans_bons_cites(), public.achats_bons_cites_fige()
   from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 grant execute on function public.noter_bons_cites(uuid, jsonb) to porte, robot_reflets, robot_lecture;

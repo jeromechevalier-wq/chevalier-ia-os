@@ -2,7 +2,7 @@
 -- RIEN N'EST GARDÉ : tout se passe dans une transaction annulée. Un espace à la fois :
 --   psql -X -v ON_ERROR_STOP=1 -v espace=<espace> [-v plaques=<id de fournisseur>,<id>] -f scripts/243-essai.sql
 --     plaques : les fournisseurs qu'on compte déclarer « imprime des plaques » (ceux déjà déclarés sont pris d'office).
---   -v copie=oui : en plus, LES HAUSSES (partie 6). Elle installe 243 si besoin et relie de nouveau les lignes, puis annule tout. SUR UNE COPIE SEULEMENT (elle prend des verrous).
+--   -v copie=oui : en plus, LES HAUSSES ET LES LIGNES « À NÉGOCIER » (partie 6). Elle installe 243 si besoin et relie de nouveau les lignes, puis annule tout. SUR UNE COPIE SEULEMENT (elle prend des verrous).
 \set ON_ERROR_STOP on
 \if :{?plaques}
 \else
@@ -98,10 +98,25 @@ select :'copie' = 'oui' as avec_hausses \gset
   create temp table e243_avant on commit drop as
     select e.article_fournisseur_id as article, e.prix_premier, e.prix_dernier, e.variation_pct, e.en_hausse from public.v_hausses_etat e
      join public.articles_fournisseur a on a.id = e.article_fournisseur_id and a.espace_id = current_setting('app.espace_id');
+  -- v_lignes_prix_reference appelle la règle en direct (lignes pas encore reliées) : photo avant, pour comparer après l'installation seule, puis après les liaisons.
+  create temp view e243_vue_prix as
+    select v.ligne_id, v.article_fournisseur_id, v.fournisseur, v.designation, v.numero, v.prix_reference, v.ecart_montant
+      from public.v_lignes_prix_reference v
+      join public.articles_fournisseur a on a.id = v.article_fournisseur_id and a.espace_id = current_setting('app.espace_id');
+  create temp table e243_prix_avant on commit drop as select * from pg_temp.e243_vue_prix;
   \if :a_installer
     \ir ../migrations/243_reference_bon_ou_plaque.sql
     select set_config('app.espace_id', :'espace', true) \gset
   \endif
+  \echo '--- 6. (a) Lignes « à négocier » qui changent PAR L''INSTALLATION SEULE (v_lignes_prix_reference)'
+  select case when a.ligne_id is null then 'apparaît' when v.ligne_id is null then 'disparaît' else 'change' end as ligne, coalesce(v.fournisseur, a.fournisseur) as fournisseur,
+         coalesce(v.numero, a.numero) as facture, a.designation as fiche_avant, v.designation as fiche_apres,
+         a.prix_reference as reference_avant, v.prix_reference as reference_apres, a.ecart_montant as ecart_avant, v.ecart_montant as ecart_apres
+    from pg_temp.e243_prix_avant a
+    full join pg_temp.e243_vue_prix v on v.ligne_id = a.ligne_id
+   where a.ligne_id is null or v.ligne_id is null
+      or (a.article_fournisseur_id, a.prix_reference, a.ecart_montant) is distinct from (v.article_fournisseur_id, v.prix_reference, v.ecart_montant)
+   order by 2, 3, 1;
   select set_config('app.utilisateur', 'migration', true) \gset
   -- Les plaques prévues sont allumées le temps de l'essai.
   select count(public.regler_fournisseur_a_plaques(p.four, true, 'migration')) as plaques_allumees_pour_l_essai from pg_temp.e243_plaques p;
@@ -126,5 +141,14 @@ select :'copie' = 'oui' as avec_hausses \gset
     join public.fournisseurs f on f.id = x.fournisseur_id
    where a.article is null or v.article is null or a.prix_premier is distinct from v.prix_premier or a.prix_dernier is distinct from v.prix_dernier
    order by 1, 2, 3;
+  \echo '--- 6. (c) Lignes « à négocier » une fois ces lignes reliées de nouveau (plaques allumées), comparées à aujourd''hui'
+  select case when a.ligne_id is null then 'apparaît' when v.ligne_id is null then 'disparaît' else 'change' end as ligne, coalesce(v.fournisseur, a.fournisseur) as fournisseur,
+         coalesce(v.numero, a.numero) as facture, a.designation as fiche_avant, v.designation as fiche_apres,
+         a.prix_reference as reference_avant, v.prix_reference as reference_apres, a.ecart_montant as ecart_avant, v.ecart_montant as ecart_apres
+    from pg_temp.e243_prix_avant a
+    full join pg_temp.e243_vue_prix v on v.ligne_id = a.ligne_id
+   where a.ligne_id is null or v.ligne_id is null
+      or (a.article_fournisseur_id, a.prix_reference, a.ecart_montant) is distinct from (v.article_fournisseur_id, v.prix_reference, v.ecart_montant)
+   order by 2, 3, 1;
 \endif
 rollback;
