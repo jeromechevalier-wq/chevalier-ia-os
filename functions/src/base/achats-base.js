@@ -441,6 +441,38 @@ export const REFUS_LIENS_BL = Object.freeze({
   fournisseur_invalide: [400, 'Ce nom de fournisseur n’est pas valide (160 caractères au plus).'],
   rien_a_remettre: [409, 'Le numéro de ce BL n’a pas été corrigé à la main : il n’y a rien à remettre.'],
 });
+/** 246 (fiche d'un bon) : corriger ou remettre la date, le fournisseur, l'agence, le chantier ou le montant HT. Une personne ; la règle est dans la base. Une phrase par code. */
+export const MESSAGE_FICHE_BL_PAS_INSTALLEE = 'La fiche des bons de livraison n’est pas encore installée dans la base de cette maison.';
+export const REFUS_FICHE_BL = Object.freeze({
+  voie_refusee: [403, 'Un bon de livraison se corrige à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: REFUS_LIENS_BL.personne_obligatoire,
+  bl_voie_refusee: [403, 'Un bon de livraison se corrige sur sa fiche.'],
+  bl_inconnu: [404, 'Ce bon de livraison n’existe plus : recharge la page.'],
+  bl_rejete: [409, 'Ce bon est rejeté : annule d’abord son rejet.'],
+  champ_invalide: [400, 'Ce champ ne se corrige pas ici.'],
+  a_change: [409, 'Ce bon de livraison vient de changer : recharge la page.'],
+  rien_a_remettre: [409, 'Cette valeur n’a pas été corrigée à la main : il n’y a rien à remettre.'],
+  date_invalide: [400, 'Cette date ne paraît pas juste : vérifie le jour, le mois et l’année.'],
+  montant_invalide: [400, 'Écris un montant hors taxes positif, avec au plus deux décimales.'],
+  montant_ht_superieur_ttc: [400, 'Le montant hors taxes ne peut pas dépasser le montant toutes taxes comprises du bon.'],
+  fournisseur_introuvable: [409, 'Ce fournisseur n’existe plus ou est archivé : choisis-en un autre.'],
+  fournisseur_dabord: [409, 'Choisis d’abord le fournisseur du bon.'],
+  agence_introuvable: [409, 'Cette agence n’existe plus : choisis-en une autre.'],
+  agence_autre_fournisseur: [409, 'Cette agence est celle d’un autre fournisseur.'],
+  agence_inactive: [409, 'Cette agence est désactivée : choisis-en une autre.'],
+  chantier_introuvable: [409, 'Ce chantier n’existe plus : choisis-en un autre.'],
+  chantier_termine: [409, 'Ce chantier est terminé : choisis-en un autre.'],
+  chantier_suspendu: [409, 'Ce chantier est suspendu : choisis-en un autre.'],
+  chantier_archive: [409, 'Ce chantier est archivé : choisis-en un autre.'],
+});
+const REPERE_FICHE_BL = 'select to_regprocedure(\'public.corriger_bon(uuid, text, text, bigint, boolean)\') is not null as ok';
+const COMMUN_FICHE_BL = Object.freeze({ personne: true, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_FICHE_BL_PAS_INSTALLEE, repere: REPERE_FICHE_BL });
+// 246 : la porte du numéro (157) refuse en plus un bon rejeté et un autre nom de fournisseur.
+export const REFUS_NUMERO_BL = Object.freeze({
+  ...REFUS_LIENS_BL,
+  bl_rejete: REFUS_FICHE_BL.bl_rejete,
+  fournisseur_par_la_fiche: [409, 'Le fournisseur d’un bon se change sur la fiche du bon.'],
+});
 /** 242 (bons en double) : rejeter un bon (« Garder celui-ci » = rejeter l'autre) et annuler le rejet. Une personne, à l'écran seulement. */
 export const MESSAGE_REJET_BL_PAS_INSTALLE = 'Le traitement des bons en double n’est pas encore installé dans la base de cette maison.';
 export const MESSAGE_REJET_BL_PAR_ECRAN = 'Un bon de livraison se rejette à l’écran, par une personne.';
@@ -1068,6 +1100,12 @@ const DEFINITIONS = Object.freeze({
     ...COMMUN_REJET_BL, fonction: 'annuler_rejet_bl', cles: Object.freeze({ bl_recu_id: 'uuid', ordre_vu: 'entier_positif?' }),
     args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_ordre_vu: d.ordre_vu ?? null }),
   }),
+  // 246 : la fiche d'un bon. `remettre` rend la valeur lue (ou saisie) d'origine.
+  corriger_bon: Object.freeze({
+    ...COMMUN_FICHE_BL, fonction: 'corriger_bon',
+    cles: Object.freeze({ bl_recu_id: 'uuid', champ: 'court', valeur: 'court?', ordre_vu: 'entier_positif?', remettre: 'booleen?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_champ: d.champ, p_valeur: d.valeur ?? null, p_ordre_vu: d.ordre_vu ?? null, p_remettre: d.remettre === true }),
+  }),
   // 222 : le choix « BL » d'une ligne (ou d'un bon entier). Une personne seulement (écran ou assistant), jamais n8n. La règle est dans la base ; réponse : resultat et ordre.
   choisir_bl: Object.freeze({
     ...COMMUN_CHOIX_BL, fonction: 'choisir_bl',
@@ -1313,6 +1351,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL)
   'rejeter_bl', 'annuler_rejet_bl', // 242 (bons en double)
+  'corriger_bon', // 246 (fiche d'un bon)
   'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 (machine à calculer les hausses, PR 2a)
@@ -1559,7 +1598,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_lien_bl: REFUS_LIENS_BL, // 157
   reprendre_lien_bl: REFUS_LIENS_BL, // 157
   defaire_lien_bl: REFUS_LIENS_BL, // 157
-  corriger_numero_bl: REFUS_LIENS_BL, // 157
+  corriger_numero_bl: REFUS_NUMERO_BL, // 157, 246
+  corriger_bon: REFUS_FICHE_BL, // 246
   rejeter_bl: REFUS_REJET_BL, annuler_rejet_bl: REFUS_REJET_BL, // 242
   choisir_bl: REFUS_CHOIX_BL, choisir_bl_bon: REFUS_CHOIX_BL, // 222
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
