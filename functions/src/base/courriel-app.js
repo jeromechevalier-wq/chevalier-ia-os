@@ -24,6 +24,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { lireReglageEnvoi, typeDeBoite, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-courriel-envoi.js';
 import { lireFichierFacture } from './reserve-factures.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
+import { CONTROLE_OBJET } from '../../partage/email-logique.js';
 import { USAGES_COURRIEL, RefusUsage, usageValide } from './courriel-usages.js';
 import { lireSuivi, referencesValides } from './courriel-suivi.js';
 import { ACTIONS_REGLAGE_COURRIEL, BUDGET_VERIFICATION_MS, BUDGET_ECRITURE_MS, OBJET_ESSAI, MESSAGE_ESSAI, controlerReglage, refusReglage, refusNonTitulaire, texteBoiteBranchee, texteBoiteDebranchee, brancheLe } from './courriel-reglage.js';
@@ -97,8 +98,7 @@ export function adresseNue(de) {
 }
 
 // ---------------------------------------------------------------- textes
-// Objet : une ligne. Aucun caractère de contrôle (retour à la ligne, tabulation…) ni séparateur de ligne Unicode : jamais un second en-tête glissé dans l'objet.
-const CONTROLE_OBJET = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// Objet : une ligne, jamais un second en-tête glissé dedans. La règle (CONTROLE_OBJET) est celle de l'écran : js/os/email-logique.js.
 // Message : texte simple ; retours à la ligne et tabulations permis, aucun autre caractère de contrôle.
 const CONTROLE_MESSAGE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
@@ -287,6 +287,9 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     return new ErreurPorte(500, 'base', 'La base a un souci, réessaie dans un instant.');
   }
 
+  /** Ce que la base dit des envois de l'espace (lève si la base ne répond pas, ou sans la migration 231). */
+  const lireEnvois = (config, qui) => acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx) => (await cx.interroger(SQL_ETAT, [PLAFOND_JOUR])).rows[0]?.r);
+
   // ————— courriel_etat —————
   // `pourReglage` (E4) : l'écran des Réglages d'un TITULAIRE reçoit en plus `branche_le` (la date du branchement, ou null) et, s'ils se reconnaissent, `type` et `numero` (jamais le serveur). Tout autre compte, ou toute autre demande : la réponse du contrat, sans rien de plus.
   async function etat(config, qui, pourReglage = false) {
@@ -296,7 +299,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     if (!boite) return pasBranche;
     let lu;
     try {
-      lu = await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx) => (await cx.interroger(SQL_ETAT, [PLAFOND_JOUR])).rows[0]?.r);
+      lu = await lireEnvois(config, qui);
     } catch (e) {
       if (CODES_PAS_INSTALLE.has(e?.code)) return pasBranche;
       throw e;
@@ -466,6 +469,8 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     const demande = controlerReglage(d, { adresseValide });
     noter.type = demande.type;
     if (typeof verifier !== 'function') throw refusReglage('pas_possible');
+    // 0. La base a-t-elle de quoi envoyer ? Sans la migration 231, `courriel_etat` dirait « pas branché » : rien n'est testé, envoyé ni rangé.
+    try { await lireEnvois(config, qui); } catch (e) { throw CODES_PAS_INSTALLE.has(e?.code) ? refusReglage('pas_installe') : e; }
     // 1. La connexion, SANS rien envoyer. Le serveur d'envoi est choisi par le fichier d'envoi dans sa liste fermée, à partir du type et du numéro. Refusée ou sans réponse : rien n'est écrit.
     let verifie;
     try {

@@ -23,11 +23,12 @@ export const BUDGET_ECRITURE_MS = 20_000;
 export const ISSUES_ESSAI = Object.freeze(['parti', 'plafond', 'echec', 'incertain']);
 
 /** Les refus de `courriel_regler` et `courriel_debrancher` rendus à l'écran : liste fermée, phrases fixes. Aucune ne cite un serveur, un compte ni une erreur. */
-export const CODES_REFUS_REGLAGE = Object.freeze(['reglage_refuse', 'boite_refusee', 'boite_injoignable', 'pas_possible']);
+export const CODES_REFUS_REGLAGE = Object.freeze(['reglage_refuse', 'boite_refusee', 'boite_injoignable', 'pas_installe', 'pas_possible']);
 const MESSAGES = Object.freeze({
   reglage_refuse: 'Vérifie le type de boîte, le numéro du serveur, l’adresse e-mail et le mot de passe. Rien n’a été enregistré.',
   boite_refusee: 'OVH refuse cette adresse ou ce mot de passe. Rien n’a été enregistré.',
   boite_injoignable: 'OVH ne répond pas pour l’instant. Rien n’a été enregistré : réessaie dans un moment.',
+  pas_installe: 'L’envoi d’e-mails n’est pas encore installé dans cet espace. Rien n’a été enregistré.',
   pas_possible: 'Pas possible pour l’instant.',
 });
 export const refusReglage = (code) => {
