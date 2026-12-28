@@ -367,6 +367,9 @@ test('annuler une fenêtre ne grise aucun bouton, même après un refus qui fait
   await modifierDepuisLaListe(page);
   await refusPuisAnnuler();
   await expect(visible(page, `[data-chantier="${ID}"] [data-action="archiver-chantier"]`).first()).toBeEnabled();
+  // le crochet de test est levé, la liste remontée : le clic ouvre de nouveau l'onglet du chantier
+  await page.evaluate(() => { window.__chantiersAncienne = false; location.hash = '#/reglages'; });
+  await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
   await ouvrirChantier(page);
   for (const nom of [/Fiche/, /Rentabilité/]) {
     await volet(page, nom).click();
