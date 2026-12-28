@@ -1044,7 +1044,7 @@ test('EP8-4b identifiant d’article en nombre : la phrase du refus se lit UNE f
   await expect(bandeaux(page).locator('[data-erreur="prix"]')).toHaveCount(1);
   await expect(page.locator('[data-erreur="prix"]')).toHaveCount(1);
 });
-test('EP8-5 l’étape « Chantiers » remplace le tableau : le bandeau passe en haut avec le nom de l’article (jamais caché), et revient sous la ligne quand le tableau revient', async ({ page }, info) => {
+test('EP8-5 à l’étape « Chantier », le bandeau du prix reste sous sa ligne, dans le même tableau (jamais caché ; avant le 27/12/2026 il passait en haut), et il y est encore au retour', async ({ page }, info) => {
   await page.addInitScript((dep) => {
     // Posé avant le faux réseau : la vue du prix répond dès que celui-ci est en place.
     let acces;
@@ -1057,9 +1057,10 @@ test('EP8-5 l’étape « Chantiers » remplace le tableau : le bandeau passe en
   await ouvrirFicheAvecEtapes(page, 'af1');
   await expect(bandeaux(page)).toHaveAttribute('data-place', 'ligne');
   await ouvrirEtape(page);
+  // 27/12/2026 (UN seul tableau « Les lignes ») : l'étape ne remplace plus le tableau, la ligne est toujours là : le bandeau reste sous SA ligne, comme à l'étape « Contrôles ».
   await expect(bandeaux(page)).toHaveCount(1);
-  await expect(bandeaux(page)).toHaveAttribute('data-place', 'haut');
-  expect(await texteDe(bandeaux(page).locator('[data-role="bandeau-titre"]'))).toBe('Au-dessus du prix convenu de 100,00 € : 40,00 € · Sac de mortier 25 kg (réf. R-1)');
+  await expect(bandeaux(page)).toHaveAttribute('data-place', 'ligne');
+  await expect(page.locator('[data-bloc="etape-chantiers"] table.tableau-lignes [data-role="bandeau-prix"]')).toHaveCount(1);
   await capturer(page, info, 'EP8-5-etape-chantiers-en-haut');
   await ronds(page).locator('[data-rond="chantiers"]').click();
   await expect(bandeaux(page)).toHaveAttribute('data-place', 'ligne');

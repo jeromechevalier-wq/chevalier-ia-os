@@ -126,7 +126,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   // 210 (rentabilité) : les parts de factures d'un chantier (la part et le total). Lecture seule ; ouverte AVANT l'écran.
   'rentabilite_parts_chantier',
   // 235 (bons de livraison) : la liste de l'écran « Bons de livraison », en un appel (la vue v_bl_liste, triée). Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
-  'bl_liste']);
+  'bl_liste',
+  // 242 (bons en double) : ce que la liste ajoute (en double, rejeté). Lecture seule ; écran seulement.
+  'bl_liste_doublons']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -454,6 +456,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'poser_taux_personne', 'enregistrer_heures_semaine', // 208 : taux et heures (sensibles), gestes d'une personne ; fermées aussi à n8n par la base
   'rentabilite_parts_chantier', // 210 : les parts de factures, lecture de l'écran
   'bl_liste', // 235 : la liste des bons de livraison, lecture de l'écran
+  'bl_liste_doublons', // 242 : les bons en double ou rejetés, lecture de l'écran
+  'rejeter_bl', 'annuler_rejet_bl', // 242 : gestes d'une personne à l'écran ; fermés aussi par la base (revoke, voie, garde)
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
@@ -497,6 +501,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_bl_habitudes_facture', 'v_carnet_pas_de_bl', 'carnet_pas_de_bl', 'carnet_pas_de_bl_verdicts', // 225
   'v_bl_auto', // 227
   'v_bl_liste', // 235 : lue par la fonction bl_liste() seulement ; ni le navigateur, ni n8n
+  'achats_bl_rejets', 'v_bl_rejets_courants', 'v_bl_doublons', 'v_bl_liste_doublons', // 242 : la porte et la fonction bl_liste_doublons() seulement ; ni le navigateur, ni n8n
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).

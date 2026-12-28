@@ -499,6 +499,18 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 243 : un numéro de bon cité (donnée inventée).
+insert into public.achats_bons_cites (facture_id, numero, cle)
+  values ((select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'BL-MODE-1', 'BLMODE1') on conflict do nothing;
+-- 244 : une ligne du journal des regroupements (donnée inventée), écrite par le compte propriétaire (la porte ne fait que la lire).
+do $$
+declare v_role text := current_user;
+begin
+  reset role;
+  insert into public.achats_regroupements_fiches (groupe, genre, fiche_gardee_id, reference_retiree)
+    values (gen_random_uuid(), 'reference', (select a.id from public.articles_fournisseur a where a.espace_id = current_setting('app.espace_id') order by a.cree_le, a.id limit 1), 'ESSAI-1');
+  execute format('set role %I', v_role);
+end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
@@ -533,6 +545,16 @@ begin
   insert into public.achats_bl_choix (facture_id, endroit, ligne_id, choix)
     select l.facture_id, 'ligne', l.id, 'pas_de_bl' from public.lignes_facture_lues l order by l.cree_le, l.id limit 1;
   perform set_config('app.bl_par_fonction', '', true);
+end $$;
+-- 242 : un rejet de bon (donnée inventée), avec la marque que posent ses fonctions. Un « rejet annulé » : le bon reste normal pour la suite du test.
+do $$
+begin
+  perform set_config('app.bl_rejet_par_fonction', 'oui', true);
+  perform set_config('app.par_ou', 'ecran', true);
+  insert into public.achats_bl_rejets (bl_recu_id, geste)
+    select b.id, 'rejet_annule' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
+  perform set_config('app.par_ou', '', true);
+  perform set_config('app.bl_rejet_par_fonction', '', true);
 end $$;
 -- 206 : la trace d'une suppression (donnée inventée), avec la marque que posent ses fonctions. Un « remettre » : la pièce reste visible pour la suite du test.
 do $$

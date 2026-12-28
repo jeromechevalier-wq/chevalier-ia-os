@@ -35,7 +35,7 @@ async function ouvrir(page, options = {}) {
 }
 const groupe = (page, id) => page.locator(`tr.ligne-association[data-association="${id}"]`);
 const article = (page, id) => page.locator(`tr[data-article="${id}"]`);
-const triangle = (page, id) => page.locator(`[data-deplier="${id}"]`);
+const depliant = (page, id) => page.locator(`[data-deplier="${id}"]`);
 /** Les lignes dans l'ordre : « g:r1 » (article interne), « e:a1 » (dépliée), « a:a5 » (simple). */
 const ordre = (page) => page.locator('.tableau-arbre tbody tr').evaluateAll((l) => l.map((t) => (t.classList.contains('ligne-association') ? `g:${t.dataset.association}` : `${t.dataset.parent ? 'e' : 'a'}:${t.dataset.article}`)));
 const espaces = (t) => t.replace(/\s+/g, ' ').trim();
@@ -58,13 +58,13 @@ test('1 un article interne de 2 = une seule ligne repliée : « 2 fournisseurs �
   await capturer(page, '1-replie');
 });
 
-test('2 le triangle seul déplie et replie, au clavier aussi ; « le moins cher » et le coût des hausses sur les lignes dépliées', async ({ page }) => {
+test('2 le bouton « Déplier / Replier » seul déplie et replie, au clavier aussi ; « le moins cher » et le coût des hausses sur les lignes dépliées', async ({ page }) => {
   await ouvrir(page);
-  await expect(triangle(page, 'r1')).toHaveAttribute('aria-expanded', 'false');
-  await triangle(page, 'r1').focus();
+  await expect(depliant(page, 'r1')).toHaveAttribute('aria-expanded', 'false');
+  await depliant(page, 'r1').focus();
   await page.keyboard.press('Enter');
-  await expect(triangle(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
-  await expect(triangle(page, 'r1')).toBeFocused();
+  await expect(depliant(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
+  await expect(depliant(page, 'r1')).toBeFocused();
   await expect(article(page, 'a1').locator('[data-role="moins-cher"]')).toHaveText('le moins cher');
   await expect(article(page, 'a2').locator('[data-role="moins-cher"]')).toHaveCount(0);
   await expect(article(page, 'a2').locator(`td.col-cout[data-annee="${AN}"]`)).toContainText('250');
@@ -75,7 +75,7 @@ test('2 le triangle seul déplie et replie, au clavier aussi ; « le moins cher 
   await expect(article(page, 'a1')).toHaveCount(0);
 });
 
-test('3 un article non regroupé a sa ligne sans triangle ; « Sans équivalent » porte le nom de l’article interne ; les suggestions de l’IA sont rangées sous leur article interne proposé', async ({ page }) => {
+test('3 un article non regroupé a sa ligne sans bouton « Déplier » ; « Sans équivalent » porte le nom de l’article interne ; les suggestions de l’IA sont rangées sous leur article interne proposé', async ({ page }) => {
   await ouvrir(page);
   await expect(article(page, 'a5')).toHaveCount(0); // replié sous « Colle à bois »
   await expect(groupe(page, 'r2').locator('.pastilles-ligne > button')).toHaveText(['2 suggestions']); // aucun article validé : la seule pastille
@@ -90,11 +90,11 @@ test('4 cocher l’article interne coche tous ses articles ; la barre dit le bon
   const parent = groupe(page, 'r1').locator('input[type=checkbox]');
   await parent.check();
   await expect(page.locator('.baa-texte')).toHaveText('2 articles cochés : 2 déjà dans un article interne');
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   await expect(article(page, 'a1').locator('input[type=checkbox]')).toBeChecked();
   await article(page, 'a2').locator('input[type=checkbox]').uncheck();
   expect(await parent.evaluate((c) => [c.checked, c.indeterminate])).toEqual([false, true]);
-  await triangle(page, 'r2').click();
+  await depliant(page, 'r2').click();
   await article(page, 'a5').locator('input[type=checkbox]').check();
   await expect(page.locator('[data-action="ouvrir-association"]')).toContainText('Ajouter à l’article interne');
   await capturer(page, '4-coche-partielle');
@@ -105,7 +105,7 @@ test('4 cocher l’article interne coche tous ses articles ; la barre dit le bon
 test('5 tri par prix, acheté et coût des hausses : les lignes dépliées restent sous leur article interne, triées entre elles', async ({ page }) => {
   await ouvrir(page);
   await expect(groupe(page, 'r1').locator('[data-role="cout-montant"]')).toBeVisible();
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   const sousR1 = async (attendu) => { const o = await ordre(page); const i = o.indexOf('g:r1'); expect(o.slice(i + 1, i + 3)).toEqual(attendu); };
   await entete(page, 'achete').click(); // départ « Poids € » : Acheté décroissant ; un clic = croissant
   await sousR1(['e:a2', 'e:a1']);
@@ -122,16 +122,16 @@ test('6 filtre « Fournisseur » et recherche : l’article interne est montré,
   await ouvrir(page);
   const recherche = page.getByRole('searchbox', { name: 'Rechercher un article' });
   await recherche.fill('27x200');
-  await expect(triangle(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
+  await expect(depliant(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
   expect(await ordre(page)).toEqual(['g:r1', 'e:a1', 'e:a2']);
   await expect(article(page, 'a1').locator('[data-role="hors-filtre"]')).toHaveText('hors filtre');
   await expect(article(page, 'a2').locator('[data-role="hors-filtre"]')).toHaveCount(0);
   expect(espaces(await groupe(page, 'r1').locator('.texte-achete').innerText())).toBe('1 600,00 €');
   await capturer(page, '6-recherche');
-  await triangle(page, 'r1').click(); // la personne peut refermer
+  await depliant(page, 'r1').click(); // la personne peut refermer
   await expect(article(page, 'a2')).toHaveCount(0);
   await recherche.fill('');
-  await expect(triangle(page, 'r3')).toHaveAttribute('aria-expanded', 'false');
+  await expect(depliant(page, 'r3')).toHaveAttribute('aria-expanded', 'false');
   await page.locator('[data-action="ouvrir-filtres"]').click();
   await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'Fer et Fils' }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
@@ -154,12 +154,12 @@ test('7 « Rapprochés » : les articles internes à déplier et les « Sans éq
 
 test('8 et 9 clic sur l’article interne ou sur un article : le bon onglet ; au retour, les mêmes lignes sont dépliées', async ({ page }) => {
   await ouvrir(page, { ancienne: false });
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   await article(page, 'a2').locator('.lien-ligne').click();
   await expect(page).toHaveURL(/achatsarticles\/article\/r1/);
   await page.goBack();
-  await expect(triangle(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
-  await expect(triangle(page, 'r3')).toHaveAttribute('aria-expanded', 'false');
+  await expect(depliant(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
+  await expect(depliant(page, 'r3')).toHaveAttribute('aria-expanded', 'false');
   await groupe(page, 'r3').locator('.lien-ligne').click();
   await expect(page).toHaveURL(/achatsarticles\/article\/r3/);
 });
@@ -175,7 +175,7 @@ test('10 export : une ligne par article fournisseur, que les articles internes s
 
 test('11 une colonne cachée par « Colonnes » l’est aux deux niveaux, aussi avec « Rapprochés »', async ({ page }) => {
   await ouvrir(page);
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   await page.locator('[data-action="colonnes"]').click();
   await page.locator('.dialogue-colonnes input[data-colonne="fournisseur"]').uncheck();
   await page.getByRole('button', { name: 'Appliquer' }).click();
@@ -200,7 +200,7 @@ test('cas d’erreur : coût des hausses illisible : le bandeau, « – ⓘ » p
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée répond une erreur exprès' });
   await ouvrir(page, { pannes: ['v_carnets_hausses'] });
   await expect(page.locator('[data-role="bandeau-cout"]')).toBeVisible();
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   await expect(article(page, 'a1').locator('[data-role="moins-cher"]')).toHaveCount(1);
   await capturer(page, 'E-couts-illisibles');
 });
@@ -233,7 +233,7 @@ test('« Rapprochés » : le filtre « Prix » porte sur le prix affiché (ramen
   await page.locator('th[data-colonne="prix"] button:not(.tri)').click();
   await page.getByRole('dialog').locator('[data-groupe="prix"] input').nth(1).fill('7');
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   expect((await ordre(page)).filter((l) => l !== 'g:r3' && l !== 'a:a7')).toEqual(['g:r1', 'e:a1', 'e:a2']);
   await expect(article(page, 'a1')).toHaveClass(/ligne-hors-filtre/);
   await expect(article(page, 'a2')).not.toHaveClass(/ligne-hors-filtre/);
@@ -244,7 +244,7 @@ test('« Rapprochés » : le filtre « Prix » porte sur le prix affiché (ramen
 
 test('U6 un prix dit son unité : « 10,00 € / unité » sur un article validé', async ({ page }) => {
   await ouvrir(page);
-  await triangle(page, 'r1').click();
+  await depliant(page, 'r1').click();
   const prixA1 = article(page, 'a1').locator('[data-role="prix-article"]');
   await expect(prixA1).toBeVisible();
   expect(espaces(await prixA1.innerText())).toContain('10,00 € / unité');

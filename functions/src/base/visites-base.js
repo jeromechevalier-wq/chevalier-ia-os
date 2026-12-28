@@ -74,7 +74,7 @@ export class ErreurVisites extends Error {
 // ———————————————————— le SQL (constant ; valeurs en $n typés ; chaque vue lue est filtrée par l'espace)
 const ESPACE = 'public.espace_obligatoire()';
 const CHERCHE = (colonne) => `($1::text = '' or position(public.tresorerie_reprise_nom($1::text) in public.tresorerie_reprise_nom(${colonne})) > 0)`;
-const CLIENTS = (genre, table, liens, colonne, code) => `select '${genre}'::text as genre, f.id, f.nom,`
+const CLIENTS = (genre, table, liens, colonne, code) => `select '${genre}'::text as genre, f.id, f.nom, f.ville,`
   // La dernière VISITE, pas la dernière demande : repasser sur une demande ancienne remet le client en tête.
   + ` (select max(v.cree_le) from public.crmsql_affaires d join public.visites v on v.espace_id = d.espace_id and v.demande_id = d.id and v.archive_le is null`
   + ` where d.espace_id = ${ESPACE} and d.${colonne} = f.id) as derniere`
@@ -86,7 +86,7 @@ const FILTRE_VISITES = `from public.v_visites where espace_id = ${ESPACE} and ($
   + ' and ($2::date is null or jour >= $2::date) and ($3::date is null or jour <= $3::date)';
 export const SQL_VISITES = Object.freeze({
   // Les derniers clients visités d'abord, puis par nom. Seules les fiches « client » (décision 38).
-  lister_clients: `select genre, id, nom from (${CLIENTS('personne', 'crmsql_personnes', 'crmsql_personnes_etiquettes', 'personne_id', 'client_particulier')} union all `
+  lister_clients: `select genre, id, nom, ville from (${CLIENTS('personne', 'crmsql_personnes', 'crmsql_personnes_etiquettes', 'personne_id', 'client_particulier')} union all `
     + `${CLIENTS('organisation', 'crmsql_organisations', 'crmsql_organisations_etiquettes', 'organisation_id', 'client_entreprise')}) c`
     + ' where ($3::uuid is null or id = $3::uuid) order by derniere desc nulls last, public.tresorerie_reprise_nom(nom), id limit $2::int',
   lister_demandes: `select demande_id, adresse, etat, nb_visites from public.v_visites_demandes where espace_id = ${ESPACE} and client_genre = $1::text and client_id = $2::uuid and etat = 'en_cours' and nb_visites > 0 order by demande_id`,
