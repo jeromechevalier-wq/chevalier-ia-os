@@ -24,6 +24,8 @@
 --         039-revenir remet 006 ; puis 039 et 045 rejouées (même texte qu'au départ).
 -- Durée : une vingtaine de secondes (le jeu du 039-2 et les vues de référence, lentes exprès).
 \ir aides.inc
+-- 229 d abord : elle reecrit des lecteurs de prix que ce fichier rejoue ou compare.
+\ir ../scripts/229-revenir.sql
 -- La fenêtre de 12 mois de ce test : la période des Achats (044, 24 mois sans réglage) est réglée à 12 dans les trois espaces.
 select pg_temp.regler_periode(e, 12) from unnest(array['espace-a', 'espace-b', 'espace-c']) e;
 -- Jamais de blocage sans fin.

@@ -2,6 +2,7 @@
 // lettre, chiffres), les mêmes dans la fenêtre « Groupe » des Articles et dans Statistiques > Prix et hausses. Aucune lecture ni écriture ici : les lignes d'achat sont données.
 // Règles (courbe-prix.js) : une courbe par ARTICLE fournisseur, lettre A, B, C… dans l'ordre de la liste (dépense décroissante), 100 % = le moins cher des premiers prix
 // des articles cochés sur la période de l'espace (12 ou 24 mois, plan C8) ; décocher un article retire sa courbe et recalcule le 100 tout de suite.
+import { pastilleAVerifier } from './a-verifier.js';
 import { h, remplir, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { graphique } from './graphique.js';
 import { formater } from './formats-prix.js';
@@ -79,7 +80,7 @@ export function chiffresArticle(a, { dernierDeSecours = null, details = false, n
     cellule('Dépense', absent(a.depense) ? manque(BULLES_CHIFFRES.aucunAchat, 'Dépense') : formater(a.depense, 'euros0'), 'depense', petit(a.nb_achats ? `${a.nb_achats} ${a.nb_achats === 1 ? 'achat' : 'achats'}` : '', 'achats')),
     cellule('Premier', prixU(a.prix_premier, a.unite, 'Premier prix'), 'premier', petit(a.date_premier ? `le ${formater(a.date_premier, 'date')}` : '', 'date-premier')),
     cellule('Dernier', dernier !== null ? prixU(dernier, a.unite) : secours ? prixU(secours.prix, secours.unite) : manque(BULLES_CHIFFRES.aucunAchat, 'Dernier prix'), 'dernier', petit(dernier !== null && a.date_dernier ? `le ${formater(a.date_dernier, 'date')}` : '', 'date-dernier')),
-    cellule('Variation', absent(a.variation_pct) ? manque(absent(a.prix_premier) && dernier === null ? BULLES_CHIFFRES.variationSansAchat : BULLES_CHIFFRES.variationUneDate, 'Variation') : texteVariation(a.variation_pct), 'variation'));
+    cellule('Variation', a.a_verifier ? pastilleAVerifier() : absent(a.variation_pct) ? manque(absent(a.prix_premier) && dernier === null ? BULLES_CHIFFRES.variationSansAchat : BULLES_CHIFFRES.variationUneDate, 'Variation') : texteVariation(a.variation_pct), 'variation'));
 }
 
 /**
