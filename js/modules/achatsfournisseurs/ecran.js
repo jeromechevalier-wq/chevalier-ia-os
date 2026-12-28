@@ -1129,8 +1129,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
 
   /** Ouvre la fiche du fournisseur `id` à la place de la liste (appelée quand l'adresse change, A67). */
   async function ouvrirFiche(cle) {
-    if (!vueFiche) return;
-    if (anticipation && anticipation.id !== String(cle)) anticipation = null; // la liste n'est pas encore lue : dessinerPage() l'ouvrira
+    if (!vueFiche) return; // la liste n'est pas encore lue : dessinerPage() l'ouvrira
+    if (anticipation && anticipation.id !== String(cle)) anticipation = null;
     const id = String(cle);
     ficheCle = id;
     corpsFiche = h('div', { class: 'vue-fiche-corps' });
@@ -1162,7 +1162,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     ficheVoulue = id == null || id === '' ? null : String(id);
     ongletVoulu = onglet;
     if (ficheVoulue !== null && cadreNegociations?.id === ficheVoulue) cadreNegociations.cadre?.montrerOnglet(onglet);
-    if (ficheVoulue === null) { if (ficheCle !== null) fermerFiche(); return; }
+    // Retour à la liste avant qu'une fiche ait pu s'ouvrir : la liste différée reprend quand même.
+    if (ficheVoulue === null) { if (ficheCle !== null) fermerFiche(); else if (listeDifferee) reprendreListe(); return; }
     if (ficheCle === ficheVoulue) return;
     void ouvrirFiche(ficheVoulue);
   }

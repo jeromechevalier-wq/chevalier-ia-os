@@ -76,6 +76,17 @@ test('1. au retour, la liste est la même qu’ouverte normalement : texte, cart
   expect(auRetour).toEqual(await photo());
 });
 
+test('1. adresse d’une fiche, liste lente, entrée du menu avant qu’elle arrive : la liste se dessine et ses lectures partent', async ({ page }) => {
+  await preparer(page, ['fournisseurs?id,siren,nom']);
+  await connecter(page, undefined, { route: `${ROUTE}/f-a` });
+  await expect(page.locator('[data-etat="chargement"]')).toBeVisible();
+  await page.locator(`a[href="#/${ROUTE}"]`).first().click();
+  await expect(page).toHaveURL(new RegExp(`#/${ROUTE}$`));
+  await page.evaluate(() => window.__lacher('fournisseurs?id,siren,nom'));
+  await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
+  await expect.poll(async () => propresALaListe(await parties(page))).toContain('v_td_fournisseurs_factures');
+});
+
 test('2. les lectures de la négociation partent sans attendre la liste ni la fiche ; la liste qui arrive après ne recrée pas le cadre', async ({ page }) => {
   await preparer(page, ['fournisseurs?id,siren,nom', 'etablissements_fournisseur']);
   await connecter(page, undefined, { route: ADRESSE });
