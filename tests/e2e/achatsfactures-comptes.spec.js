@@ -371,3 +371,104 @@ test('CO-L1 à 1280 px les listes de comptes font 360 px, alignées à droite, �
   await expect.poll(async () => Math.max(...(await mesures()).largeurs)).toBeLessThan(360);
   await expect.poll(mesures).toMatchObject({ deborde: false, horsCarte: false });
 });
+
+// ------------------------------------------------------------ « Revenir à la proposition » (28/12/2026, migration 248) : un test par critère de la spec (les critères de la base : outils/base/tests/248).
+const entreeRevenir = (page) => menu(page).locator('[data-role="entree-revenir"]');
+const entreeVider = (page) => menu(page).locator('[data-role="entree-a_choisir"]');
+const optionsMenu = async (page) => (await menu(page).getByRole('option').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+const SUGGERE = { facture: { categorie: null, habituel: null, raison: 'aucun' }, lignes: { 2: { suggere: PETIT } }, revenir: true };
+const choisirDans = async (page, carte, nom) => { await laCase(carte).click(); await menu(page).getByRole('option', { name: nom }).click(); };
+
+test('248 C1 un mauvais compte choisi, puis « Revenir » : « suggéré » revient, en pointillés, avec sa coche', async ({ page }) => {
+  await ouvrir(page, SUGGERE);
+  await entrer(page);
+  await choisirDans(page, ligne(page, 2), '613500 · Locations');
+  await expect(ligne(page, 2)).toHaveAttribute('data-etat', 'valide');
+  await laCase(ligne(page, 2)).click();
+  await expect(entreeRevenir(page)).toHaveText('↺ Revenir à la proposition');
+  await expect(entreeVider(page)).toHaveCount(0); // elle remplace « À choisir »
+  expect((await optionsMenu(page))[0]).toBe('↺ Revenir à la proposition');
+  await capturer(page, '248-C1-liste', ligne(page, 1).or(ligne(page, 2)));
+  await entreeRevenir(page).click();
+  await expect(ligne(page, 2)).toHaveAttribute('data-etat', 'propose');
+  await expect(laCase(ligne(page, 2))).toContainText('606300');
+  await expect(ligne(page, 2)).toContainText('suggéré');
+  await expect(ligne(page, 2).locator('[data-action="valider-case"]')).toBeVisible();
+  expect((await envois(page)).at(-1)).toMatchObject({ niveau: 'ligne', ligne_id: 'af1-l2', reponse: 'revenir', compte_id: null, ordre_vu: 1 });
+  await capturer(page, '248-C1-apres', etape(page));
+});
+
+test('248 C3 un article déjà retenu : après une erreur, « Revenir » remet le compte « retenu du dernier choix » ; une recherche cache l’entrée', async ({ page }) => {
+  await ouvrir(page, { revenir: true });
+  await entrer(page);
+  await choisirDans(page, ligne(page, 9), '613500 · Locations');
+  await laCase(ligne(page, 9)).click();
+  await menu(page).locator('[data-role="chercher-compte"]').fill('loca');
+  await expect(entreeRevenir(page)).toHaveCount(0);
+  await menu(page).locator('[data-role="chercher-compte"]').fill('');
+  await entreeRevenir(page).click();
+  await expect(laCase(ligne(page, 9))).toContainText('606300');
+  await expect(ligne(page, 9)).toContainText('retenu du dernier choix');
+  await laCase(ligne(page, 9)).click();
+  expect((await optionsMenu(page)).slice(0, 2)).toEqual(['606300 · Petit équipement (retenu du dernier choix)', '↺ Revenir à la proposition']);
+  await capturer(page, '248-C3-retenu', ligne(page, 9));
+});
+
+test('248 C5 une case vidée avant ce changement par « À choisir » propose « Revenir », et la suggestion revient', async ({ page }) => {
+  await ouvrir(page, { ...SUGGERE, choix: { 'af1-l2': { reponse: 'a_choisir', ordre: 1, origine: 'personne', par: 'personne@exemple.test' } } });
+  await entrer(page);
+  await deplier(page);
+  await expect(ligne(page, 2)).toHaveAttribute('data-etat', 'a_choisir');
+  await laCase(ligne(page, 2)).click();
+  await capturer(page, '248-C5-liste', ligne(page, 2));
+  await entreeRevenir(page).click();
+  await expect(ligne(page, 2)).toHaveAttribute('data-etat', 'propose');
+  await expect(ligne(page, 2)).toContainText('suggéré');
+});
+
+test('248 C8 rien à proposer après « Revenir » : la case dit « À choisir », sans erreur', async ({ page }) => {
+  await ouvrir(page, { ...SUGGERE, lignes: {} });
+  await entrer(page);
+  await choisirDans(page, facture(page), '613500 · Locations');
+  await laCase(facture(page)).click();
+  await entreeRevenir(page).click();
+  await expect(laCase(facture(page))).toHaveText(/À choisir/);
+  await expect(etape(page).locator('[data-role="erreur-compte"]')).toHaveCount(0);
+  await capturer(page, '248-C8-a-choisir', etape(page));
+});
+
+test('248 C9 jamais touché : ni « Revenir » ni « À choisir »', async ({ page }) => {
+  await ouvrir(page, SUGGERE);
+  await entrer(page);
+  await laCase(ligne(page, 2)).click();
+  await expect(menu(page).getByRole('option').first()).toBeVisible();
+  await expect(entreeRevenir(page)).toHaveCount(0);
+  await expect(entreeVider(page)).toHaveCount(0);
+  await capturer(page, '248-C9-jamais-touche', ligne(page, 2));
+});
+
+test('248 C9 bis facture rejetée : rien ne se change, avec la base à jour', async ({ page }) => {
+  await ouvrirFiche(page, 'af4', { comptes: { ...DEPART, revenir: true }, agencesPosees: true });
+  await entrer(page);
+  await expect(laCase(facture(page))).toBeDisabled();
+});
+
+test('248 C10 base pas à jour : la liste reste comme aujourd’hui, « À choisir » compris, sans message', async ({ page }) => {
+  await ouvrir(page, { ...SUGGERE, revenir: false });
+  await entrer(page);
+  await choisirDans(page, ligne(page, 2), '613500 · Locations');
+  await laCase(ligne(page, 2)).click();
+  await expect(entreeVider(page)).toHaveText('À choisir');
+  await expect(entreeRevenir(page)).toHaveCount(0);
+  await expect(etape(page).locator('[data-role="erreur-compte"]')).toHaveCount(0);
+  await capturer(page, '248-C10-avant', ligne(page, 2));
+});
+
+test('248 C14 les autres listes gardent « À choisir » : chantier, avec la base à jour', async ({ page }) => {
+  await ouvrir(page, SUGGERE);
+  await ouvrirEtape(page);
+  await page.locator('[data-bloc="etape-chantiers"] [data-role="case-ou"]').first().click();
+  await expect(entreeVider(page)).toHaveText('À choisir');
+  await expect(entreeRevenir(page)).toHaveCount(0);
+  await capturer(page, '248-C14-chantiers', menu(page));
+});
