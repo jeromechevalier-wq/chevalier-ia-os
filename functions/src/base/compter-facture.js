@@ -214,7 +214,7 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   try {
     // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142) : un point acquitté est passé (controles.js, appliquerAcquittements).
     controles = controlerFacture(f, lu.ctx.meme, lu.ctx.lignes, lu.identite === undefined ? IDENTITE_ILLISIBLE : lu.identite, {
-      contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
+      contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus, testsIllisibles: lu.ctx.testsIllisibles,
       ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren,
       pointsAcquittes: acquittes, bonsAilleurs, agences, agenceChoisie: agenceId ?? null,
     });
