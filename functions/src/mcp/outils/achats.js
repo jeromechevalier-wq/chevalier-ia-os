@@ -1209,6 +1209,38 @@ export const piloter_suggestions_comptes_achat = {
 };
 
 /**
+ * Les comptes proposés PAR L'ASSISTANT LUI-MÊME (spec du 28/12/2026) : gratuit, aucune IA appelée par le serveur, à l'essai. Le service (base/suggestions-comptes-depot.js) juge les droits.
+ * Mettre en service, retirer et arrêter restent à piloter_suggestions_comptes_achat.
+ */
+export const lire_comptes_a_proposer_achat = {
+  nom: 'lire_comptes_a_proposer_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lecture seule, gratuite : ce qu'il faut pour répartir TOI-MÊME les articles des factures dans les comptes comptables. Rend les comptes proposables (numero et aide : ce qui va dans le compte) et les désignations sans compte connu (id et designation), 200 par page (total, pages). Choisis pour chaque désignation un compte d'après la phrase d'aide seule et une sûreté entre 0 et 1 ; dans le doute, pas de compte : sous 0,80 rien n'est montré. Puis dépose avec deposer_comptes_proposes_achat. depot_ouvert : ton dépôt non terminé, à reprendre (ses désignations déjà rangées ne sont plus listées). ${CONSIGNE}`,
+  schema: { page: z.number().int().min(1).max(1000).optional().describe('Numéro de page (1 par défaut).') },
+  executer: (contexte) => service(contexte).depotComptes({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: 'lire', page: contexte.args?.page }),
+};
+
+export const deposer_comptes_proposes_achat = {
+  nom: 'deposer_comptes_proposes_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Dépose les comptes que TU proposes (gratuit), À L'ESSAI : rien n'est montré à l'écran et rien n'est jamais validé. 200 réponses au plus par appel ; premier appel sans passeId (confirmation: OUI, écrit par la personne dans la discussion), les suivants avec le passe_id rendu, dans les 10 minutes ; terminer: true au dernier. Chaque réponse : id (lu avec lire_comptes_a_proposer_achat), numero (vide ou absent : aucun compte sûr), surete. Réponse : passe_id, lot (recues, rangees, inattendues : numéro hors de la liste, inconnues, doubles, articles_ranges) et le bilan de la passe. La mise en service (et le retrait) se fait ensuite avec piloter_suggestions_comptes_achat, par le propriétaire seul. ${NON_ANNULABLE}`,
+  schema: {
+    reponses: z.array(z.object({
+      id: z.string().regex(/^[0-9a-f]{12}$/).describe('L\'identifiant de la désignation.'),
+      numero: z.string().max(20).optional().describe('Le numéro du compte proposé ; vide ou absent : aucun.'),
+      surete: z.number().min(0).max(1).describe('Ta sûreté, entre 0 et 1.'),
+    }).strict()).max(200).optional().describe('Les réponses de ce lot. Absent seulement pour terminer un dépôt.'),
+    passeId: uuid.optional().describe('Absent : nouveau dépôt. Présent : le dépôt à compléter.'),
+    terminer: z.boolean().optional().describe('Vrai au dernier lot.'),
+    confirmation: z.literal('OUI').optional().describe('OUI, écrit par la personne dans la discussion : obligatoire pour ouvrir un dépôt.'),
+  },
+  executer: (contexte) => service(contexte).depotComptes({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, reserver: reserver(contexte), etape: 'deposer',
+    passeId: contexte.args?.passeId, reponses: contexte.args?.reponses, terminer: contexte.args?.terminer, confirmation: contexte.args?.confirmation }),
+};
+
+/**
  * C5-1 (16/12/2026) : trois LECTURES des articles pour le rapprochement (liste des articles de fournisseurs, lignes d'achat d'UN article, un article interne). Profils lecture,
  * ecriture et complet. Le service : contexte.achats() (functions/src/base/assistant-articles.js). Aucune écriture dans ces trois-là : le rapprochement s'enregistre à l'écran
  * des Articles ou, depuis C5-2, par les onze outils d'écriture plus bas (après le oui de la personne).
@@ -1446,6 +1478,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   essayer_ordre_traitee_achat, lancer_ordre_traitee_achat, annuler_ordre_traitee_achat, // 112 : l'ordre en bloc « Traitée » par l'assistant (Jérôme seul) ; placés avant les outils de N1 et N2
   essayer_refaire_cadres_achat, lancer_refaire_cadres_achat, // B6a : refaire les cadres de toute facture (administrateurs seuls, gratuit) ; placés avant les outils de N1 et N2
   essayer_relire_par_code_achat, lancer_relire_par_code_achat, lire_relectures_par_code_achat, // 140 (B6b) : relire par le code toute facture (Jérôme seul) ; placés avant les outils de N1 et N2
+  lire_comptes_a_proposer_achat, deposer_comptes_proposes_achat, // l'assistant répartit lui-même (spec du 28/12)
   lire_suggestions_comptes_achat, piloter_suggestions_comptes_achat, // 232 : la passe qui propose les comptes (piloter et l'échantillon : le propriétaire seul) ; placés avant les outils des BL, de l'affectation, de N1 et N2 (des tests lisent l'ordre autour des suggestions d'articles et la fin de la liste)
   lire_bl_facture_achat, choisir_bl_achat, lien_bl_achat, corriger_numero_bl_achat, // 222 : le rapprochement des BL
   lire_affectation_facture_achat, affecter_lignes_facture_achat, // AF6 (18/12/2026) : lire et affecter les factures (placés avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)

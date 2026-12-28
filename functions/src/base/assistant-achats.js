@@ -34,6 +34,7 @@ import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE } from './relecture-code-lot.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { creerServiceSuggestionsComptes, ACTION_SUGGESTIONS_COMPTES } from './suggestions-comptes.js';
+import { creerServiceDepotComptes, ACTION_DEPOT_COMPTES } from './suggestions-comptes-depot.js';
 import { creerLecturesArticles, lireParIds, lireTout } from './assistant-articles.js';
 import { VUE_CARNETS, VUE_CARNETS_FOURNISSEURS, VUE_CARNETS_MOIS, VUE_CARNETS_NEGOCIATIONS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, LECTURE_CARNETS_ANNUELS,
   VUE_ENJEUX, COLONNES_ENJEUX, COLONNES_ENJEU_NEGOCIATION, enjeuParArticle,
@@ -694,6 +695,12 @@ export function creerAssistantAchats({
   const suggestionsComptesService = creerServiceSuggestionsComptes({
     lireConfiguration, ouvrirConnexion, maintenant, lirePlafond: lirePlafondSuggestions, comptesProprietaire: COMPTES_BASE,
     lireSecret: typeof lireSecret === 'function' ? lireSecret : async () => '',
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+  });
+
+  /** Les comptes proposés par l'assistant lui-même (base/suggestions-comptes-depot.js) : gratuit, à l'essai ; tout compte autorisé ; la mise en service reste à la passe (propriétaire). */
+  const depotComptesService = creerServiceDepotComptes({
+    lireConfiguration, ouvrirConnexion, maintenant, comptesProprietaire: COMPTES_BASE,
     journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
   });
 
@@ -3010,7 +3017,22 @@ export function creerAssistantAchats({
     }
   }
 
-  return { suggestionsComptes, essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+  /** `lire_comptes_a_proposer_achat` (lire) et `deposer_comptes_proposes_achat` (deposer). Traduit SANS JUGER : le service juge. */
+  async function depotComptes({ email, voie = 'assistant', profil, reserver, etape, page, passeId, reponses, terminer, confirmation }) {
+    const e = await controler(email, etape === 'lire' ? 'lire' : 'ecrire');
+    try {
+      const r = await depotComptesService.executer({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, {
+        action: ACTION_DEPOT_COMPTES, etape, ...(page === undefined ? {} : { page }), ...(passeId === undefined ? {} : { passe_id: passeId }),
+        ...(reponses === undefined ? {} : { reponses }), ...(terminer === undefined ? {} : { terminer }), ...(confirmation === undefined ? {} : { confirmation }),
+      });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  return { depotComptes, suggestionsComptes, essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
     choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
