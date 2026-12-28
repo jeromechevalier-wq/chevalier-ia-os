@@ -135,8 +135,10 @@ export function calculerVariation(lignes, { colonne, periodeColonne, hausse } = 
   const precedente = nombre(avant[colonne]);
   if (actuelle === null || precedente === null) return { ...vide, periodePrecedente: avant[periodeColonne] };
   const base = { ...vide, precedente, periodePrecedente: avant[periodeColonne] };
-  if (precedente === 0) return { ...base, precedenteNulle: true }; // pas de pourcentage : l'écran dit « Variation non calculable »
-  const pourcent = ((actuelle - precedente) / Math.abs(precedente)) * 100;
+  if (Math.round(precedente * 1e6) === 0) return { ...base, precedenteNulle: true }; // pas de pourcentage : l'écran dit « Variation non calculable »
+  // Millionièmes entiers, multiplier avant de diviser : un demi exact (31,25 %) doit s'écrire « 31,3 % ».
+  const avantU = Math.round(precedente * 1e6);
+  const pourcent = ((Math.round(actuelle * 1e6) - avantU) * 100) / Math.abs(avantU);
   const arrondi = Math.round(pourcent * 10) / 10;
   const sens = arrondi === 0 ? 'stable' : (arrondi > 0 ? 'hausse' : 'baisse');
   const couleur = sens === 'stable' ? 'neutre' : ((sens === 'hausse') === (hausse !== 'mauvais') ? 'bon' : 'mauvais');

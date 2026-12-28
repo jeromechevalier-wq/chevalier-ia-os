@@ -201,3 +201,51 @@ test('2 (relecture) un résultat choisi dans la liste s\'affiche (page sans ongl
   await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(1);
   await capture('2-onglets-gardes', page.locator(BARRE));
 });
+
+// La réponse du serveur (recherche des achats) arrive après la frappe et redessine la liste (évènement « recherche:arrivee », js/os/recherche-logique.js) : elle ne doit rien défaire.
+const reponseArrive = (page) => page.evaluate(() => window.dispatchEvent(new Event('recherche:arrivee')));
+/** Tape « point q » puis descend de deux crans : rend l'adresse du résultat choisi (ni le premier). */
+async function choisirLeDeuxieme(page) {
+  await champ(page).fill('point q');
+  const resultats = liste(page).locator('a.suggestion:not(.suggestion-pied)');
+  await expect(resultats).toHaveCount(5, { timeout: 5000 });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(resultats.nth(1)).toHaveAttribute('aria-selected', 'true');
+  return resultats.nth(1).getAttribute('href');
+}
+
+test('17 Entrée ouvre le résultat choisi aux flèches, pas le premier', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  const adresse = await choisirLeDeuxieme(page);
+  await page.keyboard.press('Enter');
+  await expect(champ(page)).toHaveValue('');
+  expect(await page.evaluate(() => location.hash)).toBe(adresse);
+});
+
+test('18 une réponse arrivée après la frappe garde le résultat choisi aux flèches', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  const adresse = await choisirLeDeuxieme(page);
+  await reponseArrive(page);
+  await expect(liste(page).locator('a.suggestion[aria-selected="true"]')).toHaveAttribute('href', adresse);
+});
+
+test('19 une liste fermée avec Échap le reste quand une réponse arrive, et Entrée n’ouvre alors rien', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await champ(page).fill('point q');
+  await expect(liste(page)).toBeVisible();
+  const avant = await page.evaluate(() => location.hash);
+  await page.keyboard.press('Escape');
+  await expect(liste(page)).toBeHidden();
+  await reponseArrive(page);
+  await expect(champ(page)).toBeFocused();
+  await expect(liste(page)).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expect(champ(page)).toHaveValue('point q');
+  expect(await page.evaluate(() => location.hash)).toBe(avant);
+  await page.keyboard.press('ArrowDown'); // on peut toujours la rouvrir
+  await expect(liste(page)).toBeVisible();
+});

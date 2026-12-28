@@ -97,7 +97,12 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
         const valeur = champ.value.trim();
         if (valeur === (visite.adresse ?? '')) { annuler(); return; }
         occupe = true;
-        try { await donnees.modifierAdresse(visite.demande_id, valeur); } catch (e) { occupe = false; erreur.textContent = messageRefus(e); erreur.hidden = false; return; }
+        try { await donnees.modifierAdresse(visite.demande_id, valeur); } catch (e) {
+          occupe = false;
+          // Case fermée ou écran quitté pendant l'envoi : le refus est dit quand même.
+          if (vivant && champ.isConnected) { erreur.textContent = messageRefus(e); erreur.hidden = false; } else toast(`Adresse pas enregistrée. ${messageRefus(e)}`, { type: 'erreur', duree: 8000 });
+          return;
+        }
         visite.adresse = valeur || null;
         if (vivant) lire();
       };
@@ -252,6 +257,8 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
   }
 
   function dessinerBlocs(elements) {
+    // Pris sur les champs d'avant, même sortis de la page (relecture ratée puis « Réessayer ») : un texte que la base n'a pas pris n'est pas perdu.
+    const brouillons = champs.map((c) => c.brouillon()).filter(Boolean);
     dessin += 1;
     champs = [];
     const file = [];
@@ -262,6 +269,10 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     const lieux = lignesLocalisation(elements);
     remplir(blocs, liste.length || lieux.length ? [...liste, ...lieux] : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, 'Ce compte rendu est vide.')));
     champs.forEach((c) => c.ajuster());
+    brouillons.forEach((b) => {
+      const i = [...blocs.querySelectorAll('textarea.vis-texte')].findIndex((z) => z.dataset.id === b.id);
+      if (i >= 0) { champs[i].reprendre(b); champs[i].ajuster(); }
+    });
     void lirePhotos(file);
   }
 
@@ -274,15 +285,10 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     try { lue = await donnees.visite(id); }
     catch { if (vivant && n === numero) await charger(); return; }
     if (!vivant || n !== numero) return;
-    const brouillons = champs.map((c) => c.brouillon()).filter(Boolean);
     visite = lue.visite;
     poste?.nommer?.(`${visite.client_nom} · n° ${visite.numero}`);
     if (tout) { dessinerTete(); dessinerGarde(); }
     dessinerBlocs(lue.elements);
-    brouillons.forEach((b) => {
-      const i = [...blocs.querySelectorAll('textarea.vis-texte')].findIndex((z) => z.dataset.id === b.id);
-      if (i >= 0) { champs[i].reprendre(b); champs[i].ajuster(); }
-    });
   }
 
   async function charger() {

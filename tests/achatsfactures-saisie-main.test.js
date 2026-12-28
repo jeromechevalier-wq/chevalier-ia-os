@@ -35,6 +35,17 @@ test('SM-C9 chaque refus des montants, et les cases obligatoires', () => {
   for (const v of [{ fournisseurId: null }, { date: '' }, { agenceObligatoire: true }]) assert.equal(L.examinerSaisie({ ...BASE, ...v }).complet, false);
 });
 
+test('SM-C9 un point de milliers (« 1.500 ») n’est jamais lu 1,50 € : plus de deux chiffres après la virgule, refusé', () => {
+  for (const texte of ['1.500', '1.000', '12.000', '1,500', '12 000.000 €']) {
+    assert.deepEqual(L.lireMontant(texte), { illisible: true }, texte);
+    assert.equal(L.montantAffiche(texte), texte, `${texte} reste tel que tapé`);
+    assert.equal(L.examinerSaisie({ ...BASE, ttc: texte }).erreurs.ttc, L.PHRASES_SERVEUR.montant_invalide, texte);
+    assert.equal(L.examinerSaisie({ ...BASE, ht: texte }).erreurs.ht, L.PHRASES_SERVEUR.montant_ht_invalide, texte);
+    assert.equal(L.montantCalcule('ttc', texte), '', texte);
+  }
+  for (const [texte, nombre] of [['1500', 1500], ['1500.5', 1500.5], ['1 500,00 €', 1500], ['0,05', 0.05]]) assert.deepEqual(L.lireMontant(texte), { nombre }, texte);
+});
+
 test('SM-C9 montant affiché à la française en quittant la case', () => {
   assert.equal(L.montantAffiche('12000').replace(/\s/g, ' '), '12 000,00 €');
   assert.equal(L.montantAffiche('abc'), 'abc');

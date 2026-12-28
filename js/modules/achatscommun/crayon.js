@@ -28,9 +28,9 @@ export function gererTouches(e, { enregistrer, annuler }) {
  * « Lu sur la facture : 2 900 € · Remettre cette valeur » : les morceaux à poser dans la zone de suggestion.
  * `source` : « la facture », « le bulletin », « la balance » ; `lu` : le nœud de la valeur lue (déjà mis en forme, ou « – ⓘ ») ; `remettre` : { onclick } ou null (pas de bouton).
  */
-export function morceauxValeurLue({ source, lu, remettre = null }) {
+export function morceauxValeurLue({ source, lu, remettre = null, intro = `Lu sur ${source} : ` }) {
   const bouton = remettre
     ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'remettre-valeur' }, onclick: remettre.onclick }, 'Remettre cette valeur')
     : null;
-  return [h('span', {}, `Lu sur ${source} : `), lu, ...(bouton ? [h('span', { 'aria-hidden': 'true' }, ' · '), bouton] : [])];
+  return [h('span', {}, intro), lu, ...(bouton ? [h('span', { 'aria-hidden': 'true' }, ' · '), bouton] : [])];
 }

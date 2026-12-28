@@ -475,6 +475,24 @@ test('P6.19 `liste` = la page à vues ; `dev/toutes` est un alias remplacé par 
   await capture(page, 'P6.19-interrupteur-livre');
 });
 
+test('2 bis : un double clic sur « Créer la fiche » n’ouvre qu’une fenêtre', async ({ page }) => {
+  await demarrer(page, { options: { retouches: { a12: { fournisseur_siren: null } } } });
+  await versLaListe(page);
+  await cliquerLigne(page, 'a12');
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
+  await sousOnglet(page, 'Fiche fournisseur').click();
+  // Les deux clics partent avant la relecture de la facture, donc avant que la fenêtre couvre le bouton.
+  await page.locator('[data-action="creer-fiche"]').evaluate((b) => { b.click(); b.click(); });
+  await expect(page.getByRole('dialog').first()).toBeVisible();
+  await page.waitForTimeout(800); // la seconde fenêtre arriverait avec sa propre relecture
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  // Fermée, le bouton rouvre bien la fenêtre.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.locator('[data-action="creer-fiche"]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+});
+
 test('2 extraction réduite : l’onglet d’un fournisseur sans fiche ouvre la facture et « Créer la fiche »', async ({ page }) => {
   const extraction = { date: '2026-11-20', iban: null, numero: 'FQ-100', echeance: null, total_ht: 100, total_ttc: 120, total_tva: 20, fournisseur: { nom: 'Ferronnerie du Verdon', siren: null, siret: null } };
   await demarrer(page, { options: { retouches: { a12: { extraction, fournisseur_siren: null } } } });

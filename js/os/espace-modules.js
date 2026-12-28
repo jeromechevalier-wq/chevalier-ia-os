@@ -17,7 +17,7 @@ import { normaliserMarque, routeDansEspace } from './marque.js';
 import { portailDevisBranche } from './portail-branche.js';
 import { PORTAILS, portailDeRoute, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './portail.js';
 import { actionsDuPortail } from './portail-actions.js';
-import { h, icone, vider, remplir } from './ui.js';
+import { h, icone, vider, remplir, fermerFenetresDeSession } from './ui.js';
 import { monterModules } from './montage.js';
 import { repere, sessionOuverte } from './reperes.js';
 import { CROCHETS_TEST } from './firebase.js';
@@ -28,10 +28,11 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/c
  * Monte les modules actifs d'un client. Renvoie une fonction `fermer()` (déconnexion ou changement de compte).
  * `actifs` doit venir de modulesActifsDuClient() : au moins un module, dépendances respectées.
  */
-export async function ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe = null, fiche = null, surDeconnexion }) {
+export async function ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe = null, fiche = null, surDeconnexion, depassee = () => false }) {
   repere('connexion'); // compte connu et réglages de l'espace lus : les modules se montent
   const modules = MODULES_CLIENT.filter((m) => actifs.includes(m.id)); // ordre de démarrage du registre (affaires avant projets)
   const apis = await monterModules(modules); // tous en même temps, Map dans l'ordre du registre ; un échec jette EchecMontage (js/os/espace.js affiche « Réessayer ») : rien n'est démarré
+  if (depassee()) return () => {}; // déconnexion ou autre compte pendant le chargement : la page affichée reste (comme js/main.js)
   const base = cheminBaseClient(client);
   // Portail devis seul (js/os/portail.js) : #/espace/<client>/portail-devis. Mêmes modules montés et démarrés, mais menu, « + » et recherche réduits.
   const entree = cleEntreeDe(routeDepuisHash(location.hash));
@@ -164,6 +165,7 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
   sessionOuverte(modules.map((m) => m.id), { sansEcrans: CROCHETS_TEST.sansPrechargementEcrans === true }); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
 
   return function fermer() {
+    fermerFenetresDeSession(); // comme js/main.js : rien de la session ne reste par-dessus la page de connexion
     arretRoute();
     arretLiens();
     vue?.quitter?.();

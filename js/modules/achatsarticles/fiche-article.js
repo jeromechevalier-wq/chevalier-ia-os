@@ -144,7 +144,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let cellulesContenu = []; // C3-2b : les cellules « Contenu » du tableau (crayons)
   let chargerUnites = null;
   const editionOuverte = () => crayonOuvert !== null || notesBloc?.enEdition() === true;
-  /** « Accepter la hausse du prix », « À négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
+  /** « Ne pas négocier », « Négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
   function blocDecision(membres) {
     const charger = chargeurDecisionFiche();
     if (!charger || !prixEtHaussesPossible()) return null;
@@ -249,8 +249,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], fenetre: fenetrePeriode(), periodeMois: periodeAchats(), automatiques: lu.automatiques });
     etat = modele ? 'ok' : 'introuvable';
     garderInstantane();
-    // C3-2a : une saisie est ouverte (nom, unité, note) : la fiche sera redessinée à sa fermeture, jamais sous les doigts de la personne.
-    if (silencieux && etat === 'ok' && mode === 'fiche' && editionOuverte()) { aRedessiner = true; return; }
+    // C3-2a : une saisie est ouverte (nom, unité, note ; nom court de l'article lu ou seul) : la fiche sera redessinée à sa fermeture, jamais sous les doigts de la personne.
+    if (silencieux && etat === 'ok' && editionOuverte()) { aRedessiner = true; return; }
     dessiner();
     if (modele && mode === 'fiche') { void chargerEtats(); void chargerImpact(); if (silencieux) relireNotes(); }
   }
@@ -684,6 +684,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     }
     function edition() {
       enEdition = true;
+      crayonOuvert = 'nom-court'; // une relecture en silence attend la fin de la saisie (elle serait perdue)
       const champ = h('input', { type: 'text', class: 'af-champ-fiche', value: m.nomCourt ?? '', placeholder: 'Sans nom court', maxLength: LIMITE_NOM_COURT_ARTICLE, 'aria-label': 'Nom court', autocomplete: 'off', spellcheck: false, dataset: { champ: 'nom-court' } });
       const compteur = h('span', { class: 'af-champ-compteur', 'aria-hidden': 'true', dataset: { role: 'compteur-nom-court' } });
       const avertissement = h('small', { class: 'af-champ-avertissement', role: 'status', hidden: true, dataset: { role: 'avertissement-nom-court' } });
@@ -696,26 +697,29 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       };
       champ.addEventListener('input', maj); maj();
       let occupe = false;
+      const fermer = () => { crayonOuvert = null; lecture(); finEdition(); };
+      const annuler = () => { if (!occupe) fermer(); }; // pendant l'envoi, rien ne s'annule (et rien ne peut repartir une seconde fois)
       const enregistrer = async () => {
         if (occupe) return;
         const valeur = normaliserSaisieNomCourt(champ.value);
-        if (valeur === (m.nomCourt ?? null)) { lecture(); return; }
+        if (valeur === (m.nomCourt ?? null)) { fermer(); return; }
         occupe = true; champ.disabled = true; erreur.hidden = true;
         try {
           await modifierNomCourtArticle(m.id, valeur);
           if (!vivant) return;
           m.nomCourt = valeur;
+          fermer();
           void charger(true); // la fiche se relit : titres et tableaux montrent le nouveau nom
         } catch (e) {
           occupe = false; champ.disabled = false;
           erreur.textContent = e instanceof Error && e.message ? e.message : 'Le nom court n’a pas été enregistré. Réessaie dans un instant.'; erreur.hidden = false;
         }
       };
-      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } if (e.key === 'Escape') lecture(); });
+      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } if (e.key === 'Escape') annuler(); });
       remplir(dd, h('span', { class: 'af-champ-groupe' }, h('span', { class: 'af-champ-avec-compteur' }, champ, compteur),
         h('small', { class: 'aide af-champ-aide', dataset: { role: 'aide-nom-court' } }, AIDE_NOM_COURT), avertissement, erreur,
         h('span', { class: 'groupe-boutons' },
-          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-nom-court' }, onclick: lecture }, 'Annuler'),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-nom-court' }, onclick: annuler }, 'Annuler'),
           h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'enregistrer-nom-court' }, onclick: () => enregistrer() }, 'Enregistrer'))));
       champ.focus();
     }

@@ -522,6 +522,21 @@ test('R13 cas vide : le schéma figé reste tel quel et l\'écran dit « Registr
   await capturer(page, info, 'R13-registre-vide');
 });
 
+test('R13b registre et relevés illisibles : ni « Registre vide » ni « Aucun relevé », le motif est dit', async ({ page }) => {
+  await simulerServeur(page);
+  await simulerBatiments(page, { reponse: { ...BATIMENTS_VIDES, motifs: ['registre illisible pour l\'instant', 'relevés illisibles pour l\'instant'] } });
+  await connecter(page, undefined, { route: 'console/vue' });
+  await attendreCalme(page);
+  const bloc = page.locator('[data-bloc="batiments"]');
+  await expect(bloc.locator('[data-motif]')).toHaveCount(2);
+  await expect(bloc.locator('[data-registre-vide]')).toHaveCount(0);
+  await bloc.getByRole('button', { name: 'Chevalier IA App' }).click();
+  const detail = bloc.locator('.console-detail');
+  await expect(detail.locator('[data-champ="releve"]')).toContainText('Motif : relevés illisibles pour l\'instant.');
+  await expect(detail).not.toContainText('Aucun relevé pour l\'instant');
+  await expect(detail).not.toContainText('Aucun changement enregistré.');
+});
+
 test('R14 cas d\'erreur : message lisible et « Réessayer » ; le schéma figé et les versions restent là', async ({ page }, info) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux serveur des bâtiments répond en erreur (500) exprès' });
   await simulerServeur(page);

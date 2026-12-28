@@ -172,6 +172,8 @@ export async function listerActivites(donnees, { affaireId, personneId, organisa
 }
 
 export async function listerDocuments(donnees, { affaireId, projetId }) {
+  // Les deux à la fois donnaient une liste de liens vide, sans rien dire (chaque filtre excluait l'autre source).
+  if (affaireId && projetId) throw new Error('Donner affaireId ou projetId (un seul des deux).');
   // Sans filtre : affaires puis projets ; avec un filtre : seulement la source demandée.
   const affaires = projetId ? [] : affaireId ? [await donnees.document(C.affaires, affaireId)].filter(Boolean) : await donnees.liste(C.affaires);
   const projets = affaireId ? [] : projetId ? [await donnees.document(C.projets, projetId)].filter(Boolean) : await donnees.liste(C.projets);
@@ -282,7 +284,10 @@ export async function lireAudit(donnees, { acteur, docId, operationId, depuis, i
   if (operationId) lignes = lignes.filter((l) => l.operationId === operationId);
   if (depuis) {
     // Un jour seul (AAAA-MM-JJ) veut dire « depuis minuit, heure de Paris » (versDate le lirait comme midi).
-    const seuil = L.versDate(/^\d{4}-\d{2}-\d{2}$/.test(depuis) ? `${depuis}T00:00` : depuis);
+    // Le jour écrit doit exister : le 31 février serait lu comme le 3 mars, et des lignes manqueraient sans rien dire.
+    const jour = /^\d{4}-\d{2}-\d{2}/.exec(depuis)?.[0];
+    const existe = !jour || new Date(Date.parse(`${jour}T00:00:00Z`) || 0).toISOString().startsWith(jour);
+    const seuil = existe ? L.versDate(/^\d{4}-\d{2}-\d{2}$/.test(depuis) ? `${depuis}T00:00` : depuis) : null;
     if (!seuil) throw new Error('Date « depuis » illisible (attendu : AAAA-MM-JJ ou date ISO)');
     lignes = lignes.filter((l) => (L.versDate(l.date)?.getTime() ?? 0) >= seuil.getTime());
   }

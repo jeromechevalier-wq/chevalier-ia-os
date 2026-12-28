@@ -62,7 +62,7 @@ async function demarrer({ existants = true } = {}) {
     return { isError: !!corps.result.isError, texte, data };
   };
   const outils = async (jeton) => (await rpc(jeton, 'tools/list', {})).result.tools.map((t) => t.name);
-  return { collections, appeler, outils, doc: (nom, id) => collections[nom]?.find((d) => d.id === id) };
+  return { collections, rpc, appeler, outils, doc: (nom, id) => collections[nom]?.find((d) => d.id === id) };
 }
 const ok = (r) => { assert.equal(r.isError, false, r.texte); return r.data; };
 const refuse = (r, motif) => { assert.equal(r.isError, true, `devait être refusé : ${r.texte}`); if (motif) assert.match(r.texte, motif); };
@@ -370,5 +370,14 @@ describe('SM11 modifier_reglages_devis n\'écrit jamais la source des données d
     assert.ok(!JSON.stringify(s.collections.devis_parametres).includes(CHAMP), 'devis_parametres ne contient pas la source');
     assert.equal(JSON.stringify(s.collections.reglages_maison), maisonAvant, 'reglages_maison inchangé');
     assert.ok(!JSON.stringify(s.collections.reglages_maison ?? null).includes(CHAMP), 'reglages_maison ne contient pas la source');
+  });
+});
+
+describe('RG13 le délai de relance est annoncé en lecture', () => {
+  test('RG13 la description de lire_reglages_devis nomme delaiRelanceJours, que la réponse contient', async () => {
+    const s = await demarrer();
+    assert.equal(ok(await s.appeler('lecteur', 'lire_reglages_devis', {})).reglages.delaiRelanceJours, DA.REGLAGES_DEVIS_DEFAUT.delaiRelanceJours);
+    const outil = (await s.rpc('lecteur', 'tools/list', {})).result.tools.find((t) => t.name === 'lire_reglages_devis');
+    assert.match(outil.description, /durée de validité, délai avant relance d’un devis envoyé resté sans réponse \(`delaiRelanceJours`, en jours\)/);
   });
 });

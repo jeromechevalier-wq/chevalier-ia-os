@@ -110,7 +110,10 @@ const verifierMessages = (erreurs) => {
   if (Object.keys(erreurs || {}).length) refuser('saisie_invalide', Object.values(erreurs).join(' '), { erreurs });
 };
 /** Un jour AAAA-MM-JJ qui existe vraiment (le 31 février est refusé, comme à l'écran). */
-const jourExistant = (jour) => typeof jour === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(jour) && new Date(`${jour}T00:00:00Z`).toISOString().slice(0, 10) === jour;
+const jourExistant = (jour) => { // un mois 13 ou un jour 32 donne une date illisible (toISOString lève) : refus, comme pour le 31 février
+  const d = typeof jour === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(jour) ? new Date(`${jour}T00:00:00Z`) : null;
+  return d !== null && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === jour;
+};
 const jourValide = (jour) => /^\d{4}-\d{2}-\d{2}$/.test(jour) && !Number.isNaN(Date.parse(`${jour}T12:00:00Z`));
 const texte = (v) => L.nettoyerEspaces(v);
 
@@ -182,6 +185,10 @@ export async function modifierPersonne(c, args) {
   return sortie(await c.ecrire({ operations: plan.ecritures, parametres: args }), { id, champsModifies: Object.keys(patch) });
 }
 
+// Une liste calculée d'après la fiche lue est réécrite EN ENTIER : elle n'est écrite que si la fiche n'a pas changé depuis cette lecture
+// (`exigerAvant`, voir ecriture.js), sinon un geste croisé serait effacé.
+const siInchangee = (ecritures, collection, lue) => ecritures.map((e) => (e.type === 'modifier' && e.collection === collection && e.id === lue.id ? { ...e, exigerAvant: lue } : e));
+
 // ---------------------------------------------------------------- organisations
 
 export async function creerOrganisation(c, args) {
@@ -252,7 +259,9 @@ export async function modifierOrganisation(c, args) {
     refuserDoublons(L.trouverDoublonsOrganisation(await c.donnees.liste(C.organisations), patch.nom, { sauf: id }), 'Organisation', 'une autre organisation');
   }
   const plan = L.planMajOrganisation(id, patch);
-  return sortie(await c.ecrire({ operations: plan.ecritures, parametres: args }), { id, champsModifies: Object.keys(patch) });
+  // Ancien champ `email` / `telephone` donné sans sa liste : la valeur est ajoutée à la liste lue ci-dessus. Une liste donnée en entier la remplace, sans condition.
+  const ajout = [['email', 'emails'], ['telephone', 'telephones']].some(([ancien, liste]) => champs[ancien] !== undefined && champs[liste] === undefined);
+  return sortie(await c.ecrire({ operations: ajout ? siInchangee(plan.ecritures, C.organisations, o) : plan.ecritures, parametres: args }), { id, champsModifies: Object.keys(patch) });
 }
 
 // ---------------------------------------------------------------- affaires
@@ -315,6 +324,10 @@ export async function changerEtape(c, args) {
 }
 export async function marquerPerdue(c, args) {
   const a = await lire(c, C.affaires, args.id, 'Affaire');
+  // Envoi renvoyé (même raison, précision identique ou non redonnée) : ni second événement dans le fil, ni précision effacée.
+  if (a.statut === 'perdue' && a.raisonPerdue === args.raison && (args.detail === undefined || texte(args.detail) === (a.raisonPerdueDetail ?? ''))) {
+    return { operationId: null, rien: true, message: 'Rien à changer : l’affaire est déjà dans cet état.' };
+  }
   const plan = L.planMarquerPerdue(a, { raison: args.raison, detail: args.detail }, await contexte(c));
   return appliquerRegle(c, plan, args, (p) => ({ id: a.id, statut: 'perdue' }));
 }
@@ -323,22 +336,26 @@ export async function rouvrirAffaire(c, args) {
   const ctx = await contexte(c);
   return appliquerRegle(c, L.planRouvrirAffaire(a, ctx), args, () => ({ id: a.id, statut: L.statutPourEtape(a.etape, ctx.config) }));
 }
-/** Cible d'une pièce jointe : une affaire ou un projet (exactement l'un des deux), mêmes règles pour les deux. */
+/** Cible d'une pièce jointe : une affaire ou un projet (exactement l'un des deux), mêmes règles pour les deux. Comme à l'écran, le fil dit ce qui est joint ou retiré (`avant`). */
 async function cibleDocuments(c, { affaireId, projetId }) {
   if ((affaireId === undefined) === (projetId === undefined)) refuser('saisie_invalide', 'Donner affaireId ou projetId (un seul des deux).');
   if (projetId !== undefined) {
     const p = await lire(c, C.projets, projetId, 'Projet');
-    return { entite: p, libelle: 'ce projet', cle: { projetId: p.id }, plan: (patch) => PL.planMajProjet(p.id, patch) };
+    return { entite: p, libelle: 'ce projet', cle: { projetId: p.id }, plan: async (patch) => PL.planMajProjet(p.id, patch, { avant: p, ctx: await contexte(c) }) };
   }
   const a = await lire(c, C.affaires, affaireId, 'Affaire');
-  return { entite: a, libelle: 'cette affaire', cle: { affaireId: a.id }, plan: (patch) => L.planMajAffaire(a.id, patch) };
+  const plan = async (patch) => {
+    const p = L.planMajAffaire(a.id, patch, { avant: a, ctx: await contexte(c) });
+    return { ...p, ecritures: siInchangee(p.ecritures, C.affaires, a) };
+  };
+  return { entite: a, libelle: 'cette affaire', cle: { affaireId: a.id }, plan };
 }
 
 export async function joindreLien(c, args) {
   const cible = await cibleDocuments(c, args);
   const r = L.ajouterDocument(cible.entite, args.libelle, args.url, args.favori === true, args.note);
   verifierMessages(r.erreurs);
-  return sortie(await c.ecrire({ operations: cible.plan(r.patch).ecritures, parametres: args }), { ...cible.cle, documents: r.patch.documents.length });
+  return sortie(await c.ecrire({ operations: (await cible.plan(r.patch)).ecritures, parametres: args }), { ...cible.cle, documents: r.patch.documents.length });
 }
 
 export async function retirerDocument(c, args) {
@@ -348,7 +365,7 @@ export async function retirerDocument(c, args) {
   if (args.index === undefined && args.url === undefined) refuser('saisie_invalide', 'Donner index ou url du document à retirer (lister_documents).');
   if (!Number.isInteger(index) || index < 0 || index >= documents.length) refuser('introuvable', `Document introuvable sur ${cible.libelle} (lister_documents donne l’index).`);
   if (args.url !== undefined && documents[index].url !== args.url) refuser('saisie_invalide', 'L’url ne correspond pas au document à cet index (la liste a peut-être changé : relire lister_documents).');
-  return sortie(await c.ecrire({ operations: cible.plan(L.supprimerDocument(cible.entite, index)).ecritures, parametres: args }), { ...cible.cle, documents: documents.length - 1 });
+  return sortie(await c.ecrire({ operations: (await cible.plan(L.supprimerDocument(cible.entite, index))).ecritures, parametres: args }), { ...cible.cle, documents: documents.length - 1 });
 }
 
 // ---------------------------------------------------------------- projets (2.1) et factures (2.2)
@@ -370,7 +387,7 @@ async function modeleDemande(c, modeleId) {
 export async function creerProjet(c, args) {
   const { modeleId, proprietaire, description, ...valeurs } = args;
   const ctx = await contexte(c, proprietaire);
-  verifierMessages(PL.validerProjet(valeurs, ctx.config));
+  verifierMessages(PL.validerProjet({ ...valeurs, dateDebut: valeurs.dateDebut || ctx.aujourdhui }, ctx.config)); // sans début donné, c'est aujourd'hui : la fin ne peut pas le précéder
   if (valeurs.urlGithub !== undefined) verifierMessages(L.validerUrlGithub(valeurs.urlGithub));
   if (valeurs.urlDossier !== undefined) verifierMessages(L.validerUrlDossier(valeurs.urlDossier));
   await verifierOffre(c, valeurs.offreId);
@@ -385,11 +402,13 @@ export async function creerProjet(c, args) {
 export async function creerProjetDepuisAffaire(c, args) {
   const { affaireId, modeleId, description, ...valeurs } = args;
   const a = await lire(c, C.affaires, affaireId, 'Affaire');
-  verifierMessages(PL.validerProjet({ titre: valeurs.titre || a.titre, dateDebut: valeurs.dateDebut, dateFin: valeurs.dateFin }, (await contexte(c)).config));
+  const { config, aujourdhui } = await contexte(c);
+  verifierMessages(PL.validerProjet({ titre: valeurs.titre || a.titre, dateDebut: valeurs.dateDebut || aujourdhui, dateFin: valeurs.dateFin }, config));
   const [projets, modele, notesAffaire] = await Promise.all([c.donnees.liste(C.projets), modeleDemande(c, modeleId), c.donnees.liste(C.notes, { champ: 'affaireId', valeur: a.id })]);
   const plan = PL.planCreerProjetDepuisAffaire({ affaire: a, projets, valeurs: nettoyerTest(valeurs), modele, notesAffaire, texteNote: description }, await contexte(c));
   verifierMessages(plan.erreurs);
-  return sortie(await c.ecrire({ operations: plan.ecritures, parametres: args }), { id: plan.id, titre: plan.titre, affaireId, modeleId: modele?.id ?? null, noteEpingleeId: plan.noteId, ...rappelTest(plan.titre, plan.ecritures[0].donnees) });
+  // L'affaire n'est liée que si elle n'a pas changé depuis sa lecture : un second envoi croisé ne crée pas un deuxième projet.
+  return sortie(await c.ecrire({ operations: siInchangee(plan.ecritures, C.affaires, a), parametres: args }), { id: plan.id, titre: plan.titre, affaireId, modeleId: modele?.id ?? null, noteEpingleeId: plan.noteId, ...rappelTest(plan.titre, plan.ecritures[0].donnees) });
 }
 
 export async function modifierProjet(c, args) {
@@ -436,7 +455,8 @@ export async function terminerProjet(c, args) {
   const p = await lireProjet(c, args.id);
   const plan = PL.planTerminerProjet(p, await contexte(c), args.impaye ? { impaye: { raison: args.impaye.raison } } : {});
   refusFactures(plan);
-  return appliquerRegle(c, plan, args, () => ({ id: p.id, statut: 'termine', abandonnees: args.impaye ? PL.facturesAPayer(p).map((f) => f.id) : [] }), 'le projet');
+  // « abandonnees » ne nomme que ce que le plan abandonne vraiment (aucune quand la clôture n'est pas bloquée par les factures).
+  return appliquerRegle(c, plan, args, () => ({ id: p.id, statut: 'termine', abandonnees: plan.patch.factures ? PL.facturesAPayer(p).map((f) => f.id) : [] }), 'le projet');
 }
 
 export async function ajouterLivrableProjet(c, args) {

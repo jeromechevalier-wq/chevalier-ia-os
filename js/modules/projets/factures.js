@@ -156,10 +156,10 @@ async function abandonner(p, f) {
 }
 
 async function retirer(p, f) {
-  const avant = p.factures || [];
+  const position = (p.factures || []).findIndex((x) => x.id === f.id);
   await retirerAvecAnnulation({
     titre: 'Supprimer la facture ?', message: `${P.libelleFacture(f)} (${L.formatEuros(f.montant)}) sera retirée du projet.`, libelleOk: 'Supprimer', danger: true, messageErreur: 'Suppression impossible',
-    faire: () => D.supprimerFacture(p.id, f.id), defaire: () => D.restaurerFactures(p.id, avant), messageFait: 'Facture supprimée',
+    faire: () => D.supprimerFacture(p.id, f.id), defaire: () => D.restaurerFacture(p.id, f, position), messageFait: 'Facture supprimée',
   });
 }
 
@@ -187,7 +187,7 @@ const pastilleFacture = (f) => {
 };
 
 /** Section « Factures » de la fiche projet : totaux, une ligne par facture, formulaire d'ajout. `majListe` redessine la liste seule (pendant une saisie ailleurs). */
-export function sectionFactures(p) {
+export function sectionFactures(p, brouillon = {}) {
   const zoneListe = h('div', { class: 'factures-liste' });
   const champLibelle = h('input', { class: 'champ', type: 'text', 'aria-label': 'Libellé de la facture', placeholder: 'Libellé (ex. Acompte 30 %)' });
   const champMontant = h('input', { class: 'champ champ-court', type: 'number', min: '0', step: '0.01', inputmode: 'decimal', 'aria-label': 'Montant de la facture en euros', placeholder: 'Montant (€)' });
@@ -195,12 +195,14 @@ export function sectionFactures(p) {
   const champDemande = h('input', { class: 'champ champ-court', type: 'date', 'aria-label': P.libelleDemandeLe(CRM.etat.reglages), title: P.libelleDemandeLe(CRM.etat.reglages), value: '', dataset: { champ: 'date-demande' } });
   const caseSans = caseSansFacture(false, champDemande);
   // « Factures  + Ajouter » : le formulaire n'apparaît qu'après le clic (une facture à la fois), et se referme dès qu'elle est ajoutée.
-  const ouvrirAjout = () => { ajout.hidden = false; ligneOuvrir.hidden = true; champLibelle.focus(); };
+  const lireSaisie = () => ({ libelle: champLibelle.value, montant: champMontant.value, envoi: champEnvoi.value, demande: champDemande.value, sans: caseSans.boite.checked });
+  const ouvrirAjout = () => { ajout.hidden = false; ligneOuvrir.hidden = true; brouillon.facture = lireSaisie(); champLibelle.focus(); };
   const fermerAjout = () => {
     [champLibelle, champMontant, champEnvoi, champDemande].forEach((c) => { c.value = ''; });
     caseSans.boite.checked = false; champDemande.disabled = false;
     champMontant.classList.remove('invalide');
     ajout.hidden = true; ligneOuvrir.hidden = false;
+    brouillon.facture = null;
   };
   const ligneOuvrir = ligneAjouter({ libelle: 'Factures', libelleAria: 'Ajouter une facture', surClic: ouvrirAjout, action: 'ouvrir-ajout-facture' });
   const sec = sectionRepliable({ id: 'projet-factures', titre: 'Factures', compteur: P.facturesDe(p).length, contenu: h('div', { class: 'pile' }, ligneOuvrir, zoneListe) });
@@ -224,6 +226,11 @@ export function sectionFactures(p) {
   }
 
   async function ajouter() {
+    if (brouillon.ajoutEnCours) return; // Entrée ou double clic pendant l'écriture (même fiche refaite entre-temps) ne doivent pas créer deux factures
+    brouillon.ajoutEnCours = true;
+    try { await enregistrerAjout(); } finally { brouillon.ajoutEnCours = false; }
+  }
+  async function enregistrerAjout() {
     const courant = D.projet(p.id);
     if (!courant) return;
     const plan = await ou(() => D.ajouterFacture(courant.id, { libelle: champLibelle.value, montant: champMontant.value, dateEnvoi: champEnvoi.value, dateDemande: caseSans.boite.checked ? '' : champDemande.value, sansFacture: caseSans.boite.checked }), 'Ajout impossible');
@@ -233,7 +240,7 @@ export function sectionFactures(p) {
       if (plan.erreurs.montant) champMontant.classList.add('invalide');
       return;
     }
-    fermerAjout(); // vide aussi les champs
+    brouillon.fermerFacture(); // le formulaire affiché maintenant : la fiche a pu être refaite pendant l'écriture ; vide aussi les champs
     toast('Facture ajoutée');
     majListe();
   }
@@ -244,6 +251,14 @@ export function sectionFactures(p) {
     h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'data-action': 'annuler-ajout-facture', onclick: fermerAjout }, 'Annuler'));
   [champLibelle, champMontant, champEnvoi, champDemande].forEach((c) => c.addEventListener('keydown', (e) => { if (e.key === 'Enter') ajouter(); else if (e.key === 'Escape') fermerAjout(); }));
   ligneOuvrir.after(ajout); // le formulaire prend la place de la ligne « + Ajouter »
+  brouillon.fermerFacture = fermerAjout;
+  ['input', 'change'].forEach((t) => ajout.addEventListener(t, () => { brouillon.facture = lireSaisie(); }));
+  if (brouillon.facture) { // saisie en cours au moment où la fiche a été refaite : elle revient, formulaire ouvert
+    const s = brouillon.facture;
+    champLibelle.value = s.libelle; champMontant.value = s.montant; champEnvoi.value = s.envoi;
+    caseSans.boite.checked = s.sans; champDemande.disabled = s.sans; champDemande.value = s.demande;
+    ajout.hidden = false; ligneOuvrir.hidden = true;
+  }
 
   function majListe() {
     const courant = D.projet(p.id) ?? p;

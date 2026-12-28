@@ -48,8 +48,9 @@ function phraseEtat(r, parts) {
 export function menuRdv(r) {
   return [
     { libelle: 'Ouvrir', icone: 'calendar-check', action: () => naviguer(cheminRdv(r.id)) },
-    { libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive',
-      action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (e) { console.warn(e); toast(D.messageErreur(e, 'Action impossible'), { type: 'erreur' }); } } },
+    // Un rendez-vous annulé reste dans les Archives, désarchivé ou non : « Désarchiver » ne ferait rien de visible, il n'est pas proposé.
+    ...(r.annule && r.archive ? [] : [{ libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive',
+      action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (e) { console.warn(e); toast(D.messageErreur(e, 'Action impossible'), { type: 'erreur' }); } } }]),
   ];
 }
 

@@ -131,7 +131,7 @@ export function total(rangees, { comptee = MAIN_OEUVRE_COMPTEE } = {}) {
     achats: sommeDe(rangees.map((r) => r.achats)),
     mainOeuvre: comptee ? sommeDe(rangees.map((r) => r.mainOeuvre)) : absent(BULLES.mainOeuvre),
     marge: calculables.length ? lu(marge) : absent(note),
-    margePct: calculables.length && vendu !== 0 ? lu((marge / vendu) * 100) : absent(note),
+    margePct: calculables.length && vendu !== 0 ? lu((centimes(marge) * 100) / centimes(vendu)) : absent(note), // multiplier avant de diviser (demi exact)
     note: calculables.length && calculables.length < rangees.length ? note : null,
     alerte: calculables.length > 0 && marge < 0,
   };

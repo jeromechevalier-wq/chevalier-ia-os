@@ -21,9 +21,12 @@ export const TEXTES_TAUX = Object.freeze({
   inchange: 'Rien n\'a changé.',
   ajouter: '+ Ajouter une personne déjà en fiche',
   ajouterTitre: 'Ajouter une personne déjà en fiche',
-  nom: 'Nom',
   creer: 'Ajouter',
-  creerQuandMeme: 'Créer quand même',
+  listeVide: 'Aucune personne en fiche pour l\'instant : tape un nom pour créer la sienne.',
+  dejaSalarie: 'Cette personne est déjà salariée.',
+  doublee: (type) => `Sa fiche « ${type} » reste telle quelle. Une deuxième fiche « Salarié » sera créée avec le même nom et les mêmes coordonnées.`,
+  jumelle: 'Une fiche « Salarié » à ce nom existe déjà : rien à ajouter.',
+  organisation: 'C\'est une organisation : elle ne peut pas être salariée.',
   ajoutee: 'Personne ajoutée',
   typeIntrouvable: 'Le type « salarié » n\'a pas été trouvé dans les fiches.',
   vide: 'Aucune personne avec l\'étiquette « salarié » pour l\'instant. Ajoute la première avec « + Ajouter une personne déjà en fiche ».',
@@ -54,7 +57,7 @@ export function rangeeTaux(o) {
 }
 
 /** Les seules actions que ce module envoie aux fiches. */
-export const ACTIONS_REPERTOIRE = Object.freeze(['choix_avec_qui', 'creer_personne']);
+export const ACTIONS_REPERTOIRE = Object.freeze(['choix_avec_qui', 'creer_personne', 'lire_fiche', 'poser_etiquettes']);
 export async function appelerRepertoire(demande, appeler = appelerCrmsql) {
   if (!ACTIONS_REPERTOIRE.includes(demande?.action)) throw new Error('Action refusée par l’écran.');
   return appeler(demande);
@@ -69,3 +72,57 @@ export async function creerSalarie(nom, { confirmer = false, appeler } = {}) {
 }
 /** Le refus « une fiche porte déjà ce nom ». */
 export const estDoublon = (e) => String(e?.code ?? '').endsWith('already-exists');
+
+/** Les lectures de la case « fiche » : les PERSONNES seulement (une organisation ne peut pas être salariée). `etiquetteSalarie()` : le type lu à la dernière réponse, ou ''. */
+export function donneesSalaries(appeler) {
+  let etiquette = '';
+  return {
+    async choisir(texte = '', type = null) {
+      const t = String(texte ?? '').trim().slice(0, 100);
+      const r = await appelerRepertoire({ action: 'choix_avec_qui', ...(t ? { texte: t } : {}), ...(type ? { etiquette_code: type } : {}) }, appeler);
+      etiquette = (r?.etiquettes ?? []).find((e) => e?.code === 'salarie')?.id ?? etiquette;
+      return { personnes: r?.personnes ?? [], etiquettes: r?.etiquettes ?? [], plus: { personnes: r?.plus?.personnes === true } };
+    },
+    async lireFiche(genre, id) {
+      if (genre !== 'personne') throw Object.assign(new Error(TEXTES_TAUX.organisation), { messageCase: TEXTES_TAUX.organisation });
+      return appelerRepertoire({ action: 'lire_fiche', genre, id }, appeler);
+    },
+    etiquetteSalarie: () => etiquette,
+  };
+}
+
+/** Donne le type « salarié » à une fiche de personne qui n'a PAS de type (sinon il remplacerait le sien : voir `ajouterFicheChoisie`). */
+export async function poserSalarie(id, etiquetteId, appeler) {
+  if (!etiquetteId) throw new Error(TEXTES_TAUX.typeIntrouvable);
+  return appelerRepertoire({ action: 'poser_etiquettes', genre: 'personne', id, etiquettes: [etiquetteId] }, appeler);
+}
+
+/** Le nom comme la base le compare : sans accents, majuscules, espaces ni ponctuation. */
+const cleFiche = (nom) => String(nom ?? '').toLowerCase().replace(/œ/g, 'o').replace(/æ/g, 'a').normalize('NFD').replace(/[^a-z0-9]/g, '');
+
+/** Existe-t-il déjà une fiche « salarié » (non archivée) de ce nom ? */
+export async function salarieDeCeNom(nom, appeler) {
+  const r = await appelerRepertoire({ action: 'choix_avec_qui', texte: String(nom).trim().slice(0, 100), etiquette_code: 'salarie', limite: 100 }, appeler);
+  return (r?.personnes ?? []).some((p) => cleFiche(p?.nom) === cleFiche(nom));
+}
+
+const COORDONNEES = ['email', 'telephone', 'adresse', 'code_postal', 'ville'];
+
+/**
+ * La personne choisie devient un salarié. Une fiche d'un autre type n'est JAMAIS changée : on crée une deuxième fiche « salarié » avec son nom et ses coordonnées.
+ * La fiche est relue au moment d'écrire. Rend 'deja' (rien à écrire), 'typee' (fiche sans type : elle reçoit « salarié ») ou 'doublee'.
+ */
+export async function ajouterFicheChoisie(id, etiquetteId, appeler) {
+  if (!etiquetteId) throw new Error(TEXTES_TAUX.typeIntrouvable);
+  const fiche = (await appelerRepertoire({ action: 'lire_fiche', genre: 'personne', id }, appeler))?.fiche;
+  const type = fiche?.type?.code ?? null;
+  if (type === 'salarie') return 'deja';
+  if (type === null) {
+    await poserSalarie(id, etiquetteId, appeler);
+    return 'typee';
+  }
+  if (await salarieDeCeNom(fiche.nom, appeler)) return 'deja';
+  const coordonnees = Object.fromEntries(COORDONNEES.filter((c) => fiche[c]).map((c) => [c, fiche[c]]));
+  await appelerRepertoire({ action: 'creer_personne', nom: fiche.nom, ...coordonnees, etiquettes: [etiquetteId], confirmer_doublon: true }, appeler);
+  return 'doublee';
+}

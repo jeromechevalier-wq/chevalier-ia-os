@@ -311,6 +311,25 @@ test('T-PR4.49 urgent, corriger, délégation, remettre à payer : un appel chac
   expect(w[2].corps.delegation).toBe(true);
 });
 
+test('T-PR4.49b « Corriger » avec un montant illisible : « Enregistrer » reste éteint (le montant tapé n\'est jamais laissé de côté sans le dire) et le texte tapé est gardé', async ({ page }) => {
+  await ouvrir(page);
+  await cliquer(page, 'FA-202');
+  await fenetre(page).locator('[data-action="corriger"]').click();
+  const montant = fenetre(page).locator('[data-role="saisie-montant"]');
+  const enregistrer = fenetre(page).getByRole('button', { name: 'Enregistrer' });
+  await montant.fill('1.200,50');   // un point ET une virgule : illisible
+  await fenetre(page).locator('[data-role="saisie-numero"]').fill('FA-202b');
+  await expect(enregistrer).toBeDisabled();
+  await fenetre(page).locator('[data-action="urgent"]').click();
+  await fenetre(page).locator('[data-action="corriger"]').click();
+  await expect(montant).toHaveValue('1.200,50');
+  await expect(enregistrer).toBeDisabled();
+  await montant.fill('1 200,50');
+  await enregistrer.click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect((await ecritures(page))[0].corps.champs).toEqual({ montant: 120050, numero: 'FA-202b' });
+});
+
 test('T-PR4.50 corriger la date ou le moyen d\'un paiement : « payer » avec la date du paiement actuel', async ({ page }) => {
   await ouvrir(page);
   await cliquer(page, 'FA-404');

@@ -780,3 +780,79 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
     assert.deepEqual(ecrits[1].notificationChannels, ['projects/p/notificationChannels/1']);
   });
 });
+
+describe('Facture déjà décidée, PDF à plusieurs documents : la seule recherche n\'est pas gâchée par une panne de la réserve de fichiers', () => {
+  const doc = (siren, numero) => [['SAS MATERIAUX | SIMC SAS', `RCS VILLE | ${siren} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+    '1001 SAC INVENTE | 10 U | 10,00 | 100,00 | 1', `TOTAL HT = 100,00`, '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]];
+
+  test('la réserve lâche au premier passage : rien n\'est réservé, l\'erreur est journalisée ; au passage suivant le second document est créé', async () => {
+    const SIREN = (await import('../functions/src/base/lecture-factures/fournisseurs/simc.js')).default.sirens[0];
+    const deux = pdf({ rangees: [...doc(SIREN, '900000001'), ...doc(SIREN, '900000002')] });
+    const scan = { id: 's1', facture_id: FICHE, fichier_path: 'courrier/1', piece_jointe: 'x' };
+    const reserves = []; const suivants = []; const journal = [];
+    const ouvrirConnexion = async () => ({ liberer() {}, async interroger(sql, v = []) {
+      // Comme la base (SQL_A_LIRE) : une facture décidée n'est reprise que tant qu'aucun essai n'est noté.
+      if (sql.includes('order by s.rang limit $1')) return { rows: reserves.length ? [] : [scan] };
+      if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+      if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+      if (sql.startsWith('select public.statut_de_facture')) return { rows: [{ statut: 'accepter' }] };
+      if (sql.includes('as ok')) return { rows: [{ ok: true }] };
+      if (sql.includes("'commencee'")) reserves.push(v[0]);
+      if (sql.includes('returning facture_id')) { suivants.push(v[0]); return { rows: [{ facture_id: '22222222-2222-4222-8222-222222222222' }] }; }
+      return { rows: [] };
+    } });
+    let pannes = 1;
+    let heure = Date.parse('2026-12-27T08:00:00Z');
+    const stockage = {
+      lire: async (b, nom) => {
+        if (!nom.startsWith('factures/')) return null;
+        if (pannes > 0) { pannes -= 1; throw Object.assign(new Error('panne'), { code: 503 }); }
+        return { contenu: Buffer.from(deux) };
+      },
+      ecrire: async () => {},
+    };
+    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => '', modele: 'exemple/m', journal: (e) => journal.push(e), maintenant: () => heure });
+    const premier = await s.routine();
+    assert.equal(reserves.length, 0, 'la seule chance n\'est pas consommée');
+    assert.equal(premier.erreurs, 1);
+    assert.ok(journal.some((e) => e.code === 'scan:503'), 'la panne est dite');
+    heure += 9 * 60_000;
+    await s.routine();
+    assert.deepEqual([reserves.length, suivants], [1, ['s1/1/2']]);
+  });
+
+  test('une panne durable (403) : 3 essais espacés comme ceux d\'une facture « À valider », puis abandon dit au journal ; le scan ne prend plus de place', async () => {
+    const scan = { id: 's1', facture_id: FICHE, fichier_path: 'courrier/1', piece_jointe: 'x' };
+    const reserves = []; const exclus = []; const journal = []; const marques = new Map(); let lectures = 0;
+    let heure = Date.parse('2026-12-27T08:00:00Z');
+    const ouvrirConnexion = async () => ({ liberer() {}, async interroger(sql, v = []) {
+      if (sql.includes('order by s.rang limit $1')) { exclus.push(v[1]); return { rows: reserves.length || v[1].includes(scan.id) ? [] : [scan] }; }
+      if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+      if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+      if (sql.startsWith('select public.statut_de_facture')) return { rows: [{ statut: 'accepter' }] };
+      if (sql.includes('as ok')) return { rows: [{ ok: true }] };
+      if (sql.includes("'commencee'")) reserves.push(v[0]);
+      return { rows: [] };
+    } });
+    const stockage = {
+      lire: async (b, nom) => {
+        if (!nom.startsWith('factures/')) return marques.has(nom) ? { contenu: marques.get(nom) } : null;
+        lectures += 1;
+        throw Object.assign(new Error('refus'), { code: 403 });
+      },
+      ecrire: async (b, nom, contenu) => { marques.set(nom, contenu); },
+    };
+    const neuf = () => creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => '', modele: 'exemple/m', journal: (e) => journal.push(e), maintenant: () => heure });
+    const s = neuf();
+    await s.routine();
+    await s.routine();
+    assert.equal(lectures, 1, 'pas de nouvel essai avant le délai');
+    assert.deepEqual(exclus.at(-1), [scan.id], 'en attente : il ne prend pas une des 30 places');
+    await neuf().routine();
+    assert.equal(lectures, 1, 'une instance neuve respecte aussi le délai');
+    for (let i = 0; i < 5; i += 1) { heure += 7 * 3_600_000; await s.routine(); }
+    assert.equal(lectures, ESSAIS_MAX);
+    assert.equal(reserves.length, 1, 'abandon noté en base : plus jamais repris');
+    assert.equal(journal.filter((e) => e.code === 'decidee_abandonnee').length, 1);
+  });
+});

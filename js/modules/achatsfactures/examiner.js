@@ -305,7 +305,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // A21 : les trois boutons sous l'alerte « porte déjà ce numéro » (doublon-gestes.js).
     rangeeDoublon: (autreId) => gestesDoublon.rangee(autreId),
   });
-  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci ». Les portes existantes seulement.
+  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci » sous l'alerte ; « Comparer » seul dans « Nos contrôles » (28/12).
   const gestesDoublon = creerGestesDoublon({
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => { if (vivant) rendre(); }, relire: () => relireJusquauBout().then((r) => { demanderComptage(); return r; }), donnees: () => donnees(),
     ecrireRejet: (corps) => ecrireRejet(corps), suiteDuRejet: (f, code, phrase) => suiteDuRejet(f, code, phrase),
@@ -336,7 +336,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     setTimeout(() => { bonsEnAttente = false; redessinerBons(); }, 400);
   }
   const etapeBons = creerEtapeBons({ donnees: () => creerDonneesBl({ client: clientBase(), clientPage: rapide.client(clientBase()), actions: actionsBase() }), redessiner: redessinerBons, lecture: () => compteLecteur(),
-    repere: () => repereEtape, voirBl: (bl) => montrerBl(bl), blVu: () => blVu,
+    voirBl: (bl) => montrerBl(bl), blVu: () => blVu,
     explique: () => Boolean(d && lePoint('bons_deja_factures')?.acquitte), apresGeste: () => relireBonsAilleurs() });
   const etape = creerEtapeChantiers({
     bons: etapeBons,
@@ -535,10 +535,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const toutesLignes = correction?.lignes ?? val(li);
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
     let voisinesLues = val(me);
+    let testsIllisibles = false; // liste des factures de test illisible : aucun SIREN repris sur une preuve (contrôle « SIRET du fournisseur »)
     if (aMarquer(voisinesLues)) {
       const testsEnLecture = lireTestsTous().catch(() => null);
       lancerLaSuite();
       const testsTous = await testsEnLecture;
+      testsIllisibles = !testsTous?.has;
       if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
     }
     lancerLaSuite();
@@ -549,7 +551,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const memesDoublon = saisieSansNumero(f) ? await dn.listerMemeSaisie(f).catch((e) => { console.warn('Facture : lecture des saisies semblables impossible', e?.code ?? e?.message); return null; }) : me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, memeConfirmee: val(mm), sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, testsIllisibles, memeConfirmee: val(mm), sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -680,7 +682,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
   // B1a : l'agence du contrôle : à traiter, celle de la case « Agence » (choisie par la personne ou proposée ; vidée : aucune) ; décidée, celle de la base.
   const agenceDuControle = () => (d.f.statut === 'a_valider' ? choixAgence?.id : d.f.etablissement_id) ?? null;
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, bonsAilleurs: d.bonsAilleurs, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, bonsAilleurs: d.bonsAilleurs, testsIllisibles: d.testsIllisibles, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -748,7 +750,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length, raisonLiens: sansArticle ? natures.raisonLiens ?? null : null, lueLe: d.f.created_at ?? null });
     return bulle ? h('p', { class: 'aide etat-etiquettes', dataset: { role: 'etat-etiquettes' } }, LIBELLE_ETAT_ETIQUETTES, valeurManquante(bulle, 'Étiquette « Article »')) : null;
   }
-  function blocLignes() {
+  /**
+   * LE GABARIT « Les lignes » (27/12/2026, décision « la facture doit avoir la même tête partout, comme dans le PDF ») : ce tableau est dessiné à TOUTES les étapes, avec les mêmes colonnes, les mêmes
+   * titres de bons et les mêmes lignes, dans l'ordre du PDF. L'étape ouverte ne donne que ce qu'elle ajoute (`ext`, rendu par `etape.extension(d)` ; null : aucune étape, ou « Contrôles ») :
+   *   `bloc`, `titre` : le nom du bloc (`data-bloc`) et son titre ; `vide` : sa phrase quand aucune ligne n'est lue ; `avant`, `apres` : ce qui se lit au-dessus et au-dessous du tableau (`apres` peut être une fonction, appelée une fois le tableau dessiné) ;
+   *   `bon(bon)` : la ligne « BL n° … » → { classe, dataset, titre (à côté du titre), gauche (sous le titre), droite (la case de l'étape), dessous, surClic() (avant le cadre du bon) } ou null ; `autres()` : pareil pour « Autres lignes » ;
+   *   `ligne(l)` : une ligne → { classe, dataset, classeSous, datasetSous, sous (la case de la ligne, dans une rangée de plus sous elle ; vide : rien), surClic() (le clic sur la ligne : l'étape note, la fiche redessine) } ou null.
+   * Une étape n'ajoute jamais de colonne et ne recopie jamais ce tableau.
+   */
+  function blocLignes(ext = null) {
     feuilleCommune(); // LF-a : la pilule « Article » est dans la feuille commune des Achats
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
@@ -802,26 +812,54 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const avecCrayon = true;
     const nbColonnes = colonnes.length + (avecCrayon ? 1 : 0);
     const bons = bonsDe(lu, nbLues);
-    const titres = intertitres(bons, nbLues);
+    // Une ligne ajoutée à la main après le dernier bon n'est pas une ligne de ce bon : « Autres lignes » au-dessus d'elle aussi (le même titre à toutes les étapes).
+    const titres = intertitres(bons, (lignes ?? []).length);
     // PR 12c-2 : le titre d'un bon est cliquable (cadre du numéro de BL et de la ligne du chantier) quand les lignes enregistrées sont celles qui ont été lues ; « Autres lignes » ne l'est pas.
     const rangsBons = (position) => (titres.get(position) ?? []).map((t, j) => {
       const bon = bons.filter((b) => b.premiere_ligne === position)[j] ?? null;
       const ligneBon = bon && lu !== null ? ligneDuBon(lignes, bon) : null;
       const reperable = Boolean(ligneBon?.id);
       const choix = reperable ? { type: 'bon', ligneId: String(ligneBon.id), etiquette: etiquetteBon(bon), autresLignes: autresLignesDuBon(lignes, bon) } : null;
-      return h('tr', { class: reperable ? `ligne-bon ligne-reperable${repereActif('bon', choix.ligneId) ? ' repere-actif' : ''}` : 'ligne-bon', dataset: { role: 'bon', ...(reperable ? { bonLigneId: choix.ligneId } : {}) },
-        ...(reperable ? { 'aria-current': repereActif('bon', choix.ligneId) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere(choix); }, onkeydown: (e) => touchesRepere(e, choix) } : {}) },
-      h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, t));
+      // Le gabarit : ce que l'étape ajoute sur la ligne du bon (sa case à droite, ses phrases sous le titre) ; le titre, lui, ne change jamais.
+      const plus = (bon ? ext?.bon?.(bon) : ext?.autres?.()) ?? null;
+      const contenu = plus ? [h('div', { class: 'lignes-bon-etape' },
+        h('div', { class: 'lignes-bon-gauche' }, h('div', { class: 'lignes-bon-titre' }, h('span', { dataset: { role: 'titre-bon' } }, t), plus.titre ?? null), plus.gauche ?? null),
+        plus.droite ? h('div', { class: 'lignes-bon-droite etape-cases' }, plus.droite) : null), plus.dessous ?? null] : t;
+      return h('tr', { class: `${reperable ? `ligne-bon ligne-reperable${repereActif('bon', choix.ligneId) ? ' repere-actif' : ''}` : 'ligne-bon'}${plus?.classe ? ` ${plus.classe}` : ''}`, dataset: { role: 'bon', ...(bon ? {} : { groupe: 'autres' }), ...(reperable ? { bonLigneId: choix.ligneId } : {}), ...(plus?.dataset ?? {}) },
+        ...(reperable ? { 'aria-current': repereActif('bon', choix.ligneId) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, onclick: (e) => { if (!surCelluleCliquable(e) && !dansUneCaseDEtape(e)) { plus?.surClic?.(); voirRepere(choix); } }, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) plus?.surClic?.(); touchesRepere(e, choix); } }
+          // Un titre sans cadre à montrer (« Autres lignes », bon dont la ligne n'est pas retrouvée) : le geste de l'étape se fait quand même.
+          : plus?.surClic ? { onclick: (e) => { if (!surCelluleCliquable(e) && !dansUneCaseDEtape(e)) plus.surClic(); } } : {}) },
+      h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, contenu));
     });
     const blNonReleve = !bons.length && lignes?.length && aDesBonsLisibles(d.f)
       ? h('p', { class: 'bl-non-releve', dataset: { role: 'bl-non-releve' } }, 'Numéros de BL : ', ouManque('—', BULLE_BL_NON_RELEVE, 'Numéros de BL')) : null;
     // PR 12c-2 : une rangée LUE est cliquable (pas de bouton ni de colonne de plus) : un cadre jaune sur le PDF. Une ligne ajoutée à la main ou ignorée : rangée non cliquable. Aucun cadre (lignes changées depuis la lecture, facture sans cadres, éco-contribution…) : rangée cliquable quand même, « Ligne n : – ⓘ » dit pourquoi.
     // C7 (22/12/2026) : la clic-abilité d'une LIGNE suit l'état des repères (`etatReperes`, même fonction pour les étapes) ; les bons et les prix imprimés restent derrière `lectureQuiColle`.
     const cliquables = rangeesCliquables(etatDesReperes());
-    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, rangeeReperable(l, cliquables) ? 'ligne-reperable' : null, rangeeReperable(l, cliquables) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null].filter(Boolean).join(' ') || null,
-      dataset: { ligne: String(l.position), ...(rangeeReperable(l, cliquables) ? { ligneId: String(l.id) } : {}) },
-      ...(rangeeReperable(l, cliquables) ? { 'aria-current': repereActif('ligne', String(l.id)) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirLigne, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere({ type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }); },
-        onkeydown: (e) => touchesRepere(e, { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }) } : {}) },
+    // Le gabarit : ce que l'étape ajoute à une ligne. Un clic sur la ligne pose le cadre (comme toujours) ET montre la case de la ligne (l'étape le note, la fiche redessine).
+    const plusDe = new Map();
+    const plusLigne = (l) => { if (!plusDe.has(l)) plusDe.set(l, ext?.ligne?.(l) ?? null); return plusDe.get(l); };
+    const clicLigne = (l, e) => {
+      if (surCelluleCliquable(e) || dansUneCaseDEtape(e)) return;
+      const reperable = rangeeReperable(l, cliquables);
+      const montre = plusLigne(l)?.surClic;
+      montre?.();
+      if (reperable) voirRepere({ type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) });
+      if (montre) rendre(); // la case de la ligne apparaît (ou se cache) sous elle
+    };
+    const toucheLigne = (l, e) => {
+      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+      const montre = plusLigne(l)?.surClic;
+      montre?.();
+      if (rangeeReperable(l, cliquables)) touchesRepere(e, { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }); else e.preventDefault();
+      // La page est redessinée : le focus clavier revient sur la même ligne.
+      if (montre) { rendre(); racine.querySelector(`[data-gabarit="lignes"] tr[data-ligne="${l.position}"]`)?.focus({ preventScroll: true }); }
+    };
+    const seClique = (l) => rangeeReperable(l, cliquables) || Boolean(plusLigne(l)?.surClic);
+    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, seClique(l) ? 'ligne-reperable' : null, rangeeReperable(l, cliquables) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null, plusLigne(l)?.classe ?? null].filter(Boolean).join(' ') || null,
+      dataset: { ligne: String(l.position), ...(rangeeReperable(l, cliquables) ? { ligneId: String(l.id) } : {}), ...(plusLigne(l)?.dataset ?? {}) },
+      ...(seClique(l) ? { 'aria-current': rangeeReperable(l, cliquables) && repereActif('ligne', String(l.id)) ? 'true' : null, tabIndex: 0, 'aria-label': rangeeReperable(l, cliquables) ? TEXTES_REPERES.voirLigne : null, onclick: (e) => clicLigne(l, e),
+        onkeydown: (e) => toucheLigne(l, e) } : {}) },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
       h('td', { dataset: { libelle: 'Qté' } }, quantiteImprimee(l) !== null ? quantiteUnite(quantiteImprimee(l), '') : nombre(l.quantite) === '—' ? muette(l) ? '—' : [ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté'), libelleUniteAchat(l.unite) ? ` ${libelleUniteAchat(l.unite)}` : null] : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
@@ -830,16 +868,24 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       corrections.celluleCrayon(l));
     // Étape 8 des hausses : « Au-dessus du prix convenu » se lit sous SA ligne.
     const rangBandeau = (l) => { const bandeau = l.id ? bandeauxPage.sous.get(String(l.id)) : null; return bandeau ? h('tr', { class: 'rang-bandeau-prix', dataset: { role: 'rang-bandeau-prix' } }, h('td', { colspan: String(nbColonnes) }, bandeau)) : null; };
+    // Le gabarit : la case de la ligne, dans une rangée de plus sous elle (jamais une colonne de plus : le tableau garde les colonnes du PDF).
+    const rangEtape = (l) => {
+      const sous = [plusLigne(l)?.sous ?? null].flat(Infinity).filter(Boolean);
+      return sous.length ? h('tr', { class: `rang-etape${plusLigne(l)?.classeSous ? ` ${plusLigne(l).classeSous}` : ''}`, dataset: { role: 'rang-etape', pour: String(l.position), ...(plusLigne(l)?.datasetSous ?? {}) } }, h('td', { colspan: String(nbColonnes) }, h('div', { class: 'rang-etape-contenu etape-cases' }, sous))) : null;
+    };
     const corps = lignes === null
       ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle des lignes n’est pas fait : regarde le PDF.')
       : lignes.length === 0
-        ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, 'Aucune ligne lue sur cette facture.')
+        ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, ext?.vide ?? 'Aucune ligne lue sur cette facture.')
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
           h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)), avecCrayon ? h('th', { scope: 'col', class: 'corr-cellule', 'aria-label': 'Corriger' }) : null)),
-          h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l), rangBandeau(l)]))));
+          h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l), rangEtape(l), rangBandeau(l)]))));
     const phrase = phraseRepere('tableau');
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), lignes === null ? null : etatEtiquettes(lignes), blNonReleve, corps, lignes === null ? null : phrase, lignes === null ? null : corrections.sousLeTableau());
+    return h('section', { class: `carte-section examiner-bloc${ext?.classe ? ` ${ext.classe}` : ''}`, dataset: { bloc: ext?.bloc ?? 'lignes', gabarit: 'lignes' } }, h('h2', {}, ext?.titre ?? 'Les lignes'), lignes === null ? null : etatEtiquettes(lignes), blNonReleve,
+      ext?.avant ?? null, corps, lignes === null ? null : phrase, lignes === null ? null : corrections.sousLeTableau(), typeof ext?.apres === 'function' ? ext.apres() : ext?.apres ?? null);
   }
+  /** Un clic dans la case d'une étape (sa liste, sa recherche, sa confirmation) ne pose pas de cadre. */
+  const dansUneCaseDEtape = (e) => Boolean(e.target?.closest?.('.etape-rangee-case, .compte-droite, .etape-case-zone, [data-role="menu-case"], [role="dialog"], .bl-confirmation, .bl-recherche'));
 
   // ------------------------------------------------------------ PR 12c-2 : le cadre jaune
   /** Les cadres du repère choisi, d'après les repères lus avec la page (aucune lecture, aucun appel). Aucun repère choisi, ou aucun cadre rangé : liste vide. */
@@ -1122,10 +1168,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (nomLu && c.nomAAccepter) demanderPeutNom();
       const ajoutNom = !nomLu ? null : dessinAjoutNom(c, { peut: peutNom, enCours: nomEnCours, erreur: nomErreur, ouvert: nomOuvert },
         { accepter: accepterNomEntreprise, ouvrir: () => { nomOuvert = true; nomErreur = ''; rendre(); poserFocusAnnulerNom(); }, annuler: () => { nomOuvert = false; nomErreur = ''; rendre(); } });
+      // 28/12/2026 : un soupçon de doublon (lignes « Doublon » et « Doublon probable ») a le même « Comparer » que l'alerte « même numéro » ; acquitté, plus de soupçon.
+      const comparer = autre && !c.acquitte && (c.id === 'doublon' || c.id === 'doublon_contenu') ? gestesDoublon.comparaison(autre, c.id) : null;
       return h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
         h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
         h('span', { class: 'controle-texte' }, h('b', {}, c.titre), nomLu ? [' ', iconeInfo(BULLE_TITRE_DESTINATAIRE, c.titre)] : point.bulleTitre ? [' ', iconeInfo(point.bulleTitre, c.titre)] : null, h('span', { class: 'controle-etat' }, ` · ${point.mot ?? TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
-          autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), point.detail, iban.detail, ajoutNom), iban.acote ? null : point.gestes); // IBAN (dessin page 10) : « Acquitter » à côté de « Je reconnais ce nouvel IBAN »
+          autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), comparer, point.detail, iban.detail, ajoutNom), iban.acote ? null : point.gestes); // IBAN (dessin page 10) : « Acquitter » à côté de « Je reconnais ce nouvel IBAN »
     };
     // Acquitter 2 (dessin page 07) : seulement quand on SAIT que le point est nouveau : la facture compte et un point déjà acquitté s'est rallumé.
     const apresCoup = d.f.statut === 'acceptee' && tous.some((c) => c.acquitteAutreConstat);
@@ -1178,7 +1226,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // 178 (23/12/2026) : l'étoile du texte qui désigne l'agence, à droite de la case ; elle remplace le réglage par fournisseur dès que la base la porte. Changée : la fiche est relue
   // (ce que la base propose a pu changer).
   let etoileAgenceDe = null; // la facture dont l'étoile est montrée : une autre facture oublie le choix en attente
-  const etoileAgence = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
+  const etoileAgence = creerEtoilesLiens({ fournisseur: () => d?.f?.nom_court_fournisseur || d?.f?.fiche_fournisseur?.nom || d?.f?.fournisseur || '',
+    valeur: (l) => { const a = d?.agences?.find((x) => x.id === l.choix_id); return a ? libelleAgence(a) : null; }, regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
     surChangement: () => { rapide.jeter(); return vivant && lecture === 'ok' && d ? charger(true) : null; } });
   const agenceEteinte = () => (etoileAgence.present() ? etoileAgence.eteinte('facture') : agenceSansIa);
   /** L'agence vient d'être enregistrée : le lien né de ce choix prend l'étoile choisie avant. */
@@ -1848,11 +1897,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const connue = reponse?.decision_id && (prix?.discussions ?? []).some((x) => x.decision_id === reponse.decision_id);
     await apresGestePrix(connue ? MESSAGE_DEJA_A_NEGOCIER : MESSAGE_A_NEGOCIER);
   }
-  /** « ✓ Accepter la hausse du prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
+  /** « Ne pas négocier » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
     if (occupe || !d) return;
     const clot = negociationEnCoursOuverte(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id));
-    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter la hausse du prix' }))) return;
+    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX }))) return;
     if (!vivant) return;
     poserOccupe(true); erreurPrix = ''; erreurPrixArticle = alarme.article_fournisseur_id; rendre();
     try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {
@@ -1889,7 +1938,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les bandeaux du dessin en cours : { haut, sous } ; `sous` est posé par le tableau « Les lignes ». */
   let bandeauxPage = { haut: null, sous: new Map() };
   const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, fournisseurFacture: d.f.fiche_fournisseur?.id ?? '', statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix, erreurArticle: erreurPrixArticle,
-    lignesVisibles: etape.ouverte() ? new Set() : new Set((d.toutesLignes ?? []).filter((l) => l.id).map((l) => String(l.id))),
+    lignesVisibles: new Set((d.toutesLignes ?? []).filter((l) => l.id).map((l) => String(l.id))),
     gestes: { aNegocier: (a) => { void mettreANegocier(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (b) => { void noterResultat(b); } } });
 
   // ------------------------------------------------------------ dessin de la page
@@ -1949,7 +1998,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const probleme = problemeLecture(f);
     // A4 « fiche sans Rouvrir » (brief §3.2) : la carte « Nos contrôles » se montre dans l'étape « Contrôles », juste sous la barre et avant « La facture » ; sans barre
     // (base sans la migration 100), elle reste à sa place d'avant. Les boutons qui restent d'une facture qui compte (« Relier », « Changer de chantier ») vont sous « La facture ».
-    const lignes = etape.ouverte() ? etape.bloc(d) : blocLignes();
+    const lignes = blocLignes(etape.ouverte() ? etape.extension(d) : null);
     const sansBarre = etape.controlesVisibles() && etape.etapeOuverte() !== 'controles';
     const enTete = etape.etapeOuverte() === 'controles' ? blocControles(controles) : null;
     const decision = f.statut === 'acceptee' ? [blocChamps(f), blocDecision()] : [blocDecision(), blocChamps(f)];

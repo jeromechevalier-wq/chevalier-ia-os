@@ -8,6 +8,8 @@
 --   6 : l'article sans hausse ni groupe a un « en jeu » vide : la colonne est nulle, jamais une valeur inventée ;
 --   7 : 060 rejouée = identique ; 060-revenir remet le texte de 052 (pas_en_hausse de nouveau, aucune ligne effacée) ; 060 rejouée : tout revient.
 \ir aides.inc
+-- 229 d abord : elle reecrit des lecteurs de prix que ce fichier rejoue ou compare.
+\ir ../scripts/229-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
