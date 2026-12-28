@@ -170,6 +170,11 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique .montant, .page-rapprochements .tableau-liste-unique .cellule-achete { white-space: normal; }
 }
 
+/* Sous 1280 px le tableau défile déjà : « Article » y reprend les 60 px du bouton « Déplier / Replier », pour qu'un libellé long reste en 3 lignes au plus. */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .page-rapprochements .tableau-arbre col[data-largeur='article'] { inline-size: 17.75rem; }
+}
+
 /* Sous 1600 px : marges des cases resserrées. */
 @media (min-width: 768px) and (max-width: 1599px) {
   .page-rapprochements .tableau-liste-unique col[data-largeur='coche'] { inline-size: 2.75rem; }
