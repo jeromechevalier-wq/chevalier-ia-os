@@ -186,7 +186,8 @@ try {
     const n = demandes.length;
     await refuse(appeler('courriel_envoyer', DEMANDE({ a: ['un-de-trop@exemple.test'] })), 'plafond');
     assert.equal(demandes.length, n);
-    assert.equal(Number(sql("select count(*) from public.v_courriels_envois where etat <> 'echec'")), PLAFOND_JOUR);
+    // Compte du seul jour de Paris : juste après minuit, l'envoi vieilli de 11 minutes par l'essai 21 est de la veille.
+    assert.equal(Number(sql("select count(*) from public.v_courriels_envois where etat <> 'echec' and (reserve_le at time zone 'Europe/Paris')::date = (now() at time zone 'Europe/Paris')::date")), PLAFOND_JOUR);
   });
   await essai('23 le journal du service : une ligne par appel, sans adresse, objet, texte ni nom de fichier', async () => {
     assert.ok(journal.length > 60);

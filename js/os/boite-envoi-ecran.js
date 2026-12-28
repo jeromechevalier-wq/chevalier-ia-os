@@ -54,7 +54,8 @@ export function blocBoiteEnvoi({ etatPage = { vivant: true }, donnees = donneesP
   const bloc = creerBlocRepliable({ ecran: 'reglages-espace', cle: 'boite-envoi', titre: 'Boîte d’envoi des e-mails', role: 'boite-envoi', ouvertParDefaut: true, classe: 'boite-envoi' });
   bloc.element.id = 'reglages-boite-envoi';
   bloc.element.hidden = true;
-  let etat = null;   // { branche, de, branche_le } : ce que le serveur a dit en dernier
+  let etat = null;   // { branche, de, branche_le, type, numero } : ce que le serveur a dit en dernier
+  const lireEtat = (r) => ({ branche: r?.branche === true, de: r?.de ?? null, branche_le: r?.branche_le ?? null, type: r?.type ?? null, numero: r?.numero ?? null });
 
   const ligneEtat = h('p', { class: 'boite-envoi-etat', role: 'status', dataset: { role: 'etat-boite' } });
   const ligneEssai = h('p', { class: 'boite-envoi-attention', role: 'status', hidden: true, dataset: { role: 'essai-boite' } });
@@ -75,6 +76,12 @@ export function blocBoiteEnvoi({ etatPage = { vivant: true }, donnees = donneesP
   function suivreType() {
     champNumero.element.hidden = !typeChoisi().numero;
     if (!typeChoisi().numero) { numero.value = ''; champNumero.dire(''); }
+  }
+
+  /** Présélectionne le choix enregistré ; inconnu (porte plus ancienne, secret posé à la main) : la liste reste comme elle est. */
+  function reafficherChoix() {
+    if (TYPES_BOITE_ECRAN.some((t) => t.id === etat?.type)) { type.value = etat.type; numero.value = etat.numero ?? ''; }
+    suivreType();
   }
 
   function afficher() {
@@ -106,9 +113,10 @@ export function blocBoiteEnvoi({ etatPage = { vivant: true }, donnees = donneesP
     if (!demande) return;
     try {
       const r = await donnees.regler(demande);
-      etat = { branche: r?.branche === true, de: r?.de ?? null, branche_le: r?.branche_le ?? null };
+      etat = lireEtat(r);
       adresse.value = '';
       numero.value = '';
+      reafficherChoix();
       afficher();
       if (r?.essai === 'parti') toast(`Boîte branchée. Un e-mail d’essai vient de partir à ${etat.de}.`);
       else { ligneEssai.textContent = ESSAI_PAS_PARTI[r?.essai] ?? ESSAI_PAS_PARTI.echec; ligneEssai.hidden = false; toast('Boîte branchée.'); }
@@ -139,7 +147,7 @@ export function blocBoiteEnvoi({ etatPage = { vivant: true }, donnees = donneesP
       if ((await verifierAcces()).etat !== 'connecte') return;   // pas de base réglée dans cet espace : pas de boîte d'envoi à brancher
       if (!etat) bloc.mettre({ corps: chargement() });
       const r = await donnees.etat();
-      etat = { branche: r?.branche === true, de: r?.de ?? null, branche_le: r?.branche_le ?? null };
+      etat = lireEtat(r);
     } catch (e) {
       if (!etatPage.vivant) return;
       // Espace sans ce service (porte plus ancienne, essais sans faux serveur) : le bloc reste caché.
@@ -149,7 +157,7 @@ export function blocBoiteEnvoi({ etatPage = { vivant: true }, donnees = donneesP
       return;
     }
     if (!etatPage.vivant) return;
-    suivreType();
+    reafficherChoix();
     bloc.mettre({ corps: [
       ligneEtat, ligneEssai,
       h('p', { class: 'aide' }, 'C’est la boîte d’où partent les e-mails que tu écris dans l’appli. Une seule boîte pour tout l’espace.'),

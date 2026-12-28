@@ -101,6 +101,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     if (enCours || !modifie()) return;
     enCours = true;
     erreurSaisie = '';
+    const envoye = saisie.montant;
     dessiner();
     try {
       await donnees.saisirSolde(valeurSaisie(), dateDuJour());   // toujours la date du jour
@@ -108,6 +109,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       enCours = false;
       if (!vivant) return;
       erreurSaisie = messageEcriture(e);
+      if (!saisieOuverte) toast(erreurSaisie, { type: 'erreur' });   // saisie refermée pendant l'envoi : sa phrase d'erreur n'a plus de place où s'écrire
       dessiner();   // la saisie reste dans les cases : rien n'est perdu
       return;
     }
@@ -115,7 +117,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     if (!vivant) return;
     toast(T.enregistre);
     cle = null;
-    await charger({ reinitialiser: true });
+    await charger({ envoye });
   }
   function initialiserSaisie() {
     saisie.montant = rep?.saisie ? euros(rep.saisie.montant) : '';
@@ -388,8 +390,9 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     if (repere && !['saisie-solde', 'saisie-date-solde'].includes(repere)) element.querySelector(`[data-role="${repere}"]`)?.focus?.();
   }
 
-  /** Relit la prévision. La saisie en cours (ce que la personne a tapé) est gardée, sauf à la première lecture et après un enregistrement (`reinitialiser`). */
-  async function charger({ reinitialiser = false } = {}) {
+  /** Relit la prévision. La saisie en cours (ce que la personne a tapé) est gardée, sauf à la première lecture et après un enregistrement : la case reprend alors le solde enregistré, à moins
+   * qu'un autre solde que celui parti (`envoye`) y ait été retapé entre-temps (« Fermer » oublie la frappe : `touche` retombe, la case reprend aussi le solde enregistré). */
+  async function charger({ envoye = null } = {}) {
     const n = ++numero;
     if (!rep) remplir(element, zoneChargement(T.chargement));
     try {
@@ -401,7 +404,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       periodes = regrouper(jours, vueBarres);
       repere = derniereFacture(r);
       repereRepetitions = finRepetitionsMontree(r);
-      if (premiere || reinitialiser) initialiserSaisie();
+      if (premiere || (envoye !== null && (!saisie.touche || saisie.montant === envoye))) initialiserSaisie();
       surLecture?.(r);
     } catch (e) {
       if (!vivant || n !== numero) return;

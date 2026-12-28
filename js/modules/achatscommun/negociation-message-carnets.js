@@ -93,7 +93,7 @@ function motEcart(a, reference) {
   if (a.montant === 0 || (!a.ecart && a.montant === null)) return 'pas d’écart';
   // Référence nulle ou inconnue : pas de pourcentage (jamais d'infini), l'écart en euros.
   if (!(reference > 0)) return a.ecart ? `soit ${a.ecart > 0 ? '+' : ''}${moins(formater(a.ecart, 'prix4'))}` : 'pas d’écart';
-  const p = pourcent(((a.ecart ?? 0) / reference) * 100);
+  const p = pourcent((Math.round((a.ecart ?? 0) * 1e6) * 100) / Math.round(reference * 1e6)); // multiplier avant de diviser (demi exact)
   return p ? `soit ${p}` : 'écart de moins de 0,01\u00a0%';
 }
 

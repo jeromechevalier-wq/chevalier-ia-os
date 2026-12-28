@@ -50,6 +50,11 @@ export const etat = {
   config: L.CONFIG_NEUTRE,
   reglages: { ...L.REGLAGES_NEUTRES },
   pret: { personnes: false, organisations: false, affaires: false, activites: false, parametres: false },
+  // `pret.parametres` dit « on arrête d'attendre » (même connexion coupée) ; celui-ci dit « la base a répondu, on sait ce qui est enregistré » : sans lui, aucune liste ne se réécrit.
+  parametresLus: false,
+  // Même idée pour les contacts : `pret.personnes` passe vrai sur le cache vide (connexion coupée) ; `personnesLues` dit que la base a répondu, `personnesRefusees` qu'elle a refusé.
+  personnesLues: false,
+  personnesRefusees: false,
 };
 
 let compte = null;
@@ -79,6 +84,9 @@ export const chemin = (nom) => cheminCollection(cheminBase, nom);
 let desabonnements = [];
 const abonnes = new Set();
 let initialisation = false;
+/** Change à chaque arrêt : un travail lancé tout seul avant (valeurs de départ) s'arrête au lieu de continuer après un changement de compte. */
+let seance = 0;
+export const seanceCourante = () => seance;
 
 /** Écouteurs du socle commun (toujours présent, invisible) et du CRM complet (module Affaires). */
 export const CLES_NOYAU = Object.freeze(['personnes', 'organisations']);
@@ -209,7 +217,10 @@ export function membresDeEquipe(liste) {
 // Quand seul un horodatage serveur se précise (modifieLe, creeLe), les données affichées ne changent pas :
 // on met l'état à jour sans prévenir les écrans (pas de nouveau rendu, donc pas de glisser déposer interrompu).
 function ecouterListe(nom, cle) {
-  desabonnements.push(onSnapshot(collection(db, chemin(nom)), (snap) => {
+  // `includeMetadataChanges` pour les contacts : sans lui, une liste vide confirmée par le serveur après le « rien » du cache n'arriverait jamais.
+  desabonnements.push(onSnapshot(collection(db, chemin(nom)), { includeMetadataChanges: cle === 'personnes' }, (snap) => {
+    const nouvelleLecture = cle === 'personnes' && !etat.personnesLues && !snap.metadata.fromCache;
+    if (nouvelleLecture) etat.personnesLues = true;
     const docs = lireDocs(snap);
     const sig = signature(docs);
     const inchange = etat.pret[cle] && signatures[cle] === sig;
@@ -217,13 +228,22 @@ function ecouterListe(nom, cle) {
     signatures[cle] = sig;
     etat.pret[cle] = true;
     repere('lecture'); // première lecture de données de la session (repères du chargement : js/os/reperes.js)
-    if (!inchange) notifier();
-  }, (e) => console.warn(`${nom} indisponible`, e.code)));
+    if (!inchange || nouvelleLecture) notifier();
+  }, (e) => {
+    console.warn(`${nom} indisponible`, e.code);
+    if (cle === 'personnes') { etat.personnesRefusees = true; notifier(); }
+  }));
 }
 
 function ecouterParametres() {
-  desabonnements.push(onSnapshot(collection(db, chemin('crm_parametres')), (snap) => {
+  // `includeMetadataChanges` : un espace neuf ouvert connexion coupée reçoit d'abord « rien » du cache, puis « rien » du serveur ; sans lui, ce second « rien » n'arriverait jamais.
+  desabonnements.push(onSnapshot(collection(db, chemin('crm_parametres')), { includeMetadataChanges: true }, (snap) => {
     const docs = Object.fromEntries(snap.docs.map((d) => [d.id, d.data({ serverTimestamps: 'estimate' })]));
+    const nouvelleLecture = !etat.parametresLus && !snap.metadata.fromCache;
+    if (nouvelleLecture) etat.parametresLus = true;
+    const sig = JSON.stringify(docs);
+    if (!nouvelleLecture && etat.pret.parametres && signatures.parametres === sig) return; // seules les métadonnées ont changé
+    signatures.parametres = sig;
     const tri = (items) => [...(items || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
     etat.offres = tri(docs.offres?.items);
     etat.secteurs = docs.listes?.secteurs || [];
@@ -240,7 +260,7 @@ function ecouterParametres() {
       actif: etat.config.options.celebrations, prenom: etat.reglages.prenomCelebration,
       image: imageCharles ? '' : etat.reglages.imageCelebration, logo: !estRacine() && etat.reglages.logoCelebration !== false,
     });
-    parametresCrees = !!docs.listes && !!docs.etiquettes && !!docs.filtres;
+    parametresCrees = etat.parametresLus && !!docs.listes && !!docs.etiquettes && !!docs.filtres;
     etat.pret.parametres = true;
     // Un lecteur d'un client (compte.ecrit === false, chantier 7) ne crée pas les paramètres de départ : les règles le refuseraient. Le CRM de Jérôme n'a pas ce champ.
     if (!snap.metadata.fromCache && compte?.ecrit !== false) initialiserParametres(docs);
@@ -271,8 +291,12 @@ export function arreter() {
   ecoutes = [];
   for (const cle of ['personnes', 'organisations', 'affaires', 'activites']) etat[cle] = [];
   for (const cle of Object.keys(etat.pret)) etat.pret[cle] = false;
+  etat.parametresLus = false;
+  etat.personnesLues = false;
+  etat.personnesRefusees = false;
   for (const cle of Object.keys(signatures)) delete signatures[cle];
   initialisation = false;
+  seance += 1;
   migrationRolesLancee = false;
   parametresCrees = false;
   compte = null;
@@ -309,17 +333,25 @@ async function initialiserParametres(existants) {
   const reglagesIncomplets = existants.reglages && L.CLES_OPTIONS.some((k) => typeof existants.reglages[k] !== 'boolean');
   if ((!manquants.length && !reglagesIncomplets) || initialisation) return;
   initialisation = true;
+  // Déconnexion ou changement de compte en cours de route : arreter() vide le chemin de base, chemin() viserait alors la racine (refusée chez un client).
+  // Les documents sont donc désignés au départ, avant toute attente, et tout s'arrête dès que la séance est close (rien n'est écrit après).
+  const maSeance = seance;
+  const refs = new Map(manquants.map((id) => [id, doc(db, chemin('crm_parametres'), id)]));
+  const refReglages = doc(db, chemin('crm_parametres'), 'reglages');
   for (const id of manquants) {
-    const ref = doc(db, chemin('crm_parametres'), id);
+    if (maSeance !== seance) return;
+    const ref = refs.get(id);
     await runTransaction(db, async (t) => {
       const s = await t.get(ref);
+      if (maSeance !== seance) throw new Error('Séance close'); // pas de validation après la déconnexion
       if (!s.exists() || (id === 'filtres' && s.data().version !== 2)) t.set(ref, depart[id]);
-    }).catch((e) => console.warn('Initialisation des paramètres', e.code));
+    }).catch((e) => console.warn('Initialisation des paramètres', e.code ?? e.message));
   }
+  if (maSeance !== seance) return;
   if (reglagesIncomplets) {
     const manque = Object.fromEntries(Object.entries({ ...Object.fromEntries(L.CLES_OPTIONS.map((k) => [k, depart.reglages[k]])), prenomCelebration: depart.reglages.prenomCelebration, imageCelebration: depart.reglages.imageCelebration })
       .filter(([k]) => existants.reglages[k] === undefined));
-    if (Object.keys(manque).length) await setDoc(doc(db, chemin('crm_parametres'), 'reglages'), manque, { merge: true }).catch((e) => console.warn('Initialisation des options', e.code));
+    if (Object.keys(manque).length) await setDoc(refReglages, manque, { merge: true }).catch((e) => console.warn('Initialisation des options', e.code));
   }
 }
 
@@ -533,7 +565,14 @@ export async function supprimerNote(id) {
 
 // ---------------------------------------------------------------- paramètres
 
+/** Une liste se réécrit en entier à partir de ce qu'on a en mémoire : tant que la base n'a pas répondu, ce vide remplacerait ce qui est enregistré. */
+function exigerParametresLus() {
+  if (!etat.parametresLus) throw new Error('Réglages pas encore lus : rien n’est écrit');
+}
+
 export async function majParametre(id, donnees) {
+  // « reglages » : seuls les champs donnés changent ; la liste des sous-dossiers, elle, est réécrite en entier comme les autres documents.
+  if (id !== 'reglages' || 'sousDossiersDrive' in donnees) exigerParametresLus();
   await setDoc(doc(db, chemin('crm_parametres'), id), donnees, { merge: true });
 }
 
@@ -580,9 +619,11 @@ export async function enregistrerReglages(patch) {
 
 /** Étapes de vente / phases de projet : le contrôle (validerEmplacements) se fait avant, dans l'écran des Réglages. */
 export async function enregistrerEtapes(items, roleGagnee) {
+  exigerParametresLus();
   await setDoc(doc(db, chemin('crm_parametres'), 'etapes'), L.documentEmplacements(items, roleGagnee, 'etape'));
 }
 export async function enregistrerPhases(items, roleCloture) {
+  exigerParametresLus();
   await setDoc(doc(db, chemin('crm_parametres'), 'phases'), L.documentEmplacements(items, roleCloture, 'phase'));
 }
 export async function enregistrerModelesAffaire(items) {
@@ -598,7 +639,10 @@ export async function noterExportContacts() {
 }
 
 /** Lit toutes les collections du CRM (sauvegarde complète) : { nom: [documents avec id] }. `avertissements` : voir collectionsParNoms. */
-export async function toutesLesCollections({ avertissements } = {}) { return collectionsParNoms(COLLECTIONS_CRM, { avertissements }); }
+export async function toutesLesCollections({ avertissements } = {}) {
+  // Les relevés hebdomadaires des posts ne sont pas une table déclarée du module (écrits par le serveur seul) : Buffer ne les redonne pas, ils partent quand même.
+  return collectionsParNoms([...COLLECTIONS_CRM, 'reseauxsociaux_mesures'], { avertissements });
+}
 
 /**
  * Lit les collections nommées (chemin de l'espace compris) : { nom: [documents avec id] }. Sert aux exports par module.

@@ -1592,3 +1592,47 @@ describe('13 numéro dans plusieurs rendez-vous : bandeau distinct', () => {
     assert.match(L.TEXTE_NUMEROS_EN_DOUBLE, /plusieurs rendez-vous ouverts/);
   });
 });
+
+test('lienTel : « +33 (0)6 … » compose le bon numéro', () => {
+  assert.equal(L.lienTel('+33 (0)6 12 34 56 78'), 'tel:+33612345678');
+  assert.equal(L.lienTel('0033(0)6 12 34 56 78'), 'tel:+33612345678');
+});
+
+describe('L plage d’envoi : un SMS en retard ne part pas la nuit', () => {
+  const t = (j, h, mi = 0) => parisEnISO(2026, 11, j, h, mi);
+  const params = { numerosAlerte: [], relances: { delaiHeures: 24, nombre: 3 }, rappel: { actif: true, heure: '19:00' }, plage: { debut: '08:00', fin: '20:30' } };
+  const participants = [{ id: 'a', rendezVousId: 'r', nom: 'M. Durand', telephone: '+33600000001', etatReponse: 'attente' }];
+  const rdv = { id: 'r', client: 'M. Durand', creneaux: [t(25, 10)], etat: 'en_attente', tour: 1, envoiDemandeLe: t(14, 10) };
+  const envoyes = ['confiance', 'creneaux'].map((n) => ({ sens: 'sortant', echeance: L.idEcheance('r', 1, n, 'a'), etatEnvoi: 'envoye', envoyeLe: t(14, 10, 1) }));
+  const dus = (maintenant, extra = {}) => L.smsDus({ rdv, participants, parametres: params, messages: envoyes, maintenant, ...extra }).map((d) => d.typeMessage);
+
+  test('L une relance due à 10 h, encore pas partie à 23 h (panne, crédit épuisé), attend l’ouverture', () => {
+    assert.deepEqual(dus(t(15, 23)), [], 'pas la nuit');
+    assert.deepEqual(dus(t(16, 3)), [], 'pas à 3 h');
+    assert.deepEqual(dus(t(16, 8)), ['relance'], 'à l’ouverture');
+  });
+  test('L le premier passage après une échéance de fin de plage l’envoie encore', () => {
+    const plage = { debut: '08:00', fin: '10:05' };
+    assert.deepEqual(dus(t(15, 10, 15), { parametres: { ...params, plage } }), ['relance'], 'due à 10 h 01, passage de 10 h 15');
+    assert.deepEqual(dus(t(15, 10, 30), { parametres: { ...params, plage } }), [], 'plus d’un passage de retard : demain');
+  });
+});
+
+describe('25 réglages : une heure de rappel en dehors de la plage d’envoi est refusée avec la raison', () => {
+  const p = (heure, plage = { debut: '08:00', fin: '20:30' }, actif = true) => ({ rappel: { actif, heure }, plage });
+  test('25 dans la plage, bornes comprises : rien à redire', () => {
+    for (const heure of ['08:00', '19:00', '20:30']) assert.equal(L.raisonRappelHorsPlage(p(heure)), '', heure);
+    assert.equal(L.raisonRappelHorsPlage({}), '', 'les réglages par défaut');
+  });
+  test('25 avant l’ouverture ou après la fermeture : la raison dit l’heure et la plage', () => {
+    for (const heure of ['07:59', '20:31', '23:00']) {
+      const r = L.raisonRappelHorsPlage(p(heure));
+      assert.match(r, /en dehors de la plage d’envoi/, heure);
+      assert.match(r, /8h00 à 20h30/, heure);
+    }
+    assert.match(L.raisonRappelHorsPlage(p('21:00')), /21h00/);
+  });
+  test('25 rappel éteint : l’heure ne part jamais, pas de refus', () => {
+    assert.equal(L.raisonRappelHorsPlage(p('23:00', undefined, false)), '');
+  });
+});

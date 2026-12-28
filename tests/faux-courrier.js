@@ -30,7 +30,7 @@ const nouvelEtat = () => ({
     { code: 'sans_suite', nom_affiche: 'Sans suite', module_cible: 'courrier', rang: 3 },
   ],
   courriels: new Map(), pieces: new Map(), regles: [], journal: [], propositions: [], tris: [], ordre: 0,
-  rangements: [], scans: [], bls: [], course: false,
+  rangements: [], scans: [], bls: [], blSupprimes: new Set(), course: false,
 });
 
 /**
@@ -164,6 +164,12 @@ export function fausseBase({ sansMotif = false, refusMotif = null } = {}) {
           const s = ajouter(e.scans, { id: uuidSuivant(), facture_id: uuidSuivant(), source_nom: v[0], source_ref: v[1], fichier_path: v[2], piece_jointe: v[3], extraction_erreur: v[4], par: cx.utilisateur, par_ou: cx.parOu });
           return { rows: [{ id: s.id, facture_id: s.facture_id }] };
         }
+        if (sql.startsWith("select to_regclass('public.v_achats_supprimes')")) return { rows: [{ ok: true }] };
+        if (sql.startsWith('select b.id, ') && sql.includes('b.fichier_path = any($1::text[])')) {   // le même fichier déjà rangé comme bon
+          const b = e.bls.filter((x) => v[0].includes(x.fichier_path)).map((x) => ({ id: x.id, supprime: e.blSupprimes.has(x.id) })).sort((a, c) => Number(a.supprime) - Number(c.supprime))[0];
+          return { rows: b ? [b] : [] };
+        }
+        if (sql.startsWith('select exists (select 1 from public.v_achats_supprimes')) return { rows: [{ supprime: e.blSupprimes.has(v[0]) }] };
         if (sql.startsWith('select b.id from public.achats_bl_recus b')) {
           const b = e.bls.find((x) => x.source_nom === v[0] && x.source_ref === v[1]); return { rows: b ? [{ id: b.id }] : [] };
         }

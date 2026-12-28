@@ -101,6 +101,7 @@ async function preparer(donnees, ctx, operations) {
       apres = null;
       ecriture = { type: 'delete' };
     } else {
+      if (op.exigerAvant !== undefined && !egal(avant, op.exigerAvant)) throw new ErreurEcriture('conflit', `Le document ${l.collection}/${l.id} a changé pendant la préparation : rien n'a été écrit, recommence.`);
       apres = contenu;
       ecriture = contenu ? { type: 'set', donnees: contenu } : { type: 'delete' };
     }

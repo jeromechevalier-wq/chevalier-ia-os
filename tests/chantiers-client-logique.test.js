@@ -70,3 +70,9 @@ test('CLC-14 sous la saisie : la phrase du serveur, jamais un texte technique', 
   assert.equal(phraseEchec({ details: { code: 'fiche_archivee' }, message: 'Cette fiche est archivée. [400]' }), 'Cette fiche est archivée.');
   for (const e of [{ code: 'functions/internal', message: 'internal' }, new TypeError('Failed to fetch')]) assert.match(phraseEchec(e), /n’a pas marché/);
 });
+
+test('lienTel : « +33 (0)6 … » ne compose pas le 0 entre parenthèses après l’indicatif', () => {
+  assert.equal(lienTel('+33 (0)6 12 34 56 78'), 'tel:+33612345678');
+  assert.equal(lienTel('0033(0)4 92 00 00 00'), 'tel:0033492000000');
+  assert.equal(lienTel('(0)6 12 34 56 78'), 'tel:0612345678');
+});

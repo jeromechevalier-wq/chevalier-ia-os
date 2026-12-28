@@ -30,6 +30,7 @@ function fauxDb(fiches) {
   };
 }
 const FICHES = {
+  'marques/a': { actif: true }, 'marques/b': { actif: true }, 'marques/c': { actif: true }, 'marques/d': { actif: true }, // tous actifs
   'clients/a': { modules: { affaires: true, devis: true }, equipe: [{ email: ALICE, role: 'editeur' }, { email: LEA, role: 'lecteur' }] },
   [`clients/a/membres/${ALICE}`]: { role: 'editeur' },
   [`clients/a/membres/${LEA}`]: { role: 'lecteur' },

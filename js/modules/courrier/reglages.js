@@ -55,6 +55,7 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
   let etat = { regles: [], etiquettes: [], actives: [] };
   let formulaire = null; // le formulaire d'ajout ouvert (null : fermé). Le même élément est replacé à chaque redessin : le texte tapé n'est jamais perdu
   let occupe = false; // un seul geste d'écriture à la fois (ajout ou retrait)
+  let lecture = 0; // seule la dernière relecture des règles compte : une réponse en retard réafficherait une règle retirée depuis
 
   // ------------------------------------------------------------------ règles
   function ligneRegle(r) {
@@ -131,13 +132,14 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
   }
 
   async function rechargerRegles() {
+    const n = ++lecture;
     try {
       const lignes = await donnees.lireRegles();
-      if (!vivant) return;
+      if (!vivant || n !== lecture) return;
       etat.regles = reglesDeLignes(lignes);
       dessinerRegles();
     } catch (e) {
-      if (!vivant) return;
+      if (!vivant || n !== lecture) return;
       console.warn('Courrier : règles illisibles', e?.message ?? e);
       remplir(zoneRegles, zoneErreur(T.erreurChargement, () => rechargerRegles(), T.reessayer));
     }

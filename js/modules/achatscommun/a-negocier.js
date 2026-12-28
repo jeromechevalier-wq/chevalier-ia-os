@@ -3,6 +3,7 @@
 // (tests/achatscommun-a-negocier.test.js). Aucune règle métier n'est recalculée ici : l'état d'une négociation vient de la vue v_discussions, le dépassement de la vue
 // v_lignes_prix_reference ; ce fichier range et met en mots. La fenêtre « Résultat » est COMMUNE (elle sert aussi à la table des négociations, PR 3).
 import { formater, nombre } from './formats-prix.js';
+import { variationAuDixieme } from './ecarts.js';
 import { jjmm, jjmmaa, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
 import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
@@ -26,8 +27,8 @@ export const TEXTES = Object.freeze({
   controleImpossible: 'Le contrôle du prix de référence n’a pas pu être fait : recharge la page.',
   pasBloquee: 'La facture n’est pas bloquée : tu peux la traiter ou la rejeter comme d’habitude.',
   lettreUtilisee: 'Lettre utilisée :',
-  accepterPrix: '✓ Accepter la hausse du prix',
-  aNegocier: 'À négocier',
+  accepterPrix: 'Ne pas négocier',
+  aNegocier: 'Négocier',
   noterResultat: 'Noter le résultat',
   changer: 'changer',
   ficheFournisseur: 'Fiche du fournisseur',
@@ -50,7 +51,7 @@ export const TEXTES = Object.freeze({
 
 /** Pourquoi l'état de la négociation d'un article ne peut pas être montré (« – » suivi d'un ⓘ) : une phrase vraie pour chaque cas, jamais une autre. */
 export const RAISONS_ETAT = Object.freeze({
-  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison. Tu peux quand même accepter le nouveau prix.',
+  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison. Tu peux quand même choisir « Ne pas négocier ».',
   panne: 'Pas disponible pour l’instant : l’état de la négociation n’a pas pu être lu. Recharge la page pour réessayer.',
 });
 /** La ligne d'état sous le titre du bandeau : { type: 'rien' | 'chargement' | 'manque', texte } selon la lecture de v_discussions ('ok' | 'chargement' | 'absente' | 'panne'). */
@@ -95,9 +96,9 @@ export function noteSuiviVisible(x) {
 // ------------------------------------------------------------------ Le bandeau d'un article
 /**
  * Les bandeaux d'une facture, un par article, dans l'ordre de la facture. Chaque bandeau : { cle, genre, variante, alarme, discussion } :
- *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Accepter la hausse du prix » ET « À négocier » ;
+ *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Ne pas négocier » ET « À négocier » ;
  *  - genre 'orange' : variante 'ici' (à négocier ou en discussion, née de CETTE facture), 'ailleurs' (déjà dans la table depuis une autre facture, ou sans facture : pas de second « À négocier »),
- *    'refus' (le fournisseur a refusé : « Accepter la hausse du prix » et « À négocier » restent proposés).
+ *    'refus' (le fournisseur a refusé : « Ne pas négocier » et « À négocier » restent proposés).
  * `factureId` : la facture de la page. `discussions` : lignes de enDiscussion (peut être vide).
  */
 export function bandeauxFacture(depassements, discussions, factureId) {
@@ -227,8 +228,8 @@ export function mentionLigne(d, ligne = {}) {
   return `net ${prix(d.prix_facture)}${autreUnite} · réf. ${prix(d.prix_reference)}${autreUnite}`;
 }
 
-// ------------------------------------------------------------------ « Accepter la hausse du prix » et « À négocier » : les corps et les messages
-export const TITRE_ACCEPTER_PRIX = 'Accepter la hausse du prix';
+// ------------------------------------------------------------------ « Ne pas négocier » et « À négocier » : les corps et les messages
+export const TITRE_ACCEPTER_PRIX = 'Ne pas négocier';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
 // Clore une négociation est toujours explicite : accepter le prix se confirme en le disant. (Une négociation terminée n'est jamais remplacée : la fenêtre « Ouvrir la négociation » le dit.)
 export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';
@@ -395,7 +396,7 @@ export function hausseUtilisable(hausse) {
   const premier = nombreOuNull(hausse.prix_premier), dernier = nombreOuNull(hausse.prix_dernier);
   if (premier === null || dernier === null || arrondi2(premier) === arrondi2(dernier) || !jourSeul(hausse.date_premier) || !jourSeul(hausse.date_dernier)) return null;
   const pct = nombreOuNull(hausse.variation_pct);
-  return { premier, dernier, datePremier: hausse.date_premier, dateDernier: hausse.date_dernier, pct: pct !== null ? pct : Math.round(((dernier - premier) / premier) * 1000) / 10 };
+  return { premier, dernier, datePremier: hausse.date_premier, dateDernier: hausse.date_dernier, pct: pct !== null ? pct : variationAuDixieme(premier, dernier) };
 }
 const pourcentSigne = (v) => `${v > 0 ? '+' : ''}${formater(v, 'pourcent1')}`;
 const euroHt = (v, unite) => `${prix(v)} HT ${articleUnite(unite)}`;

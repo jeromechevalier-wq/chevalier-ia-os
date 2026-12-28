@@ -479,7 +479,7 @@ export function creerCorrections(page) {
   function bandeau() {
     const liste = listeAvertissements();
     if (!liste.length) return null;
-    // A21 (dessin v3) : sous la ligne « porte déjà ce numéro » qui désigne l'autre facture, les trois boutons (seulement ici : jamais dans « Nos contrôles » ni la liste).
+    // A21 (dessin v3) : sous la ligne « porte déjà ce numéro » qui désigne l'autre facture, les trois boutons (« Garder » et « Rejeter » seulement ici ; « Comparer » aussi dans « Nos contrôles »).
     return h('div', { class: 'corr-attention', role: 'status', dataset: { role: 'avertissements-correction' } }, liste.map((a) => [h('p', { dataset: { avertissement: a.code } },
       icone('triangle-alert', { taille: 16 }), h('span', {}, h('b', {}, 'Attention : '), a.texte,
         a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null)),

@@ -9,6 +9,15 @@ export const ecartArrondi = (pct) => (Number.isFinite(pct) ? Math.round(pct * 10
 /** Vrai si l'écart (en %) doit être en rouge : SEUIL_ECART_FORT ou plus, jugé sur la valeur ARRONDIE à 0,1 % telle qu'affichée (décision de Jérôme du 06/12/2026 : 4,96 % s'affiche 5,0 % donc rouge, partout). */
 export const ecartFort = (pct) => Number.isFinite(pct) && ecartArrondi(pct) >= SEUIL_ECART_FORT;
 
+/**
+ * Variation en % de `avant` à `apres`, arrondie à 0,1 %. Les prix sont comptés en millionièmes d'euro entiers et on multiplie avant de diviser :
+ * sinon un demi exact (31,25 %) tombe juste à côté et l'arrondi perd un dixième.
+ */
+export function variationAuDixieme(avant, apres) {
+  const base = Math.round(avant * 1e6);
+  return Math.round(((Math.round(apres * 1e6) - base) * 1000) / base) / 10;
+}
+
 /** Surcoût arrondi pour l'affichage : à l'euro sous 100 €, à la dizaine sous 1 000 €, à la centaine au-delà. Le montant lui-même vient de la base (v_hausses_cartes.surcout_an). */
 export function arrondiSurcout(n) {
   if (!Number.isFinite(n) || n <= 0) return 0;

@@ -203,6 +203,9 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (geste) return gesteDansLaFausseBase(donnees, geste[1], valeurs);
       // F1 : la lecture « fournisseur de l'agence » (jouée pour de bon par outils/base/tester-agence-fournisseur.mjs) : ici, rien à redire.
       if (sql === SQL_FOURNISSEUR_DE_L_AGENCE || sql === SQL_SIREN_AFFICHE) return { rows: [] };
+      // « Accepter » une hausse : le verrou de l'article puis sa négociation ouverte en base (donnees.decisions_hausses).
+      if (sql.startsWith("select pg_advisory_xact_lock(hashtextextended('hausse:'")) return { rows: [] };
+      if (sql.startsWith('select id from public.decisions_hausses')) return { rows: (donnees.decisions_hausses ?? []).filter((d) => d.article_fournisseur_id === valeurs[0] && d.decision === 'a_negocier' && !d.archive_le) };
       let x = sql.match(/^select count\(\*\) as total from public\."(\w+)"(?: where (.*))?$/s);
       if (x) return { rows: [{ total: filtrer(donnees[x[1]] ?? [], x[2], valeurs).length }] };
       x = sql.match(/^select (.+?) from public\."(\w+)"(?: where (.*?))?(?: order by .*?)? limit \$(\d+) offset \$(\d+)$/s);

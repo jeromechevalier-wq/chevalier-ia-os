@@ -59,7 +59,7 @@ const manqueDroit = (e) => {
 
 /**
  * Dépose un fichier. `octets` : Buffer déjà décodé. Rend { id, nom, taille, typeMime, operationId }.
- * Ordre : contrôles (rien n'est écrit si l'un échoue) -> fichier dans le stockage -> fiche + journal. Si la fiche échoue, le fichier est retiré (au mieux).
+ * Ordre : contrôles (rien n'est écrit si l'un échoue) -> fichier dans le stockage -> fiche + journal. Si la fiche n'a pas été écrite, le fichier est retiré (au mieux).
  */
 export async function deposerDocument({ donnees, stockage, espace = '', ctx, ecrire, cibleType, cibleId, nom, typeMime, octets, reglage, uuid = randomUUID() }) {
   if (!stockage) throw new ErreurDocument('non_configure', MESSAGE_STOCKAGE_ABSENT);
@@ -92,7 +92,11 @@ export async function deposerDocument({ donnees, stockage, espace = '', ctx, ecr
     );
     return { id, nom: nomFinal, taille: octets.length, typeMime: controle.typeMime, operationId: r?.operationId ?? null };
   } catch (e) {
-    await stockage.supprimer?.(chemin).catch(() => {}); // la fiche n'existe pas : on ne laisse pas un fichier sans fiche
+    // La réponse de la base peut se perdre APRÈS l'écriture : le fichier n'est retiré que si notre fiche n'existe pas. Fiche là, avec NOTRE chemin : le dépôt est fait (le redemander le rangerait deux fois).
+    let fiche;
+    try { fiche = await donnees.document(C.documentsStockes, id); } catch { throw e; } // on ne sait pas : le fichier reste (au pire sans fiche, jamais une fiche sans fichier)
+    if (fiche?.chemin === chemin) return { id, nom: nomFinal, taille: octets.length, typeMime: controle.typeMime, operationId: e?.details?.operationId ?? null };
+    await stockage.supprimer?.(chemin).catch(() => {}); // notre fiche n'existe pas : on ne laisse pas un fichier sans fiche
     throw e;
   }
 }

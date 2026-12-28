@@ -73,7 +73,7 @@ test('PH2 lettres avec légende, ▸ déplie les articles fournisseurs ; à 900 
   await capture(page, 'PH2-depliee-900');
 });
 
-test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des achats, « À négocier », « Accepter la hausse du prix », la négociation n’est plus sur la fiche (SIMPLIF-FICHE lot 2)', async ({ page }) => {
+test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des achats, « Négocier », « Ne pas négocier », la négociation n’est plus sur la fiche (SIMPLIF-FICHE lot 2)', async ({ page }) => {
   await demarrer(page, { modes: { tables: tables() } });
   await page.locator(ROND).locator('td').nth(1).click();
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/article/ref-rond');
@@ -87,8 +87,8 @@ test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des ach
   await expect(zone.locator('[data-role="voir-negociation"]')).toHaveCount(0); // pas encore « À négocier » : pas de lien
   await zone.scrollIntoViewIfNeeded();
   await capture(page, 'PH3-fiche-decision-1280');
-  // 39-1 (20/12/2026) : « À négocier » toujours à gauche, puis « Accepter la hausse du prix » (prix en hausse)
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']);
+  // 39-1 (20/12/2026) : « À négocier » toujours à gauche, puis « Ne pas négocier » (prix en hausse)
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['Négocier', 'Ne pas négocier']);
   // 39-5 : plus aucune étiquette dans le cadre (ni « Rapprochement validé », ni « Peu de données », ni « Agences différentes »)
   const cadre = fiche(page).locator('[data-role="decision-prix"]');
   await expect(cadre.locator('.ta-badges, .ta-badge')).toHaveCount(0);

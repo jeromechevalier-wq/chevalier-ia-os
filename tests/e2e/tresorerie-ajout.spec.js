@@ -219,6 +219,25 @@ test('D2b.7 « Créer quand même » renvoie la demande avec la confirmation (et
   expect(m.at(-1).corps.nouvelle_fiche).toEqual({ nom: 'Nom Pris', etiquette_id: 'et-organisme', confirmer_doublon: true });
 });
 
+test('D2b.7b la confirmation de « Créer quand même » ne vaut que pour le nom refusé : un autre nom part sans elle', async ({ page }) => {
+  await ouvrir(page, { refusEcriture: { unefois: true, statut: 409, code: 'doublon_nom', message: 'Une fiche porte déjà ce nom.', details: { fiche_existante: { genre: 'organisation', id: FICHE_EXISTANTE } } } });
+  await ouvrirAjouter(page);
+  await creerNom(page, 'Nom Pris');
+  await choisirType(page, 'Organisme');
+  await remplir(page);
+  await enregistrer(page).click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-role="doublon"]')).toBeVisible();
+  await f.locator('[data-role="saisie-montant"]').fill('');   // « Enregistrer » est éteint : « Créer quand même » ne peut rien envoyer
+  await f.locator('[data-role="creer-quand-meme"]').click();
+  await creerNom(page, 'Autre Nom');
+  await choisirType(page, 'Organisme');
+  await remplir(page);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect((await mouvements(page)).at(-1).corps.nouvelle_fiche).toEqual({ nom: 'Autre Nom', etiquette_id: 'et-organisme' });
+});
+
 test('D2b.8 encaissement (dessins 9 et 10) : « Payeur », « Ajouter un encaissement », aucun type préchoisi, sens « entree »', async ({ page }) => {
   await ouvrir(page);
   await ouvrirAjouter(page, 'encaissement');

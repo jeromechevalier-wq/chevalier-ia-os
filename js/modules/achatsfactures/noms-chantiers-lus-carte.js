@@ -11,7 +11,7 @@ import { h, icone, confirmer, valeurManquante } from '../../os/ui.js';
 import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { etoileIA } from '../regles/etoile.js';
-import { MODES_ETOILE, TEXTES_ETOILE, TEXTES_LIEN_IA, modeDecrit } from '../regles/textes.js';
+import { MODES_ETOILE, TEXTES_ETOILE, TEXTES_LIEN_IA, modeDecrit, MOTS_LIEN_TEXTE_LU, CHOIX_ACTUEL_MENU } from '../regles/textes.js';
 import { creerDonneesAffectation } from './affectation-donnees.js';
 
 export const ID_SECTION_NOMS_LUS = 'reglages-noms-chantiers-lus';
@@ -132,7 +132,10 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
   function cadreReglage(n) {
     let choix = n.mode_ia;
     const message = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'message-reglage-ia' } });
-    const titre = TEXTES_LIENS.reglage(n.ecrit ?? '');
+    // 28/12/2026 : les mêmes phrases que le menu de l'étoile sur une facture ; sans nom de fournisseur, celles d'avant.
+    const nom = parFournisseur ? libelleFournisseur(n).texte : '';
+    const clair = nom ? MOTS_LIEN_TEXTE_LU[n.case_code]?.clair({ texte_lu: n.ecrit ?? '', valeur: n.choix_nom ?? null, sansAuto: n.case_code === 'personne', mots: { choix: { auto: TEXTES_LIENS.pasDAuto } } }, nom) ?? null : null;
+    const titre = clair?.menuTitre ?? TEXTES_LIENS.reglage(n.ecrit ?? '');
     const enregistrer = async () => {
       if (choix === n.mode_ia) { basculer(n); return; }
       bouton.disabled = true; bouton.setAttribute('aria-busy', 'true'); message.hidden = true;
@@ -153,8 +156,8 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
         return h('div', { class: 'reglage-ia-option', dataset: { role: 'choix-reglage', mode: m.mode } },
           h('div', { class: 'reglage-ia-option-ligne' },
             h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, disabled: m.mode === 'auto' && n.case_code === 'personne', onchange: () => { choix = m.mode; } }),
-            h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide' }, TEXTES_ETOILE.choixActuel)] : null)),
-          h('small', { class: 'aide reglage-ia-explication' }, m.mode === 'auto' ? (n.case_code === 'personne' ? TEXTES_LIENS.pasDAuto : TEXTES_LIEN_IA.choix.auto) : `${m.explication}.`));
+            h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide', dataset: { role: 'choix-actuel' } }, CHOIX_ACTUEL_MENU)] : null)),
+          h('small', { class: 'aide reglage-ia-explication' }, clair?.choix[m.mode] ?? (m.mode === 'auto' ? (n.case_code === 'personne' ? TEXTES_LIENS.pasDAuto : TEXTES_LIEN_IA.choix.auto) : `${m.explication}.`)));
       })), bouton, message);
   }
 
