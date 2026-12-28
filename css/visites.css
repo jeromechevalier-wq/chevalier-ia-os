@@ -20,11 +20,10 @@
 .vis-photos { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
 .vis-photo { position: relative; width: 200px; height: 150px; border-radius: var(--rayon-carte); background: var(--survol); overflow: hidden; }
 .vis-photo-image { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp-3); }
-.vis-poubelle { position: absolute; width: 28px; height: 28px; background: var(--panneau); color: var(--texte); opacity: 0; }
+.vis-poubelle { position: absolute; width: 28px; height: 28px; background: var(--panneau); color: var(--texte); }
 .vis-poubelle:hover:not(:disabled) { background: var(--panneau); color: var(--retard); }
 .vis-poubelle-photo { top: var(--esp-2); right: var(--esp-2); }
 .vis-poubelle-bloc { top: var(--esp-4); right: var(--esp-4); }
-.vis-bloc:hover .vis-poubelle-bloc, .vis-bloc:focus-within .vis-poubelle-bloc, .vis-photo:hover .vis-poubelle, .vis-photo:focus-within .vis-poubelle, .vis-poubelle:focus-visible { opacity: 1; }
 .vis-photo img { width: 100%; height: 100%; object-fit: cover; }
 .vis-texte-ligne { display: flex; align-items: flex-start; gap: var(--esp-3); padding-right: var(--esp-2); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-carte); }
 .vis-texte-ligne:focus-within { border-color: var(--accent); outline: 3px solid var(--accent-a33); outline-offset: 0; }
