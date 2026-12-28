@@ -7,6 +7,7 @@
 // Exemple à 100 € : 3 factures de novembre (100 €, 200 € à contrôler, avoir de 50 €) : achats de novembre = 250 €, dont 200 € à contrôler.
 
 import { nomFournisseurParSiren, nomFournisseurParNom } from '../achatscommun/noms-courts.js';
+import { pourcentDeSommes } from '../achatscommun/vues-communes.js';
 
 const nombre = (v) => { const n = typeof v === 'number' ? v : v === null || v === undefined || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
 const somme = (l, champ = 'montant_ht') => l.reduce((t, x) => t + (nombre(x[champ]) ?? 0), 0);
@@ -181,43 +182,49 @@ export function calculerBudgets(chantiers, sansChantier = null) {
 const centimes = (v) => { const n = nombre(v); return n === null ? null : Math.round(n * 100); };
 /**
  * Case « Factures rangées » (les factures non rejetées du dernier mois complet).
- *  - chantier : part des factures MESURABLES (qui ont un montant à ranger) entièrement rangées sur un chantier (ou un autre endroit : stock, aucun chantier) ;
+ * Les TROIS taux se comptent en % des EUROS (décision du 27/12/2026), avec la règle de la fiche et de la liste (pourcentDeSommes) : montant fait / montant total des
+ * factures mesurables, arrondi en dessous, jamais 100 tant qu'il reste quelque chose.
+ *  - chantier : part du montant rangé sur un chantier (ou un autre endroit : stock, aucun chantier) ;
  *    `avancement` : rangées de v_factures_avancement, ou null (vue absente ou en panne : `etat` = 'indisponible').
- *  - bons : part des factures QUI CITENT un bon de livraison dont tous les bons cités sont reliés ; `bons` : rangées de v_bl_facture, ou null ('indisponible').
- *  - compte : part des factures dont TOUT le compte est choisi par une personne (une proposition ne compte pas, comme le rond « Comptes » d'une facture) ; `comptes` : rangées de
+ *  - bons : LA COLONNE « BL » de la liste des factures fait foi (mêmes choix par ligne) : part du montant dont la ligne a son bon relié ou « Aucun BL » ;
+ *    `bons` : rangées de v_bl_factures_avancement, ou null ('indisponible'). Une facture archivée n'a pas de nombre, comme dans la colonne.
+ *  - compte : part du montant dont le compte est choisi par une personne (une proposition ne compte pas, comme le rond « Comptes » d'une facture) ; `comptes` : rangées de
  *    v_comptes_montants, null ('indisponible'), ou `false` / absent ('eteint' : l'espace n'a pas les comptes, la ligne ne se montre pas).
- * Chaque taux : { etat: 'ok' | 'vide' (aucune facture mesurable) | 'indisponible', pct, mesurees, restantes: { nb, montant } }.
+ * Chaque taux : { etat: 'ok' | 'vide' (aucune facture mesurable) | 'indisponible', pct, mesurees (factures), restantes: { nb (factures), montant } }.
  */
 export function calculerRangement(factures, mois, { avancement = null, bons = null, comptes = false } = {}) {
   const duMois = facturesComptees(factures).filter((f) => f.mois === mois);
   const ids = new Set(duMois.map((f) => String(f.facture_id)));
-  const montantDe = new Map(duMois.map((f) => [String(f.facture_id), nombre(f.montant_ht) ?? 0]));
-  const taux = (mesurees, restantes) => (mesurees === 0 ? { etat: 'vide', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } }
-    : { etat: 'ok', pct: Math.floor(((mesurees - restantes.nb) * 100) / mesurees), mesurees, restantes });
+  // `total` et `fait` en centimes.
+  const taux = (mesurees, restantes, total, fait) => (mesurees === 0 ? { etat: 'vide', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } }
+    : { etat: 'ok', pct: pourcentDeSommes({ nombre: mesurees, reste: restantes.nb, montants: mesurees, total, fait }).pct, mesurees, restantes });
   let chantier = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
   if (Array.isArray(avancement)) {
-    let mesurees = 0, nb = 0, reste = 0;
+    let mesurees = 0, nb = 0, reste = 0, somme = 0, fait = 0;
     for (const s of avancement) {
       if (!ids.has(String(s.facture_id))) continue;
       const total = centimes(s.chantiers_total_ht) ?? 0;
       if (!(Number(s.chantiers_montants) > 0) || !(total > 0)) continue; // rien de mesurable : ni au numérateur ni au dénominateur
-      mesurees += 1;
-      if (Number(s.chantiers_reste) > 0) { nb += 1; reste += Math.max(0, total - (centimes(s.chantiers_fait_ht) ?? 0)); }
+      mesurees += 1; somme += total;
+      if (Number(s.chantiers_reste) > 0) { nb += 1; reste += Math.max(0, total - (centimes(s.chantiers_fait_ht) ?? 0)); fait += centimes(s.chantiers_fait_ht) ?? 0; }
+      else fait += total;
     }
-    chantier = taux(mesurees, { nb, montant: reste / 100 });
+    chantier = taux(mesurees, { nb, montant: reste / 100 }, somme, fait);
   }
-  let bl = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0, bons: 0 } };
+  let bl = { etat: 'indisponible', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
   if (Array.isArray(bons)) {
-    let mesurees = 0, nb = 0, montant = 0, manquants = 0;
-    for (const b of bons) {
-      const id = String(b.facture_id);
-      const cites = Number(b.cites) || 0;
-      if (!ids.has(id) || cites <= 0) continue;
-      mesurees += 1;
-      const recus = Number(b.recus) || 0;
-      if (recus < cites) { nb += 1; manquants += cites - recus; montant += montantDe.get(id) ?? 0; }
+    const archivees = new Set(duMois.filter((f) => f.archivee_le).map((f) => String(f.facture_id)));
+    let mesurees = 0, nb = 0, reste = 0, somme = 0, fait = 0;
+    for (const s of bons) {
+      const id = String(s.facture_id);
+      if (!ids.has(id) || archivees.has(id)) continue;
+      const total = centimes(s.total_ht) ?? 0;
+      if (!(Number(s.montants) > 0) || !(total > 0)) continue; // « – » dans la colonne : ni au numérateur ni au dénominateur
+      mesurees += 1; somme += total;
+      if (Number(s.reste) > 0) { nb += 1; reste += Math.max(0, total - (centimes(s.fait_ht) ?? 0)); fait += centimes(s.fait_ht) ?? 0; }
+      else fait += total;
     }
-    bl = taux(mesurees, { nb, montant, bons: manquants });
+    bl = taux(mesurees, { nb, montant: reste / 100 }, somme, fait);
   }
   let compte = { etat: comptes === null ? 'indisponible' : 'eteint', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
   if (Array.isArray(comptes)) {
@@ -226,12 +233,16 @@ export function calculerRangement(factures, mois, { avancement = null, bons = nu
       const id = String(c.facture_id);
       // Le reste non réparti à 0 € d'une facture à lignes n'attend aucun compte.
       if (!ids.has(id) || (!c.ligne_id && centimes(c.montant_ht) === 0)) continue;
-      const x = parFacture.get(id) ?? { reste: 0, aFaire: false };
-      if (c.etat_compte !== 'valide') { x.aFaire = true; x.reste += Math.abs(centimes(c.montant_ht) ?? 0); }
+      const x = parFacture.get(id) ?? { total: 0, reste: 0, aFaire: false };
+      const montant = Math.abs(centimes(c.montant_ht) ?? 0);
+      x.total += montant;
+      if (c.etat_compte !== 'valide') { x.aFaire = true; x.reste += montant; }
       parFacture.set(id, x);
     }
-    const restantes = [...parFacture.values()].filter((x) => x.aFaire);
-    compte = taux(parFacture.size, { nb: restantes.length, montant: restantes.reduce((t, x) => t + x.reste, 0) / 100 });
+    const mesurables = [...parFacture.values()].filter((x) => x.total > 0); // sans montant : hors du taux, comme les deux autres
+    const restantes = mesurables.filter((x) => x.aFaire);
+    const somme = mesurables.reduce((t, x) => t + x.total, 0), reste = restantes.reduce((t, x) => t + x.reste, 0);
+    compte = taux(mesurables.length, { nb: restantes.length, montant: reste / 100 }, somme, somme - reste);
   }
   return { mois, nbFactures: duMois.length, chantier, bons: bl, compte };
 }

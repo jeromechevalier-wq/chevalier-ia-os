@@ -38,6 +38,7 @@ export const LECTURES_ASSISTANT_V2 = Object.freeze([
   'v_td_fournisseurs_fiches', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures',
   // bons de livraison
   'v_bl_facture', 'v_bl_rapprochement', 'v_bl_recus', 'v_bl_types', 'v_bl_ecritures_main',
+  'v_bl_factures_avancement', // la colonne « BL » : des sommes par facture (tableau de bord)
 ]);
 /**
  * Ce que la fiche et les listes lisent EN DEHORS de la liste ci-dessus, par les requêtes SELECT écrites dans les lectures partagées avec « /mcp » :
