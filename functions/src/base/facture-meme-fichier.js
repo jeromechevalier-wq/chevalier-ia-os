@@ -24,3 +24,26 @@ export async function factureDuMemeFichier(cx, { stockage, bucket, contenu = nul
   if (!chemins.length) return null;
   return (await cx.interroger(SQL_SCAN, [chemins])).rows[0] ?? null;
 }
+
+// Le même contrôle pour un BON DE LIVRAISON (spec « bons en double » §2.1, 28/12/2026). Seuls les bons comptent : un fichier déjà rangé comme facture n'empêche pas de le ranger comme bon.
+const SQL_VERROU_BL = 'select pg_advisory_xact_lock(hashtextextended(\'bl_fichier:\' || coalesce(current_setting(\'app.espace_id\', true), \'\') || \':\' || $1, 0))';
+// 206 : une base sans 206 n'a pas la vue (aucun bon n'y est supprimé).
+const SQL_SUPPRIMES_INSTALLES = 'select to_regclass(\'public.v_achats_supprimes\') is not null as ok';
+// Plusieurs exemplaires (doubles d'avant ce contrôle) : un bon non supprimé d'abord, puis le premier rangé.
+const SQL_BL = 'select b.id, false as supprime from public.achats_bl_recus b where b.fichier_path = any($1::text[]) order by b.cree_le, b.id limit 1';
+const SQL_BL_AVEC_SUPPRIMES = 'select b.id, exists (select 1 from public.v_achats_supprimes z where z.bl_recu_id = b.id) as supprime from public.achats_bl_recus b where b.fichier_path = any($1::text[]) order by supprime, b.cree_le, b.id limit 1';
+
+/**
+ * Rend { id (du bon), supprime } ou null. `supprime` n'est vrai que si TOUS les bons de ce fichier sont supprimés.
+ * Même règle que les factures : un stockage qui ne sait pas comparer, ou qui ÉCHOUE, rend null (l'échec est journalisé) et le bon est créé comme avant.
+ */
+export async function bonDuMemeFichier(cx, { stockage, bucket, contenu, journal = signaler }) {
+  if (typeof stockage?.memeContenu !== 'function') return null;
+  await cx.interroger(SQL_VERROU_BL, [createHash('sha256').update(contenu).digest('hex')]);
+  let noms;
+  try { noms = await stockage.memeContenu(bucket, 'factures/', contenu); } catch (e) { journal(e); return null; }
+  const chemins = noms.map((n) => n.slice('factures/'.length));
+  if (!chemins.length) return null;
+  const supprimes = (await cx.interroger(SQL_SUPPRIMES_INSTALLES)).rows[0]?.ok === true;
+  return (await cx.interroger(supprimes ? SQL_BL_AVEC_SUPPRIMES : SQL_BL, [chemins])).rows[0] ?? null;
+}
