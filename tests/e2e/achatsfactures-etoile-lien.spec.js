@@ -110,6 +110,15 @@ test('EL-E10 validées sans clic : bord plein, « validée automatiquement », �
   expect(await reglages(page)).toEqual([]);
 });
 
+test('28/12 un texte lu très long est coupé à 40 caractères dans le menu de l’étoile', async ({ page }) => {
+  const long = 'Résidence Les Terrasses du Parc, bâtiment B, deuxième étage, porte gauche, livraison à l’arrière du gymnase';
+  await ouvrir(page, { liensIa: { af1: [bon('8812', long, ARTHUR())] } });
+  await ouvrirEtape(page);
+  await etoile(rang(page, '8812')).click();
+  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText('Les prochaines fois qu’une facture de Fournisseur A porte « Résidence Les Terrasses du Parc, bâtimen… », pour le chantier :');
+  await capturer(page, '28-12-texte-long', menu(page));
+});
+
 test('EL-E3 le menu : trois choix et leur phrase ; un choix s’enregistre pour ce texte, donc sur chaque bon qui le porte ; « sans IA » retire la proposition', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);

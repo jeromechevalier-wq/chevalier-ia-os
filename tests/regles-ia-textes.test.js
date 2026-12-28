@@ -127,6 +127,7 @@ describe('28/12 menu de l\'étoile en phrases claires', () => {
     const c = MOTS_LIEN_TEXTE_LU.chantier.clair({ texte_lu: 'RES LES PINS', valeur: 'Chantier A' }, 'Abram');
     assert.equal(c.menuTitre.replace(/\u00a0/g, ' '), 'Les prochaines fois qu’une facture d’Abram porte « RES LES PINS », pour le chantier :');
     assert.equal(c.choix.auto, '« Chantier A » est mis tout seul. Tu n’as rien à faire.');
+    for (const m of Object.values(MOTS_LIEN_TEXTE_LU)) assert.ok(m.clair({ texte_lu: 'b'.repeat(200) }, 'A').menuTitre.includes(`${'b'.repeat(40)}…\u00a0»`));
     assert.equal(MOTS_LIEN_TEXTE_LU.agence.clair({ texte_lu: 'x' }, 'A').choix.sans_ia, 'Rien n’est proposé. Tu choisis l’agence.');
     assert.equal(MOTS_LIEN_TEXTE_LU.personne.clair({ texte_lu: 'x', sansAuto: true, mots: { choix: { auto: 'Pas encore.' } } }, 'A').choix.auto, 'Pas encore.');
   });

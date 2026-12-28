@@ -147,7 +147,7 @@ const SANS_COMPTE = 'Rien n’est proposé. Tu choisis le compte.';
 const articleDe = (lien) => (lien.article === undefined ? lien.texte_lu : lien.article);
 
 const texteLu = (pour, sansIa) => Object.freeze({
-  clair: (lien, fournisseur) => ({ menuTitre: `Les prochaines fois qu’une facture ${de(fournisseur)} porte «\u00a0${lien.texte_lu}\u00a0», pour ${pour} :`,
+  clair: (lien, fournisseur) => ({ menuTitre: `Les prochaines fois qu’une facture ${de(fournisseur)} porte «\u00a0${designationCourte(lien.texte_lu)}\u00a0», pour ${pour} :`,
     choix: sousChoix(lien.valeur, sansIa, lien.sansAuto ? lien.mots?.choix?.auto : null) }),
 });
 /** Les liens « texte lu → choix », par case (`case_code`). */
