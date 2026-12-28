@@ -2,7 +2,7 @@
 // fournisseur »), quatre onglets (À décider, En cours, Terminées, Historique) avec un tableau chacun, la fiche d'un article en volet, et les fenêtres « Contacter » (« À : »,
 // message à copier, factures, puis « Pour toi seulement » et les contacts repliés) et « Noter un appel » (une note, un prix par article). Plus de ronds, de bandeau ni de tiroirs. « Avoir demandé » et « Enjeu par an (estimation) » viennent des carnets de la base
 // E5 (27/12/2026) : quand la boîte d'envoi de l'espace est branchée, la brique e-mail du socle (js/os/email-brique.js, chargée à la demande) est posée DANS la fenêtre « Contacter », sous les cases :
-// « Envoyer » part de la boîte de l'entreprise et note le contact ; pas branchée ou en panne : la fenêtre d'avant, avec « Copier ». Les mots et les règles pures : negociation-envoi-email.js.
+// « Envoyer » part de la boîte de l'entreprise et note le contact ; pas branchée ou en panne : la fenêtre d'avant, avec « Copier », et un « Envoyer » qui dit pourquoi l'e-mail ne peut pas partir. Les mots et les règles pures : negociation-envoi-email.js.
 // (negociation-carnets-ecran.js), la date et le prix de référence se règlent sous chaque article du message (reglage-reference.js). Aucun calcul : la date de relance vient de la porte (`a_relancer_le`),
 // les chiffres de la base, les mots de negociation-fournisseur-simple.js ; la partie pure des onglets est dans negociation-onglets.js, le volet dans negociation-volet.js.
 // L'état (brouillon de la note et des prix, panneau ouvert, bandeau « C'est noté ») vit ici, par fournisseur : le cadre peut se redessiner sans rien perdre ; un brouillon n'est effacé
@@ -707,12 +707,16 @@ export function creerCorpsSimple(ctx) {
     const b = peutEnvoyer() ? ui.boite : null;
     const phraseBoite = b?.phrase ? h('p', { class: 'aide', dataset: { role: 'envoi-indisponible', sorte: b.sorte } }, b.phrase,
       b.brancher && estCompteTitulaire(compteCourant.emailCompte?.() ?? '') ? [' ', h('a', { class: 'ct-lien', href: lien('reglages/espace/reglages-boite-envoi'), dataset: { action: 'brancher-boite-email' } }, b.brancher)] : null) : null;
+    // « Envoyer » reste là même quand l'envoi ne peut pas marcher (décision du 28/12) : le clic dit en rouge que rien n'est parti, et pourquoi. Aucun appel au serveur.
+    const essayerEnvoi = b?.phrase ? bouton('bouton-secondaire', 'envoyer-email', TEXTES_ENVOI.envoyer, () => { o.envoiRefuse = true; repeindre(); }) : null;
+    const refusEnvoi = essayerEnvoi && o.envoiRefuse ? h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'envoi-refuse' } },
+      [TEXTES_ENVOI.pasParti, b.phrase, b.sorte === 'pas_branchee' && b.brancher ? TEXTES_ENVOI.aLaMain : null].filter(Boolean).join(' ')) : null;
     return h('div', { class: 'nf-message', dataset: { role: 'message' } },
       titreMessage, cases, zone,
       o.retouche ? h('p', { class: 'cs-note', dataset: { role: 'texte-retouche' } }, 'Tu as retouché le texte : il ne suit plus les cases cochées, ni les dates et les prix de référence. ',
         bouton('bouton-secondaire', 'recalculer-texte', 'Refaire le texte', () => { o.retouche = false; repeindre(); })) : null,
       notes.length ? h('div', { class: 'nf-a-verifier', role: 'note', dataset: { role: 'message-a-verifier' } }, notes.map((n) => h('p', { dataset: { decision: n.id } }, '⚠ ', n.texte))) : null,
-      h('div', { dataset: { role: 'copier-message' } }, copier),
+      h('div', { dataset: { role: 'copier-message' } }, essayerEnvoi, copier), refusEnvoi,
       ui.copieImpossible ? h('div', { dataset: { role: 'copie-impossible-bloc' } }, h('p', { class: 'cs-note', role: 'status', dataset: { role: 'copie-impossible' } }, TEXTES_SIMPLE.copieImpossible),
         bouton('bouton-principal', 'copie-faite', TEXTES_SIMPLE.jaiCopie, () => { void noterCopie(o.articles.filter((a) => o.coches.has(a.id)).map((a) => a.id)); }, { disabled: ui.envoi.copie || nbCoches === 0 })) : null,
       noteContact, blocFactures(o), phraseBoite);
