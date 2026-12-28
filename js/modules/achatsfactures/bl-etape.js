@@ -380,12 +380,12 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
     const lignes = endroits ? lignesBl(endroits, rangees, Array.isArray(d.toutesLignes) ? d.toutesLignes : [], habitudes) : [];
     const parLigne = new Map(lignes.filter((x) => x.ligne).map((x) => [x.ligne, x]));
     const deja = new Set(); // la question d'un article n'est posée qu'une fois
-    // Le bon dont le titre est au-dessus de chaque ligne, comme le tableau le dessine (les lignes lues, dans l'ordre ; null : « Autres lignes », ou facture sans bon).
+    // Le bon dont le titre est au-dessus de chaque ligne, comme le tableau le dessine : au rang, dans TOUTES les lignes (celles ajoutées à la main comprises) ; null : « Autres lignes », ou facture sans bon.
     const lues = (Array.isArray(d.toutesLignes) ? d.toutesLignes : []).filter((l) => !l.ajoutee_a_la_main);
     const lu = lectureQuiColle(d.f.extraction, Array.isArray(d.toutesLignes) ? d.toutesLignes : []);
     const titres = lu ? bonsDe(lu, lues.length) : [];
     const titreDe = new Map();
-    for (const b of titres) for (const l of lues.slice(b.premiere_ligne - 1, b.derniere_ligne)) if (!titreDe.has(l)) titreDe.set(l, String(b.numero));
+    for (const b of titres) for (const l of (d.toutesLignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne)) if (!titreDe.has(l)) titreDe.set(l, String(b.numero));
     const dansLeTableau = new Set(); // les bons qui ont leur ligne de titre : ils portent leur état et leurs boutons, une seule fois
     const proposees = peutChoisir() ? lignes.filter((x) => x.propose) : [];
     ext.avant.push(...[

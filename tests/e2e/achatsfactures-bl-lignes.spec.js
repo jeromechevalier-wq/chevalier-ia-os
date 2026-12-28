@@ -2,7 +2,7 @@
 // « Chantiers », plus les vues et les portes des bons (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL2 donne un dossier.
 import { test, expect, ecrireDocument, connecter, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { verifierBoutonDeplier } from './_bouton-deplier.js';
-import { FICHE, poserFauxReseau, ronds, factures } from './_faux-affectation.js';
+import { FICHE, poserFauxReseau, ronds, factures, lignesDe, LIGNES } from './_faux-affectation.js';
 
 const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b2`;
 /** 8812 validé ; 8813, 8817 retrouvés ; 8824 pas reçu ; la ligne 13 n'a pas de bon. Sans facture : 8842 (même fournisseur), 9001 (fournisseur non lu), 9002 (autre fournisseur), un bon sans numéro. */
@@ -550,4 +550,18 @@ test('BD-1 le bouton de la ligne d’un bon est celui de la brique « Déplier /
   await bouton.click();
   await verifierBoutonDeplier(bouton, true, 'BL 8812');
   await photo(page, 'bd1-bons-deplie');
+});
+
+test('TU-32 une ligne ajoutée à la main au milieu : le bon écrit au-dessus d’une ligne est compté comme le tableau le dessine ; une ligne qui se trouve sous un autre bon montre sa liste sans clic', async ({ page }) => {
+  // Cas FABRIQUÉ (la base range les lignes ajoutées après les lignes lues) : les positions lues restent 1 à 12, mais la ligne ajoutée est rendue en 3e. Le tableau compte par rang : la 3e ligne lue
+  // (BL 8812) passe sous le titre « BL n° 8813 » ; l’étape doit compter pareil.
+  const l = lignesDe('af1', 13);
+  const lignes = [l[0], l[1], { ...l[12], designation: 'Ligne ajoutée', ajoutee_a_la_main: true }, ...l.slice(2, 12)];
+  const fs = factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, lignes_lues: Array(12).fill(100) } } : f));
+  await ouvrir(page, undefined, undefined, undefined, { lignes: { ...LIGNES, af1: lignes }, factures: fs });
+  await ouvrirEtape(page);
+  const ordre = await bloc(page).locator('table.tableau-lignes tbody').evaluate((t) => [...t.querySelectorAll('tr.ligne-bon, tr[data-ligne]')].map((r) => r.dataset.blLigne ?? r.querySelector('[data-role="titre-bon"]')?.textContent.slice(0, 9)));
+  expect(ordre.slice(0, 6)).toEqual(['BL n° 881', 'af1-l1', 'af1-l2', 'af1-l13', 'BL n° 881', 'af1-l3']);
+  await expect(ligne(page, 3).locator('[data-role="ligne-bl"]')).toBeVisible(); // son BL (8812) n’est pas celui écrit au-dessus (8813)
+  await expect(ligne(page, 1)).toHaveCount(0); // témoin : une ligne sous son bon reste sans liste
 });
