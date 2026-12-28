@@ -251,6 +251,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // AF3b (16/12/2026, migration 100) : l'étape « Chantiers » de la fiche d'une facture lit ce qui est posé (toute la facture, chaque bon, chaque ligne) et ce que chaque ligne reçoit
   // (affectation-donnees.js). L'assistant les lit aussi depuis AF6 (18/12/2026, lire_affectation_facture_achat), jamais n8n (LECTURES_INTERDITES_N8N) ; la table affectations_achats n'est jamais ouverte ; les écritures passent par affecter_facture.
   'v_affectation_endroits', 'v_affectation_lignes',
+  // 245 : la tâche posée à chaque endroit d'une facture (fiche d'une facture, écran seulement ; l'écriture passe par l'action affecter_tache).
+  'v_affectation_taches',
   // Liste des factures (20/12/2026, migration 135) : l'avancement de chaque facture (sommes par facture de v_affectation_lignes), lu par la liste et par le chiffre
   // « Factures en cours » du menu (compteurs_menu). Lecture seule ; pas ouverte à l'assistant ; jamais n8n (LECTURES_INTERDITES_N8N). Sans la vue : l'écran se replie seul.
   'v_factures_avancement',
@@ -431,6 +433,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
+  'affecter_tache', // 245 : la tâche d'une facture, à l'écran ; la base la refuse aussi à n8n
   'dire_personne_lue', 'personne_compter', 'personnes_lues_de_facture', 'personne_chantiers_du_jour', // 220 : les personnes des heures, jamais n8n (la base le refuse aussi)
   'regler_mode_choix_ia', 'poser_agence_facture_proposee', 'retenir_choix_ia', 'noter_verdict_choix', // 177 : la mémoire des propositions, gestes d'une personne ; fermées aussi à n8n par la base
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_retenir', 'carnet_noter_verdict', 'carnet_noter_facture', // 181 et 186 : les comptes, gestes d'une personne ou passe du serveur ; fermées aussi à n8n par la base
@@ -482,7 +485,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_affectation_taches' /* 245 */, 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_personnes_lues_bons', 'v_personnes_lues_factures', 'v_personnes_heures', 'v_personnes_lues_retenues', // 220 : les personnes des heures : ni n8n, ni navigateur, ni assistant en direct

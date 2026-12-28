@@ -98,6 +98,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   ajouter_note_article_reference: 'ajouter_note_article_reference', changer_unite_reference: 'changer_unite_reference',
   // 100 (AF1), écran AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   affecter_facture: 'affecter_facture',
+  // 245 : la tâche d'une facture (fiche d'une facture, porte seulement).
+  affecter_tache: 'affecter_tache',
   // 136 (AF5a) : supprimer une écriture de chantier retenue (Réglages › Achats › « Noms de chantiers lus » ; porte seulement).
   retirer_nom_chantier_lu: 'retirer_nom_chantier_lu',
   // 177 : l'étoile d'un lien « texte lu → choix » (fiche d'une facture et Réglages ; porte seulement, titulaire seul).
@@ -155,7 +157,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
-  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet', 'defaire_meme',
+  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'affecter_tache', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet', 'defaire_meme',
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
