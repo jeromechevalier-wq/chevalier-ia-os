@@ -67,6 +67,7 @@ begin
     from pg_attribute a join pg_class c on c.oid = a.attrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not a.attisdropped and a.attname in ('origine', 'source', 'provenance')
      and c.relname not in ('achats_bl_lectures',          -- 139 : « les deux » (ia, personne), à trancher
+                           'achats_bons_cites',           -- 243 : un bon lu sur une facture (analyse) ou une référence écartée par le propriétaire : « origine » le dit, ligne par ligne
                            'affectations_achats',         -- 100 : une réponse posée par une personne, ou reprise du chantier qu'elle a choisi
                            'chantiers_vendus',            -- 187 : le vendu tapé par une personne, ou repris une fois de notre ancien champ ; jamais une copie du logiciel de chantier
                            'comptes_factures',            -- 181 : le compte choisi par une personne, ou par le mode automatique qu'elle a réglé (comme validations_ia)

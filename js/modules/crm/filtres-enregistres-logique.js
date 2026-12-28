@@ -58,6 +58,15 @@ export const renommerFiltre = (filtres, id, nom) => filtres.map((f) => (f.id ===
 export const majCriteresFiltre = (filtres, id, criteres) => filtres.map((f) => (f.id === id ? { ...f, criteres } : f));
 export const supprimerFiltre = (filtres, id) => filtres.filter((f) => f.id !== id);
 
+/** « Annuler » après un retrait (filtre ou autre liste des Réglages) : remet `retire` à la place `index` dans la liste d'AUJOURD'HUI, sans perdre ce qui a changé depuis. Déjà là : liste inchangée. */
+export function remettreALaPlace(liste, retire, index) {
+  const cle = (x) => x?.id ?? x;
+  if (liste.some((x) => cle(x) === cle(retire))) return liste;
+  const nouvelle = [...liste];
+  nouvelle.splice(Math.min(Math.max(index, 0), nouvelle.length), 0, retire);
+  return nouvelle;
+}
+
 /** Message de confirmation de la suppression (règle du 29/11 : ce qui va se passer, puis « Tu confirmes ? » ; jamais de mention d'un bouton). */
 export const messageSuppression = (nom) => `Le filtre « ${nom} » sera retiré de ta liste de filtres. Tes fiches ne changent pas. Tu confirmes\u00a0?`;
 

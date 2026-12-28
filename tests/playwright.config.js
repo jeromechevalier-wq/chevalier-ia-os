@@ -10,6 +10,7 @@ const WORKERS = Number(process.env.TESTS_WORKERS) || Math.max(1, Math.min(3, Mat
 export default defineConfig({
   testDir: './e2e',
   testMatch: /.*\.spec\.js/,
+  globalSetup: './e2e/captures-locales.js', // hors GitHub, les captures suivies par git reviennent comme avant (la nouvelle version va dans captures-locales/)
   fullyParallel: false,
   workers: WORKERS,
   retries: process.env.CI ? 2 : 0, // sur GitHub : deux reprises (machine lente) (un scénario qui ne passe qu'à la 2e fois est signalé « flaky » dans le rapport)

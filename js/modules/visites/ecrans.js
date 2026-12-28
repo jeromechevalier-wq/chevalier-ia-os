@@ -5,6 +5,7 @@ import { estIdentifiant } from '../../os/formats-communs.js';
 import { chargerFeuille } from '../../os/outils-ecran.js';
 import { rendreListe } from './ecran-liste.js';
 import { rendreVisite } from './ecran-visite.js';
+import { rendreSaisie } from './saisie.js';
 import { sectionsReglages } from './reglages.js';
 
 let montee = null; // { genre, arreter, page?, regler?, requeteEcrite? }
@@ -16,6 +17,16 @@ function quitter() { montee?.arreter(); montee = null; }
 export function afficher(conteneur, segs = [], ctx = {}) {
   chargerFeuille('visites');
   const [page = 'liste', id] = segs;
+  // Saisie sur téléphone et tablette : la page étroite reste en place d'un de ses écrans à l'autre (la largeur ne saute pas).
+  if (page === 'saisie') {
+    if (montee?.genre === 'saisie' && montee.regler(segs)) return quitter;
+    quitter();
+    vider(conteneur);
+    const saisie = rendreSaisie(segs, { compte: ctx.compte });
+    if (!saisie) { naviguer('visites/saisie', { remplacer: true }); return quitter; }
+    montee = { genre: 'saisie', ...saisie };
+    return quitter;
+  }
   if (page === 'liste') {
     if (id) { naviguer('visites/liste', { remplacer: true }); return quitter; }
     const requete = requeteCourante();

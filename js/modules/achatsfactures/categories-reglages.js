@@ -51,7 +51,7 @@ export function reglagesCategories(page, { lecture = false } = {}, { acces = acc
 
   const etoiles = creerEtoilesLiens({ regler: async (id, mode, modeVu) => { await porte.reglerModeCategorie(id, mode, modeVu); liens = liens.map((n) => (n.id === id ? { ...n, mode_ia: mode } : n)); }, redessiner: () => rangs(), lecture: () => lecture });
   // Aucune question ici (elle se pose sur la facture) : la suite n'est pas donnée à l'étoile.
-  const lirePourEtoile = () => etoiles.mettre(liensDesCategories(liens.map((n) => ({ endroit: n.id, ligne_id: n.id, cle: n.id, designation: n.designation, lien_id: n.id, lien_categorie: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true })), { automatique }));
+  const lirePourEtoile = () => etoiles.mettre(liensDesCategories(liens.map((n) => ({ endroit: n.id, ligne_id: n.id, cle: n.id, designation: n.designation, lien_id: n.id, lien_categorie: n.categorie, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true, fournisseur: fournisseur(n).texte })), { automatique }));
   const fournisseur = (n) => libelleAvecSurvol(nomCourtFournisseur(n.fournisseur_id, courts), n.fournisseur_nom);
   const mot = (n) => motCategorie(n.categorie) ?? n.categorie;
   async function supprimer(n) {

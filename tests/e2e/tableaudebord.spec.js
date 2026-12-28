@@ -639,6 +639,24 @@ test('S6 envoi en cours : « Envoi… », boutons et champs désactivés, un sec
   expect(srv.recues).toHaveLength(1);
 });
 
+test('S6 pendant un envoi, « Saisir la date » d\'une autre ligne n\'ouvre rien : la réponse ne peut ni fermer ni marquer en erreur une autre saisie', { tag: '@sans-telephone' }, async ({ page }) => {
+  await jeuSaisie();
+  const srv = await simulerSaisie(page, { mode: 'lent' });
+  await ouvrir(page, 'technique');
+  await boutonSaisir(page, 'n8n').click();
+  await zone(page, 'n8n').getByLabel('Nouvelle date d\'échéance').fill(jour(200));
+  await zone(page, 'n8n').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect.poll(() => srv.recues.length).toBe(1);
+  await boutonSaisir(page, 'echeance12').click();
+  await expect(zone(page, 'echeance12')).toHaveCount(0);
+  await expect(zone(page, 'n8n').getByRole('button', { name: 'Envoi…' })).toBeDisabled();
+  srv.etat.mode = 'ok';
+  srv.etat.liberer();
+  await expect(page.locator('.td-avis')).toContainText('Enregistré');
+  await boutonSaisir(page, 'echeance12').click(); // la réponse arrivée, l'autre saisie s'ouvre normalement
+  await expect(zone(page, 'echeance12')).toBeVisible();
+});
+
 for (const theme of ['sombre', 'clair']) {
   test(`S8 thème ${theme} : zone de saisie ouverte, erreur et confirmation sans défilement horizontal`, async ({ page }, info) => {
     info.annotations.push({ type: 'erreurs-reseau-attendues', description: 'refus simulé du serveur' });

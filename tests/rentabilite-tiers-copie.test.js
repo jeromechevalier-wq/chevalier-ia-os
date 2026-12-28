@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SQL_HISTORIQUE_FAIT, lireReglageTiers, nomSecretTiers, ligneDeJournalTiers, plagesDeRangement, CONNECTEURS, MESSAGE_ALERTE_COPIE_CHANTIER } from '../functions/src/base/tiers-copie.js';
-import { APPELS, APPELS_ECRITURE, creerConnecteurCle, traduireStatut } from '../functions/src/base/connecteurs/chantier-cle.js';
+import { APPELS, APPELS_ECRITURE, creerConnecteurCle, traduireStatut, reparerJson } from '../functions/src/base/connecteurs/chantier-cle.js';
 import { ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { nomPourNommer } from '../functions/src/securite/nom-espace.js';
 import { politiqueAttendue, filtreEchec } from '../scripts/maison/alerte-copie-chantier.js';
@@ -36,10 +36,10 @@ describe('L3-B2 une copie réussie avec un connecteur factice', () => {
     assert.equal(t.base.echanges.length, 1);
     const e = fin(t.base);
     assert.deepEqual([e.systeme, e.genre, e.lance_par, e.qui, e.resultat, e.raison], ['factice', 'copie_nuit', 'nuit', null, 'reussi', null]);
-    assert.equal(e.nombres.nb_lus, 2 + 1 + 2);
+    assert.equal(e.nombres.nb_lus, 2 + 2 + 2);
     assert.equal(e.nombres.nb_ignores, 1);
-    assert.equal(e.nombres.nb_ajoutes, 2 + 1 + 1);
-    assert.deepEqual(t.base.objets.map((o) => [o.quoi, o.portee]), [['chantiers', null], ['taches', 'c1']]);
+    assert.equal(e.nombres.nb_ajoutes, 2 + 2 + 1);
+    assert.deepEqual(t.base.objets.map((o) => [o.quoi, o.portee]), [['chantiers', null], ['taches', 'c1'], ['taches', 'c2']]);
     assert.ok(t.base.roles.every((x) => x === 'robot_tiers'));
     const entrees = t.base.journal.filter((j) => j.sql.includes('tiers_entrer_copie')).length;
     assert.equal(entrees, t.base.roles.length);
@@ -446,6 +446,11 @@ describe('formes réelles des réponses', () => {
     }
   });
 
+  test('la réparation des virgules décimales ne touche jamais au texte des désignations', () => {
+    const recu = '{"designation":"Plaque ép. : 12,5, largeur 1,20","note":"dit \\" 2: 3,5}","prix_total":12,50,"quantite":-2,5}';
+    assert.deepEqual(JSON.parse(reparerJson(recu)), { designation: 'Plaque ép. : 12,5, largeur 1,20', note: 'dit " 2: 3,5}', prix_total: 12.5, quantite: -2.5 });
+  });
+
   test('« aucune ligne » : HTTP 200, success faux et message mot pour mot ; sinon un refus', async () => {
     const r = await lireH(AUCUNE_HEURE);
     assert.deepEqual([r.lignes, r.aucune.appel], [[], 'get-lignes-heures']);
@@ -511,6 +516,30 @@ describe('le reflet : ce qu’ils disent est recopié, une panne n’efface rien
       });
     }
   }
+
+  // Seulement des jours de marge (la veille de la tranche) : aucune ligne utile.
+  const margeSeule = (corps) => new Response(JSON.stringify({ lignes_heures: [ligneTiers({ jour: corps.date_debut, chantier: 'c1', heures: 7, cout: 100 })] }));
+
+  test('seulement des jours de marge : comme une liste vide, les jours vidés sont notés', async () => {
+    let panne = false;
+    const t = service({ logiciel: fauxLogiciel({ chantiers, heures: heures(), panne: (n, c) => (panne && n === 'get-lignes-heures' ? margeSeule(c) : null) }) });
+    await t.s.passage();
+    panne = true;
+    await t.s.passage();
+    assert.ok(fin(t.base).detail.notes.some((x) => x.includes('ont été vidés')));
+    assert.ok(!fin(t.base).detail.historique_complet);
+  });
+
+  test('liste des chantiers ratée, puis seulement des jours de marge : pas cru, rien n’est effacé', async () => {
+    let panne = false;
+    const t = service({ logiciel: fauxLogiciel({ chantiers, heures: heures(), panne: (n, c) => (!panne ? null : n === 'get-chantiers-list' ? new Response('pas du json') : n === 'get-lignes-heures' ? margeSeule(c) : null) }) });
+    await t.s.passage();
+    const avant = t.base.jours.size;
+    panne = true;
+    await t.s.passage();
+    assert.equal(t.base.jours.size, avant);
+    assert.equal(fin(t.base).resultat, 'echec');
+  });
 
   test('la requête « historique à jour » jouée sur une vraie base est celle du code', () => {
     const sql = readFileSync(new URL('../outils/base/tests/207b_relecture_historique.sql', import.meta.url), 'utf8');

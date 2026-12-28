@@ -40,7 +40,8 @@ export function demarrer({ compte, cheminBase = '', equipe = null, nomEspace = '
       calculer: (mois, objectif) => c.calculer({ personnes: D.etat.personnes, affaires: D.etat.affaires, activites: D.etat.activites, projets: PD.etat.projets, config: D.etat.config }, mois, objectif),
     };
   }
-  enregistrerCalculs(calculs, { pret: D.estPret });
+  // La mesure de départ de « Objectif atteint » attend aussi les projets (chiffre d'affaires de leurs factures) : sinon leur arrivée se lit comme un objectif tout juste atteint.
+  enregistrerCalculs(calculs, { pret: () => D.estPret() && (!PD.estDemarre() || PD.etat.pret) });
   definirConfigObjectifs({
     libelle: (o) => L.libelleObjectif(o, D.etat.config),
     disponible: (o) => L.objectifDisponible(o, D.etat.config),

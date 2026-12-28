@@ -518,6 +518,7 @@ export const MODULES_DECLARES = geler([
     ecrans: [
       { route: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' },
       { route: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' },   // H2 (18/12/2026) : tout ce qui a été fait sur les factures, sur une période
+      { route: 'achatsfactures/bons', libelle: 'Bons de livraison', icone: 'inbox' },   // 235 (27/12/2026) : tous les bons de livraison, avec leur facture
     ],
     collections: [],
     outilsMcp: [],
@@ -740,6 +741,10 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Factures en cours', court: 'En cours', icone: 'clock', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'en cours' } },
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Factures', court: 'Toutes', icone: 'file-text', prefixe: 'achatsfactures' },
         { module: 'achatsfactures', chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' },   // H2 (18/12/2026) : sans `prefixe` (celui du module reste sur « Toutes »)
+      ] },
+      // 235 (27/12/2026) : les bons de livraison ont leur écran, sous « Factures » ; sans `prefixe` : la ligne s'allume par son chemin exact.
+      { titre: 'Livraisons', entrees: [
+        { module: 'achatsfactures', chemin: 'achatsfactures/bons', libelle: 'Bons de livraison', icone: 'inbox', aussi: 'achatsfactures/bon' },   // D3 : la fiche d'un bon allume cette ligne
       ] },
       { titre: 'Prix', entrees: [
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).

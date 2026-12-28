@@ -116,8 +116,10 @@ test('C1.6 le catalogue arrive après l’ouverture : l’arbre se met à jour s
   await ouvrirCreation(page);
   await expect(dialogue(page).locator('[data-vide="catalogue"]')).toBeVisible();
   await dialogue(page).getByRole('textbox', { name: 'Expression' }).fill('prises');
-  await catalogue(); // les articles arrivent pendant que la fenêtre est ouverte
-  await expect(famille(page, 'famille-1')).toBeVisible();
+  await article('a02', { libelle: 'Prise double 16 A', type: 'fourniture', familleId: ELECTRICITE }); // ESSAI : les deux autres arrivent 4 s plus tard
+  setTimeout(() => { article('a03', { libelle: 'Interrupteur simple', type: 'fourniture', familleId: ELECTRICITE }); article('a08', { libelle: 'Gaine ICTA 20 mm', type: 'fourniture', unite: 'm' }); }, 4000);
+  // En mode mixte les familles s'affichent avant les articles : on attend les trois, sinon Tab puis Espace peut cocher la « Prise » arrivée seule.
+  await expect(famille(page, 'famille-1').locator('.arbre-nombre')).toHaveText('3');
   await famille(page, 'famille-1').focus();
   await page.keyboard.press('Enter'); // au clavier : Entrée déplie
   await expect(famille(page, 'famille-1')).toHaveAttribute('aria-expanded', 'true');

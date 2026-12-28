@@ -43,6 +43,7 @@ import { filtrerRendezVous } from '../js/modules/rdv/logique.js';
 import { ligneCorrespond } from '../js/modules/tresorerie/logique.js';
 import { filtrerSocietes, filtrerRepetitions } from '../js/modules/tresorerie/logique-societes.js';
 import { filtreTexte, NOMS_MAX } from '../functions/src/base/filtre-texte.js';
+import { filtrer as filtrerBons, rangee as rangeeBon } from '../js/modules/achatsfactures/bons-logique.js';
 // gabarit:debut recherche-import
 import { filtrer as filtrerTemoin } from '../js/modules/temoin/logique.js';
 // gabarit:recherche-import
@@ -148,6 +149,9 @@ const LISTES = [
   ['Trésorerie', (n, s) => ligneCorrespond({ nom: n }, s)],
   ['Trésorerie, sociétés', (n, s) => filtrerSocietes([{ nom: n }], { texte: s }).length === 1],
   ['Trésorerie, dépenses qui reviennent', (n, s) => filtrerRepetitions([{ societe_nom: n, arretee: false }], { texte: s }).length === 1],
+  ['Bons de livraison', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { recherche: s }).length === 1],
+  ['Bons de livraison, filtre Fournisseur', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { fournisseur: s }).length === 1],
+  ['Bons de livraison, filtre Chantier', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', chantier: n })], { chantier: s }).length === 1],
   // gabarit:debut recherche-liste
   ['Fiches témoin', (n, s) => filtrerTemoin([{ nom: n, jour: '2026-12-27', montant: 100, etat: 'a_faire' }], undefined, s).length === 1],
   // gabarit:recherche-liste
@@ -213,6 +217,7 @@ const PORTE = 'la traduction de l’opérateur, pas une recherche';
 const MOTIF = 'le motif d’avant, passé à filtreTexte (base/filtre-texte.js)';
 const RANG = 'classement des résultats, sur les mêmes formesDeSaisie et sansPoints';
 const PERMIS = [
+  ['js/os/dictee.js', 'morceau.toLowerCase().startsWith(t.toLowerCase())', 'dictée : un morceau qui répète le précédent le remplace, pas une recherche'],
   ['js/modules/achatscommun/chantiers-logique.js', "includes(norm(ville))", VILLE],
   ['js/modules/achatscommun/chantiers-logique.js', "normaliser(x.code ?? '').includes(code)", NUMERO],
   ['js/modules/achatsfactures/agences.js', "includes(norm(ville))", VILLE],
@@ -264,12 +269,14 @@ const CHAMPS = {
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
   'js/modules/achatsfactures/bl-etape.js': 'BL d’une ligne',
   'js/modules/achatsfactures/bl-habitudes-reglages.js': '= correspondSaisie',
+  'js/modules/achatsfactures/bons-liste.js': 'Bons de livraison',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
   'js/modules/achatsfactures/comptes-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/ecran.js': 'Factures',
   'js/modules/achatsfactures/examiner.js': 'Agences et chantiers d’une facture',
   'js/modules/achatsfactures/fenetres.js': 'Agences et chantiers d’une facture',
+  'js/modules/achatsfactures/fiche-bon.js': 'Saisie à la main : fournisseur sous son nom court', // fiche d'un bon : les mêmes listes et la même comparaison que la saisie à la main (resultats, chantiersProposes)
   'js/modules/achatsfactures/saisie-main.js': 'Saisie à la main : fournisseur sous son nom court', // fournisseur, agence et chantier : tous par filtrerOptions
   'js/modules/achatsfactures/personnes-lues.js': '=correspondSaisie dans le fichier', // « Qui est-ce ? » (220)
   'js/modules/achatsfournisseurs/ecran.js': 'Fournisseurs',
@@ -315,6 +322,7 @@ const CHAMPS = {
   'js/modules/veille/ecran.js': 'Veille',
   'js/modules/visites/ecran-liste.js': 'Visites',
   'js/modules/visites/gestes.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // « Changer de client »
+  'js/modules/visites/saisie.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // saisie sur téléphone : « Chez quel client ? »
   'js/os/feuille-excel.js': '=correspondSaisie dans le fichier',
   'js/os/historique-gabarit.js': 'Historiques',
   'js/os/journal.js': 'Journal',

@@ -431,7 +431,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       if (ok) return repondreMois(q, valeurReponse, true);
       return;
     }
-    brouillon = {};
+    // Seul le choix de la question répondue s'oublie : ceux faits pour les autres questions restent.
+    for (const cle of Object.keys(brouillon)) if (cle.endsWith(`:${q.id}`) || (q.type === 'roles' && cle.startsWith('role:'))) delete brouillon[cle];
     await lire(true);
   }
   async function repondreRedepot(q, choix, confirme = false) {
@@ -492,6 +493,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!lu.erreur && nouveau === ed.initial) return;
     const perdu = () => toast(TEXTE_NON_ENREGISTRE, { type: 'erreur' });
     if (lu.erreur) { perdu(); return; }
+    const c = reponse?.lignes.find((x) => x.ligne_id === ed.ligneId)?.cases?.[ed.mois];
+    // La valeur lue tapée est un retour à la valeur lue, pas une correction à la main (comme dans `enregistrer`).
+    if (nouveau !== null && nouveau === c?.valeur_lue && c.valeur !== c.valeur_lue) {
+      donnees.revenirValeurLue({ ligneId: ed.ligneId, mois: ed.mois, confirme: false }).then((r) => { if (r?.confirmation_requise) perdu(); }, perdu);
+      return;
+    }
     donnees.changerMontant({ ligneId: ed.ligneId, mois: ed.mois, montant: nouveau, ancienneVue: ed.initial, confirme: false }).then((r) => { if (r?.confirmation_requise) perdu(); }, perdu);
   }
 

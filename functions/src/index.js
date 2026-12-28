@@ -729,10 +729,15 @@ const serviceEnvoisPorte = creerServiceEnvois({
 // serveur de l'assistant). Un e-mail ne part que par le clic d'une personne sur « Envoyer ». La boîte d'envoi de l'espace est lue à l'exécution dans le secret `<ESPACE>_COURRIEL_ENVOI_SMTP`
 // (absent = « pas branché », rien ne part) ; le compte de la porte doit pouvoir lire ce secret. Usages en liste fermée (base/courriel-usages.js) : l'essai seulement, réservé aux comptes titulaires.
 // Sans la migration 231 : « pas branché ». Réservé à la maison qui a la base ; absent des autres plateformes (.github/A-FAIRE.md).
+// E4 (27/12/2026) : `courriel_regler` et `courriel_debrancher`, comptes titulaires seulement (Réglages > « Boîte d'envoi des e-mails »). Le serveur d'envoi vient d'une liste fermée (fichier d'envoi) ;
+// la connexion est vérifiée sans rien envoyer, puis CE secret-là est écrit (le compte de la porte doit pouvoir le créer et lui ajouter une version : geste d'installation par espace, .github/A-FAIRE.md ;
+// sans ce droit : « Pas possible pour l'instant. »), puis un e-mail d'essai part à la boîte elle-même. Le mot de passe n'est jamais relu, renvoyé ni journalisé.
 const serviceCourrielAppPorte = creerServiceCourrielApp({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   lireSecret: lecteurSecretsPorte,
+  ecrireSecret: creerEcrivainSecrets(),
+  verifier: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).verifierBoite(args),
   stockage: creerStockageGcs(),
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   outilsUsages: { estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee') },
@@ -795,7 +800,7 @@ export const basePorte = onRequest(
   {
     region: 'europe-west9',
     maxInstances: 3,
-    memory: '512MiB',
+    memory: '1GiB',   // la porte envoie aussi les e-mails : plusieurs envois avec 10 Mo de pièces peuvent arriver en même temps
     timeoutSeconds: 120,
     invoker: 'public',
     cors: false, // CORS géré par la porte elle-même : seulement les origines du secret, jamais « * »

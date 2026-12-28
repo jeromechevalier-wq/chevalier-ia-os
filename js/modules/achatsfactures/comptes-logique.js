@@ -4,7 +4,7 @@ import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { construireCsv } from './export-csv.js';
 import { motCategorie } from './affectation-mots.js';
 import { dateFr } from './logique.js';
-import { ETIQUETTES_ETAT, MOTS_LIEN_COMPTE_FACTURE } from '../regles/textes.js';
+import { ETIQUETTES_ETAT, MOTS_LIEN_COMPTE_ARTICLE, MOTS_LIEN_COMPTE_FACTURE } from '../regles/textes.js';
 import { parQui } from '../achatscommun/qui-quand.js';
 
 export const MOTS_COMPTES = Object.freeze({
@@ -17,7 +17,6 @@ export const MOTS_COMPTES = Object.freeze({
   erreur: 'Les comptes de cette facture n’ont pas pu être lus.',
   toute: 'Toute la facture',
   compteFacture: 'Compte de la facture',
-  lignes: 'Une ligne, seulement si elle diffère',
   aChoisir: 'À choisir',
   commeFacture: 'Comme toute la facture',
   parLigne: 'Chaque ligne a son compte',
@@ -72,13 +71,17 @@ export function pourcentageComptes(rangees) {
   const facture = rangeeFacture(rangees);
   if (!lignes.length) { const ok = facture?.confirme === true; return { pct: ok ? 100 : 0, complet: ok }; }
   const complet = lignes.every((r) => r.confirme === true) && (facture?.confirme === true || facture?.etat === 'par_ligne');
-  const montants = lignes.map((r) => (r.montant_ht === null || r.montant_ht === undefined ? NaN : Math.abs(Number(r.montant_ht))));
+  // En centimes entiers, et la multiplication AVANT la division : sinon 29 sur 50 donne 57,999… puis 57 %.
+  const montants = lignes.map((r) => (r.montant_ht === null || r.montant_ht === undefined ? NaN : Math.abs(Math.round(Number(r.montant_ht) * 100))));
   if (montants.some((m) => !Number.isFinite(m))) return { pct: complet ? 100 : null, complet };
   const total = montants.reduce((a, b) => a + b, 0);
   if (!(total > 0)) return { pct: complet ? 100 : null, complet };
   const fait = montants.reduce((a, m, i) => a + (lignes[i].confirme === true ? m : 0), 0);
-  return { pct: complet ? 100 : Math.min(99, Math.floor((fait / total) * 100)), complet };
+  return { pct: complet ? 100 : Math.min(99, Math.floor((fait * 100) / total)), complet };
 }
+
+/** Le compte retenu, tel qu'il s'écrit dans le menu de l'étoile ; null : pas dans la liste lue. */
+const valeurDuCompte = (comptes, id) => { const c = comptes.find((x) => x.id === id); return c ? libelleCompte(c) : null; };
 
 /** Le lien du compte de toute la facture, pour l'étoile : ses phrases et sa clé d'attente (jamais celle d'un article). */
 export const LIEN_FACTURE = Object.freeze({ cle: 'toute-la-facture', texte_lu: MOTS_COMPTES.compteFacture, mots: MOTS_LIEN_COMPTE_FACTURE });
@@ -86,8 +89,9 @@ export const LIEN_FACTURE = Object.freeze({ cle: 'toute-la-facture', texte_lu: M
  * Ce que l'étoile demande (etoile-lien.js) : toute la facture (le lien du fournisseur, migration 186), puis une rangée par ligne, où le « texte lu » est l'article. Base avec 181 seule : la facture n'est
  * jamais « retenable », son étoile est grise et sans menu.
  */
-export const liensDesComptes = (rangees) => [rangeeFacture(rangees), ...rangeesLignes(rangees)].filter(Boolean).map((r) => ({ endroit: r.endroit,
-  ...(r.endroit === 'facture' ? LIEN_FACTURE : { texte_lu: r.designation || MOTS_COMPTES.sansNom }), lien_id: r.lien_id, choix_id: r.lien_compte_id, mode_ia: r.mode_ia,
+export const liensDesComptes = (rangees, comptes = []) => [rangeeFacture(rangees), ...rangeesLignes(rangees)].filter(Boolean).map((r) => ({ endroit: r.endroit,
+  ...(r.endroit === 'facture' ? LIEN_FACTURE : { texte_lu: r.designation || MOTS_COMPTES.sansNom, article: r.designation || null, mots: MOTS_LIEN_COMPTE_ARTICLE }),
+  valeur: r.lien_id ? valeurDuCompte(comptes, r.lien_compte_id) : null, lien_id: r.lien_id, choix_id: r.lien_compte_id, mode_ia: r.mode_ia,
   validations_de_suite: r.validations_de_suite, retenable: r.retenable }));
 
 /** Le compte que la règle du fournisseur propose ; null : pas de lien, étoile grise, ou compte retiré de la liste. */

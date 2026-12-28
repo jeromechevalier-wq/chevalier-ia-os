@@ -49,11 +49,12 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
     assert.equal(c.nomAAccepter, undefined, 'aucun nom lu : rien à accepter');
   });
   test('D6 adresse de la fiche, autre nom lu : orange (jamais rouge de soi-même) ; le nom lu est proposé (« Accepter ce nom », un clic, sans avertissement)', () => {
-    const c = dest({ nom: '  Société   Exemple ', adresse: BONNE });
+    // 28/12/2026 (règle 2) : « Société Exemple » à l’adresse de la fiche est désormais vert ; le cas « autre nom » prend un mot hors liste.
+    const c = dest({ nom: '  Exemple   Bâtiment ', adresse: BONNE });
     assert.deepEqual(vue(c), ['alerte', 'Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent']);
     assert.equal(c.phrase, PHRASE_ADRESSE_AUTRE_NOM);
-    assert.deepEqual([c.nomAAccepter, c.avertissement, c.risques], ['Société Exemple', null, []]);
-    const apres = dest({ nom: 'Société Exemple', adresse: BONNE }, { ...IDENT, alias: ['Société Exemple'] });
+    assert.deepEqual([c.nomAAccepter, c.avertissement, c.risques], ['Exemple Bâtiment', null, []]);
+    const apres = dest({ nom: 'Exemple Bâtiment', adresse: BONNE }, { ...IDENT, alias: ['Exemple Bâtiment'] });
     assert.deepEqual(vue(apres), ['ok', 'Adressée à l’entreprise (nom accepté)'], 'une fois le nom accepté : vert');
     assert.equal(apres.phrase, PHRASE_NOM_DECLARE);
   });

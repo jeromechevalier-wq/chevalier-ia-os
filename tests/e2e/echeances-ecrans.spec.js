@@ -666,3 +666,49 @@ test('E4-6 rappel : éteindre passe même avec une adresse fausse dans le champ'
   expect((await reglages(page))[0]).toEqual({ actif: false, adresses: ['a@exemple.fr'], confirme: true });
   expect(await page.evaluate(() => window.__faux.courriel)).toMatchObject({ courriel_actif: false, adresses: ['a@exemple.fr'] });
 });
+
+// Deux clics avant que la fenêtre ne soit là (elle attend le serveur) : le geste ne doit pas être doublé.
+const deuxClics = (cible) => cible.evaluate((b) => { b.click(); b.click(); });
+
+test('D1 un double clic sur un matériel n’ouvre qu’une fenêtre (la seconde remettait les anciennes valeurs)', async ({ page }) => {
+  await ouvrir(page, 'echeances/materiel', { lent: ['lire_liste'] });
+  const nom = page.locator('.tableau-materiel').getByRole('button', { name: 'Utilitaire 1', exact: true });
+  await expect(nom).toBeVisible();
+  await deuxClics(nom);
+  await expect(fenetre(page)).toBeVisible();
+  await page.waitForTimeout(900); // le temps qu'une seconde fenêtre arrive
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await fenetre(page).getByRole('button', { name: 'Annuler', exact: true }).click();
+  await nom.click(); // fermée, elle se rouvre
+  await expect(fenetre(page)).toBeVisible();
+});
+
+test('D2 un double clic sur « Renouveler » n’ouvre qu’une fenêtre', async ({ page }) => {
+  await ouvrir(page, 'echeances/liste', { lent: ['lire_catalogue'] });
+  await lignes(page).first().click();
+  const bouton = page.locator('[data-action="renouveler"]');
+  await expect(bouton).toBeVisible();
+  await deuxClics(bouton);
+  await expect(fenetre(page)).toBeVisible();
+  await page.waitForTimeout(900);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await fenetre(page).getByRole('button', { name: 'Annuler', exact: true }).click();
+  await bouton.click();
+  await expect(fenetre(page)).toBeVisible();
+});
+
+test('D3 nouvelle famille créée puis document refusé : « Créer » se rejoue sans « Une famille porte déjà ce nom »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, 'echeances/liste', { refus: { creer_document: { statut: 500, code: 'panne', message: 'Panne.' } } });
+  await ouvrirAjout(page);
+  await champDocument(page).fill('Contrôle du portail');
+  await page.getByRole('option', { name: /Créer « Contrôle du portail »/ }).click();
+  await fenetre(page).getByLabel('Famille', { exact: true }).selectOption('+');
+  await fenetre(page).getByLabel('Nom de la famille').fill('Bâtiment');
+  await fenetre(page).getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(fenetre(page)).toContainText('La base a un souci');
+  await page.evaluate(() => { window.__faux.refus = {}; });
+  await fenetre(page).getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(1); // la fenêtre du document est fermée, reste « Ajouter une échéance »
+  await expect(fenetre(page).locator('[data-role="famille-choisie"]')).toHaveText('Famille : Bâtiment');
+  expect(await appels(page, 'creer_famille')).toHaveLength(1);
+});

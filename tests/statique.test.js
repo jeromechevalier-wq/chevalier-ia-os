@@ -268,7 +268,8 @@ describe('D3 firebase.json, en têtes, indexation', () => {
     assert.equal(cle('X-Robots-Tag'), 'noindex, nofollow');
     assert.equal(cle('X-Content-Type-Options'), 'nosniff');
     assert.equal(cle('Referrer-Policy'), 'strict-origin-when-cross-origin');
-    assert.match(cle('Permissions-Policy'), /camera=\(\).*geolocation=\(\)/);
+    // Position et micro ouverts à notre seule page depuis la saisie des visites (accord du 25/12/2026) ; la caméra reste fermée (les photos passent par le sélecteur de l'appareil).
+    assert.match(cle('Permissions-Policy'), /camera=\(\).*geolocation=\(self\).*microphone=\(self\)/);
   });
   test('D3 Cache-Control : no-cache pour html, js, css, json, manifeste ; cache long pour polices et images', () => {
     const noCache = fb.hosting.headers.find((h) => /html\|js\|css\|json\|webmanifest/.test(h.source));

@@ -11,7 +11,7 @@ import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireDetailsHausse } from '../achatscommun/hausse-an.js';
 import { lireStatutsFournisseurs, lireTout } from '../achatscommun/statuts-fournisseurs.js';
-import { VUE_HAUSSES } from '../achatscommun/hausses-etat-lecture.js';
+import { VUE_HAUSSES, lireAVerifier } from '../achatscommun/hausses-etat-lecture.js';
 import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
@@ -99,12 +99,13 @@ export async function lirePoidsADecider() {
   try {
     await connexionPrete();
     const base = clientBase();
-    const [candidats, poids] = await Promise.all([
+    const [candidats, poids, aVerifier] = await Promise.all([
       lireTout(base, VUE_HAUSSES, { colonnes: ['article_fournisseur_id'], filtres: [['a_traiter', 'eq', true]], tri: ['article_fournisseur_id'] }),
       lireTout(base, 'v_td_articles_poids', { colonnes: ['article_fournisseur_id', 'poids'], tri: ['article_fournisseur_id'] }),
+      lireAVerifier(base.lire.bind(base)), // 229 : une hausse à vérifier n'est pas « à décider »
     ]);
     const de = new Map(poids.map((x) => [String(x.article_fournisseur_id), ['A', 'B', 'C'].includes(x.poids) ? x.poids : 'C']));
-    return { etat: 'ok', classes: new Map(candidats.map((x) => [String(x.article_fournisseur_id), de.get(String(x.article_fournisseur_id)) ?? 'C'])) };
+    return { etat: 'ok', classes: new Map(candidats.filter((x) => !aVerifier.has(String(x.article_fournisseur_id))).map((x) => [String(x.article_fournisseur_id), de.get(String(x.article_fournisseur_id)) ?? 'C'])) };
   } catch (e) {
     console.warn('Fournisseurs : « Poids € » indisponible', e?.code ?? e?.message);
     return { etat: e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee' ? 'absent' : 'erreur', classes: new Map() };

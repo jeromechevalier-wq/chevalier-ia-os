@@ -4,6 +4,9 @@ tests/node_modules/
 tests/test-results/
 tests/playwright-report/
 tests/.cache/
+# Captures des parcours faites sur un poste. Celles déjà suivies le restent ; en ajouter une au dépôt exprès : git add -f
+tests/e2e/captures/
+tests/captures-locales/
 *.log
 firebase-debug*.log
 firestore-debug*.log

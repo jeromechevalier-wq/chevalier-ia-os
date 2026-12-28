@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   test, expect, connecter, allerA, allerAuxReglagesCrm, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerTacheProjet, creerActivite, lireDocument, listerDocuments, ecrireDocument,
   jour, estTelephone, valeurObjectif, JEROME, ouvrirDocuments,
-  cocherFiltre, creer } from './outils.js';
+  cocherFiltre, creer, attendreCalme } from './outils.js';
 
 // Les scénarios de ce fichier sont indépendants (chacun repart d'une base vide) : ils se répartissent sur plusieurs workers.
 test.describe.configure({ mode: 'parallel' });
@@ -1596,4 +1596,43 @@ test('la bande des phases suit tout de suite un changement fait avec la liste «
   await liste.selectOption('livraison');
   await expect(liste).toBeFocused(); // la fiche n'est pas refaite : c'est le cas où la bande restait sur « Lancement »
   await expect(page.locator('.barre-etapes-fiche .etape.courante')).toHaveText('Livraison');
+});
+
+test('retoucher le texte d’un livrable pendant qu’un autre arrive : la saisie reste ouverte, rien n’est enregistré à moitié, puis la liste se met à jour', async ({ page }) => {
+  await creerProjet('pr1', { titre: 'Audit des Lilas' });
+  await creerTacheProjet('t1', { titre: 'Interview Carrel' });
+  await connecter(page);
+  await aller(page, '#/projets/projets/pr1');
+  const section = page.locator('[data-section="projet-taches"]');
+  await expect(section.locator('.tache[data-tache="t1"]')).toBeVisible();
+  await attendreCalme(page);
+  await section.locator('.tache[data-tache="t1"] [data-role="titre-tache"]').click();
+  const champ = section.getByLabel('Modifier le texte du livrable');
+  await champ.fill('Interview de');
+  await creerTacheProjet('t2', { titre: 'Rapport', ordre: 2 }); // un collègue ou l'assistant ajoute un livrable
+  await expect(page.locator('[data-prop="avancement"]')).toContainText('0 / 2 livrables'); // le changement est bien arrivé à l'écran
+  await expect(champ).toBeFocused();
+  await expect(champ).toHaveValue('Interview de');
+  expect((await lireDocument('projets_taches/t1')).titre).toBe('Interview Carrel');
+  await champ.fill('Interview de M. Carrel');
+  await champ.press('Enter');
+  await champDoc('projets_taches', 't1', 'titre', 'Interview de M. Carrel');
+  await expect(section.locator('.tache[data-tache="t2"]')).toContainText('Rapport');
+  await expect(section.locator('.tache[data-tache="t1"]')).toContainText('Interview de M. Carrel');
+});
+
+// La fiche n'est pas reconstruite pendant qu'un champ a le curseur : ce qu'elle montre et contrôle doit quand même suivre le projet d'aujourd'hui.
+test('C29 fiche : la fin prévue se compare au début d’aujourd’hui, même changé pendant la saisie', async ({ page }) => {
+  await creerProjet('pr1', { titre: 'Audit Carrel', dateDebut: '2026-10-10' });
+  await connecter(page);
+  await aller(page, '#/projets/projets/pr1');
+  await page.getByRole('button', { name: 'Ajouter : Fin prévue' }).click();
+  await ecrireDocument('projets_projets/pr1', { ...(await lireDocument('projets_projets/pr1')), dateDebut: '2026-11-20', titre: 'Audit Carrel 2' });
+  await attendreCalme(page);
+  const fin = page.getByLabel('Fin prévue', { exact: true });
+  await expect(fin).toBeFocused();
+  await fin.fill('2026-11-01');
+  await fin.press('Enter');
+  await expect(page.locator('.toast')).toContainText('La fin ne peut pas précéder le début.');
+  expect((await lireDocument('projets_projets/pr1')).dateFin).toBeNull();
 });

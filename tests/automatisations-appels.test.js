@@ -40,6 +40,7 @@ beforeEach(async () => {
   assert.ok(r.ok);
   faux.vider();
   Object.assign(faux.etat, { panne: false, coupe: false, latenceMs: 0, taillePage: 100 });
+  for (const c of ['alma', 'boris', 'dora']) await db.doc(`marques/${c}`).set({ actif: true });
   await db.doc('clients/alma').set({ modules: { automatisations: true } });
   await db.doc('clients/boris').set({ modules: { automatisations: true } });
   await db.doc('clients/dora').set({ modules: { affaires: true } }); // sans le module
@@ -198,6 +199,48 @@ describe('N. Renommer : éditeurs du bon client, un seul champ', () => {
     assert.equal(w.libelle, 'Présences du matin');
     assert.equal(w.nom, 'client-alma-nom-change', 'le nom d\'origine suit n8n');
     assert.equal((await lire('clients/alma/executions/102')).workflowLabel, 'Présences du matin');
+  });
+});
+
+describe('H. Copie horaire et bouton « Rafraîchir »', () => {
+  test('H1 le bouton « Rafraîchir » range les mêmes automatisations que la copie horaire', async () => {
+    await db.doc('clients/alma-bis').set({ modules: { automatisations: true } });
+    faux.etat.workflows.push({ id: 'wfC1', name: 'client-alma-bis-essai', active: true, tags: ['client-alma'] });
+    await copieHoraire({ db, n8n: n8n(), maintenant: T0 });
+    assert.equal(await lire('clients/alma/workflows/wfC1'), null, 'la copie horaire ne le range pas');
+    await rafraichir({ db, n8n: n8n(), auth: id(ALICE), maintenant: T0 + MIN });
+    assert.equal(await lire('clients/alma/workflows/wfC1'), null, 'le bouton non plus');
+  });
+  test('H2 le verrou d\'un client part du moment où SON tour commence, même loin dans la copie horaire', async () => {
+    let heure = T0;
+    const vrai = n8n();
+    let pendant;
+    const lent = {
+      ...vrai,
+      async executionsDuWorkflow(workflowId, options) {
+        if (workflowId === 'wfA1' && heure === T0) heure += 4 * MIN; // le premier client prend 4 minutes (sa liste est lue deux fois)
+        if (workflowId === 'wfB1') pendant = await rafraichir({ db, n8n: n8n(), auth: id(BOB), maintenant: heure });
+        return vrai.executionsDuWorkflow(workflowId, options);
+      },
+    };
+    await copieHoraire({ db, n8n: lent, horloge: () => heure });
+    assert.equal(pendant.resultat, 'deja-en-cours');
+    assert.equal((await lire('clients/boris/sync/state')).lastSyncedAt.toMillis(), T0 + 4 * MIN);
+  });
+  test('H3 un client en panne n\'arrête pas la copie des suivants', async () => {
+    const vrai = n8n();
+    const casse = {
+      ...vrai,
+      async executionsDuWorkflow(workflowId, options) {
+        if (workflowId === 'wfA1') throw new Error('panne d\'essai');
+        return vrai.executionsDuWorkflow(workflowId, options);
+      },
+    };
+    const r = await copieHoraire({ db, n8n: casse, maintenant: T0 });
+    assert.equal(r.clients.alma.resultat, 'erreur');
+    assert.equal(r.clients.boris.resultat, 'mis-a-jour');
+    assert.ok(await lire('clients/boris/executions/201'));
+    assert.equal((await lire('clients/alma/sync/state')).lockUntil, null, 'le verrou du client en panne est rendu');
   });
 });
 
