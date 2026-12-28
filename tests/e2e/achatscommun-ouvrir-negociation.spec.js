@@ -252,7 +252,7 @@ test('ON-1 fiche d’un article : « À négocier » ouvre la même fenêtre ; �
   expect(await actions(page)).toEqual([]);
   await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
   await expect(bouton).toBeEnabled();
-  await expect(bouton).toHaveText('À négocier');
+  await expect(bouton).toHaveText('Négocier');
   await bouton.click();
   await ouvrirBtn(page).click();
   await expect(page.locator('.toast').filter({ hasText: 'Négociation ouverte.' })).toBeVisible();
