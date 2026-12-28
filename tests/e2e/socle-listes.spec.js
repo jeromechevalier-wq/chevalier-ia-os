@@ -57,8 +57,7 @@ test('SL-2 après un second clic sur le bouton d’un menu puis un choix au clav
 test('SL-3 « Annuler » après la suppression d’un filtre remet ce filtre sans effacer un filtre ajouté entre-temps', async ({ page }) => {
   await ouvrirAffaires(page, [CHAUDES, FROIDES]);
   await choix(page).click();
-  await menu(page).getByRole('button', { name: 'Options du filtre Chaudes' }).click();
-  await menu(page).getByRole('menuitem', { name: 'Supprimer' }).click();
+  await menu(page).getByRole('button', { name: 'Supprimer « Chaudes »' }).click();
   await dialogue(page).getByRole('button', { name: 'Supprimer le filtre' }).click();
   await expect.poll(async () => (await items()).map((f) => f.nom)).toEqual(['Froides']);
   // Un autre filtre arrive pendant les 8 secondes (autre onglet, ou autre personne de l'espace).

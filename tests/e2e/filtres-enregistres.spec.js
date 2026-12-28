@@ -44,7 +44,7 @@ test('A39b-1 Affaires : la liste « Filtre : aucun ▾ » est à côté de « Tr
   }).toPass({ timeout: 20_000 });
   await expect(menu(page).getByRole('menuitem', { name: 'Aucun filtre' })).toBeDisabled();
   await expect(menu(page).getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' })).toBeDisabled();
-  await expect(menu(page).getByRole('button', { name: 'Options du filtre Chaudes' })).toBeVisible();
+  await expect(menu(page).getByRole('button', { name: 'Renommer « Chaudes »' })).toBeVisible();
   await capturer(page, info, '1-liste-ouverte');
   await menu(page).getByRole('menuitem', { name: 'Chaudes' }).click();
   await expect(choix(page)).toContainText('Filtre : Chaudes');
@@ -88,18 +88,17 @@ test('A39b-2 enregistrer depuis la liste puis depuis la fenêtre Filtres : le fi
   await expect(page.locator('.carte-affaire')).toHaveCount(2);
 });
 
-test('A39b-3 « ⋯ » > Modifier les critères : la fenêtre s’ouvre remplie avec « Mettre à jour ce filtre »', async ({ page }, info) => {
+test('A39b-3 Le dessin Modifier les critères : la fenêtre s’ouvre remplie avec « Mettre à jour ce filtre »', async ({ page }, info) => {
   await jeu();
   await ecrireDocument('crm_parametres/filtres', { version: 2, items: [{ id: 'chaudes_1', nom: 'Chaudes', liste: 'affaires', criteres: { priorites: ['chaud'] }, ordre: 1 }] });
   await connecter(page);
   await allerA(page, 'Affaires');
   await expect(async () => {
     await choix(page).click();
-    await expect(menu(page).getByRole('button', { name: 'Options du filtre Chaudes' })).toBeVisible({ timeout: 2000 });
+    await expect(menu(page).getByRole('button', { name: 'Renommer « Chaudes »' })).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
-  await menu(page).getByRole('button', { name: 'Options du filtre Chaudes' }).click();
-  await expect(menu(page).getByRole('menuitem')).toHaveText(['Modifier les critères', 'Renommer', 'Supprimer']);
-  await menu(page).getByRole('menuitem', { name: 'Modifier les critères' }).click();
+  for (const nom of ['Modifier les critères', 'Renommer', 'Supprimer']) await expect(menu(page).getByRole('button', { name: `${nom} « Chaudes »` })).toHaveAttribute('title', nom); // les 3 dessins, toujours visibles
+  await menu(page).getByRole('button', { name: 'Modifier les critères « Chaudes »' }).click();
   await expect(dialogue(page).locator('input[data-cle="priorites"][data-valeur="chaud"]')).toBeChecked();
   await expect(dialogue(page).getByRole('button', { name: 'Mettre à jour ce filtre' })).toBeEnabled();
   await expect(dialogue(page).getByRole('button', { name: 'Enregistrer ce filtre' })).toHaveCount(0);
@@ -111,17 +110,16 @@ test('A39b-3 « ⋯ » > Modifier les critères : la fenêtre s’ouvre remplie 
   await expect(page.locator('.carte-affaire')).toHaveCount(2);
 });
 
-test('A39b-4 « ⋯ » > Renommer : le nouveau nom s’affiche dans la liste et se garde', async ({ page }) => {
+test('A39b-4 Le dessin Renommer : le nouveau nom s’affiche dans la liste et se garde', async ({ page }) => {
   await jeu();
   await ecrireDocument('crm_parametres/filtres', { version: 2, items: [{ id: 'chaudes_1', nom: 'Chaudes', liste: 'affaires', criteres: { priorites: ['chaud'] }, ordre: 1 }] });
   await connecter(page);
   await allerA(page, 'Affaires');
   await expect(async () => {
     await choix(page).click();
-    await expect(menu(page).getByRole('button', { name: 'Options du filtre Chaudes' })).toBeVisible({ timeout: 2000 });
+    await expect(menu(page).getByRole('button', { name: 'Renommer « Chaudes »' })).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
-  await menu(page).getByRole('button', { name: 'Options du filtre Chaudes' }).click();
-  await menu(page).getByRole('menuitem', { name: 'Renommer' }).click();
+  await menu(page).getByRole('button', { name: 'Renommer « Chaudes »' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('Très chaudes');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => (await items())[0]?.nom).toBe('Très chaudes');
@@ -129,17 +127,16 @@ test('A39b-4 « ⋯ » > Renommer : le nouveau nom s’affiche dans la liste et 
   await expect(menu(page).getByRole('menuitem')).toHaveText(['Aucun filtre', 'Très chaudes', 'Enregistrer le filtre actuel…']);
 });
 
-test('A39b-5 « ⋯ » > Supprimer : confirmation « Tu confirmes ? » et bouton « Supprimer le filtre »', async ({ page }, info) => {
+test('A39b-5 Le dessin Supprimer : confirmation « Tu confirmes ? » et bouton « Supprimer le filtre »', async ({ page }, info) => {
   await jeu();
   await ecrireDocument('crm_parametres/filtres', { version: 2, items: [{ id: 'chaudes_1', nom: 'Chaudes', liste: 'affaires', criteres: { priorites: ['chaud'] }, ordre: 1 }] });
   await connecter(page);
   await allerA(page, 'Affaires');
   await expect(async () => {
     await choix(page).click();
-    await expect(menu(page).getByRole('button', { name: 'Options du filtre Chaudes' })).toBeVisible({ timeout: 2000 });
+    await expect(menu(page).getByRole('button', { name: 'Renommer « Chaudes »' })).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
-  await menu(page).getByRole('button', { name: 'Options du filtre Chaudes' }).click();
-  await menu(page).getByRole('menuitem', { name: 'Supprimer' }).click();
+  await menu(page).getByRole('button', { name: 'Supprimer « Chaudes »' }).click();
   await expect(dialogue(page)).toContainText(/Tu confirmes\s\?/);
   await expect(dialogue(page).locator('.dialogue-corps')).not.toContainText('Annuler');
   await capturer(page, info, '5-confirmation');

@@ -47,7 +47,7 @@ async function ouvrir(page, o = {}) {
   await connecter(page, undefined, { route: 'achatsfactures' });
   if (o.theme === 'clair') await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   else await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await expect(page.locator('[data-action="exporter-factures"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
 }
 const aLaMain = async (page, o) => {
   await ouvrir(page, o);

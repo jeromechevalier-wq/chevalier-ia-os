@@ -179,8 +179,7 @@ test('MU10 B-S3 B-H2 relié : « + Chantier » caché sur les deux vues, la phra
   await expect.poll(async () => (await entreesMenu(page)).includes('rentabilite/heures')).toBe(false);
   await expect(page.locator('[data-role="bouton-plus"]')).toBeHidden(); // « + Nouveau » : relié, pas de « Chantier »
   await capturer(page, 'mu10-relie-suivi');
-  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await modifierDepuisLaListe(page);
   await expect(page.locator('[data-champ="statut"]')).toBeDisabled();
   await expect(r(page, 'aide-statut')).toBeVisible();
   await expect(page.locator('[data-champ="vendu_ht"]')).toBeDisabled(); // B-D6
@@ -202,8 +201,7 @@ test('221-12 nom venu du logiciel de chantier : stylo et case grisés avec la ph
   await capturer(page, '221-fiche-nom-grise');
   await page.keyboard.press('Escape');
   await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
-  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await modifierDepuisLaListe(page);
   await expect(page.locator('[data-champ="nom"]')).toBeDisabled();
   await expect(r(page, 'aide-nom')).toBeVisible();
   await capturer(page, '221-fenetre-nom-grise');
@@ -222,8 +220,7 @@ test('223-8 client, dates et adresse venus du logiciel de chantier : grisés, da
   await expect(visible(page, '[data-action="modifier-champ"][data-champ="budget"]').first()).toBeVisible();
   await capturer(page, '223-fiche-grisee');
   await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
-  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await modifierDepuisLaListe(page);
   for (const champ of ['nom', 'adresse', 'date_debut', 'date_fin_prevue']) await expect(page.locator(`[data-champ="${champ}"]`)).toBeDisabled();
   await expect(page.locator('[data-champ="budget_ht"]')).toBeEnabled();
   await capturer(page, '223-fenetre-grisee');
@@ -237,8 +234,7 @@ test('223-4 vide dans le logiciel de chantier : montré vide, non modifiable ; e
   await expect(visible(page, '[data-action="modifier-champ"][data-champ="adresse"]')).toHaveCount(0);
   await capturer(page, '223-fiche-vide');
   await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
-  await visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first().click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await modifierDepuisLaListe(page);
   for (const champ of ['adresse', 'date_debut', 'date_fin_prevue']) {
     await expect(page.locator(`[data-champ="${champ}"]`)).toBeDisabled();
     await expect(page.locator(`[data-champ="${champ}"]`)).toHaveValue('');
@@ -331,10 +327,15 @@ test('B-G5 le menu et la liste en sombre', async ({ page }) => {
 const NOUVEAU = '00000000-0000-4000-8000-000000000299';
 const bouton = (page, action) => visible(page, `[data-action="${action}"]`).first();
 const dialogue = (page) => page.getByRole('dialog');
+// 29/12/2026 : plus de « Modifier » sur la liste. La fenêtre ne s'ouvre par un clic que là où l'onglet du chantier ne peut pas s'ouvrir (repli rejoué par le crochet de test).
+const modifierDepuisLaListe = async (page) => {
+  await page.evaluate(() => { window.__chantiersAncienne = true; location.hash = '#/reglages'; });
+  await page.evaluate(() => { location.hash = '#/achatschantiers/liste'; });
+  await visible(page, `[data-chantier="${ID}"] .carte-titre, [data-chantier="${ID}"] .cellule-nom`).first().click();
+  await expect(dialogue(page)).toBeVisible();
+};
 const enregistrer = (page) => page.locator('[data-action="enregistrer-chantier"]');
 const aller = (page, adresse) => page.evaluate((a) => { location.hash = `#/${a}`; }, adresse);
-const menuCarte = (page) => visible(page, `[data-chantier="${ID}"] button[aria-haspopup="menu"]`).first();
-const modifierDepuisLaListe = async (page) => { await menuCarte(page).click(); await page.getByRole('menuitem', { name: 'Modifier' }).click(); await expect(dialogue(page)).toBeVisible(); };
 const sansToastVide = async (page) => { expect((await page.locator('.toast').allInnerTexts()).filter((t) => !t.trim())).toEqual([]); };
 const creerAvecVendu = async (page) => {
   await page.locator('[data-champ="nom"]').fill('Chantier B');
@@ -365,7 +366,7 @@ test('annuler une fenêtre ne grise aucun bouton, même après un refus qui fait
   };
   await modifierDepuisLaListe(page);
   await refusPuisAnnuler();
-  await expect(menuCarte(page)).toBeEnabled();
+  await expect(visible(page, `[data-chantier="${ID}"] [data-action="archiver-chantier"]`).first()).toBeEnabled();
   await ouvrirChantier(page);
   for (const nom of [/Fiche/, /Rentabilité/]) {
     await volet(page, nom).click();
@@ -604,15 +605,18 @@ test('MU1b les Réglages : mêmes sections, et les deux noms dans « Modules act
 });
 
 for (const [jeu, modules, route] of [['les deux', LES_DEUX, 'achatschantiers/liste'], ['Chantiers seuls', CHANTIERS_SEULS, 'achatschantiers/liste'], ['Rentabilité seule', RENTA_SEULE, 'rentabilite/liste']]) {
-  test(`B-G1 ${jeu} : « Exporter » tout à droite, plus de bouton « + Chantier » en haut`, async ({ page }) => {
+  test(`B-G1 ${jeu} : plus de bouton « + Chantier » en haut ; « Exporter » quitte « Suivi » (tout à droite sur « Rentabilité »)`, async ({ page }) => {
     await ouvrir(page, { modules, route });
-    const verifier = async () => {
-      const actions = visible(page, '.page-actions button');
-      await expect(actions.last()).toContainText('Exporter');
+    const verifier = async (liste) => {
+      if (liste.startsWith('rentabilite')) await expect(visible(page, '.page-actions button').last()).toContainText('Exporter');
+      else {
+        await expect(visible(page, `[data-chantier="${ID}"]`).first()).toBeVisible();
+        await expect(visible(page, '.page-actions [data-action="exporter-chantiers"]')).toHaveCount(0);
+      }
       await expect(visible(page, '.page-actions [data-action="nouveau-chantier"]')).toHaveCount(0);
     };
-    await verifier();
-    if (jeu === 'les deux') { await aller(page, 'rentabilite/liste'); await expect(titreVue(page)).toContainText('Rentabilité'); await verifier(); }
+    await verifier(route);
+    if (jeu === 'les deux') { await aller(page, 'rentabilite/liste'); await expect(titreVue(page)).toContainText('Rentabilité'); await verifier('rentabilite/liste'); }
   });
 }
 

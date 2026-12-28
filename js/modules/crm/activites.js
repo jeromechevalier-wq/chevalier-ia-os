@@ -1,6 +1,6 @@
 // Colonne de droite des fiches : onglets Activité / Notes, Notes épinglées, À faire, Historique.
 // Partagée par les fiches personne, organisation et affaire.
-import { annoncerMenu, h, icone, remplir, dialogue, confirmer, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, confirmer, toast, boutonSelonTexte, boutonCorbeille } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { routeCourante, routePrecedente, surNavigationAnnulee } from '../../os/router.js';
 import * as D from './donnees.js';
@@ -214,13 +214,10 @@ export function ligneActivite(a, aujourdhui, { avecAffaire = true, tousRattachem
   const affaire = !tousRattachements && avecAffaire && a.affaireId ? D.affaire(a.affaireId) : null;
   const bouton = h('button', { type: 'button', class: 'case-fait', 'aria-label': `Marquer comme fait : ${a.titre}`, title: 'Fait',
     onclick: () => (surFait ? surFait(a) : faireActivite(a)) }, icone('check', { taille: 14 }));
-  const entreesMenu = () => [
-      { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => retirerAvecAnnulation({
-        titre: 'Supprimer cette activité ?', message: a.titre, libelleOk: 'Supprimer', danger: true,
-        faire: () => D.supprimerActivite(a.id), defaire: () => D.restaurerActivite(a), messageFait: 'Activité supprimée' }) },
-    ];
-  const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${a.titre}`,
-    onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 16 })), entreesMenu);
+  // La poubelle, toujours visible (29/12/2026, à la place du « … ») : même confirmation, même « Annuler ».
+  const poubelle = boutonCorbeille({ nom: a.titre, action: 'supprimer-activite', onclick: () => { void retirerAvecAnnulation({
+    titre: 'Supprimer cette activité ?', message: a.titre, libelleOk: 'Supprimer', danger: true,
+    faire: () => D.supprimerActivite(a.id), defaire: () => D.restaurerActivite(a), messageFait: 'Activité supprimée' }); } });
   return h('li', { class: `activite activite-${etat}`, dataset: { activite: a.id } },
     bouton,
     h('span', { class: 'activite-type' }, iconeTypeActivite(a.type)),
@@ -232,7 +229,7 @@ export function ligneActivite(a, aujourdhui, { avecAffaire = true, tousRattachem
           onkeydown: (e) => { if (e.key === 'Enter') dialogueDecalage(a); } }, L.formatJourCourt(a.date, aujourdhui), a.heure ? ` à ${a.heure.replace(':', ' h ')}` : ''),
         rattachement ? LIENS_RATTACHEMENT[rattachement.type](rattachement.fiche) : null,
         affaire ? lienAffaire(affaire) : null)),
-    menu);
+    poubelle);
 }
 
 // Types cochés dans la fenêtre « Filtres » de l'historique (J1) : mémorisés jusqu'au rechargement de la page, partagés par toutes les fiches (pas de stockage navigateur).

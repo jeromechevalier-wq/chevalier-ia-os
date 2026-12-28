@@ -1,12 +1,12 @@
-// Écran « Chantiers » du module Achats (24/11/2026, PR 6) : titre + compteur, « + Chantier » et « Exporter », barre commune (recherche, Filtres, Kanban | Liste | Archives, tri),
-// puis le Kanban par statut ou le tableau. Actions de ligne dans un menu « … » (Modifier, Archiver / Désarchiver) ; l'étoile met un chantier en favori. Pas de glisser-déposer :
-// le statut se change dans « Modifier ». Un chantier ne se supprime pas : il s'archive.
+// Écran « Chantiers » du module Achats (24/11/2026, PR 6) : titre + compteur, « + Chantier », barre commune (recherche, Filtres, Kanban | Liste | Archives, tri),
+// puis le Kanban par statut ou le tableau. Sur chaque ligne et carte : l'étoile (favori) et le dessin « Archiver » / « Désarchiver », sans menu « … » (29/12/2026). Pas de
+// glisser-déposer : le statut se change sur la page du chantier. Un chantier ne se supprime pas : il s'archive.
 // LECTURES : seulement par le client de la base ; ÉCRITURES (créer, modifier, archiver) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
 // Les trois cas de chaque écran : chargement, cas vide (aucun chantier), cas d'erreur (lecture impossible, accès à renouveler, connexion non réglée), tous avec leur bouton.
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
 // colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
 // filtrée) ; chaque colonne se trie ; la ligne ouvre la fenêtre du chantier. Le Kanban, la Liste et les Archives ont les mêmes filtres.
-import { annoncerMenu, h, icone, iconeInfo, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, dialogue, confirmer, toast, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, naviguer } from '../../os/router.js';
@@ -29,11 +29,10 @@ import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
 import { posteDeChantier, adresseRentabiliteChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { motNiveau, niveauMauvais } from './fiche-logique.js';
-import { chantiersCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
-import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte } from './composants.js';
+import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement } from './composants.js';
 import {
-  CRITERES_CHANTIERS_VIDES, CRITERES_TRI_CHANTIERS, STATUTS_CHANTIER, LIBELLE_ACTION_CHANTIER, COULEUR_STATUT_CHANTIER,
-  actionArchivageChantier, actionsChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, colonneFiltreeChantier, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers, triApresClicColonneChantier,
+  CRITERES_CHANTIERS_VIDES, CRITERES_TRI_CHANTIERS, STATUTS_CHANTIER, COULEUR_STATUT_CHANTIER,
+  actionArchivageChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, colonneFiltreeChantier, criteresChantiersActifs, dateFr, euros, filtrerChantiers, triApresClicColonneChantier,
   libelleChantier, libelleStatutChantier, lireTriChantiers, lireVueChantiers, nombreFiltresChantiers, pastillesChantiers, regrouperParStatut, retirerCritereChantier,
   textePourcentage, texteCompteurChantiers, texteTeteColonne, textesArchivage, totalBudget, trierChantiers, chantierSeul, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_REMIS,
   TEXTE_PAS_DISPONIBLE, BULLES_CHANTIER,
@@ -42,7 +41,6 @@ import {
 export const TITRE = 'Chantiers';
 export const AIDE = 'Les chantiers de l’espace, lus dans la base.';
 const ROUTE = 'achatschantiers/liste';
-const ICONE_ACTION = { modifier: 'pencil', archiver: 'archive', desarchiver: 'archive-restore' };
 const MESSAGE_LECTURE = 'Impossible de charger les chantiers. Vérifie ta connexion, puis réessaie.';
 const MESSAGE_VIDE = 'Aucun chantier pour l’instant. Crée le premier avec « + Nouveau », à gauche.';
 const MESSAGE_VIDE_SANS_CREATION = 'Aucun chantier pour l’instant.'; // compte lecteur, ou chantiers venus d'un logiciel relié
@@ -180,18 +178,16 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   }
   const choixTri = selecteurTri({ options: CRITERES_TRI_CHANTIERS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
   function changerTri(t) { tri = { critere: t.critere, sens: t.sens }; ecrirePreference('tri.achatschantiers', `${tri.critere}:${tri.sens}`); rendre(); }
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un chantier', libelleAria: 'Rechercher un chantier', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, vues: bascule, pastilles: zonePastilles }, tri: choixTri.element,
   });
   barre.element.hidden = true;
-  boutonExport.disabled = true;
 
   // Les deux modules montés : le titre est le bouton « Vue » (jamais sur la vue d'un seul chantier).
   const titre = lesDeuxMontes() && seul === null ? titreDesVues('suivi') : TITRE;
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-achats-chantiers', dataset: { module: 'achats' } },
-    enteteListe({ titre, compteur, actions: [boutonExport] }),
+    enteteListe({ titre, compteur }),
     phraseRelie, zoneCreation, barre.element, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
@@ -245,14 +241,15 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     if (!favorisDispo) return null;
     return boutonEtoile({ favori: favoris.est(GENRE_CHANTIER, c.id), libelle: libelleChantier(c), surBascule: () => { void favoris.basculer(GENRE_CHANTIER, c.id).then(() => { if (vivant) refocaliser(c.id, 'basculer-favori'); }); } });
   }
-  function boutonMenu(c) {
-    if (compteLecteur()) return null; // un compte lecteur ne modifie ni n'archive
-    const titre = libelleChantier(c);
-    const entrees = () => actionsChantier(c).map((a) => ({ libelle: LIBELLE_ACTION_CHANTIER[a], icone: ICONE_ACTION[a], action: () => surAction(c, a) }));
-    return annoncerMenu(h('button', {
-      type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-chantier' },
-      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entrees()); },
-    }, icone('ellipsis', { taille: 16 })), entrees);
+  /** « Archiver » / « Désarchiver » : le dessin seul, son nom au survol et pour un robot. */
+  function boutonArchive(c) {
+    if (compteLecteur()) return null; // un compte lecteur n'archive pas
+    const archiverLe = actionArchivageChantier(c).archive;
+    const verbe = archiverLe ? 'Archiver' : 'Désarchiver';
+    return h('button', {
+      type: 'button', class: 'bouton-icone', title: verbe, 'aria-label': `${verbe} « ${libelleChantier(c)} »`, disabled: occupe, dataset: { action: 'archiver-chantier' },
+      onclick: (e) => { e.stopPropagation(); void archiver(c); },
+    }, icone(archiverLe ? 'archive' : 'archive-restore', { taille: 16 }));
   }
   /**
    * Part du budget affichée. Relecture Fable de la PR 894 : la vue des chiffres a TOUJOURS une ligne par chantier (jointure à gauche) ; une ligne absente ou
@@ -288,7 +285,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   }
 
   /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
-   *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
+   *  Un clic sur un bouton ou un lien de l'élément (étoile, « Archiver ») ne l'ouvre pas. */
   const surOuverture = (c) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirChantier(c); };
   const libelleOuverture = () => (ongletsActifs() ? 'Ouvrir le chantier' : 'Modifier le chantier');
   /** Ouvre l'onglet du chantier (le même quel que soit l'écran d'arrivée) ; sans onglet possible ou en cas d'erreur de la coque, la fenêtre « Modifier » comme avant. */
@@ -308,7 +305,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
       class: 'carte-affaire', tabIndex: 0, dataset: { chantier: c.id }, 'aria-label': `${libelleOuverture()} : ${titre}`,
       onclick: surOuverture(c), onkeydown: surOuverture(c),
     },
-    h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), infoStatut(c), etoile(c), boutonMenu(c)),
+    h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), infoStatut(c), etoile(c), boutonArchive(c)),
     // Règle du 02/12/2026, cas 1 tranché par Jérôme : sur une carte (pas d'en-tête de colonne), le libellé est écrit devant : « Code : – ⓘ », « Dates : – ⓘ », « Budget : – ⓘ » ; une seule date manque : « Début : – ⓘ » ou « Fin : – ⓘ ».
     h('span', { class: 'carte-sous', dataset: { role: 'code-client' } }, c.code ?? ['Code : ', manque(BULLES_CHANTIER.code, 'Code')], c.client ? ` · ${c.client}` : null),
     c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous', dataset: { role: 'dates' } }, c.date_debut ? dateFr(c.date_debut) : ['Début : ', manque(BULLES_CHANTIER.date, 'Date de début')], ' → ', c.date_fin_prevue ? dateFr(c.date_fin_prevue) : ['Fin : ', manque(BULLES_CHANTIER.date, 'Date de fin prévue')], c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : null)
@@ -331,7 +328,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   }
 
   function rendreTableau(liste) {
-    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu ne propose que « Désarchiver ») :
+    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (seul « Désarchiver » est proposé) :
     // avec les onglets (Q5, 06/12/2026) sa ligne ouvre sa fiche en lecture seule ; sans onglets, elle n'ouvre rien.
     const ouvrable = (c) => (estArchive(c) && !ongletsActifs() ? {} : { tabIndex: 0, 'aria-label': `${libelleOuverture()} : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
     // A39 : chaque en-tête porte le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
@@ -349,13 +346,12 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
       h('td', { class: 'montant', dataset: { libelle: 'Part du budget', role: 'part' } }, cellulePart(c)),
       h('td', { dataset: { libelle: 'Début', role: 'debut' } }, dateOuManque(c.date_debut, 'Début')),
       h('td', { dataset: { libelle: 'Fin prévue', role: 'fin' } }, dateOuManque(c.date_fin_prevue, 'Fin prévue'), c.date_fin_reelle ? h('span', { class: 'aide' }, ` · réelle ${dateFr(c.date_fin_reelle)}`) : null),
-      h('td', { class: 'col-actions' }, etoile(c), boutonMenu(c))));
+      h('td', { class: 'col-actions' }, etoile(c), boutonArchive(c))));
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-chantiers' },
       h('thead', {}, h('tr', {}, entetes, h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, lignes)));
   }
 
-  let dernier = { archives: false, affiches: [] };
   function rendre() {
     if (!vivant) return;
     // un seul chantier (adresse « liste/<id> ») : pas de bouton « Archives » (il montrerait d'autres chantiers) ; archivé, il est montré en tableau, donc « Liste » est cochée
@@ -373,20 +369,19 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const mots = !pret ? [] : [relectureRatee ? h('span', { dataset: { role: 'relecture-impossible' } }, texteRelectureImpossible(luA)) : '', avertissement, favorisDispo ? '' : 'Les favoris ne sont pas disponibles pour l’instant.'].filter(Boolean);
     remplir(avis, ...mots.flatMap((m, i) => (i === 0 ? [m] : [' ', m])));
     remplir(compteur, '');
-    if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
-    if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
-    if (lecture === 'erreur') { remplir(zone, etatErreur(MESSAGE_LECTURE, () => charger(false))); boutonExport.disabled = true; return; }
+    if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); return; }
+    if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); return; }
+    if (lecture === 'erreur') { remplir(zone, etatErreur(MESSAGE_LECTURE, () => charger(false))); return; }
     if (chantiers.length === 0) {
       const creable = !compteLecteur() && mode !== 'relie'; // le bouton du milieu : seulement quand on peut créer, et seulement tant qu'il n'y a aucun chantier
       const zoneVide = etatVide(creable ? MESSAGE_VIDE : MESSAGE_VIDE_SANS_CREATION);
       if (creable) zoneVide.append(h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => ouvrirFenetre(null) }, icone('plus', { taille: 16 }), 'Chantier'));
-      remplir(zone, zoneVide); boutonExport.disabled = true; return;
+      remplir(zone, zoneVide); return;
     }
     const archives = vue === 'archives';
     const unSeul = seul !== null ? chantierSeul(chantiers, seul) : null;
     const dansLaVue = unSeul ?? chantiersDeVue(chantiers, vue);
     const affiches = trierChantiers(filtrerChantiers(criteres.favoris === 'oui' && favorisDispo ? dansLaVue.filter((c) => favoris.est(GENRE_CHANTIER, c.id)) : dansLaVue, criteres, { part }), tri, { part });
-    dernier = { archives, affiches };
     filtres.majCompte(nombreFiltresChantiers(criteres));
     choixTri.maj(tri.critere, tri.sens);
     remplir(zonePastilles,
@@ -396,8 +391,6 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerCritereChantier(criteres, p); rendre(); } }, icone('x', { taille: 12 })))),
       nombreFiltresChantiers(criteres) > 1 || (nombreFiltresChantiers(criteres) && criteres.recherche) ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...CRITERES_CHANTIERS_VIDES }; majChampRecherche(); rendre(); } }, 'Tout effacer') : null);
     remplir(compteur, texteCompteurChantiers(dansLaVue.length, affiches.length, archives));
-    boutonExport.disabled = affiches.length === 0;
-    boutonExport.title = affiches.length === 0 ? TEXTE_RIEN_A_EXPORTER : 'Télécharger ce qui est affiché (fichier pour tableur)';
     if (unSeul && unSeul.length === 0) { // le chantier de l'adresse n'est plus dans la liste (supprimé dans la base) : un état vide calme, pas une erreur
       remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide', role: 'chantier-absent' } },
         h('p', {}, 'Ce chantier n’est plus dans la liste.'),
@@ -449,7 +442,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     if (r.venduRefuse && r.id !== null) { ouvrirRentabilite(r.id, r.nom); return; }
     if (!c && seul !== null) { naviguer(ROUTE); return; } // créé depuis la vue d'un seul chantier : la liste complète, pour le voir
     await charger(true);
-    if (c) refocaliser(c.id, 'menu-chantier');
+    if (c) setTimeout(() => { zone.querySelector(`[data-chantier="${CSS.escape(c.id)}"]`)?.focus(); }, 0); // la fenêtre s'ouvrait par la ligne : le focus y revient
   }
 
   /** Archiver (confirmation, puis « Annuler » pendant 8 s) ou désarchiver (direct, sans confirmation) ; la liste est relue après. */
@@ -476,14 +469,6 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
       const r = await annulerArchivage(() => donnees().desarchiver(c.id), () => charger(true));
       if (vivant) toast(r.ok ? MESSAGE_REMIS : r.message, { type: r.ok ? 'info' : 'erreur', duree: r.ok ? DUREE_MESSAGE : 6000 });
     } } });
-  }
-
-  const surAction = (c, a) => { if (a === 'modifier') ouvrirFenetre(c); else archiver(c); };
-
-  function exporter() {
-    if (dernier.affiches.length === 0) return;
-    telechargerTexte(nomFichierExport(dateJourFichier()), chantiersCsv(dernier.affiches));
-    toast('Export téléchargé', { duree: DUREE_MESSAGE });
   }
 
   // PERF1 · P1 : l'état de l'instantané est posé AVANT l'abonnement aux favoris (l'abonnement dessine tout de suite : sinon un rond passerait un instant).

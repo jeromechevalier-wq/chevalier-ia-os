@@ -26,7 +26,7 @@ async function semer(id, extra = {}, participants = []) {
   }
 }
 const ouvrirListe = async (page) => { await allerA(page, 'Rendez-vous'); await expect(page.getByRole('heading', { name: 'Rendez-vous', level: 1 })).toBeVisible(); };
-const menuCarte = (page, client) => page.getByRole('button', { name: `Actions : ${client}` }).first();
+const archiver = (page, client, verbe = 'Archiver') => page.getByRole('button', { name: `${verbe} « ${client} »` });
 
 test('menu : « Rendez-vous » est dans le menu, un seul écran, route nue vers la liste, route inconnue renvoyée à la liste', async ({ page }) => {
   await connecter(page);
@@ -46,7 +46,7 @@ test('vide : aucun rendez-vous, une phrase simple et plus de bouton jaune en hau
   await capture(page, 'vide');
 });
 
-test('1 vues Kanban | Liste | Archives ; menu « ⋯ » de la carte : Archiver, puis Désarchiver dans Archives', async ({ page }) => {
+test('1 vues Kanban | Liste | Archives ; le dessin « Archiver » de la carte, puis « Désarchiver » dans Archives', async ({ page }) => {
   await semer('r1', {}, [{ nom: 'M. Durand', role: 'Client' }]);
   await connecter(page);
   await ouvrirListe(page);
@@ -54,19 +54,18 @@ test('1 vues Kanban | Liste | Archives ; menu « ⋯ » de la carte : Archiver, 
   await expect(page.locator('.bascule-vue[data-vue="kanban"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/Actif|Archivé/)).toHaveCount(0);
   await attendreCalme(page); // la liste se redessine à chaque lot de données : on agit une fois la page posée
-  await menuCarte(page, 'M. Durand').click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir', 'Archiver']);
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Archiver' }).click();
+  await expect(page.locator('.page-rdv [data-annonce-menu]')).toHaveCount(0); // plus de menu « … »
+  await expect(archiver(page, 'M. Durand')).toHaveAttribute('title', 'Archiver');
+  await archiver(page, 'M. Durand').click();
   await expect.poll(async () => (await lireDocument('rdv_rendezvous/r1'))?.archive).toBe(true);
   await expect(page.locator('.carte-rdv')).toHaveCount(0);
   await page.locator('.bascule-vue[data-vue="archives"]').click();
   await expect(page).toHaveURL(/#\/rdv\/archives$/);
   await expect(page.locator('.bascule-vue[data-vue="archives"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Actions : M. Durand' }).click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir', 'Désarchiver']);
+  await expect(archiver(page, 'M. Durand', 'Désarchiver')).toHaveAttribute('title', 'Désarchiver');
   await capture(page, '1-archives');
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Désarchiver' }).click();
+  await archiver(page, 'M. Durand', 'Désarchiver').click();
   await expect.poll(async () => (await lireDocument('rdv_rendezvous/r1'))?.archive).toBe(false);
   await page.locator('.bascule-vue[data-vue="kanban"]').click();
   await expect(page).toHaveURL(/#\/rdv\/liste$/);
@@ -81,12 +80,9 @@ test('1b rendez-vous annulé : « Désarchiver » n’est pas proposé (il reste
   await page.locator('.bascule-vue[data-vue="archives"]').click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
   await attendreCalme(page);
-  await page.getByRole('button', { name: 'Actions : M. Durand' }).click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir']);
+  await expect(archiver(page, 'Mme Petit')).toBeVisible();
+  await expect(page.getByRole('button', { name: /archiver « M\. Durand »/i })).toHaveCount(0);
   await capture(page, '1b-annule-archive');
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Actions : Mme Petit' }).click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir', 'Archiver']);
 });
 
 test('2 le Kanban (4 colonnes, carte : client, commune, ligne d’état) et le tableau (Client, Commune, Créneau, Réponses, État)', async ({ page }) => {
