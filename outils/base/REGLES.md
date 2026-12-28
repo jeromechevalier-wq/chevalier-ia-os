@@ -619,6 +619,11 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `scripts/244-regrouper.sql`, `scripts/244-revenir-regroupement.sql` | Gestes du propriétaire : regrouper les groupes prouvés d'un espace ; défaire (rien n'est forcé). |
 | `scripts/244-revenir.sql` | **Retour arrière** de 244 : la vue de 114 et plus de geste pour regrouper ; le journal reste. |
 | `tests/244_regrouper_fiches.sql` | Recette du lot B (6 à 10, B11 à B21). |
+| `migrations/247_regle_fiche_fournisseur.sql` | **PAS ENCORE INSTALLÉE** (28/12/2026 ; après **244**, garde en tête ; **l'installation ne pose aucune règle et ne déplace rien**). Table `achats_regles_fiche` (« chez ce fournisseur, un libellé qui contient X, sauf Y, dans ces unités → telle fiche »), suivie par `article_pour_ligne`, les deux vues de prix et la liste des fiches ; gestes réservés au propriétaire pour poser, retirer, regrouper l'existant et défaire. **Après un rejeu de 005, 073 ou `073-revenir`, 114, 155, 229, 244 (ou de leurs retours arrière), ou de 007 : rejouer 247.** |
+| `scripts/247-essai.sql` | Essai à blanc d'une règle, posée ou à essayer (rien n'est gardé) : mêmes lignes et même somme, fiches listées, lignes déplacées et laissées, libellés restés hors règle, lignes sans unité, hausses et avoirs qui apparaissent ou disparaissent. |
+| `scripts/247-regrouper.sql`, `scripts/247-revenir-regroupement.sql` | Gestes du propriétaire : regrouper l'existant d'une règle ; retirer la règle puis défaire ses regroupements (rien n'est forcé). |
+| `scripts/247-revenir.sql` | **Retour arrière** de 247 (refuse tant qu'un regroupement par règle n'est pas défait) : `article_pour_ligne` de 073, vues d'avant, liste des fiches de 244 ; la table des règles et la colonne restent. |
+| `tests/247_regle_fiche.sql` | Recette des règles de fiche (1 à 15, cas vide, erreurs). |
 
 ## Les 25 règles de la base, et comment la base les tient
 
