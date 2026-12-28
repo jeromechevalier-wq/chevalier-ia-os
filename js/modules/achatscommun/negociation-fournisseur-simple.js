@@ -40,7 +40,7 @@ export const TEXTES_SIMPLE = Object.freeze({
   aRelancer: '⚠ à relancer',
   nouvelleHausse: 'nouvelle hausse',
   negocier: 'Négocier',
-  accepter: 'Accepter',
+  accepter: 'Ne pas négocier',
   detail: 'détail',
   noteQuestion: 'Qu’est-ce qu’il t’a dit ?',
   prixQuestion: 'Il t’a donné un prix ?',
