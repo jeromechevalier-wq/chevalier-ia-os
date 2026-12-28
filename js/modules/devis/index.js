@@ -32,6 +32,13 @@ function ajouterFeuille() {
   l.href = new URL('../../../css/devis.css', import.meta.url).href;
   l.dataset.devis = '1';
   document.head.append(l);
+  // Les puces d'adresses (éditeur, fenêtre « Préparer l'e-mail ») sont stylées par la feuille du socle : posée ici aussi, dès le montage, pour que le premier affichage soit déjà stylé.
+  if (document.querySelector('link[data-feuille-email]')) return;
+  const e = document.createElement('link');
+  e.rel = 'stylesheet';
+  e.href = new URL('../../../css/email.css', import.meta.url).href;
+  e.dataset.feuilleEmail = '1';
+  document.head.append(e);
 }
 
 /** Entrées du bouton « + » de la barre supérieure : « Devis » crée un brouillon sans affaire et ouvre l'éditeur. */
