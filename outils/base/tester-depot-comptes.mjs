@@ -97,9 +97,9 @@ end $f$;
   });
   let depotId = null;
   await verifier('2 un autre compte autorisé dépose un premier lot : passe à l’essai, coût 0, rien à l’écran ; identifiant inconnu et numéro hors liste écartés', async () => {
-    const d = await deposer('employe@exemple.test', { confirmation: 'OUI', reponses: [{ id: ids['Sac un'], numero: '900100', surete: 0.9 }, { id: ids['Sac quatre'], numero: '900100', surete: 0.9 }, { id: 'ffffffffffff', numero: '900100', surete: 0.9 }] });
+    const d = await deposer('employe@exemple.test', { confirmation: 'OUI', reponses: [{ id: ids['Sac un'], numero: '900100', surete: 0.9 }, { id: ids['Sac quatre'], numero: '900100', surete: 0.9 }, { id: 'ffffffffffff', numero: '900100', surete: 0.9 }, { id: ids['Sac un'], numero: '900200', surete: 0.9 }] });
     depotId = d.passe_id;
-    assert.deepEqual(d.lot, { recues: 3, rangees: 2, inattendues: 0, inconnues: 1, doubles: 0, articles_ranges: 1 });
+    assert.deepEqual(d.lot, { recues: 4, rangees: 2, inattendues: 0, inconnues: 1, doubles: 1, articles_ranges: 1 });
     assert.equal(d.passe.etat, 'essai');
     assert.equal(d.passe.modele, 'claude-code');
     assert.equal(Number(d.passe.cout_eur), 0);
@@ -116,9 +116,10 @@ end $f$;
     await assert.rejects(geste(PROPRIO, 'continuer', depotId), refuse('passe_de_l_assistant'));
   });
   await verifier('4 dernier lot et fin : le code à deux désignations est reporté quand les deux sont là ; désaccord = rien', async () => {
-    const d = await deposer('employe@exemple.test', { passe_id: depotId, terminer: true, reponses: [{ id: ids['Sac deux'], numero: '900200', surete: 0.8 }, { id: ids['Sac trois'], surete: 0.5 }, { id: ids['Sac cinq'], numero: '900200', surete: 0.9 }] });
+    const d = await deposer('employe@exemple.test', { passe_id: depotId, terminer: true, reponses: [{ id: ids['Sac deux'], numero: '900200', surete: 0.8 }, { id: ids['Sac trois'], numero: '999999', surete: 0.95 }, { id: ids['Sac cinq'], numero: '900200', surete: 0.9 }] });
     assert.equal(d.passe.marche, 'terminee');
     assert.equal(d.lot.articles_ranges, 3);
+    assert.equal(d.lot.inattendues, 1, 'numéro hors de la liste');
     assert.equal(lire("select issue from public.suggestions_comptes_reponses where niveau = 'article' and cle like 'c:%'"), 'desaccord');
     await assert.rejects(deposer('employe@exemple.test', { passe_id: depotId, terminer: true }), refuse('passe_finie'));
   });
@@ -145,11 +146,15 @@ end $f$;
     const id = lire("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'proprio@exemple.test', false), set_config('app.par_ou', 'assistant:claude', false); select public.suggestions_comptes_lancer('modele-inventé', 2, 30, 'proprio@exemple.test')").split('\n').pop();
     await assert.rejects(deposer(PROPRIO, { confirmation: 'OUI', reponses: [{ id: ids['Sac quatre'], surete: 0.5 }] }), refuse('passe_payante_en_cours'));
     assert.equal(lire(`select marche from public.suggestions_comptes_passes where id = '${id}'`), 'en_cours');
+    await assert.rejects(deposer(PROPRIO, { passe_id: id, reponses: [{ id: ids['Sac quatre'], surete: 0.5 }] }), refuse('passe_d_un_autre'));
+    // Une passe payante laissée en plan (bail expiré) ne bloque pas : on la remet tenue pour la suite.
+    const bail = (quand) => lire(`alter table public.suggestions_comptes_passes disable trigger user; update public.suggestions_comptes_passes set bail_expire_le = now() + interval '${quand}' where id = '${id}'; alter table public.suggestions_comptes_passes enable trigger user`);
+    bail('-1 minute');
+    const libre = await deposer(PROPRIO, { confirmation: 'OUI', terminer: true, reponses: [{ id: ids['Sac quatre'], surete: 0.5 }] });
+    assert.equal(libre.passe.marche, 'terminee');
   });
 
   await verifier('9 un gros lot (120 réponses, rangées par 50) ; un dépôt interrompu est clos au dépôt suivant, ce qui est reporté reste', async () => {
-    const paye = lire("select id from public.suggestions_comptes_passes where marche = 'en_cours'");
-    await geste(PROPRIO, 'arreter', paye);
     const gros = path.join(racine, 'gros.sql');
     fs.writeFileSync(gros, `
 \\ir ${path.join(RACINE_DEPOT, 'outils/base/tests/aides.inc')}
@@ -173,7 +178,9 @@ end $f$;
     assert.equal(d.lot.articles_ranges, 120);
     assert.equal(Number(d.passe.engage_eur), 0);
     lire(`alter table public.suggestions_comptes_passes disable trigger user; update public.suggestions_comptes_passes set bail_expire_le = now() - interval '1 minute' where id = '${d.passe_id}'; alter table public.suggestions_comptes_passes enable trigger user`);
-    await assert.rejects(deposer(PROPRIO, { passe_id: d.passe_id, reponses: [{ id: ids['Sac quatre'], surete: 0.5 }] }), refuse('passe_finie'));
+    const tard = await deposer(PROPRIO, { passe_id: d.passe_id, terminer: true });
+    assert.equal(tard.arret, 'abandonnee');
+    assert.equal(lire(`select marche from public.suggestions_comptes_passes where id = '${d.passe_id}'`), 'abandonnee', 'la clôture est validée');
     await deposer(PROPRIO, { confirmation: 'OUI', terminer: true, reponses: [{ id: ids['Sac quatre'], surete: 0.5 }] });
     assert.equal(lire(`select marche from public.suggestions_comptes_passes where id = '${d.passe_id}'`), 'abandonnee');
     await geste(PROPRIO, 'mettre_en_service', d.passe_id);

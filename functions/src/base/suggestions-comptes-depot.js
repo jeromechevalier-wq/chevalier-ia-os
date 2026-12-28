@@ -45,10 +45,10 @@ const SQL_PROPOSABLES = 'select numero, aide_ia from public.suggestions_comptes_
 const SQL_DEPOT_OUVERT = 'select id from public.suggestions_comptes_passes where espace_id = public.espace_courant() and marche = \'en_cours\' and modele = $1 and lancee_par = $2 and bail_expire_le > now()';
 const SQL_DEJA_RANGEES = 'select cle from public.suggestions_comptes_reponses where espace_id = public.espace_courant() and passe_id = $1::uuid and niveau = \'designation\'';
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended(\'suggestions_comptes|\' || public.espace_courant(), 0))';
-const SQL_PAYANTE_EN_COURS = 'select 1 from public.suggestions_comptes_passes where espace_id = public.espace_courant() and marche = \'en_cours\' and modele <> $1';
+const SQL_PAYANTE_EN_COURS = 'select 1 from public.suggestions_comptes_passes where espace_id = public.espace_courant() and marche = \'en_cours\' and modele <> $1 and bail_expire_le > now()';
 const SQL_DEPOTS_DU_JOUR = 'select lancee_par from public.suggestions_comptes_passes where espace_id = public.espace_courant() and modele = $1 and (cree_le at time zone \'Europe/Paris\')::date = (now() at time zone \'Europe/Paris\')::date';
 const SQL_LANCER = 'select public.suggestions_comptes_lancer($1, $2::numeric, $3::int, $4) as id';
-const SQL_PASSE = 'select lancee_par, modele, marche from public.suggestions_comptes_passes where id = $1::uuid and espace_id = public.espace_courant()';
+const SQL_PASSE = 'select lancee_par, modele, marche, bail_expire_le > now() as tenue from public.suggestions_comptes_passes where id = $1::uuid and espace_id = public.espace_courant()';
 const SQL_RESERVER = 'select public.suggestions_comptes_reserver($1::uuid, $2::int, $3::numeric, $4::int, $5::int, $6) as r';
 const SQL_RANGER = 'select public.suggestions_comptes_ranger($1::uuid, $2::jsonb, $3::numeric, $4::numeric, $5) as r';
 const SQL_CONCLURE = 'select public.suggestions_comptes_conclure($1::uuid, $2) as n';
@@ -85,8 +85,12 @@ export function creerServiceDepotComptes({ lireConfiguration, ouvrirConnexion, c
     if (e?.code === '23505') return refus(409, 'passe_en_cours');
     return refus(500, 'echec');
   }
-  const estProprietaire = async (email) => {
-    try { return (await emailDans(comptesProprietaire, email, 'normalisee')) === true; } catch { return false; }
+  /** La liste des comptes du propriétaire, lue UNE fois, avant la transaction (jamais sous le verrou). Illisible = personne. */
+  const listeProprietaires = async () => {
+    try { return (await (typeof comptesProprietaire === 'function' ? comptesProprietaire() : comptesProprietaire)) ?? []; } catch { return []; }
+  };
+  const estProprietaire = async (liste, email) => {
+    try { return (await emailDans(liste, email, 'normalisee')) === true; } catch { return false; }
   };
   const transaction = (config, appelant, email, lectureSeule, travail) => acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lectureSeule, async (cx) => {
     if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) throw refus(409, 'non_installe');
@@ -110,16 +114,19 @@ export function creerServiceDepotComptes({ lireConfiguration, ouvrirConnexion, c
     });
   }
 
-  async function ouvrirDepot(cx, email) {
+  async function ouvrirDepot(cx, email, proprietaires) {
     await cx.interroger(SQL_VERROU);
     if ((await cx.interroger(SQL_PAYANTE_EN_COURS, [MODELE_ASSISTANT])).rows.length > 0) throw refus(409, 'passe_payante_en_cours');
-    if (!(await estProprietaire(email))) {
+    if (!(await estProprietaire(proprietaires, email))) {
       let autres = 0;
-      for (const l of (await cx.interroger(SQL_DEPOTS_DU_JOUR, [MODELE_ASSISTANT])).rows) if (!(await estProprietaire(l.lancee_par))) autres += 1;
+      for (const l of (await cx.interroger(SQL_DEPOTS_DU_JOUR, [MODELE_ASSISTANT])).rows) if (!(await estProprietaire(proprietaires, l.lancee_par))) autres += 1;
       if (autres >= DEPOTS_PAR_JOUR_AUTRES) throw refus(409, 'trop_de_depots');
     }
     return (await cx.interroger(SQL_LANCER, [MODELE_ASSISTANT, PLAFOND_SYMBOLIQUE_EUR, BAIL_DEPOT_S, email])).rows[0]?.id ?? null;
   }
+
+  /** « Réserver » un tour d'une demande : renouvelle le bail ; au bail expiré, la base clôt la passe (« abandonnee ») et rend { fin }. */
+  const reserverPlace = async (cx, email, passeId) => (await cx.interroger(SQL_RESERVER, [passeId, 1, RESERVE_SYMBOLIQUE_EUR, BAIL_DEPOT_S, 5, email])).rows[0]?.r ?? {};
 
   async function ranger(cx, email, passeId, reponses) {
     const connues = new Map((await aRepartir(cx)).map((d) => [d.id, d]));
@@ -137,7 +144,7 @@ export function creerServiceDepotComptes({ lireConfiguration, ouvrirConnexion, c
     }
     const bilan = { recues: reponses.length, rangees: 0, inattendues: 0, inconnues, doubles };
     if (aRanger.length === 0) return bilan;
-    const reserve = (await cx.interroger(SQL_RESERVER, [passeId, 1, RESERVE_SYMBOLIQUE_EUR, BAIL_DEPOT_S, 5, email])).rows[0]?.r ?? {};
+    const reserve = await reserverPlace(cx, email, passeId);
     if (reserve.fin) throw refus(409, 'passe_finie');
     let aRendre = Number(reserve.reserve_unite ?? 0);
     for (let i = 0; i < aRanger.length; i += RANGER_MAX) {
@@ -151,18 +158,24 @@ export function creerServiceDepotComptes({ lireConfiguration, ouvrirConnexion, c
 
   async function deposer(appelant, email, d, avantEcriture) {
     const config = await configuration();
+    const proprietaires = await listeProprietaires();
     await avantEcriture();
     return transaction(config, appelant, email, false, async (cx) => {
       const reponses = d.reponses ?? [];
       let passeId = d.passe_id;
       if (passeId === undefined) {
-        passeId = await ouvrirDepot(cx, email);
+        passeId = await ouvrirDepot(cx, email, proprietaires);
         if (!passeId) return { rien_a_repartir: true, message: 'Rien à répartir : aucun article sans compte connu.' };
       } else {
         const p = (await cx.interroger(SQL_PASSE, [passeId])).rows[0];
         if (!p) throw refus(404, 'passe_inconnue');
         if (p.modele !== MODELE_ASSISTANT || String(p.lancee_par).toLowerCase() !== email) throw refus(403, 'passe_d_un_autre');
         if (p.marche !== 'en_cours') throw refus(409, 'passe_finie');
+        // Dépôt trop vieux : la clôture est VALIDÉE (réponse ordinaire, pas un refus qui l'annulerait) ; rien de ce lot n'est rangé.
+        if (p.tenue !== true) {
+          await reserverPlace(cx, email, passeId);
+          return { arret: 'abandonnee', passe_id: passeId, message: 'Ce dépôt a été laissé plus de 10 minutes : il est clos, ce lot n\'est pas rangé. Ce qui était déjà reporté reste. Ouvre un nouveau dépôt.' };
+        }
       }
       const lot = await ranger(cx, email, passeId, reponses);
       // Un premier lot entièrement inconnu n'ouvre pas de dépôt vide : la transaction est annulée.

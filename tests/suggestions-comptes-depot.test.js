@@ -4,6 +4,7 @@ import './_fiche-essai.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { creerServiceDepotComptes, ACTION_DEPOT_COMPTES, LOT_MAX, identifiantDesignation } from '../functions/src/base/suggestions-comptes-depot.js';
+import { service as serviceAchats, fausseBase as fausseBaseAchats } from './_achats-essai.js';
 import { OUTILS_ACHATS, PROFILS_LECTURE_ACHATS, PROFILS_ECRITURE_ACHATS, lire_comptes_a_proposer_achat, deposer_comptes_proposes_achat } from '../functions/src/mcp/outils/achats.js';
 
 const QUI = { voie: 'assistant_claude', email: 'employe@exemple.test', profil: 'complet' };
@@ -48,5 +49,10 @@ describe('Dépôt des comptes par l’assistant : ce qui est refusé avant la ba
     assert.ok(lire_comptes_a_proposer_achat.stricte && deposer_comptes_proposes_achat.stricte);
     assert.match(identifiantDesignation('d:sac un'), /^[0-9a-f]{12}$/);
     assert.equal(identifiantDesignation('d:sac un'), identifiantDesignation('d:sac un'));
+  });
+  test('un compte non autorisé dans l’espace ne lit rien et ne dépose rien', async () => {
+    const s = serviceAchats(fausseBaseAchats()).s;
+    await assert.rejects(s.depotComptes({ email: 'inconnu@exemple.test', voie: 'assistant_claude', profil: 'complet', etape: 'lire' }), code('acces_refuse'));
+    await assert.rejects(s.depotComptes({ email: 'inconnu@exemple.test', voie: 'assistant_claude', profil: 'complet', etape: 'deposer', reponses: [REPONSE], confirmation: 'OUI' }), code('acces_refuse'));
   });
 });
