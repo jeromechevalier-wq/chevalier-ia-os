@@ -20,13 +20,13 @@ const ordre = (page) => lignes(page).evaluateAll((l) => l.map((x) => x.dataset.b
 const compte = (page) => page.locator('[data-role="bons-compte"]');
 const sain = (s) => s.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 
-/** `o` : { bons, statut (réponse de la fonction : 404, 500), theme } */
+/** `o` : { bons, statut (réponse de la fonction : 404, 500), theme, doublons (réponse de bl_liste_doublons, 242 ; absente = base sans 242), statutDoublons } */
 async function ouvrir(page, o = {}) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await ecrireDocument('reglages_maison/identite', IDENTITE);
   await poserFauxReseau(page);
-  await page.addInitScript(({ bons, statut }) => {
+  await page.addInitScript(({ bons, statut, doublons, statutDoublons }) => {
     window.__bonsListe = { bons, statut, lectures: 0, saisis: [] };
     const base = window.__accesBase.fetchImpl;
     const rep = (c, s = 200) => new Response(JSON.stringify(c), { status: s, headers: { 'Content-Type': 'application/json', 'Content-Range': Array.isArray(c) ? `0-${Math.max(0, c.length - 1)}/${c.length}` : '0-0/0' } });
@@ -38,6 +38,7 @@ async function ouvrir(page, o = {}) {
         if (e.statut) return rep({ message: 'inconnu' }, e.statut);
         return rep(e.bons);
       }
+      if (u.pathname === '/rest/v1/rpc/bl_liste_doublons') return statutDoublons ? rep({ message: 'inconnu' }, statutDoublons) : rep(doublons);
       if (u.pathname === '/action/saisir_bon_main') {
         const e = window.__bonsListe;
         e.saisis.push(JSON.parse(init.body));
@@ -46,7 +47,7 @@ async function ouvrir(page, o = {}) {
       }
       return base(url, init);
     };
-  }, { bons: o.bons ?? BONS, statut: o.statut ?? null });
+  }, { bons: o.bons ?? BONS, statut: o.statut ?? null, doublons: o.doublons ?? [], statutDoublons: o.statutDoublons ?? (o.doublons ? null : 404) });
   await connecter(page, undefined, { route: 'achatsfactures/bons' });
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, o.theme === 'clair' ? 'clair' : 'sombre');
   await expect(page.locator('[data-role="bons-liste"]')).toBeVisible();
@@ -204,4 +205,42 @@ test('B12 un bon saisi par « + Nouveau » pendant que la liste est ouverte : el
   expect(await ordre(page)).toEqual(['b-neuf', 'b5', 'b3', 'b2', 'b1', 'b4']);
   expect(await page.evaluate(() => window.__bonsListe.lectures)).toBe(2);
   await capturer(page, 'B12-apres-saisie');
+});
+
+// Bons en double, lot D2 (242) : « Détail des contrôles » et « Rejeté ».
+const DOUBLE = [bon(1, { numero: '10000123' }), bon(2, { numero: '10000123' }), bon(3, { etat_facture: 'a_valider', facture_id: 'a1', facture_numero: 'FA-100', nb_factures_a_valider: 1 })];
+const EN_DOUBLE = [{ bl_recu_id: 'b1', doublon: 'a_verifier', rejete: false }, { bl_recu_id: 'b2', doublon: 'a_verifier', rejete: false }];
+const UN_REJETE = [{ bl_recu_id: 'b2', doublon: null, rejete: true }];
+
+for (const theme of ['sombre', 'clair']) {
+  test(`D2-3 deux bons au même numéro : « Détail des contrôles » dit « Doublon possible » en orange sur les deux, sans bouton (${theme})`, async ({ page }) => {
+    await ouvrir(page, { theme, bons: DOUBLE, doublons: EN_DOUBLE });
+    await expect(page.locator('table.tableau-bons thead th').last()).toHaveText('Détail des contrôles');
+    for (const id of ['b1', 'b2']) await expect(ligne(page, id).locator('td[data-role="detail"]')).toHaveText(/À vérifier · Doublon possible : n° 10000123 aussi sur un autre bon/);
+    await expect(ligne(page, 'b3').locator('td[data-role="detail"]')).toHaveText('–');
+    await expect(page.locator('table.tableau-bons button:not([aria-label])')).toHaveCount(0);
+    await capturer(page, `D2-doublon-${theme}`);
+  });
+  test(`D2-5 un bon rejeté : grisé, « Rejeté » à côté du fournisseur, « – » à la place de la facture ; l’autre redevient normal (${theme})`, async ({ page }) => {
+    await ouvrir(page, { theme, bons: DOUBLE, doublons: UN_REJETE });
+    await expect(ligne(page, 'b2')).toHaveClass(/bon-rejete/);
+    await expect(ligne(page, 'b2').locator('[data-role="rejete"]')).toHaveText('Rejeté');
+    await expect(ligne(page, 'b2').locator('[data-role="rejete"]')).toHaveClass(/badge-retard/);
+    await expect(ligne(page, 'b2').locator('td[data-role="facture"]')).toHaveText('–');
+    await expect(ligne(page, 'b1').locator('td[data-role="detail"]')).toHaveText('–');
+    await capturer(page, `D2-rejete-${theme}`);
+  });
+}
+
+test('D2-10 base sans la 242 : la liste d’avant, sans la colonne ; vérification en panne : la liste reste et le dit', async ({ page }) => {
+  await ouvrir(page, { bons: DOUBLE });
+  await expect(page.locator('table.tableau-bons thead th')).toHaveCount(7);
+  await expect(page.locator('[data-role="doublons-non-lus"]')).toHaveCount(0);
+});
+
+test('D2-10 vérification des doublons en erreur : la liste reste, une phrase le dit', async ({ page }) => {
+  await ouvrir(page, { bons: DOUBLE, statutDoublons: 500 });
+  await expect(lignes(page)).toHaveCount(3);
+  await expect(page.locator('[data-role="doublons-non-lus"]')).toHaveText('Les bons en double n’ont pas pu être vérifiés.');
+  await capturer(page, 'D2-doublons-non-lus');
 });

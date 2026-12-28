@@ -52,7 +52,7 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
   facture_archivee: 'Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l\'instant.',
-  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » (ou enlève le choix de BL de la ligne) pour relire.',
+  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, sa tâche, son compte, ou son bon de livraison) : remets-le sur « Comme au-dessus » (ou enlève le choix de BL de la ligne) pour relire.',
 });
 /** 245 : la tâche d'une facture (troisième réponse, seulement avec un logiciel de chantier relié). « sans_tache » : bon ou ligne ; « a_choisir » : toute la facture. */
 export const REPONSES_TACHE = Object.freeze(['tache', 'sans_tache', 'comme_au_dessus', 'a_choisir']);

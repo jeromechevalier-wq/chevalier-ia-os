@@ -8,6 +8,9 @@ import { euros } from './logique.js';
 export const COLONNES_BONS = Object.freeze(['bl_recu_id', 'recu_le', 'numero', 'date_bon', 'a_fichier', 'saisi_main', 'fournisseur_id', 'fournisseur', 'agence', 'chantier_id', 'chantier',
   'montant_ht', 'etat_facture', 'facture_id', 'facture_numero', 'nb_factures_liees', 'nb_factures_a_valider']);
 
+/** 242 : les colonnes lues dans la réponse de bl_liste_doublons (verrou : toutes existent dans la vue de la migration 242). */
+export const COLONNES_BONS_DOUBLONS = Object.freeze(['bl_recu_id', 'doublon', 'rejete']);
+
 /** Les trois réponses de la colonne « Facture ». Seule « à valider » a une couleur (orange : il y a quelque chose à faire). */
 export const ETATS_FACTURE = Object.freeze([
   Object.freeze({ id: 'a_valider', libelle: 'À valider' }),
@@ -34,6 +37,11 @@ export const TEXTES_BONS = Object.freeze({
   vide: 'Aucun bon de livraison pour l’instant. Les bons reçus se rangent ici tout seuls ; tu peux aussi en saisir un avec « + Nouveau », à gauche.',
   videLecteur: 'Aucun bon de livraison pour l’instant.',
   aucunResultat: 'Aucun bon de livraison ne correspond.',
+  detail: 'Détail des contrôles',
+  aVerifier: 'À vérifier',
+  doublon: (numero) => `Doublon possible : n° ${numero} aussi sur un autre bon`,
+  rejete: 'Rejeté',
+  doublonsNonLus: 'Les bons en double n’ont pas pu être vérifiés.',
   aValider: 'à valider',
   pasArrivee: 'pas encore arrivée',
   bulleAValider: 'Une facture cite ce bon : ouvre la facture pour dire si c’est bien lui.',
@@ -88,6 +96,16 @@ export function rangee(b) {
       ht: saisi ? T.saisiSansMontant : T.scanSansMontant,
     },
   };
+}
+
+/** 242 : ajoute à chaque rangée « en double » et « rejeté » (un bon rejeté n'est plus dit en double). */
+export function avecDoublons(rangees, lignes) {
+  const par = new Map((lignes ?? []).map((l) => [String(l.bl_recu_id), l]));
+  return rangees.map((r) => {
+    const l = par.get(r.id);
+    const rejete = l?.rejete === true;
+    return { ...r, rejete, doublon: !rejete && l?.doublon === 'a_verifier' };
+  });
 }
 
 export const dateBon = (r) => (r.date ? dateFr(r.date) : '');

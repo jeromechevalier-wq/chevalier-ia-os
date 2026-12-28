@@ -35,6 +35,7 @@ const VUES = [
 const PORTE_PR3 = [
   'v_td_factures', 'v_td_factures_chantiers', 'v_td_chantiers', 'v_chantiers_statut', 'v_factures_avancement', 'v_factures_points_acquittes', 'v_hausses_a_traiter',
   'v_td_fournisseurs_fiches', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_bl_facture', 'v_bl_rapprochement', 'v_bl_recus', 'v_bl_types', 'v_bl_ecritures_main',
+  'v_bl_factures_avancement', // la colonne « BL » pour le tableau de bord (des sommes par facture)
 ];
 const TOUS = ['achatsfactures', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'tableauachats'];
 const IBAN = 'FR7612345678901234567890123';

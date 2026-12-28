@@ -89,7 +89,7 @@ export function creerLecturesSynthese({ transaction, lecteur, journal = () => {}
       rendu.achats = calculerAchats(factures, jour);
       const mois = rendu.achats.mois;
       const avancement = await secours(c, 'v_factures_avancement', { colonnes: ['facture_id', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht'], tri: ['facture_id'] });
-      const bons = await secours(c, 'v_bl_facture', { colonnes: ['facture_id', 'cites', 'recus'], tri: ['facture_id'] });
+      const bons = await secours(c, 'v_bl_factures_avancement', { colonnes: ['facture_id', 'reste', 'montants', 'total_ht', 'fait_ht'], tri: ['facture_id'] }); // la colonne « BL »
       rendu.rangees = calculerRangement(factures, mois, { avancement, bons });
     }
     if (avecChantiers) {

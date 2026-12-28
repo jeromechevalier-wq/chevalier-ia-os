@@ -442,6 +442,26 @@ export const REFUS_LIENS_BL = Object.freeze({
   fournisseur_invalide: [400, 'Ce nom de fournisseur n’est pas valide (160 caractères au plus).'],
   rien_a_remettre: [409, 'Le numéro de ce BL n’a pas été corrigé à la main : il n’y a rien à remettre.'],
 });
+/** 242 (bons en double) : rejeter un bon (« Garder celui-ci » = rejeter l'autre) et annuler le rejet. Une personne, à l'écran seulement. */
+export const MESSAGE_REJET_BL_PAS_INSTALLE = 'Le traitement des bons en double n’est pas encore installé dans la base de cette maison.';
+export const MESSAGE_REJET_BL_PAR_ECRAN = 'Un bon de livraison se rejette à l’écran, par une personne.';
+export const REFUS_REJET_BL = Object.freeze({
+  voie_refusee: [403, MESSAGE_REJET_BL_PAR_ECRAN],
+  personne_obligatoire: REFUS_LIENS_BL.personne_obligatoire,
+  bl_voie_refusee: [403, 'Un bon de livraison se rejette avec ses boutons.'],
+  motif_invalide: [400, MESSAGE_DEMANDE_INVALIDE],
+  meme_bon: [400, 'Un bon ne peut pas être le double de lui-même.'],
+  bl_inconnu: REFUS_LIENS_BL.bl_inconnu,
+  original_inconnu: [404, 'Le bon à garder n’existe plus : recharge la page.'],
+  original_rejete: [409, 'Le bon à garder est lui-même rejeté : annule d’abord son rejet.'],
+  deja_rejete: [409, 'Ce bon est déjà rejeté : recharge la page.'],
+  a_change: [409, 'Ce bon de livraison vient de changer : recharge la page.'],
+  lien_a_defaire: [409, 'Retire d’abord son lien avec la facture.'],
+  pas_un_doublon: [409, 'Ces deux bons ne sont plus en double : recharge la page.'],
+  rien_a_annuler: [409, 'Ce bon n’est pas rejeté : recharge la page.'],
+});
+const REPERE_REJET_BL = 'select to_regprocedure(\'public.rejeter_bl(uuid, text, uuid, bigint)\') is not null as ok';
+const COMMUN_REJET_BL = Object.freeze({ personne: true, ecranSeulement: true, messageEcran: MESSAGE_REJET_BL_PAR_ECRAN, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_REJET_BL_PAS_INSTALLE, repere: REPERE_REJET_BL });
 /** 222 : le choix « BL » d'une ligne (un numéro, « Aucun BL », retour au numéro lu). Une phrase par code de la base. */
 export const MESSAGE_CHOIX_BL_PAS_INSTALLE = 'Le choix du bon de livraison par ligne n’est pas encore installé dans la base de cette maison.';
 export const REFUS_CHOIX_BL = Object.freeze({
@@ -1048,6 +1068,15 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ bl_recu_id: 'uuid', numero: 'court?', fournisseur: 'court?', ordre_vu: 'entier_positif?', remettre: 'booleen?' }),
     args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_numero: d.numero ?? null, p_fournisseur: d.fournisseur ?? null, p_ordre_vu: d.ordre_vu ?? null, p_remettre: d.remettre === true }),
   }),
+  // 242 : les bons en double. La règle est dans la base ; réponse : resultat et ordre.
+  rejeter_bl: Object.freeze({
+    ...COMMUN_REJET_BL, fonction: 'rejeter_bl', cles: Object.freeze({ bl_recu_id: 'uuid', motif: 'court', original_id: 'uuid', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_motif: d.motif, p_original_id: d.original_id, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
+  annuler_rejet_bl: Object.freeze({
+    ...COMMUN_REJET_BL, fonction: 'annuler_rejet_bl', cles: Object.freeze({ bl_recu_id: 'uuid', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
   // 222 : le choix « BL » d'une ligne (ou d'un bon entier). Une personne seulement (écran ou assistant), jamais n8n. La règle est dans la base ; réponse : resultat et ordre.
   choisir_bl: Object.freeze({
     ...COMMUN_CHOIX_BL, fonction: 'choisir_bl',
@@ -1294,6 +1323,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'defaire_meme_facture', // 198 (R9d)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL)
+  'rejeter_bl', 'annuler_rejet_bl', // 242 (bons en double)
   'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 (machine à calculer les hausses, PR 2a)
@@ -1549,6 +1579,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   reprendre_lien_bl: REFUS_LIENS_BL, // 157
   defaire_lien_bl: REFUS_LIENS_BL, // 157
   corriger_numero_bl: REFUS_LIENS_BL, // 157
+  rejeter_bl: REFUS_REJET_BL, annuler_rejet_bl: REFUS_REJET_BL, // 242
   choisir_bl: REFUS_CHOIX_BL, choisir_bl_bon: REFUS_CHOIX_BL, // 222
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,

@@ -78,7 +78,10 @@ function jeu() {
       { facture_id: charlie.facture_id, ligne_id: null, montant_ht: 400, etat_compte: 'propose', position: null, chantier_id: null },
       { facture_id: avoir.facture_id, ligne_id: null, montant_ht: -100, etat_compte: 'valide', position: null, chantier_id: null },
     ],
-    v_bl_facture: [{ facture_id: alpha.facture_id, cites: 2, recus: 2 }, { facture_id: bravo.facture_id, cites: 2, recus: 1 }, { facture_id: charlie.facture_id, cites: 0, recus: 0 }],
+    v_bl_factures_avancement: [ // la colonne « BL » de la liste : un morceau par ligne
+      { facture_id: alpha.facture_id, morceaux: 2, reste: 0, montants: 2, total_ht: 2300, fait_ht: 2300 },
+      { facture_id: bravo.facture_id, morceaux: 2, reste: 1, montants: 2, total_ht: 500, fait_ht: 100 },
+    ],
     v_carnets_hausses_fournisseurs: [{ fournisseur_id: 'fa', date_depart: DEPART, total_euros: 720, pourcentage: 4, nb_articles_sans_calcul: 3 }, { fournisseur_id: 'fb', date_depart: DEPART, total_euros: 520, pourcentage: 3, nb_articles_sans_calcul: 1 }],
     v_carnets_hausses_mois: [{ fournisseur_id: 'fa', date_depart: DEPART, mois: `${ANNEE - 1}-06-01`, total_euros: 600 }, { fournisseur_id: 'fa', date_depart: DEPART, mois: `${ANNEE}-01-01`, total_euros: 120 },
       { fournisseur_id: 'fb', date_depart: DEPART, mois: `${ANNEE - 1}-03-01`, total_euros: 230 }, { fournisseur_id: 'fb', date_depart: DEPART, mois: `${ANNEE}-01-01`, total_euros: 290 }],
@@ -191,13 +194,13 @@ test('P6 P7 hausses : le coût net depuis le 1er janvier de l’année d’avant
   await expect(texteDe(page, 'hausses')).toContainText(`Dont 410 € en ${ANNEE}`);
   await expect(texteDe(page, 'hausses')).toContainText('4 articles non calculés');
   await expect(texteDe(page, 'hausses')).toContainText('2 négociations en cours, la plus ancienne depuis 12 jours');
-  // Factures rangées du mois : chantier 1 sur 3 mesurables (33 %), bons 1 sur 2 (50 %) ; compte 3 sur 4 (75 %).
+  // Factures rangées du mois, en % des EUROS : chantier 2 400 € sur 3 200 € (75 %), bons 2 400 € sur 2 800 € (85 %), compte 2 900 € sur 3 300 € (87 %).
   await expect(texteDe(page, 'rangees')).toContainText('2 factures à ranger sur un chantier : 800 €');
-  await expect(texteDe(page, 'rangees')).toContainText('1 bon à relier (1 facture) : 500 €');
+  await expect(texteDe(page, 'rangees')).toContainText('1 facture avec des bons de livraison à relier : 400 €');
   await expect(texteDe(page, 'rangees')).toContainText('1 facture sans compte choisi : 400 €');
   // P14 (relecture) : les pourcentages sont le chiffre de la case, en gros (nettement plus gros que le nom) ; les trois taux ont la même forme, donc les mêmes bords.
   const taux = laCase(page, 'rangees').locator('[data-role="tdb-taux"]');
-  await expect(taux.locator('.tdb-taux-tete b')).toHaveText([/^33\s%$/, /^50\s%$/, /^75\s%$/]);
+  await expect(taux.locator('.tdb-taux-tete b')).toHaveText([/^75\s%$/, /^85\s%$/, /^87\s%$/]);
   await expect(taux.locator('.tdb-taux-tete span')).toHaveText(['Chantier', 'Bon de livraison', 'Compte']);
   const tailles = await taux.first().evaluate((e) => ({ gros: parseFloat(getComputedStyle(e.querySelector('b')).fontSize), nom: parseFloat(getComputedStyle(e.querySelector('span')).fontSize) }));
   expect(tailles.gros).toBeGreaterThanOrEqual(tailles.nom * 1.6);
@@ -253,7 +256,7 @@ test('P4 P5 chaque case se creuse au clic (détail en barres), on remonte par le
   await page.goBack();
   await laCase(page, 'rangees').click();
   await expect(detail.locator('a[data-role="tdb-rangee"]').first()).toHaveAttribute('href', `#/achatsfactures/liste?tri=date&sens=desc&date_du=${du}&date_au=${au}&chantiers_faits=a_faire`);
-  await expect(detail.locator('[data-role="tdb-taux"] .tdb-taux-tete')).toHaveText([/Rangées sur un chantier\s*33\s%/, /Reliées à leurs bons de livraison\s*50\s%/, /Compte\s*75\s%/]);
+  await expect(detail.locator('[data-role="tdb-taux"] .tdb-taux-tete')).toHaveText([/Rangées sur un chantier\s*75\s%/, /Reliées à leurs bons de livraison\s*85\s%/, /Compte\s*87\s%/]);
   await expect(detail.locator('p.aide')).toHaveCount(0); // « Ce qui reste à faire » ne répète plus deux phrases écrites au-dessus
   await graphiquesPrets(page, 4);
   await capturer(page, info, 'P4-detail-rangees');
@@ -265,7 +268,7 @@ test('P4 P5 chaque case se creuse au clic (détail en barres), on remonte par le
 });
 
 test('P7 un chiffre qui ne se lit pas n’est jamais inventé : carnets absents, avancement et bons absents : « – » avec la raison, les autres cases restent', async ({ page }, info) => {
-  await poserBase(page, { absentes: ['v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_factures_avancement', 'v_bl_facture'], pannes: ['v_negociations', 'v_hausses_a_traiter'] });
+  await poserBase(page, { absentes: ['v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_factures_avancement', 'v_bl_factures_avancement'], pannes: ['v_negociations', 'v_hausses_a_traiter'] });
   await ouvrir(page);
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-chiffre"]')).toHaveText('–');
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-vide"]')).toHaveText('Le coût des hausses n\'est pas encore installé dans la base de cette maison.');
@@ -273,7 +276,7 @@ test('P7 un chiffre qui ne se lit pas n’est jamais inventé : carnets absents,
   await expect(texteDe(page, 'rangees')).toContainText('Chantier : pas disponible pour l’instant');
   await expect(texteDe(page, 'rangees')).toContainText('Bon de livraison : pas disponible pour l’instant');
   // Relecture : « – » n'est jamais seul, la raison est écrite à l'écran (pas seulement dans la bulle).
-  await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux"] .tdb-taux-tete b')).toHaveText(['–', '–', /^75\s%$/]);
+  await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux"] .tdb-taux-tete b')).toHaveText(['–', '–', /^87\s%$/]);
   await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux-raison"]')).toHaveText(['pas disponible pour l’instant', 'pas disponible pour l’instant']);
   await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux-raison"]').first()).toBeVisible();
   await expect(laCase(page, 'a-controler').locator('[data-role="tdb-chiffre"]')).toHaveText(/^4\s+sur\s33\sfactures/);
@@ -378,7 +381,7 @@ test('T31-1 la ligne « Compte » montre son pourcentage ; le détail dit ce qui
   await poserBase(page);
   await ouvrir(page);
   const compte = laCase(page, 'rangees').locator('[data-role="tdb-taux"]').nth(2);
-  await expect(compte.locator('.tdb-taux-tete')).toHaveText(/^Compte\s*75\s%$/);
+  await expect(compte.locator('.tdb-taux-tete')).toHaveText(/^Compte\s*87\s%$/);
   await graphiquesPrets(page, 7);
   await capturer(page, info, 'T31-comptes');
   await laCase(page, 'rangees').click();
@@ -400,7 +403,7 @@ test('T31-3 lecture des comptes en panne : « – » et ⓘ, les deux autres tau
   await ouvrir(page);
   const taux = laCase(page, 'rangees').locator('[data-role="tdb-taux"]');
   await expect(taux).toHaveCount(3);
-  await expect(taux.nth(0).locator('.tdb-taux-tete b')).toHaveText(/^33\s%$/);
+  await expect(taux.nth(0).locator('.tdb-taux-tete b')).toHaveText(/^75\s%$/);
   const manque = taux.nth(2).locator('[data-role="donnee-manquante"]');
   await expect(manque).toContainText('–');
   await manque.locator('[data-role="info"]').hover();

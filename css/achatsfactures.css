@@ -582,6 +582,11 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .page-bons .bons-pas-arrivee { color: var(--texte2); }
 .page-bons .bons-plus { color: var(--texte2); }
 .page-bons .bons-suite { margin: var(--esp-4) 0 0; text-align: center; }
+/* 242 : « Détail des contrôles » (doublon, orange : à faire) ; un bon rejeté est grisé, son étiquette reste rouge. */
+.tableau.tableau-bons th:nth-child(8) { width: 24%; }   /* la phrase du contrôle tient sur deux lignes */
+.tableau-bons .bons-alerte { display: inline-flex; vertical-align: text-bottom; color: var(--attention); }
+.tableau-bons tr.bon-rejete > td { color: var(--texte2); }
+.tableau-bons tr.bon-rejete > td:not(:first-child) { opacity: .7; }
 /* Les titres des colonnes : la même écriture que ceux de la liste des factures (`.tri` de crm.css), sans le clic de tri (le tri est dans « Trier par »). */
 .tableau-bons th { padding: var(--esp-4) var(--esp-5); font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
 .tableau-bons th.montant, .tableau-bons td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
