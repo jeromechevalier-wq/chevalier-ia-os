@@ -272,6 +272,7 @@ const CHAMPS = {
   'js/modules/achatsfactures/ecran.js': 'Factures',
   'js/modules/achatsfactures/examiner.js': 'Agences et chantiers d’une facture',
   'js/modules/achatsfactures/fenetres.js': 'Agences et chantiers d’une facture',
+  'js/modules/achatsfactures/fiche-bon.js': 'Saisie à la main : fournisseur sous son nom court', // fiche d'un bon : les mêmes listes et la même comparaison que la saisie à la main (resultats, chantiersProposes)
   'js/modules/achatsfactures/saisie-main.js': 'Saisie à la main : fournisseur sous son nom court', // fournisseur, agence et chantier : tous par filtrerOptions
   'js/modules/achatsfactures/personnes-lues.js': '=correspondSaisie dans le fichier', // « Qui est-ce ? » (220)
   'js/modules/achatsfournisseurs/ecran.js': 'Fournisseurs',

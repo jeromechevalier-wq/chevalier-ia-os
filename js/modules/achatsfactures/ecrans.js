@@ -13,6 +13,8 @@ export { ouvrirAjoutBon } from './ajout-bon.js'; // « + Nouveau › Bon de livr
 import { rendreExaminer } from './examiner.js';
 import { rendreHistoriqueAchats } from './ecran-historique.js';
 import { rendreListeBons } from './bons-liste.js';
+import { rendreFicheBon } from './fiche-bon.js';
+import { oublierOrdreBons } from './fiche-bon-logique.js';
 import { oublierCriteresHistorique } from './etat-historique.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
@@ -77,7 +79,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); oublierCriteresHistorique(); oublierMemoirePdf(); oublierComparaisons(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
+export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); oublierCriteresHistorique(); oublierMemoirePdf(); oublierComparaisons(); oublierOrdreBons(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
 
 /** Ce que fait l'ouverture d'une ligne de la page à vues : l'onglet du fournisseur (ou de la facture seule) par la coque ; sans coque ou sans onglet possible, la page Examiner comme avant. */
 function ouvrirLigneDe(poste) {
@@ -125,8 +127,9 @@ export function afficher(conteneur, segs, ctx = {}) {
   if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decoder(segs[1])), { remplacer: true }); return quitter; }
   const historique = segs[0] === 'historique' && segs.length === 1;   // H2 (18/12/2026) : l'écran « Historique » des Achats
   const bons = segs[0] === 'bons' && segs.length === 1;   // 235 : l'écran « Bons de livraison »
+  const bon = segs[0] === 'bon' && segs.length === 2 && segs[1] !== '';   // D3 : la fiche d'un bon de livraison
   const vuesPage = segs[0] === 'dev' || segs[0] === 'liste';
-  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique && !bons) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique && !bons && !bon) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
   if (historique) {
@@ -136,6 +139,11 @@ export function afficher(conteneur, segs, ctx = {}) {
   }
   if (bons) {
     montee = rendreListeBons(conteneur);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (bon) {
+    montee = rendreFicheBon(conteneur, decoder(segs[1]));
     conteneur.scrollTop = 0;
     return quitter;
   }

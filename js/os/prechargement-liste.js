@@ -348,6 +348,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/fenetre-depot.js',
     'js/modules/achatsfactures/fenetre-rejet.js',
     'js/modules/achatsfactures/fenetres.js',
+    'js/modules/achatsfactures/fiche-bon-logique.js',
+    'js/modules/achatsfactures/fiche-bon.js',
     'js/modules/achatsfactures/fiche-rejetee-logique.js',
     'js/modules/achatsfactures/fiche-sans-rouvrir-logique.js',
     'js/modules/achatsfactures/historique-facture-logique.js',

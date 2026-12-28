@@ -141,15 +141,16 @@ test('B7 « Trier par » : fournisseur, montant, facture (« à valider » en t�
   expect(await ordre(page)).toEqual(['b2', 'b1', 'b5', 'b3', 'b4']); // le bon sans fournisseur reste à la fin
 });
 
-test('B10 un clic sur un bon qui a une facture ouvre cette facture ; un bon sans facture ne s’ouvre pas', async ({ page }) => {
+test('B10 un clic sur un bon ouvre sa fiche, avec ou sans facture (lot D3 ; avant : la facture, ou rien)', async ({ page }) => {
   await ouvrir(page);
-  await expect(ligne(page, 'b1')).not.toHaveAttribute('tabindex', '0');
-  await expect(ligne(page, 'b3')).toHaveAttribute('aria-label', 'Ouvrir la facture FA-100 du bon BL 4503');
+  await expect(ligne(page, 'b1')).toHaveAttribute('aria-label', 'Ouvrir le bon BL 4501');
+  await expect(ligne(page, 'b3')).toHaveAttribute('aria-label', 'Ouvrir le bon BL 4503');
   await ligne(page, 'b1').click();
-  await expect(page).toHaveURL(/achatsfactures\/bons$/);
+  await expect(page).toHaveURL(/achatsfactures\/bon\/b1$/);
+  await page.goBack();
   await ligne(page, 'b3').focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/achatsfactures\/examiner\/a1/);
+  await expect(page).toHaveURL(/achatsfactures\/bon\/b3$/);
 });
 
 test('B11 cas vide : une phrase qui dit d’où viennent les bons, sans barre de liste', async ({ page }) => {
