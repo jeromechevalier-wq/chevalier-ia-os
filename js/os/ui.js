@@ -711,7 +711,7 @@ export function annoncerMenu(bouton, entrees) {
   bouton.majAnnonce();
   return bouton;
 }
-globalThis.document?.addEventListener('menus:a-rafraichir', () => document.querySelectorAll('[data-annonce-menu]').forEach((b) => b.majAnnonce?.()));
+globalThis.document?.addEventListener?.('menus:a-rafraichir', () => document.querySelectorAll('[data-annonce-menu]').forEach((b) => b.majAnnonce?.()));
 
 /**
  * La suppression d'une fiche (29/12/2026) : tout en bas, après un trait, jamais en haut ni dans un « … ». `raison` : la phrase montrée quand le bouton est grisé.
