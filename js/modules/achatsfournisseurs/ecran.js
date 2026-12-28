@@ -315,6 +315,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   // Chantier « Négociations » : les statuts des articles de chaque fournisseur sont lus À PART, après l'affichage de la liste, sur le modèle du coût des hausses : `undefined` = en lecture (« … »),
   // `null` = échec (« – ⓘ », le filtre ne s'applique pas), Map = lue (un fournisseur absent de la Map n'a aucun article avec un statut : « – ⓘ »).
   let negociations; let numeroNegociations = 0;
+  // Arrivée directe sur un fournisseur (adresse avec son identifiant) : rien de ce qui est propre à la liste CACHÉE (totaux, coûts, statuts, poids, cartes) n'est lu tant qu'on reste sur sa fiche ;
+  // tout part à la sortie (`reprendreListe`). Rien n'est rangé « lu » : ces états restent « en lecture ».
+  let listeDifferee = ficheInitiale != null && ficheInitiale !== '';
   // « Poids € » (A par défaut) n'agit que sur « À décider » de la vue « Négociations » : en A, c'est la lecture ci-dessus (celle du menu) ; sinon une seconde Map, avec les mêmes trois états.
   let poids = poste?.etat?.surNegociations === true && negociation === true && Array.isArray(poste.etat.poids) ? poste.etat.poids.filter((x) => ['A', 'B', 'C'].includes(x)) : [...POIDS_DEPART];
   let candidats; let lectureCandidats = false; let negociationsPoids; let numeroPoids = 0;
@@ -414,6 +417,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   const valeurTotalDe = (f) => valeurTotal(totaux(), f.fournisseurId);
   /** `garder` (PERF1 · P1, relecture d'arrière-plan) : les totaux affichés restent le temps de lire, et la zone n'est redessinée que s'ils ont changé. */
   function lancerDepenses({ garder = false } = {}) {
+    if (listeDifferee) return;
     const numero = ++numeroDepenses;
     const ep = memoire?.epoque();
     const avant = facturesDepense;
@@ -432,6 +436,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
   /** `garder` : relecture au retour d'une fiche : les nombres affichés restent le temps de lire, et la table n'est redessinée que s'ils ont changé (le focus reste sur le nom). */
   function lancerNegociations({ garder = false } = {}) {
+    if (listeDifferee) return;
     const numero = ++numeroNegociations;
     const ep = memoire?.epoque();
     const avant = garder ? negociations : undefined;
@@ -468,7 +473,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   /** Les poids des « À décider » : lus seulement dans la vue « Négociations ». */
   /** `garder` (PERF1 · P1, relecture Fable) : relecture au retour depuis l'instantané : les poids affichés restent (aussi si la lecture échoue), redessin seulement s'ils ont changé. */
   function lancerCandidats({ garder = false } = {}) {
-    if (lectureCandidats || !surNegociations) return;
+    if (listeDifferee || lectureCandidats || !surNegociations) return;
     lectureCandidats = true;
     const ep = memoire?.epoque();
     const avant = candidats;
@@ -539,6 +544,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
 
   /** `garder` (PERF1 · P1, relecture d'arrière-plan) : les montants affichés restent le temps de lire, et la zone n'est redessinée que s'ils ont changé. */
   function lancerCouts({ garder = false } = {}) {
+    if (listeDifferee) return;
     const numero = ++numeroCouts;
     const ep = memoire?.epoque();
     const avant = couts;
@@ -622,12 +628,15 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
 
   /** Le rond qui tourne : « Vérification de l’accès à la base… » pendant la vérification, puis « Chargement des fournisseurs… » pendant la lecture (PERF1 · P1, comme la liste Articles). */
   function montrerChargement(texte = TEXTE_CHARGEMENT) {
+    quitterPageTot();
     remplir(page, entete(), h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, texte)));
   }
   function montrerAcces(etat) {
+    quitterPageTot(); zone = null; anticipation = null;
     remplir(page, entete(), h('p', { class: 'aide' }, AIDE), carteAcces(etat, (forcer) => demarrer(forcer)));
   }
   function montrerErreur() {
+    quitterPageTot(); zone = null;
     remplir(page, entete(), h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, MESSAGE_ERREUR_LECTURE),
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger() }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
   }
@@ -640,6 +649,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     if (etat !== 'connecte') { memoire?.oublier(cleMemoire()); zone = null; montrerAcces(etat); return; }
+    // L'écran Négociations d'un fournisseur demandé par l'adresse : ses lectures partent tout de suite, sans attendre la liste.
+    if (surNegociations && ficheVoulue !== null && !zone) ouvrirAvantLaListe(ficheVoulue);
     prefs.charger();
     void chargerFavoris();
     await charger(enArrierePlan, enArrierePlan);
@@ -648,7 +659,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   /** Lit les listes. `silencieux` : après une écriture, sans écran de chargement ni message d'erreur (la liste affichée reste). */
   async function charger(silencieux = false, arrierePlan = false) {
     const numero = ++rafraichissement;
-    if (!silencieux) montrerChargement(TEXTE_CHARGEMENT_FOURNISSEURS);
+    if (!zone) silencieux = false; // rien à garder à l'écran (un geste fait avant l'arrivée de la liste) : la lecture compte comme la première
+    if (!silencieux && !ficheSeule()) montrerChargement(TEXTE_CHARGEMENT_FOURNISSEURS);
     const ep = memoire?.epoque();
     let r;
     try { r = await lire(); } catch (e) {
@@ -837,7 +849,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
 
   /** Redessine ce qui dépend des critères : compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
   function dessinerZone() {
-    if (!zone) return;
+    if (!zone || listeDifferee) return; // liste cachée et pas encore lue : dessinée à la sortie de la fiche
     majTitre();
     garderEtat();
     synchroniserAdresse();
@@ -902,6 +914,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
 
   function dessinerPage(message, { depuisInstantane = false } = {}) {
+    const dejaOuverte = ficheSeule(); // la fiche ouverte avant la liste n'est ni refermée ni recréée : la liste se pose devant elle
     compteur = h('span', { class: 'compteur-liste' });
     suitePhrase = h('span', { dataset: { role: 'phrase-suite' } });
     phrase = phraseListe({ parties: [], bouton: null }); // la phrase commune des listes à vues ; le compte et sa suite y sont posés
@@ -937,17 +950,20 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (etatDansAdresse) { champRecherche.addEventListener('blur', purgerAdresse); champRecherche.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); }); }
     remplir(zonePoids, comboDuPoids.element);
     zone = h('div', { class: 'zone-affaires' });
-    fermerFiche({ sansFocus: true }); // une liste redessinée en entier : la fiche se referme
-    vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
-    remplir(page, entete(phrase, [boutonExport]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone, vueFiche);
+    if (!dejaOuverte) {
+      fermerFiche({ sansFocus: true, garderListe: true }); // une liste redessinée en entier : la fiche se referme
+      vueFiche = creerVueFiche();
+    }
+    const morceaux = [entete(phrase, [boutonExport]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone].filter(Boolean);
+    if (dejaOuverte) { for (const n of [...page.childNodes]) if (n !== vueFiche) n.remove(); vueFiche.before(...morceaux); } else remplir(page, ...morceaux, vueFiche);
     dessinerZone();
-    if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
+    reprendreDefilement();
     if (!depuisInstantane) {
       lancerDepenses(); // total dépensé : lu à part, comme le coût des hausses
       lancerCouts(); // la liste est affichée ; le coût des hausses se lit maintenant, à part
       lancerNegociations(); // chantier « Négociations » : le nombre d'articles en négociation se lit aussi à part
     }
-    if (ficheVoulue !== null) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
+    if (ficheVoulue !== null && !dejaOuverte) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
   }
 
   // ---- A39 (vue table) : tri par l'en-tête, entonnoir par colonne, fenêtre « Filtres » ouverte sur le groupe d'une colonne.
@@ -982,6 +998,44 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   let ficheCle = null; // identifiant du fournisseur dont la fiche est ouverte (null : la liste est montrée), toujours en texte (il vient aussi de l'adresse)
   let ficheVoulue = ficheInitiale == null ? null : String(ficheInitiale); // A67 : la fiche que demande l'adresse (null : la liste)
   let donneesDeLaFiche = null; // créées à la première ouverture
+  let promesseDonnees = null;
+  const chargerDonneesFiche = () => (promesseDonnees ??= Promise.resolve().then(fiche).then((d) => { donneesDeLaFiche = d; return d; }, (e) => { promesseDonnees = null; throw e; }));
+  let anticipation = null; // { id, promesse } : les négociations du fournisseur demandé par l'adresse, lues avant que son cadre existe
+  const creerVueFiche = () => h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
+  /** La fiche affichée alors que la liste n'est pas encore là. */
+  const ficheSeule = () => !zone && ficheCle !== null && vueFiche?.parentNode === page;
+  /** Arrivée directe : la page des négociations d'un fournisseur s'ouvre pendant que la liste se lit. */
+  function ouvrirAvantLaListe(id) {
+    const promesse = chargerDonneesFiche().then((d) => d.lireNegociation?.(id, { carnets: true, progressif: true }));
+    promesse.catch(() => {}); // l'échec est dit par le cadre qui la reprend
+    anticipation = { id, promesse };
+    vueFiche = creerVueFiche();
+    remplir(page, entete(), vueFiche);
+    void ouvrirFiche(id);
+  }
+  /** Retire la page ouverte avant la liste (autre état à afficher : chargement, accès, erreur). */
+  function quitterPageTot() {
+    if (!ficheSeule()) return;
+    ficheCle = null; corpsFiche = null; vueFiche = null;
+    ficheFournisseur.liberer();
+    libererNegociations();
+    page.classList.remove('fiche-ouverte');
+  }
+  function reprendreDefilement() {
+    if (defilementRepris || listeDifferee) return;
+    defilementRepris = true; // position de défilement reprise une seule fois
+    const d = poste?.etat?.defilement;
+    if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d;
+  }
+  /** Sortie de la fiche d'une arrivée directe : ce qui n'avait pas été lu pour la liste cachée part maintenant (et ce qui vient de l'instantané est relu). */
+  function reprendreListe() {
+    listeDifferee = false;
+    if (!zone) return; // la liste n'est pas là : son arrivée lancera tout
+    lancerDepenses({ garder: true }); lancerCouts({ garder: true }); lancerNegociations({ garder: true });
+    if (candidats?.etat === 'ok') lancerCandidats({ garder: true });
+    dessinerZone();
+    reprendreDefilement();
+  }
   let etatFiche = { etat: 'vide', lignes: [] }; // etat : vide | chargement | ok | erreur
   let lectureFiche = null; // la lecture en cours (une seule à la fois)
   let modeEmploi = null; let modeEmploiDemande = false;
@@ -1001,7 +1055,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     etatFiche = { etat: 'chargement', lignes: etatFiche.lignes };
     lectureFiche = (async () => {
       try {
-        if (!donneesDeLaFiche) donneesDeLaFiche = await fiche();
+        if (!donneesDeLaFiche) await chargerDonneesFiche();
         const lu = await donneesDeLaFiche.lireFournisseurs();
         if (!vivant) return;
         etatFiche = { etat: 'ok', lignes: fournisseursDuVolet(lu) };
@@ -1051,13 +1105,19 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   let cadreNegociations = null; // { id, cadre }
   let ongletVoulu = ongletInitial; // N2 : l'onglet de l'adresse (`liste/negociations/<id>/<onglet>`), null : celui par défaut
   const libererNegociations = () => { cadreNegociations?.cadre?.liberer(); cadreNegociations = null; };
+  /** La première lecture du cadre reprend celle partie avant lui (arrivée directe) ; les suivantes relisent. */
+  function avecLectureAnticipee(d) {
+    if (typeof d.lireNegociation !== 'function') return d;
+    return { ...d, lireNegociation: (i, o) => { const a = anticipation; anticipation = null; return a?.id === i && o?.progressif ? a.promesse : d.lireNegociation(i, o); } };
+  }
   function pageNegociations(fo) {
     const id = String(fo.id);
     if (cadreNegociations?.id !== id) {
       libererNegociations();
-      const d = donneesDeLaFiche;
+      const d = donneesDeLaFiche && avecLectureAnticipee(donneesDeLaFiche);
       cadreNegociations = { id, cadre: typeof d?.lireNegociation === 'function'
         ? creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, nomFournisseur: fo.nom ?? '', onglet: ongletVoulu, vivant: () => vivant, surGeste: () => { void charger(true); } }) : null };
+      anticipation = null; // reprise par la première lecture du cadre (ci-dessus, lancée à sa création), ou sans objet
     }
     const versFiche = poste?.ouvrirOnglet && ongletsPossibles() ? posteDeFournisseur(id, fo.nom).adresse : `${ROUTE_LISTE}/${encodeURIComponent(id)}`;
     return [h('header', { class: 'ff-tete', dataset: { role: 'negociations-fournisseur-tete' } },
@@ -1069,7 +1129,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
 
   /** Ouvre la fiche du fournisseur `id` à la place de la liste (appelée quand l'adresse change, A67). */
   async function ouvrirFiche(cle) {
-    if (!vueFiche) return; // la liste n'est pas encore lue : dessinerPage() l'ouvrira
+    if (!vueFiche) return;
+    if (anticipation && anticipation.id !== String(cle)) anticipation = null; // la liste n'est pas encore lue : dessinerPage() l'ouvrira
     const id = String(cle);
     ficheCle = id;
     corpsFiche = h('div', { class: 'vue-fiche-corps' });
@@ -1135,15 +1196,20 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
 
   /** Revient à la liste ; le focus retourne sur le nom du fournisseur dont la fiche était ouverte. */
-  function fermerFiche({ sansFocus = false } = {}) {
+  function fermerFiche({ sansFocus = false, garderListe = false } = {}) {
     const id = ficheCle;
+    const seule = ficheSeule();
     ficheCle = null; corpsFiche = null;
+    anticipation = null;
     ficheFournisseur.liberer(); // idée 33 : les graphiques de la fiche sont libérés, les lectures oubliées (la prochaine ouverture relit des chiffres neufs)
     libererNegociations();
     page.classList.remove('fiche-ouverte');
     if (vueFiche) { vueFiche.hidden = true; vider(vueFiche); }
+    const reprise = listeDifferee && !garderListe;
+    if (reprise) reprendreListe();
+    if (seule) { vueFiche = null; montrerChargement(TEXTE_CHARGEMENT_FOURNISSEURS); return; } // la fiche quittée avant la liste
     if (sansFocus || id === null) return;
-    lancerNegociations({ garder: true }); // repli sans onglets : la fiche a pu changer une négociation, la colonne se relit
+    if (!reprise) lancerNegociations({ garder: true }); // repli sans onglets : la fiche a pu changer une négociation, la colonne se relit
     const nom = [...page.querySelectorAll('[data-action="ouvrir-fiche"]')].find((b) => b.dataset.fournisseur === String(id));
     (enKanban() && derniereCarte?.fournisseur === String(id) ? carteDe(derniereCarte) ?? nom : nom)?.focus();
   }
