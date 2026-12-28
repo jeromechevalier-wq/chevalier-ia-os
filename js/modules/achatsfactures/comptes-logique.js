@@ -17,7 +17,6 @@ export const MOTS_COMPTES = Object.freeze({
   erreur: 'Les comptes de cette facture n’ont pas pu être lus.',
   toute: 'Toute la facture',
   compteFacture: 'Compte de la facture',
-  lignes: 'Une ligne, seulement si elle diffère',
   aChoisir: 'À choisir',
   commeFacture: 'Comme toute la facture',
   parLigne: 'Chaque ligne a son compte',

@@ -609,6 +609,11 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `scripts/243-essai.sql` | Essai à blanc de 243, avant et après l'installation (rien n'est gardé) : références écartées, lignes qui changeraient de fiche, collisions possibles, habitudes touchées, et sur une copie les hausses et les lignes « à négocier » qui changent. |
 | `scripts/243-revenir.sql` | **Retour arrière** de 243 : `reference_utile` de 073, mot pour mot ; la table et la colonne restent, sans effet. |
 | `tests/243_reference_bon_ou_plaque.sql` | Recette du lot A (1 à 4, 10, A6 à A18) : règle, voies d'arrivée, appelants sous le vrai rôle, installation sur base remplie, retour arrière. |
+| `migrations/244_regrouper_fiches_meme_article.sql` | **PAS ENCORE INSTALLÉE** (27/12/2026 ; après **243**, garde en tête ; **l'installation ne regroupe rien**). Journal `achats_regroupements_fiches`, gestes réservés au propriétaire pour regrouper les fiches d'un même produit (fournisseur, désignation, unité ; le prix n'entre pas) et les défaire ; les fiches vidées rejoignent `v_articles_rejetes_seulement` (cachées de la liste). **Après un rejeu de 114 ou `114-revenir`, ou de 007 : rejouer 244.** |
+| `scripts/244-essai.sql` | Essai à blanc du regroupement (rien n'est gardé) : groupes, fiches laissées et pourquoi, et sur une copie l'après (mêmes lignes, même somme, hausses qui changent). |
+| `scripts/244-regrouper.sql`, `scripts/244-revenir-regroupement.sql` | Gestes du propriétaire : regrouper les groupes prouvés d'un espace ; défaire (rien n'est forcé). |
+| `scripts/244-revenir.sql` | **Retour arrière** de 244 : la vue de 114 et plus de geste pour regrouper ; le journal reste. |
+| `tests/244_regrouper_fiches.sql` | Recette du lot B (6 à 10, B11 à B21). |
 
 ## Les 25 règles de la base, et comment la base les tient
 

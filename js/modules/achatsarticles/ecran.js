@@ -15,6 +15,7 @@
 import { GENRE_ARTICLE, GENRE_ARTICLE_INTERNE } from '../achatscommun/favoris.js';
 import { chargerFavoris, estFavori, etoileFavori, garderFavoris, libellePastille, surFavoris } from '../achatscommun/favoris-partages.js';
 import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante, confirmer, dialogue } from '../../os/ui.js';
+import { boutonDeplier } from '../../os/bouton-deplier.js';
 import { crayonGrise } from '../achatscommun/crayon.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { BULLE_ETIQUETTES_ABSENTES, MESSAGE_ARTICLE_QUITTE_LISTE, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_REMISE, messageEtiquetteNonRemise, nomCrayonEtiquette, PHRASE_CHOIX_FOURNISSEUR,
@@ -634,8 +635,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       const nomGroupe = nomManquant ? 'nom non renseigné' : g.nom;
       const cellulesGroupe = {
         article: () => h('td', { dataset: { libelle: 'Article interne' } }, h('div', { class: 'arbre-nom' },
-          h('button', { type: 'button', class: 'arbre-triangle', 'aria-expanded': String(ouvert), 'aria-label': `${ouvert ? 'Replier' : 'Déplier'} : ${nomGroupe}`, dataset: { deplier: g.referenceId },
-            onclick: () => deplier(g.referenceId, !ouvert) }, icone(ouvert ? 'chevron-down' : 'chevron-right', { taille: 16 })),
+          boutonDeplier({ ouvert, quoi: nomGroupe, dataset: { deplier: g.referenceId }, surClic: () => deplier(g.referenceId, !ouvert) }),
           h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${nomGroupe}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, nomManquant ? valeurManquante(BULLE_NOM_PROPOSE, 'Nom de l’article interne') : h('b', {}, g.nom))),
             g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null), h('span', { class: 'arbre-gestes' }, etoileFavori(GENRE_ARTICLE_INTERNE, g.referenceId, nomGroupe)))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
@@ -734,7 +734,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     finally { if (vivant) griserGestes(false); }
   }
 
-  /** Le triangle seul déplie ou replie ; le focus reste dessus (clavier). */
+  /** Le bouton « Déplier / Replier » seul déplie ou replie ; le focus reste dessus (clavier). */
   function deplier(id, ouvert) {
     deplis.set(id, ouvert);
     maj();
