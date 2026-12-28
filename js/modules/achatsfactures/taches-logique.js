@@ -1,6 +1,8 @@
 // 245 : la case « Tâche » de la fiche d'une facture (étape « Chantier », sous « Catégorie »). Logique PURE : ce que la case montre, quand elle est grisée et pourquoi.
 // La tâche vient du logiciel de chantier relié ; elle est facultative, ne compte dans aucun pourcentage et n'est jamais proposée toute seule.
 
+import { correspondSaisie } from '../crm/recherche-texte.js';
+
 /** La clé d'un endroit, la même que celle des cases « Chantier » : `facture`, `bon:<numéro>`, `ligne:<identifiant>`. */
 export const cleDeTache = (r) => (r.niveau === 'bon' ? `bon:${r.bon_numero}` : r.niveau === 'ligne' ? `ligne:${r.ligne_id}` : 'facture');
 
@@ -55,4 +57,4 @@ export function tacheFinie(statut) {
   return /\b(termine|fini|finie|finis|acheve|cloture|clos|done|complete|completed|finished)/.test(s);
 }
 
-export const tachesCherchees = (liste, saisie) => (sansAccents(saisie) ? liste.filter((t) => sansAccents(t.nom).includes(sansAccents(saisie))) : liste);
+export const tachesCherchees = (liste, saisie) => liste.filter((t) => correspondSaisie(saisie, [t.nom], { phrase: true }));
