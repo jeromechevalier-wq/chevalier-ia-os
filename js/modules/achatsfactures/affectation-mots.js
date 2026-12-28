@@ -101,8 +101,6 @@ export const MOTS_ETAPE = Object.freeze({
   qteAbsente: 'Quantité non lue sur la facture.',
   ligneSansRangee: 'Cette ligne n\'est pas encore dans la répartition : recharge la page.',
   // AF3b-2 (16/12/2026) : ligne par ligne, partage d'une ligne en quantités, bandeau « Partage retiré · Annuler ».
-  detailler: 'Détailler par ligne',
-  replier: 'Replier',
   partager: 'Partager cette ligne en quantités…',
   partageSansQuantite: 'Pas de quantité : cette ligne ne peut pas se partager.',
   partageQuantiteNulle: 'Quantité négative ou nulle : cette ligne ne peut pas se partager.',

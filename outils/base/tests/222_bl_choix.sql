@@ -358,6 +358,8 @@ create or replace function pg_temp.photo222() returns text language sql as $$
     union all select c.relname || pg_get_viewdef(c.oid) || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace
        and c.relname in ('v_bons_facture', 'v_bl_facture', 'v_bl_endroits', 'v_bl_lignes', 'v_bl_factures_avancement')
     union all select pg_get_triggerdef(g.oid) from pg_trigger g where g.tgname = 'achats_bl_choix_relecture_garde') y $$;
+\ir ../scripts/246-revenir.sql   -- 246 lit les vues des bons : son retour arrière se joue avant (fiche d'un bon : test 246_fiche_bon.sql)
+\ir ../scripts/242-revenir.sql   -- 242 aussi, avant 179 et 157
 \ir ../scripts/235-revenir.sql   -- 235 lit le rapprochement : son retour arrière se joue avant
 \ir ../scripts/227-revenir.sql   -- la photo est celle de 222 seule (227, installée dans la base de test, redéfinit la vue des comptes)
 \ir ../migrations/230_vues_plus_rapides.sql  -- 230 reste en place sur la photo : chaque rejeu de 222 la rejoue ensuite

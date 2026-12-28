@@ -320,7 +320,7 @@ test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon s
   await expect(etapeLigne(page, 'l1')).toHaveAttribute('aria-current', 'true');
   await expect(phrase(page)).toHaveText('Ligne 1 : cadre posé sur la facture.');
   // Une rangée de bon : le numéro du BL et la ligne du chantier de ce bon.
-  await etapeBon(page, 'BL-1').locator('.etape-endroit-nom').click();
+  await etapeBon(page, 'BL-1').locator('[data-role="titre-bon"]').click();
   await expect(cadres(page)).toHaveCount(2);
   expect(await roles(page)).toEqual(['bl', 'chantier']);
   await expect(etapeBon(page, 'BL-1')).toHaveClass(/repere-actif/);
@@ -332,10 +332,12 @@ test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon s
   expect(await roles(page)).toEqual(['bl', 'chantier']);
   await page.keyboard.press('Escape');
   // « Toute la facture » et une ligne ajoutée à la main ne se cliquent pas.
-  await expect(page.locator('tr[data-role="toute-la-facture"]')).not.toHaveClass(/ligne-reperable/);
-  await expect(page.locator('tr[data-role="toute-la-facture"]')).not.toHaveAttribute('tabindex', /.*/);
-  await expect(etapeLigne(page, 'l9')).not.toHaveClass(/ligne-reperable/);
+  await expect(page.locator('[data-role="toute-la-facture"]')).not.toHaveClass(/ligne-reperable/);
+  await expect(page.locator('[data-role="toute-la-facture"]')).not.toHaveAttribute('tabindex', /.*/);
+  // 27/12/2026 (tableau unique) : une ligne ajoutée à la main se clique pour montrer SA case (« une ligne seule peut toujours être changée »), mais elle ne pose jamais de cadre : les cadres d'avant restent.
+  await expect(etapeLigne(page, 'l9')).not.toHaveAttribute('data-ligne-id', /.*/);
   await etapeLigne(page, 'l9').locator('td').first().click();
+  await expect(etapeLigne(page, 'l9')).not.toHaveClass(/repere-actif/);
   expect(await roles(page)).toEqual(['bl', 'chantier']);
   await capturer(page, 'V6-etape-chantiers');
   // Compte lecteur : le clic surligne quand même (c'est une lecture).
@@ -370,7 +372,7 @@ test('V7 étape Chantier, la catégorie : même comportement (ligne, bon ; la ca
   await expect(cadres(page)).toHaveCount(2);   // la ligne 2 : son bon BL-2 est en bas de la page d'avant
   expect(await roles(page)).toEqual(['bl', 'ligne']);
   await expect(etapeLigne(page, 'l2')).toHaveClass(/repere-actif/);
-  await etapeBon(page, 'BL-1').locator('.etape-endroit-nom').click();
+  await etapeBon(page, 'BL-1').locator('[data-role="titre-bon"]').click();
   expect(await roles(page)).toEqual(['bl', 'chantier']);
   // La case s'ouvre une fois le chantier choisi (24/12/2026) ; un clic dessus ne change pas les cadres.
   await page.locator('[data-role="toute-la-facture"] [data-role="case-ou"]').click();

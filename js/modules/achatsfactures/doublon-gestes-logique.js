@@ -63,13 +63,13 @@ export function etatAutre(lue) {
  * `lecteur` : compte en lecture seule (relecture Fable de la PR 1343) : les deux gestes d'écriture sont grisés, « Comparer » reste (il ne fait que lire).
  * Le reste (facture déjà traitée, panne) : c'est la porte qui refuse, la phrase est dite dans l'alerte (comme les autres boutons de la fiche).
  */
-export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteur = false } = {}) {
-  const raisonAutre = autre === 'disparue' ? TEXTES_DOUBLON.autreDisparue : autre === 'rejetee' ? TEXTES_DOUBLON.autreRejetee : null;
-  const ecriture = (raison) => (lecteur ? TEXTES_DOUBLON.lecteur : raison);
+export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteur = false, textes = TEXTES_DOUBLON } = {}) {
+  const raisonAutre = autre === 'disparue' ? textes.autreDisparue : autre === 'rejetee' ? textes.autreRejetee : null;
+  const ecriture = (raison) => (lecteur ? textes.lecteur : raison);
   return Object.freeze({
     comparer: raisonAutre,
     garder: ecriture(raisonAutre),
-    rejeter: ecriture(statutCelleCi === 'refusee' ? TEXTES_DOUBLON.dejaRejetee : null),
+    rejeter: ecriture(statutCelleCi === 'refusee' ? textes.dejaRejetee : null),
   });
 }
 

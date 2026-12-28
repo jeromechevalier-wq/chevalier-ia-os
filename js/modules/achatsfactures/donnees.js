@@ -19,6 +19,10 @@ import { factureDeFournisseurEssai } from './controles.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 /** 235 : la fonction de la base qui rend toute la liste « Bons de livraison » en un appel (écrite ici : ce fichier est chargé au démarrage, bons-logique.js seulement avec son écran). */
 export const FONCTION_BONS = 'bl_liste';
+/** 242 : ce que la liste ajoute pour les bons en double ou rejetés (à côté de bl_liste, qui ne change pas). */
+export const FONCTION_BONS_DOUBLONS = 'bl_liste_doublons';
+/** 246 : tout ce que montre la fiche d'un bon, en un appel. */
+export const FONCTION_FICHE_BON = 'bl_fiche';
 
 // PERF1 · P5 : les tables et colonnes lues par la page d'une facture vivent dans logique.js (lu aussi par le serveur) ; réexportées ici telles quelles.
 export { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS };
@@ -120,6 +124,16 @@ export function creerDonnees({ client, actions }) {
   async function lireBons() {
     const r = await valeur(client).appeler(FONCTION_BONS);
     if (!Array.isArray(r)) throw new Error('Réponse inattendue : les bons de livraison ne sont pas une liste.');
+    return r;
+  }
+  /** 246 : la fiche d'un bon (lecture). */
+  const lireFicheBon = (id) => valeur(client).appeler(FONCTION_FICHE_BON, { p_bl_recu_id: id });
+  /** 246 : les gestes de la fiche d'un bon, chacun par sa porte (corriger_bon, corriger_numero_bl, rejeter_bl, annuler_rejet_bl). */
+  const gesteBon = (nom, corps) => valeur(actions).appelerActionMetier(nom, corps);
+  /** 242 : les bons en double ou rejetés (une rangée par bon concerné). */
+  async function lireBonsDoublons() {
+    const r = await valeur(client).appeler(FONCTION_BONS_DOUBLONS);
+    if (!Array.isArray(r)) throw new Error('Réponse inattendue : les bons en double ne sont pas une liste.');
     return r;
   }
   /**
@@ -287,7 +301,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { saisirFactureMain, saisirBonMain, annulerBonMain, lireBons, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
+  return { saisirFactureMain, saisirBonMain, annulerBonMain, lireBons, lireBonsDoublons, lireFicheBon, gesteBon, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
