@@ -165,3 +165,19 @@ test('Veille : bouton Résumer (appelle le serveur), ajout d\'un épisode et d\'
   expect(erreursConsole.filter((e) => !/status of 400|Blocked script execution/.test(e))).toEqual([]);
   expect(erreursConsole.some((e) => /Blocked script execution/.test(e))).toBe(true);
 });
+
+test('Veille : avec un filtre, les compteurs et les liens d\'un résumé suivent les changements', async ({ page }) => {
+  await donnees();
+  await connecter(page);
+  await page.evaluate(() => { location.hash = '#/veille/contenus'; });
+  await expect(page.locator('.veille-ligne')).toHaveCount(4);
+  await page.getByPlaceholder('Chercher dans les titres').fill('résumée');
+  await expect(page.locator('.veille-ligne')).toHaveCount(1);
+  await expect(page.locator('.veille-resume')).toContainText('1 nouveau');
+  // Un contenu caché par la recherche arrive : le compteur (tous les contenus) doit le compter.
+  await ecrireDocument('veille_contenus/c5', { sourceId: 's-pme', sourceNom: 'Podcast PME', titre: 'Encore un épisode', url: 'https://exemple.test/e5', type: 'Podcast', etat: 'nouveau', datePublication: il_y_a(10 * MIN) });
+  await expect(page.locator('.veille-resume')).toContainText('2 nouveaux');
+  // Le résumé déjà affiché reçoit son texte intégral : le lien doit apparaître sans recharger.
+  await ecrireDocument('veille_resumes/r1', { contenuId: 'c1', pageDisponible: true, lienHtml: 'https://exemple.test/resume.html', lienTranscript: 'https://exemple.test/texte.txt', creeLe: il_y_a(2900 * MIN) });
+  await expect(page.locator('.veille-ligne[data-id="c1"]').getByRole('link', { name: 'Texte intégral' })).toBeVisible();
+});

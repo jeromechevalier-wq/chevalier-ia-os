@@ -21,7 +21,8 @@
 //      « rejoué » (DROITS_AU_REJEU plus bas) : il est nommé, vérifié dans les deux sens, et rien d'autre n'est toléré ;
 //   7. tous les fichiers de tests d'aujourd'hui (sauf 15, qui rejoue 010 à sa façon) passent sur une copie de la base A installée.
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-porte.mjs et tester-devisbase.mjs) :
-//   node outils/base/tester-renommage.mjs [--depuis <sha>] [--garder]
+//   node outils/base/tester-renommage.mjs [--depuis <sha>] [--garder] [--partie i/n]
+// --partie (GitHub) : seuls les fichiers de tests de A5.4 sont répartis (part-essai.js) ; tout le reste est joué par chaque part.
 // <sha> : le commit d'AVANT la PR (défaut 2eb73ef9 : main après la PR 794, migrations 001 à 017).
 // Prudence : refuse PGHOST / PGHOSTADDR / DATABASE_URL ; prise locale seulement (listen_addresses vide) ; arrêt par « pg_ctl stop -D » ;
 // efface seulement le dossier temporaire qu'il a créé. Aucune vraie base, aucun réseau.
@@ -33,6 +34,8 @@ import { fileURLToPath } from 'node:url';
 import { scriptDuRejeu } from './liste-migrations.js';
 import { sansCorpsPropre, ecartsDeCorps } from './corps-propre.js';
 import baseJetable from './base-jetable.js';
+import partEssai from './part-essai.js';
+import { sansAutovacuum } from './sans-autovacuum.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -44,6 +47,7 @@ const iDepuis = process.argv.indexOf('--depuis');
 const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : '2eb73ef9';
 if (!/^[0-9a-f]{7,40}$/.test(DEPUIS ?? '')) { console.error('--depuis attend un identifiant de commit (7 à 40 caractères hexadécimaux).'); process.exit(2); }
 const GARDER = process.argv.includes('--garder');
+const PARTIE = partEssai.lirePartie(process.argv);
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
@@ -71,7 +75,9 @@ const git = (args) => {
 };
 const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, '-v', `toutes_migrations=${REJEU}`, ...args],
   { PGOPTIONS: '-c client_min_messages=warning', ...plus });
-const psql = (base, args, plus) => psqlEn(ADMIN, base, args, plus);
+const sqlSuper = (texte) => exiger(psqlEn('plan_admin', 'postgres', ['-At', '-c', texte]), texte);
+// Autovacuum éteint quand le fichier joué rejoue toutes les migrations en une transaction (sans-autovacuum.js).
+const psql = (base, args, plus) => sansAutovacuum(sqlSuper, args.includes('-f') ? args[args.indexOf('-f') + 1] : null, () => psqlEn(ADMIN, base, args, plus));
 const exiger = (r, quoi) => { if (r.status !== 0) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
 const sql = (base, texte) => exiger(psql(base, ['-At', '-c', texte]), texte.slice(0, 80)).trim();
 const jouer = (base, fichier) => exiger(psql(base, ['-f', fichier]), `${base} ${path.basename(fichier)}`);
@@ -367,10 +373,13 @@ function principal() {
   const ALLUMES = ['137_carnets_hausses.sql', '189_facture_main_compte.sql', '191_facture_main_oui_comptee.sql', '193_meme_facture_hors_taxe.sql', '194_joindre_pdf_facture_main.sql',
     '194_joindre_pdf_tresorerie.sql', '196_facture_main_controles.sql', '198_deux_factures_differentes.sql'];
   let rang = 0;
+  const miens = new Set(partEssai.maPart(tests, PARTIE));
+  if (PARTIE) console.log(`Part ${PARTIE.texte} : ${miens.size} fichiers de tests sur ${tests.length}. ${[...miens].join(' ')}`);
   const jouerTests = (nom, modele, liste) => verifier(nom, () => {
     const rates = [];
     for (const f of liste) {
       if (!tests.includes(f)) { rates.push(`${f} : fichier introuvable`); continue; }
+      if (!miens.has(f)) continue;   // joué par une autre part
       const copie = `essai_t${rang++}`;
       copier(modele, copie);
       const t = psql(copie, ['-f', path.join(dossierTests, f)]);
@@ -380,10 +389,10 @@ function principal() {
   });
   const eteints = tests.filter((f) => !SUR_VIDE.includes(f) && !ALLUMES.includes(f));
   verifier('A5.4 base A (qui avait des factures) : l\'interrupteur de 145 reste éteint après l\'installation', () => egal(sql('base_a', 'select public.sans_validation_actif()'), 'f', 'interrupteur'));
-  jouerTests(`A5.4 les ${eteints.length} fichiers de tests passent sur la base A installée, interrupteur éteint`, 'base_a', eteints);
-  jouerTests(`A5.4 les ${SUR_VIDE.length} fichiers qui veulent une base sans facture passent sur la base d'avant vide, mise à jour`, 'base_vide', SUR_VIDE);
+  jouerTests(`A5.4 les ${eteints.filter((f) => miens.has(f)).length} fichiers de tests passent sur la base A installée, interrupteur éteint`, 'base_a', eteints);
+  jouerTests(`A5.4 les ${SUR_VIDE.filter((f) => miens.has(f)).length} fichiers qui veulent une base sans facture passent sur la base d'avant vide, mise à jour`, 'base_vide', SUR_VIDE);
   sql('base_a', 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$');
-  jouerTests(`A5.4 les ${ALLUMES.length} fichiers qui veulent l'interrupteur allumé passent sur la base A installée`, 'base_a', ALLUMES);
+  jouerTests(`A5.4 les ${ALLUMES.filter((f) => miens.has(f)).length} fichiers qui veulent l'interrupteur allumé passent sur la base A installée`, 'base_a', ALLUMES);
   console.log(`Durée totale de l'essai : ${Math.round((Date.now() - debutTotal) / 1000)} s.`);
 }
 

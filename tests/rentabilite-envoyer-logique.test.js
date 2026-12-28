@@ -47,3 +47,8 @@ test('pas proposées : une rangée par raison, chaque facture une fois', () => {
   const r = pasProposees([{ raison: 'categorie', objet_id: '1', numero: 'F-1' }, { raison: 'categorie', objet_id: '1', numero: 'F-1' }, { raison: 'controles', objet_id: '2', numero: 'F-2' }]);
   assert.deepEqual(r.map((x) => [x.titre, x.factures.length]), [['Catégorie à choisir sur une ligne', 1], ['Contrôles à finir', 1]]);
 });
+
+test('la date d’un envoi est celle de Paris : parti à 00:30 le 27, jamais daté du 26', () => {
+  const tard = '2026-12-26T23:30:00.000Z';
+  assert.equal(issue({ etat: 'envoye_verifie', verifie_le: tard, quand: tard }).etat, 'Envoyée au logiciel de chantier le 27/12/2026');
+});

@@ -44,3 +44,35 @@ export const enEtatHausse = (x) => ({
   prix_decision: nombre(x.prix_decision), date_prix_decision: texte(x.date_prix_decision), reference_decision: texte(x.reference_decision),
   coefficient_decision: nombre(x.coefficient_decision), decide_par: texte(x.decide_par), decide_le: texte(x.decide_le),
 });
+
+// Migration 229 (26/12/2026) : les hausses « à vérifier » (les libellés du jour d'avant et du dernier jour n'ont aucun mot en commun). La règle est dans la base (v_hausses_a_verifier) :
+// ici, sa lecture et le retrait de ces hausses des hausses à compter ; la pastille et les libellés sont dessinés par a-verifier.js. (Ici, et pas dans un fichier à part : rien de plus au démarrage.)
+export const VUE_A_VERIFIER = 'v_hausses_a_verifier';
+export const COLONNES_A_VERIFIER = Object.freeze(['article_fournisseur_id', 'libelle_avant', 'libelle_dernier', 'facture_avant_id', 'facture_dernier_id']);
+export const TEXTES_A_VERIFIER = Object.freeze({
+  pastille: '! À vérifier', titre: 'Libellés sans rapport sous le même code :', factures: 'Voir les deux factures :', avant: 'celle d’avant', dernier: 'la dernière',
+  surcout: 'Surcoût sur un an : –', raison: 'Hausse à vérifier : les deux libellés n’ont aucun rapport.',
+});
+
+/** Map article → { libelle_avant, libelle_dernier, facture_avant_id, facture_dernier_id }. Lecture de secours : vue absente (229 pas installée) ou panne = Map vide. `lire(vue, demande)`. */
+export async function lireAVerifier(lire, ids = null) {
+  try {
+    const r = await lire(VUE_A_VERIFIER, { colonnes: [...COLONNES_A_VERIFIER], ...(ids && ids.length <= 100 ? { filtres: [['article_fournisseur_id', 'in', ids]] } : {}), tri: ['article_fournisseur_id'] });
+    return new Map((r?.lignes ?? []).map((x) => [String(x.article_fournisseur_id), x]));
+  } catch (e) {
+    if (e?.code === 'reconnexion') throw e;
+    console.warn('Achats : hausses à vérifier illisibles', e?.code ?? e?.message);
+    return new Map();
+  }
+}
+
+/** Les lignes de v_hausses_etat : une hausse à vérifier n'est plus comptée (ni « en hausse », ni « à décider ») ; `a_verifier` garde de quoi l'expliquer et s'il fallait la décider. */
+export const marquerHausses = (hausses, carte) => (Array.isArray(hausses) && carte?.size
+  ? hausses.map((x) => { const v = carte.get(String(x.article_fournisseur_id)); return v ? { ...x, en_hausse: false, a_traiter: false, a_verifier: { ...v, etait_a_traiter: x.a_traiter === true } } : x; })
+  : hausses);
+
+/** Les articles d'une sélection (prix.js, evolutionArticles) : pas de pourcentage pour une hausse à vérifier (la moyenne d'un article interne l'ignore aussi). */
+export const marquerArticles = (articles, carte) => (carte?.size
+  ? articles.map((a) => { const v = carte.get(String(a.article_fournisseur_id)); return v ? { ...a, variation_pct: null, en_hausse: false, a_verifier: v } : a; })
+  : articles);
+

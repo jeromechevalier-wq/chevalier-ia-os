@@ -419,7 +419,7 @@ describe('E3 critères 17 à 25 de la spec', () => {
     const importeurs = fichiers.filter((f) => lire(`functions/src/${f}`).includes("import('./base/tresorerie-courriel-envoi.js')"));
     assert.deepEqual(importeurs, ['index.js']);
     const service = lire('functions/src/base/courriel-app.js');
-    assert.match(service, /import \{ lireReglageEnvoi, CODES_ENVOI, PREFIXE_ID_APP \} from '\.\/tresorerie-courriel-envoi\.js';/);
+    assert.match(service, /import \{ lireReglageEnvoi, typeDeBoite, CODES_ENVOI, PREFIXE_ID_APP \} from '\.\/tresorerie-courriel-envoi\.js';/);
     assert.ok(!/import[^;]*envoyerCourriel|createTransport|await import\(/.test(service), 'le service n’importe pas la fonction d’envoi : elle lui est donnée');
     assert.ok(!/process\.env|console\./.test(service), 'aucune variable d’environnement, aucune écriture hors du journal injecté');
   });
@@ -613,7 +613,7 @@ describe('E3 durée bornée (la porte coupe à 120 s)', () => {
     const index = lire('functions/src/index.js');
     const porte = index.slice(index.indexOf('export const basePorte = onRequest('), index.indexOf('avecOrigineProductionHttp(creerGestionnaireBasePorte({'));
     assert.match(porte, /timeoutSeconds: 120,/, 'la coupure de la porte : si elle change, LIMITE_PORTE_MS change avec elle');
-    assert.match(porte, /memory: '512MiB',/, 'réglage de la fonction inchangé par cette PR');
+    assert.match(porte, /memory: '1GiB',/, 'la porte qui envoie : de la place pour plusieurs envois de 10 Mo en même temps');
     assert.ok(BUDGET_ENVOI_MS <= LIMITE_PORTE_MS - 30_000 && RESTE_MIN_ESSAI_MS >= 10_000);
     assert.ok(DELAIS_ESSAI.connexion + DELAIS_ESSAI.accueil + DELAIS_ESSAI.inactivite < BUDGET_ENVOI_MS);
     for (const k of ['connexion', 'accueil', 'inactivite']) assert.ok(DELAIS_ESSAI[k] < DELAIS_ENVOI[k] || DELAIS_ESSAI[k] === DELAIS_ENVOI[k]);

@@ -52,8 +52,8 @@ test('LA-2 « Factures en cours » : la vue ouverte par le menu porte le même n
 test('LA-3 plus aucune entrée « à venir » (« Rapprochement BL », « Factures », « Comptes » retirées du menu le 23/12/2026) : chaque entrée a une adresse', () => {
   assert.ok(deuxBlocs().every((e) => typeof e.chemin === 'string' && e.chemin !== '' && e.bientot === undefined));
   assert.ok(!deuxBlocs().some((e) => /^Rapprochement/.test(e.libelle)));
-  assert.equal(toutes().length, 10); // 195 : + « Rapports » ; L6 : « Chantiers » est passée dans le bloc « Chantier »
-  assert.equal(deuxBlocs().length, 11, 'aucune entrée perdue');
+  assert.equal(toutes().length, 11); // 235 : + « Bons de livraison » ; 195 : + « Rapports » ; L6 : « Chantiers » est passée dans le bloc « Chantier »
+  assert.equal(deuxBlocs().length, 12, 'aucune entrée perdue');
 });
 
 test('3 C8-3 « Prix en hausse » : le nombre de hausses À TRAITER (compté par la base), le nombre seul dans le badge ; ouvre Prix et hausses (pastille « À traiter »)', () => {
@@ -105,9 +105,10 @@ test('4 « Articles à rapprocher » : nombre gris des suggestions de l’IA à 
 test('5 menu déplié par familles (23/12/2026) : Factures, Prix, Articles, puis Fournisseurs et « Tableau de bord des achats » seuls, « Chantiers » dans son bloc « Chantier » ; aucune vue perdue, adresses inchangées', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.equal(b.familles, true);
-  assert.deepEqual(b.titres, ['Factures', 'Prix', 'Articles', null]);
+  assert.deepEqual(b.titres, ['Factures', 'Livraisons', 'Prix', 'Articles', null]);
   assert.deepEqual(b.sections.map((l) => l.map((e) => [e.court ?? e.libelle, e.chemin])), [
     [['En cours', 'achatsfactures/liste/a-examiner'], ['Toutes', 'achatsfactures/liste'], ['Historique', 'achatsfactures/historique']],
+    [['Bons de livraison', 'achatsfactures/bons']], // 235
     [['Prix en hausse', 'tableauachats/prix-en-hausse'], ['Négociations', 'achatsfournisseurs/liste/negociations']],
     [['Liste', 'achatsarticles/liste'], ['À rapprocher', 'achatsarticles/liste/suggestions']],
     [['Fournisseurs', 'achatsfournisseurs/liste'], ['Tableau de bord des achats', 'tableauachats/tableau'], ['Rapports', 'tableauachats/rapports']], // 195 : + « Rapports »
@@ -242,7 +243,7 @@ test('A5 seule la Trésorerie allumée : le même menu à 3 rubriques ; avec les
   const blocs = blocsDuMenu([...ACHATS, 'tresorerie']);
   assert.deepEqual(blocs.map((b) => b.id).sort(), ['achats', 'chantier', 'comptabilite']);   // l’ordre des blocs reste celui des modules déclarés (inchangé)
   const achats = blocs.find((b) => b.id === 'achats');
-  assert.deepEqual(achats.titres, ['Factures', 'Prix', 'Articles', null]);
+  assert.deepEqual(achats.titres, ['Factures', 'Livraisons', 'Prix', 'Articles', null]);
   assert.equal(TRESO().familles, undefined, 'la Trésorerie garde ses rubriques en petites capitales');
   assert.deepEqual(achats.sections, blocsDuMenu(ACHATS)[0].sections);
   assert.deepEqual(resumeTreso(blocs.find((b) => b.id === 'comptabilite')), ATTENDU_TRESO);

@@ -156,6 +156,7 @@ lesCas({
   projet: 'demo-chevalier-devis-plateforme',
   fichier: 'firestore.plateforme.rules',
   preparer: async (db) => {
+    for (const client of ['a', 'b']) await setDoc(doc(db, 'marques', client), { actif: true }); // un client actif : sans fiche de marque, aucun droit
     await setDoc(doc(db, 'clients', 'a', 'membres', ALICE), { role: 'editeur' });
     await setDoc(doc(db, 'clients', 'a', 'membres', LEA), { role: 'lecteur' });
     await setDoc(doc(db, 'clients', 'b', 'membres', BOB), { role: 'editeur' });

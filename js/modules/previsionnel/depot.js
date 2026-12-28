@@ -48,9 +48,13 @@ export async function ouvrirDepot({ donnees }) {
     pret: () => !!fichier,
     messageErreur: messageErreurFenetre,
     executer: async () => {
-      const contenu = await enBase64(fichier);
-      const reponse = await donnees.deposerFichier({ nom: fichier.name, contenu });
-      return { nom: fichier.name, contenu, resultat: reponse, ancien: reponse?.ancien_fichier === true ? reponse : null };
+      const f = fichier;
+      entree.disabled = true;   // pendant l'envoi on ne change pas de fichier : celui choisi alors serait abandonné à la fermeture
+      try {
+        const contenu = await enBase64(f);
+        const reponse = await donnees.deposerFichier({ nom: f.name, contenu });
+        return { nom: f.name, contenu, resultat: reponse, ancien: reponse?.ancien_fichier === true ? reponse : null };
+      } finally { entree.disabled = false; }
     },
   });
   return r?.ok ? r.resultat : null;

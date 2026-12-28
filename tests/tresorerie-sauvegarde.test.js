@@ -158,6 +158,23 @@ describe('T1.X1 le classeur complet', () => {
   });
 });
 
+describe('T1.X8 le passage à la nouvelle année', () => {
+  // La sauvegarde doit tout garder (brief T1 : « La sauvegarde contient TOUT ») : une facture payée l'an passé n'est dans aucun des onglets « Retirées », « Historique »… : seuls les mois la portent.
+  const DEUX_JANVIER = '2027-01-02';
+  const PAYEE_2026 = () => [L(1, { numero: 'F-PAYEE-2026', date_echeance: '2026-09-30', date_saisie: '2026-09-30', regle_le: '2026-09-30' }), L(2, { numero: 'F-2027', date_echeance: '2027-01-20', date_saisie: '2027-01-20' })];
+  const fabriquer = (plus = {}) => ouvrir(fabriquerClasseurTresorerie({ lignes: PAYEE_2026(), prevision: PREVISION(), aujourdhui: DEUX_JANVIER, ...plus }).octets);
+  const numeros = (cl) => cl.noms.filter((n) => / \d{4}$/.test(n)).map((n) => [n, cl.feuille(n).brut.includes('F-PAYEE-2026')]);
+
+  test('T1.X8 la sauvegarde complète garde les mois des années passées (la facture payée en 2026 y est)', () => {
+    const cl = fabriquer({ complements: complementsDepuis(BRUT()) });
+    assert.equal(cl.noms[0], 'Janvier 2026');
+    assert.deepEqual(numeros(cl).filter(([, dedans]) => dedans).map(([n]) => n), ['Septembre 2026']);
+  });
+  test('T1.X8 le bouton « Excel » et la pièce jointe du lundi ne changent pas : les mois de l\'année en cours', () => {
+    assert.equal(fabriquer().noms[0], 'Janvier 2027');
+  });
+});
+
 describe('T1.X2 sans compléments : le fichier d\'avant', () => {
   test('T1.X2 sans `complements` : octets identiques au classeur d\'avant T1a (empreinte)', () => {
     const f = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ });

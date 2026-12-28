@@ -117,7 +117,7 @@ export function reglageReference({ decisionId, articleId, nom, carnet, eteint = 
     if (cases[cle].value !== texte) cases[cle].value = texte;
     valides[cle] = texte;
   }
-  const boutonDe = (classe, action, texte, onclick, disabled = false) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, disabled, dataset: { action, decision: String(decisionId) }, onclick }, texte);
+  const boutonDe = (classe, action, texte, onclick, disabled = false, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, disabled, dataset: { action, decision: String(decisionId) }, onclick, ...plus }, texte);
   function dessiner() {
     remettre('date', jourCourt(etat.date));
     if (!etat.enRecherche) remettre('prix', etat.prixTape !== null ? francais(etat.prixTape) : francais(etat.prixPropose));
@@ -128,7 +128,8 @@ export function reglageReference({ decisionId, articleId, nom, carnet, eteint = 
     erreur.hidden = !phrases.length; erreur.textContent = phrases.join(' ');
     const total = nombre(p?.total_euros);
     const raison = p ? raisonCarnet({ etat: p.etat, date_reference: p.date_reference, reference_date: p.reference_date, total_euros: p.total_euros, nb_hors_unite: p.nb_hors_unite, unite_normalisee: p.unite }) : null;
-    const annuler = () => boutonDe('bouton-secondaire', 'annuler-reference', TEXTES_REGLAGE.annuler, () => { revenir(); dessiner(); });
+    // La souris enfoncée sur « Annuler » ne fait pas quitter la case : sinon la case quittée redessine le bouton (le clic est perdu) ou enregistre le prix qu'on voulait annuler.
+    const annuler = () => boutonDe('bouton-secondaire', 'annuler-reference', TEXTES_REGLAGE.annuler, () => { revenir(); dessiner(); }, false, { onmousedown: (e) => e.preventDefault() });
     const aAnnuler = enAttente || Boolean(etat.erreurs.prix);
     suite.hidden = !aAnnuler && !enregistre;
     remplir(suite, enregistre ? h('p', { class: 'neg-ref-aide' }, TEXTES_REGLAGE.enregistrement)

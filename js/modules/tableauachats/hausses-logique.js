@@ -1,5 +1,5 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : LOGIQUE PURE de la zone de décision
-// d'une carte (boutons « Accepter la hausse du prix », « À négocier » ; pastilles d'état « Hausse acceptée », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
+// d'une carte (boutons « Ne pas négocier », « À négocier » ; pastilles d'état « Hausse acceptée », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
 // La règle (« en hausse », « à décider ») est celle de la base (v_hausses_etat, migration 043 ; 131 : dernier prix au-dessus du prix d'avant, sans seuil) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
@@ -14,10 +14,10 @@ import { prixParUnite } from '../achatscommun/unite-achat.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
-// C13 (Jérôme, 01/12/2026) : le bouton dit l'ACTION, la pastille dit l'ÉTAT. 20/12/2026 : « À négocier » TOUJOURS à gauche (tous les « À négocier » alignés dans la fiche), puis « Accepter la hausse du prix » (hausse seulement) ; l'état accepté se lit « Hausse acceptée ».
+// C13 (Jérôme, 01/12/2026) : le bouton dit l'ACTION, la pastille dit l'ÉTAT. 20/12/2026 : « À négocier » TOUJOURS à gauche (tous les « À négocier » alignés dans la fiche), puis « Ne pas négocier » (hausse seulement) ; l'état accepté se lit « Hausse acceptée ».
 export const BOUTONS_DECISION = Object.freeze([
-  Object.freeze({ decision: 'a_negocier', libelle: 'À négocier' }),
-  Object.freeze({ decision: 'acceptee', libelle: 'Accepter la hausse du prix' }),
+  Object.freeze({ decision: 'a_negocier', libelle: 'Négocier' }),
+  Object.freeze({ decision: 'acceptee', libelle: 'Ne pas négocier' }),
 ]);
 /** Libellés d'ÉTAT (pastille après décision) : les décisions proposées ET l'ancienne « changer_fournisseur » (jamais un trou si la base en a une). */
 export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Hausse acceptée', a_negocier: 'À négocier', changer_fournisseur: '⇄ Changer de fournisseur' });
@@ -102,7 +102,7 @@ export function variationAvant(hausse) {
 /** « +21,1 % » ; sous 0,1 % deux décimales (« +0,01 % ») pour ne jamais écrire « +0,0 % » sur une hausse d'un centime. */
 export const texteVariation = (pct) => `${pct < 0 ? '−' : '+'}${formater(Math.abs(pct), Math.abs(pct) >= 0.1 ? 'pourcent1' : 'pourcent2')}`;
 /**
- * 131 (dessin SIMPLIF-FICHE, page 5) : la phrase sous « Accepter la hausse du prix » : « Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix
+ * 131 (dessin SIMPLIF-FICHE, page 5) : la phrase sous « Ne pas négocier » : « Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. « Ne pas négocier » en fait ton prix
  * de référence. » Prix d'avant, date du passage et dernier prix de la base (v_hausses_passage, v_hausses_etat). Les prix s'écrivent avec 4 décimales quand les deux, arrondis à 2 décimales, seraient
  * égaux (une hausse d'un centime ne doit jamais se lire « 0,34 € à 0,34 € »). null si l'article n'est pas en hausse ou si le prix d'avant manque (base sans 131).
  */
@@ -113,7 +113,7 @@ export function phrasePassage(hausse) {
   const avant = jjmm(hausse.date_avant), dernier = jjmm(hausse.date_passage ?? hausse.date_dernier);
   if (pct === null || !avant || !dernier) return null;
   const fin = arrondi(hausse.prix_avant, 2) === arrondi(hausse.prix_dernier, 2) ? 'prix4' : 'prix';
-  return `Le prix est passé de ${formater(hausse.prix_avant, fin)} (le ${avant}) à ${formater(hausse.prix_dernier, fin)} (le ${dernier}) : ${texteVariation(pct)}. Accepter en fait ton prix de référence.`;
+  return `Le prix est passé de ${formater(hausse.prix_avant, fin)} (le ${avant}) à ${formater(hausse.prix_dernier, fin)} (le ${dernier}) : ${texteVariation(pct)}. « Ne pas négocier » en fait ton prix de référence.`;
 }
 
 /**
@@ -139,7 +139,7 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
   const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
     && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier) && memeAvant();
   if (hausse.en_hausse !== true) {
-    // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Accepter la hausse du prix » reste réservé aux hausses.
+    // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Ne pas négocier » reste réservé aux hausses.
     // Une négociation déjà lisible (accord, refus, terminée, en discussion) garde la zone d'avant (« rien » : la pastille de son résultat, voir hausses.js).
     if (negociation) return { genre: 'rien' };
     if (pastille?.decision === 'a_negocier' && !ouvert) return { genre: 'pastille', pastille };
@@ -162,8 +162,11 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
 export const textePastille = (p) => `${p.libelle} · ${p.qui}${p.quand ? ` le ${p.quand}` : ''}`;
 
 /** Corps de l'action `decider_hausse` : l'article, le choix, et ce que la personne a VU (date et prix du dernier achat, lus dans la base). Jamais d'identité. */
-export const corpsDecision = (hausse, decision) => ({
+/** La négociation que l'écran MONTRE (celle de la carte, sinon la décision « À négocier » lue) : envoyée avec « Accepter », le serveur refuse s'il y en a une autre. */
+export const negociationVue = (hausse, neg = null) => neg?.decision_id ?? (hausse?.decision === 'a_negocier' ? hausse.decision_id ?? null : null);
+export const corpsDecision = (hausse, decision, neg = null) => ({
   article_fournisseur_id: hausse.article_fournisseur_id, decision, date_prix_dernier: hausse.date_dernier, prix_dernier: prixEnvoye(hausse.prix_dernier),
+  ...(decision === 'acceptee' && negociationVue(hausse, neg) ? { negociation_vue: negociationVue(hausse, neg) } : {}),
 });
 
 /** L'état de l'article après une décision réussie (sans relire la base) : décision en cours, plus « à décider ». */

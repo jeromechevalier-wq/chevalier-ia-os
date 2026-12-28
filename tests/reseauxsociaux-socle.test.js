@@ -68,6 +68,7 @@ describe('D1 D2 déclaration du module au registre', () => {
     const d = lire('js/modules/reseauxsociaux/donnees.js');
     const corps = d.slice(d.indexOf('export async function lireToutPourExport'), d.indexOf('// ----', d.indexOf('export async function lireToutPourExport')));
     assert.match(corps, /R\.COLLECTIONS/);
+    assert.match(corps, /reseauxsociaux_mesures/, 'les relevés hebdomadaires des chiffres sont des données du module : Buffer ne les redonne pas');
     assert.doesNotMatch(corps, /setDoc|executer/);
   });
 });

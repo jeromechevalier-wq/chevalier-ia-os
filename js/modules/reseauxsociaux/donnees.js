@@ -104,10 +104,10 @@ export function arreter() {
 /** Les activités qui comptent pour la suite des échanges (LinkedIn et rendez-vous), toutes personnes confondues. */
 export const activitesDesRelations = () => [...etat.activitesLinkedin, ...etat.rendezVous];
 
-/** Les données du module pour l'export : une entrée par table du module (R.COLLECTIONS), lues au chemin du module. Lecture seule. */
+/** Les données du module pour l'export : une entrée par table du module (R.COLLECTIONS), lues au chemin du module, et les relevés hebdomadaires des chiffres des posts (écrits par le serveur seul : Buffer ne les redonne pas). Lecture seule. */
 export async function lireToutPourExport() {
   const sortie = {};
-  for (const nom of R.COLLECTIONS) {
+  for (const nom of [...R.COLLECTIONS, 'reseauxsociaux_mesures']) {
     const snap = await getDocs(collection(db, chemin(nom)));
     sortie[nom] = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }));
   }

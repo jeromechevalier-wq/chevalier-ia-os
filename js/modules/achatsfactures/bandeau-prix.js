@@ -1,6 +1,6 @@
 // Module Achats « Factures », page d'une facture (« À négocier », PR 2, 03/12/2026, spec v2 § 4) : les BANDEAUX « plus cher que le prix de référence », un par ARTICLE, sous le titre
 // et sur toute la largeur de la page :
-//   - rouge  : une ligne (ou plusieurs du même article) dépasse le prix de référence : « Accepter la hausse du prix » et « À négocier » (toujours les deux, quelle que soit l'origine du prix) ;
+//   - rouge  : une ligne (ou plusieurs du même article) dépasse le prix de référence : « Ne pas négocier » et « Négocier » (toujours les deux, quelle que soit l'origine du prix) ;
 //   - orange : l'article est en négociation (à négocier, en négociation) ou sa négociation s'est terminée sans nouveau prix ; la facture n'est jamais bloquée ;
 //   - orange avec un triangle (étape 8 des hausses, dessin validé le 21/12/2026) : « Au-dessus du prix convenu de 100,00 € : 40,00 € », quand le prix de référence vient d'une négociation réussie ;
 //     posé SOUS la ligne quand le tableau « Les lignes » est à l'écran, sinon en haut de la page avec le nom de l'article (jamais caché par une étape ouverte) ;

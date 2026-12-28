@@ -442,3 +442,14 @@ test('N4-11 export détaillé : les colonnes de l’ancien export, plus « Sans 
   assert.match(detail.lignes[2][detail.entetes.indexOf('Remarque')], /Sans nouvelles depuis : pas disponible pour l’instant/);
   assert.equal(detail.lignes[1][detail.entetes.indexOf('Remarque')], base.lignes[1][base.entetes.indexOf('Remarque')]); // un article fermé : rien de plus
 });
+
+test('export détaillé : un horodatage de la base (UTC) sort au jour de Paris, pas au jour UTC', () => {
+  // 23 h 30 UTC le 2 décembre = 0 h 30 le 3 décembre à Paris.
+  const ligne = { decision_id: 'd1', article_fournisseur_id: 'a1', fournisseur_id: 'f', etat: 'negociee', etat_discussion: 'accord', saisi_le: '2026-12-02T23:30:00+00:00', contacte_le: '2026-07-14T22:15:00.123456+00:00' };
+  const f = fichierNegociations([ligne, { ...ligne, saisi_le: null, contacte_le: null }]);
+  const col = (n, nom) => f.lignes[n][f.entetes.indexOf(nom)];
+  assert.equal(col(0, 'Résultat noté le'), '03/12/2026');
+  assert.equal(col(0, 'Contacté le'), '15/07/2026');
+  assert.equal(col(1, 'Résultat noté le'), '');
+  assert.equal(col(1, 'Contacté le'), '');
+});

@@ -381,3 +381,25 @@ test('LF-b « Ce fournisseur vend » marche depuis la page Fournisseurs : un cli
   await expect(fiche(page).locator('[data-action="vend-services"]')).toBeChecked();
   expect((await appelsPorte(page)).filter((a) => a.action === 'modifier_fournisseur')).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'f-quinc', champs: { vend: 'services' } } }]);
 });
+
+test('A53-6 enregistrer la fenêtre « + Ajouter » d’une agence pendant la saisie d’un champ : la fiche se redessine, le texte tapé reste dans son champ', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await cliquerStylo(fiche(page), 'nom');
+  const saisie = fiche(page).locator('[data-champ="nom"].af-champ-fiche');
+  await saisie.fill('Quincaillerie Retapée');
+  const f = fenetre(page);
+  // Pendant la saisie, les crayons des agences sont cachés ; « + Ajouter » reste cliquable.
+  await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeHidden();
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Sud');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Sud');
+  await expect(saisie).toHaveValue('Quincaillerie Retapée');
+  // Le texte gardé s'enregistre ensuite normalement, et la saisie se referme.
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(saisie).toHaveCount(0);
+  await expect(fiche(page).locator('[data-valeur="nom"]')).toHaveText('Quincaillerie Retapée');
+  expect((await appelsPorte(page)).map((a) => a.action)).toEqual(['ajouter_agence', 'modifier_fournisseur']);
+});

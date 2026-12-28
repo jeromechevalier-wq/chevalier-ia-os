@@ -395,6 +395,7 @@ describe('11 chez les clients : automatisationsDecider contrôle l\'appelant par
   const ZOE = 'zoe@exemple.test'; // éditrice chez c (module inactif)
   const ANCIEN = 'ancien@exemple.test'; // éditeur chez d (ancienne clé `journal: true`)
   const FICHES = {
+    'marques/a': { actif: true }, 'marques/b': { actif: true }, 'marques/c': { actif: true }, 'marques/d': { actif: true }, 'marques/e': { actif: true },
     'clients/a': { modules: { automatisations: true } }, 'clients/b': { modules: { automatisations: true } }, 'clients/c': { modules: { affaires: true } },
     'clients/d': { modules: { journal: true } }, 'clients/e': { modules: { automatisations: false, journal: true } },
     [`clients/a/membres/${ALICE}`]: { role: 'editeur' }, [`clients/a/membres/${LEA}`]: { role: 'lecteur' }, [`clients/b/membres/${BOB}`]: { role: 'editeur' },

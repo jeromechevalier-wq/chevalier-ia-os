@@ -1,5 +1,5 @@
 // Tableau de bord des achats « une page » : les LECTURES dans la base de l'espace. AUCUNE écriture. Uniquement des vues déjà ouvertes à l'écran par la porte
-// (v_td_factures, v_td_chantiers, v_factures_avancement, v_bl_facture, v_carnets_hausses_fournisseurs, v_carnets_hausses_mois, v_hausses_a_traiter, v_negociations, v_td_fournisseurs_fiches,
+// (v_td_factures, v_td_chantiers, v_factures_avancement, v_bl_factures_avancement, v_carnets_hausses_fournisseurs, v_carnets_hausses_mois, v_hausses_a_traiter, v_negociations, v_td_fournisseurs_fiches,
 // v_comptes_comptables, v_comptes_montants).
 // Les factures et les chantiers sont LA lecture principale : si elle échoue, l'écran dit l'erreur. Toutes les autres sont des lectures de secours : une vue absente ou en panne
 // laisse sa case dire « pas disponible » (jamais un faux 0), sans toucher aux autres cases.
@@ -15,8 +15,8 @@ import { poserNomsCourts, facturesComptees, dernierMoisComplet } from './une-pag
 
 export const VUE_AVANCEMENT = 'v_factures_avancement';
 export const COLONNES_AVANCEMENT = Object.freeze(['facture_id', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht']);
-export const VUE_BONS = 'v_bl_facture';
-export const COLONNES_BONS = Object.freeze(['facture_id', 'cites', 'recus']);
+export const VUE_BONS = 'v_bl_factures_avancement'; // la vue de la colonne « BL » de la liste des factures
+export const COLONNES_BONS = Object.freeze(['facture_id', 'reste', 'montants', 'total_ht', 'fait_ht']);
 export const VUE_COUTS_MOIS = 'v_carnets_hausses_mois';
 export const COLONNES_COUTS_MOIS = Object.freeze(['fournisseur_id', 'date_depart', 'mois', 'total_euros']);
 export const VUE_COMPTES = 'v_comptes_comptables';

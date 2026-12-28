@@ -1,7 +1,7 @@
 // Le faux réseau de la mémoire des catégories (migration 190), pour la fiche d'une facture (_faux-affectation.js, option `categories`) et pour Réglages › Achats. Données INVENTÉES (dépôt public).
 // La petite règle du jeu d'essai refait celle de la base en miniature (categories_de_facture, retenir_categorie_du_geste) ; la vraie est prouvée par outils/base/tests/190_memoire_categories.sql.
 
-/** `depart` : { liens: { <désignation> : { categorie, mode_ia, suite } }, fournisseurInconnu, sansCle: [désignations], retenues: [rangées de v_carnet_categories], refusEtoile, refus, panne, automatique }. */
+/** `depart` : { liens: { <désignation> : { categorie, mode_ia, suite } }, deduites: { <désignation> : catégorie } (232 : déduite du compte de l'article, proposée SANS lien), fournisseurInconnu, sansCle: [désignations], retenues: [rangées de v_carnet_categories], refusEtoile, refus, panne, automatique }. */
 export function poserFauxCategories(depart) {
   const e = { liens: {}, sansCle: [], archives: [], comptes: new Set(), nes: new Set(), n: 0, ...depart };
   for (const [nom, l] of Object.entries(e.liens)) e.liens[nom] = { id: `cat-${nom}`, mode_ia: 'manuel', suite: 0, ...l };
@@ -14,7 +14,8 @@ export function poserFauxCategories(depart) {
     const utile = parts[0].categorie_utile;
     const reponse = o.poses(f.id, 'quoi').find((x) => x.niveau === 'ligne' && x.ligne_id === l.id)?.reponse ?? null;
     return { l, lien, utile, bon: (f.extraction?.bons ?? []).length ? o.bonDe(l.position) : null, recue: parts[0].categorie, vient: parts[0].categorie_vient_de, propre: parts[0].categorie_vient_de === 'ligne', suit: reponse === 'comme_au_dessus',
-      sansChantier: parts.some((p) => p.ou === 'a_choisir'), habitude: utile && lien && lien.mode_ia !== 'sans_ia' ? lien.categorie : null };
+      sansChantier: parts.some((p) => p.ou === 'a_choisir'), habitude: utile && lien && lien.mode_ia !== 'sans_ia' ? lien.categorie
+        : utile && !lien && !reponse && !parts[0].categorie ? (e.deduites?.[cleDe(l)] ?? null) : null };   // 232 : pas de lien, pas de réponse, rien reçu d'au-dessus
   });
   const commune = (lignes) => (lignes.length && lignes.every((x) => x.habitude && x.habitude === lignes[0].habitude) ? lignes[0].habitude : null);
   function rangees(f, o) {

@@ -541,6 +541,21 @@ test('E7 cas vides et cas d\'erreur : facture introuvable, lecture en panne puis
   await capturer(page, info, 'E7-introuvable');
 });
 
+test('E7m lien mal encodé (« % » seul dans l\'adresse) : « introuvable » ou la page visée, jamais un écran vide', async ({ page }) => {
+  await ouvrirListe(page);
+  for (const adresse of ['examiner/100%25', 'examiner/abc%']) { // le premier passe le routeur et arrive « 100% » à l'écran ; le second casse dès le routeur
+    await page.evaluate((a) => { location.hash = `#/achatsfactures/${a}`; }, adresse);
+    await expect(page.locator('[data-role="examiner"] [data-etat="vide"]')).toContainText('introuvable');
+    await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+    await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  }
+  // Adresses sans facture : elles renvoient vers la fiche (chantier, article jamais rapproché).
+  for (const [adresse, cible] of [['chantier/100%25', /#\/achatschantiers\/chantier\//], ['article-seul/100%25', /#\/achatsarticles\/seul\//]]) {
+    await page.evaluate((a) => { location.hash = `#/achatsfactures/${a}`; }, adresse);
+    await expect(page).toHaveURL(cible);
+  }
+});
+
 test('E7a lecture en panne : message clair, puis « Réessayer » une fois la panne finie', async ({ page }, info) => {
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.lectureEnPanne = true; });
@@ -2289,3 +2304,18 @@ test('DEP-10 cas vide et serveur injoignable : rien de perdu, la ligne dit pourq
   await fenetre.getByRole('button', { name: 'Réessayer 1 fichier' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée' })).toBeVisible();
 });
+
+// Règle 2 des contrôles verts (28/12/2026) : le nom de l'entreprise écrit autrement, à l'adresse de Mon espace. Identité et noms inventés.
+for (const [nom, etat, capture] of [['Exemple à l’attention de Mme Martin', 'ok', 'R2-12-vert'], ['Exemple - Immobilier', 'alerte', 'R2-12-orange']]) {
+  test(`R2-12 « ${nom} » à l’adresse de Mon espace : ligne « Destinataire » ${etat === 'ok' ? 'verte avec le nom lu' : 'orange comme avant'}`, async ({ page }, info) => {
+    await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Exemple', siren: '900000001', adresse_ligne1: '2 rue des Essais', adresse_ligne2: '', code_postal: '00000', ville: 'Valmoran' });
+    const extraction = { ...listeComplete().find((f) => f.id === 'a2').extraction, destinataire: { nom, adresse: '2 rue des Essais 00000 Valmoran', siren: null, siret: null } };
+    await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction } } });
+    await versVerifications(page);
+    const ligne = bloc(page, 'controles').locator('li.controle', { hasText: 'Destinataire' }).first();
+    await expect(ligne).toHaveAttribute('data-etat', etat);
+    if (etat === 'ok') await expect(ligne).toContainText(`Nom et adresse concordants (nom lu : « ${nom} »)`);
+    await ligne.scrollIntoViewIfNeeded();
+    await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
+  });
+}

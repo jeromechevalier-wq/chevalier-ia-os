@@ -388,6 +388,7 @@ export async function ouvrirCreationArticle() {
     titre: 'Ajouter un article',
     classe: 'dialogue-formulaire',
     contenu: corps,
+    peutFermer: () => !enCours, // « Entrée » enregistre sans passer par le bouton
     boutons: [
       { libelle: 'Annuler', valeur: false },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },

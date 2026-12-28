@@ -16,7 +16,8 @@ export const PHRASE_HT_CHANTIER = 'Donne le montant HT pour que la facture compt
 export function lireMontant(texte) {
   const n = lireSaisie(texte);
   if (n === null) return { vide: true };
-  if (!Number.isFinite(n) || Math.abs(n) >= 1e10 || Math.abs(Math.round(n * 100) - n * 100) > 1e-4) return { illisible: true };
+  // « 1.500 » tapé pour mille cinq cents se lirait 1,50 € : trois chiffres ou plus après la virgule sont refusés, même s'ils finissent par des zéros.
+  if (/[.,](?:\s*\d){3}/.test(String(texte)) || !Number.isFinite(n) || Math.abs(n) >= 1e10 || Math.abs(Math.round(n * 100) - n * 100) > 1e-4) return { illisible: true };
   return { nombre: Math.round(n * 100) / 100 };
 }
 
@@ -82,6 +83,18 @@ export function corpsSaisie(v) {
     ...(v.agenceId ? { agence_id: v.agenceId } : {}),
   };
 }
+
+/**
+ * Ce qui fait de la fenêtre de saisie à la main (saisie-main.js) celle d'UNE FACTURE. Le bon de livraison a le sien (saisie-bon-logique.js) : même fenêtre, mêmes cases, rien de recopié.
+ * `ordre` : les cases, dans l'ordre de la grille ; `numero` : la case « numéro » existe ; `ttcObligatoire` ; `htAvecChantier` : un chantier rend le HT obligatoire ;
+ * `examiner(v)` rend { erreurs, htManquant, complet } ; `corps(v)` : le corps de l'appel ; `enregistrer(donnees, corps)` : l'écriture.
+ */
+export const GABARIT_FACTURE = Object.freeze({
+  piece: 'facture', titre: 'Ajouter une facture fournisseur', libelleDate: 'Date de la facture', phraseDate: PHRASES_SERVEUR.date_obligatoire,
+  numero: false, libelleNumero: null, ttcObligatoire: true, htAvecChantier: true,
+  ordre: Object.freeze(['fournisseur', 'date', 'agence', 'ttc', 'ht', 'chantier']),
+  examiner: examinerSaisie, corps: corpsSaisie, enregistrer: (donnees, corps) => donnees.saisirFactureMain(corps),
+});
 
 export const MESSAGE_ENREGISTREE = 'Facture enregistrée.';
 export const MESSAGE_COMPTE = 'Facture enregistrée : elle compte dès maintenant.';

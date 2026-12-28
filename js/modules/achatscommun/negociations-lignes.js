@@ -1,12 +1,12 @@
 // Module Achats (commun) : la jointure des négociations (v_negociations) et des discussions (v_discussions) en lignes prêtes à lire, et la négociation en cours d'un article.
 // LOGIQUE PURE, DÉPLACÉE telle quelle de tableauachats/negociations-logique.js (PR « pastilles par fournisseur », 06/12/2026) pour que la fiche de l'article (module achatsarticles)
 // lise la même règle d'état que Prix et hausses sans importer tableauachats. tableauachats/negociations-logique.js réexporte ces noms : rien ne change pour ses écrans.
-import { nombre, formater } from './formats-prix.js';
+import { nombre, formater, prixCsv } from './formats-prix.js';
 import { ETATS_NEGOCIATION, etatDepuisNegociation, LIBELLES_FILTRE_ETAT, TEXTES_MANQUANTS, raisonEnJeu } from './negociations.js';
 import { enDiscussion, numeroFacture, noteSuiviVisible, prixReferenceActuel } from './a-negocier.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul } from './calcul-surcout.js';
-import { parQui } from './qui-quand.js';
+import { parQui, jourParis } from './qui-quand.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
 export const jourSeul = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
@@ -98,7 +98,10 @@ export function lettresSecours(lignes) {
 /** Le fichier de l'export : les lignes AFFICHÉES, textes entiers (note complète), les deux montants en nombres, la lettre ET le nom du fournisseur. */
 export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const prix = (v) => prixCsv(num(v));
   const date = (v) => (v ? formater(v, 'date') : '');
+  // Un horodatage de la base est en temps universel : le fichier donne le jour de Paris (23 h 30 UTC le 2 est déjà le 3). Une valeur qui n'est pas une date reste vide.
+  const jourDeParis = (v) => (jourSeul(v) ? date(jourParis(v)) : '');
   const personne = (v) => (v ? parQui(v, '').replace(/^par /, '') : '');
   const remarque = (l) => [enJeuDe(l, false).raison && enJeuDe(l, false).nombre === null ? `Dernier prix : ${enJeuDe(l, false).raison}` : '', enJeuDe(l, true).raison && enJeuDe(l, true).nombre === null ? `Prix moyen : ${enJeuDe(l, true).raison}` : '',
     l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : prixReferenceActuel(l).montant === null ? (l.etat_discussion === 'terminee' ? 'Prix de référence : remplacée par une décision plus récente' : 'Prix de référence : pas encore de prix de référence (aucun prix accepté ni convenu)') : ''].filter(Boolean).join(' ; ');
@@ -109,11 +112,11 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
       'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Surcoût sur un an : au dernier prix', 'Surcoût sur un an : au prix moyen', 'Surcoût sur un an : nature', 'Remarque',
       'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi'],
     lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_FILTRE_ETAT[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
-      date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
-      num(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',
+      jourDeParis(l.saisi_le), personne(l.saisi_par), prix(l.prix_avant), date(l.date_avant), prix(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
+      prix(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',
       remarque(l),
-      l.facture_origine_id ? numeroFacture(l.facture_origine_numero) : '', date(l.facture_origine_date), num(prixReferenceActuel(l).montant), num(l.prix_facture_origine), num(l.ecart_demande), num(l.somme_remboursee),
-      num(l.quantite_origine), date(jourSeul(l.contacte_le)), personne(l.contacte_par), num(l.prix_reference_garde), noteSuiviVisible(l) ?? '']),
+      l.facture_origine_id ? numeroFacture(l.facture_origine_numero) : '', date(l.facture_origine_date), prix(prixReferenceActuel(l).montant), prix(l.prix_facture_origine), num(l.ecart_demande), num(l.somme_remboursee),
+      num(l.quantite_origine), jourDeParis(l.contacte_le), personne(l.contacte_par), prix(l.prix_reference_garde), noteSuiviVisible(l) ?? '']),
     jour,
   };
 }

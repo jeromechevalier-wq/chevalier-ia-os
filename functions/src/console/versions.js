@@ -28,6 +28,8 @@ const entier = (v) => (Number.isInteger(v) ? v : null);
 /** Au-delà de ce retard, un tampon horaire est considéré comme arrêté (3 heures). */
 export const TAMPON_MUET_MS = 3 * 3_600_000;
 
+const tamponMuet = (vu_le, maintenant = Date.now()) => Boolean(vu_le) && maintenant - Date.parse(vu_le) > TAMPON_MUET_MS;
+
 /** « 28/11/2026 à 10:00 », à l'heure de Paris. */
 export function dateLisible(isoTexte) {
   const d = new Date(isoTexte);
@@ -48,7 +50,7 @@ export function etatsBatiment({ version, structure_code, structure_base, vu_le }
   const etat_structure = structure_base == null || structure_code == null ? 'inconnu' : structure_base === structure_code ? 'a_jour' : 'en_retard';
   const vu = vu_le ? Date.parse(vu_le) : NaN;
   if (!version || !reference) return { etat_version: 'inconnu', etat_structure, motif: null };
-  if (Number.isFinite(vu) && maintenant - vu > TAMPON_MUET_MS) return { etat_version: 'inconnu', etat_structure, motif: `le tampon ne répond plus depuis le ${dateLisible(vu_le)}` };
+  if (tamponMuet(vu_le, maintenant)) return { etat_version: 'inconnu', etat_structure, motif: `le tampon ne répond plus depuis le ${dateLisible(vu_le)}` };
   if (version === reference) return { etat_version: 'a_jour', etat_structure, motif: null };
   if (courant && Number.isFinite(vu) && Number.isFinite(demarrage) && vu < demarrage) return { etat_version: 'en_attente', etat_structure, motif: null };
   return { etat_version: 'en_retard', etat_structure, motif: null };
@@ -96,7 +98,8 @@ export async function lireBatiment(cle, db, reference, options = {}) {
       etat_structure: etats.etat_structure,
       motif: champs.version ? etats.motif : MOTIFS.sans_tampon,
       modules,
-      etats_modules: etatsModules(modules, modulesReference),
+      // Tampon muet : les versions lues restent montrées, mais plus aucun module n'est dit « à jour » (même règle que la version de l'appli).
+      etats_modules: etatsModules(tamponMuet(champs.vu_le, optionsEtats.maintenant) ? null : modules, modulesReference),
       historique: lignes.docs.map((l) => {
         const h = l.data() ?? {};
         return {

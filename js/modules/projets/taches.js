@@ -65,19 +65,20 @@ export async function dialogueTache(t) {
 
 /** Section « Tâches » de la fiche : les tâches de chaque phase, cases à cocher, ajout rapide, menu par tâche. */
 /** Titre d'une tâche cliquable (comme celui d'un point clé) : un clic le transforme en champ ; Entrée ou clic ailleurs enregistre, Échap annule. */
-function titreModifiable(t) {
+function titreModifiable(t, surFin) {
   const el = h('strong', { class: 'tache-titre activite-titre-modifiable', tabindex: '0', role: 'button', title: 'Cliquer pour modifier le texte', dataset: { role: 'titre-tache' } }, t.titre);
   function editer() {
-    const champ = h('input', { class: 'champ', type: 'text', 'aria-label': 'Modifier le texte du livrable', value: t.titre, maxlength: '300' });
+    const champ = h('input', { class: 'champ', type: 'text', 'aria-label': 'Modifier le texte du livrable', value: t.titre, maxlength: '300', dataset: { role: 'saisie-titre-tache' } });
     let fini = false;
     const terminer = async (enregistrer) => {
       if (fini) return;
       fini = true;
       const texte = L.nettoyerEspaces(champ.value);
       if (enregistrer && texte && texte !== t.titre) {
-        try { await D.majTache(t.id, { titre: texte }); return; } catch (e) { console.warn(e); toast('Modification impossible', { type: 'erreur' }); }
+        try { await D.majTache(t.id, { titre: texte }); el.textContent = texte; } catch (e) { console.warn(e); toast('Modification impossible', { type: 'erreur' }); }
       }
       champ.replaceWith(el);
+      surFin();
     };
     champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); terminer(true); } else if (e.key === 'Escape') terminer(false); });
     champ.addEventListener('blur', () => terminer(true));
@@ -93,7 +94,7 @@ function titreModifiable(t) {
 /** Clic sur la date d'une tâche : la fenêtre « Changer la date » des activités (date, heure, raccourcis), avec en plus « Sans date ». */
 const dateTache = (t) => dialogueDecalage(t, { enregistrerPatch: (patch) => D.majTache(t.id, patch), sansDate: true });
 
-export function sectionTaches(projet) {
+export function sectionTaches(projet, brouillon = {}) {
   const aujourdhui = D.ctx().aujourdhui;
 
   function ligne(t, g, i) {
@@ -114,7 +115,7 @@ export function sectionTaches(projet) {
     return h('li', { class: `activite tache activite-${etat}${faite ? ' tache-faite' : ''}`, dataset: { tache: t.id } },
       case_,
       h('div', { class: 'activite-texte' },
-        titreModifiable(t),
+        titreModifiable(t, reprendreListe),
         h('span', { class: 'activite-meta' },
           // Comme sur une activité : un clic sur la date (ou sur « En retard ») ouvre la même fenêtre pour la changer ; une tâche sans date peut en recevoir une.
           etat !== 'avenir' ? h('button', { type: 'button', class: `badge-etat ${etat}`, title: 'Changer la date', dataset: { action: 'badge-date-tache' }, onclick: () => dateTache(t) }, LIBELLES_ETAT[etat]) : null,
@@ -138,23 +139,43 @@ export function sectionTaches(projet) {
     titre.value = '';
     majBouton();
     date.champ.value = '';
+    brouillon.livrable = null;
     titre.classList.remove('invalide');
     titre.focus();
     const ok = await ou(() => D.creerTache(projet.id, saisie), 'Livrable non ajouté : vérifie ta connexion, puis réessaie');
-    if (!ok && !titre.value) { titre.value = saisie.titre; date.champ.value = saisie.date; majBouton(); }
+    if (!ok) brouillon.rendreLivrable(saisie); // dans la fiche affichée maintenant : elle a pu être refaite pendant l'écriture
   }
   // Comme la zone d'activité de l'affaire : une seule ligne tant qu'on n'y a pas mis le focus ; phase, dates rapides, date et bouton apparaissent au clic.
   const zoneAjout = h('div', { class: 'ajout-tache replie', 'data-saisie': '' }, titre, phase, date.element, bouton);
   zoneAjout.addEventListener('focusin', () => zoneAjout.classList.remove('replie'));
   titre.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); ajouter(); }
-    else if (e.key === 'Escape' && !titre.value) { date.champ.value = ''; phase.value = projet.phase; titre.classList.remove('invalide'); zoneAjout.classList.add('replie'); titre.blur(); }
+    else if (e.key === 'Escape' && !titre.value) { date.champ.value = ''; phase.value = projet.phase; brouillon.livrable = null; titre.classList.remove('invalide'); zoneAjout.classList.add('replie'); titre.blur(); }
   });
+
+  /** Remet une saisie dans le formulaire (sans écraser un titre déjà retapé). La phase n'est gardée que si elle a été choisie. */
+  const poser = (s) => {
+    if (!s || titre.value) return;
+    titre.value = s.titre;
+    date.champ.value = s.date;
+    if (s.phase && s.phase !== projet.phase) phase.value = s.phase;
+    majBouton();
+    if (s.titre || s.date) zoneAjout.classList.remove('replie');
+  };
+  const noter = () => { brouillon.livrable = { titre: titre.value, date: date.valeur(), phase: phase.value === projet.phase ? null : phase.value }; };
+  [titre, phase, date.champ].forEach((c) => ['input', 'change'].forEach((t) => c.addEventListener(t, noter)));
+  poser(brouillon.livrable);
+  brouillon.rendreLivrable = (s) => { poser(s); noter(); };
 
   // La liste se redessine seule (sans toucher au formulaire) : on peut taper la tâche suivante pendant que la précédente apparaît.
   const zoneGroupes = h('div', { class: 'pile zone-groupes-taches' });
   let compteur = null;
+  let listeAReprendre = false; // un changement arrivé pendant qu'on retouche un titre : montré à la fin de la saisie
+  const reprendreListe = () => { if (listeAReprendre) rendreGroupes(); };
   function rendreGroupes() {
+    // Redessiner retirerait le champ où l'on tape (et le navigateur enregistrerait alors un titre à moitié écrit).
+    listeAReprendre = zoneGroupes.contains(document.activeElement) && document.activeElement.dataset.role === 'saisie-titre-tache';
+    if (listeAReprendre) return;
     const groupes = P.tachesParPhase(D.etat.taches, projet.id, cfg());
     const toutes = groupes.flatMap((g) => g.taches);
     const progression = P.progressionProjet(toutes);

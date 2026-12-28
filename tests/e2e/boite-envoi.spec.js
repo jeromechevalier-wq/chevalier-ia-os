@@ -25,8 +25,8 @@ async function poserFauxBoite(page, options = {}) {
       window.__appels.push({ action: nom, corps });
       const r = o.refus?.[nom];
       if (r) return rep({ code: r.code, message: r.message }, r.statut);
-      if (nom === 'courriel_etat') return rep({ ok: true, branche: o.etat.branche, de: o.etat.de, restant_aujourd_hui: o.etat.branche ? 50 : null, ...(corps?.reglage === true ? { branche_le: o.etat.branche_le } : {}) });
-      if (nom === 'courriel_regler') { o.etat = { branche: true, de: corps.adresse, branche_le: '2026-12-27T10:15:00.000Z' }; return rep({ ok: true, ...o.etat, essai: o.essai }); }
+      if (nom === 'courriel_etat') return rep({ ok: true, branche: o.etat.branche, de: o.etat.de, restant_aujourd_hui: o.etat.branche ? 50 : null, ...(corps?.reglage === true ? { branche_le: o.etat.branche_le, type: o.etat.type, numero: o.etat.numero } : {}) });
+      if (nom === 'courriel_regler') { o.etat = { branche: true, de: corps.adresse, branche_le: '2026-12-27T10:15:00.000Z', type: corps.type, numero: corps.numero }; return rep({ ok: true, ...o.etat, essai: o.essai }); }
       if (nom === 'courriel_debrancher') { o.etat = { branche: false, de: null, branche_le: null }; return rep({ ok: true, ...o.etat }); }
       return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
     };
@@ -175,4 +175,21 @@ test('E4-8 espace sans ce service (porte plus ancienne) : le bloc reste caché p
   const b = await ouvrir(page, { sansService: true });
   await expect(page.locator('[data-role="boite-envoi-zone"]')).toHaveCount(1);
   await expect(b.bloc).toBeHidden();
+});
+
+test('E4-9 déjà branchée : « Type de boîte » et le numéro du serveur réaffichent le choix enregistré, à l’ouverture comme après « Tester et enregistrer »', async ({ page }) => {
+  const b = await ouvrir(page, { etat: { branche: true, de: BOITE, branche_le: '2026-12-20T08:00:00.000Z', type: 'ovh_exchange', numero: '5' } });
+  await expect(b.type).toHaveValue('ovh_exchange');
+  await expect(b.numero).toBeVisible();
+  await expect(b.numero).toHaveValue('5');
+  await b.type.selectOption('ovh_pro');
+  await b.numero.fill('3');
+  await b.adresse.fill(BOITE);
+  await b.motDePasse.fill(MOT_DE_PASSE);
+  await b.tester.click();
+  await expect(b.motDePasse).toHaveValue('');
+  await expect(b.type).toHaveValue('ovh_pro');
+  await expect(b.numero).toHaveValue('3');
+  await cadrer(b);
+  await capturer(page, 'E4-9-type-reaffiche');
 });

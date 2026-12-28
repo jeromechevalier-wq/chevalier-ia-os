@@ -127,6 +127,35 @@ test('L3-C7 chantiers à relier : rien de coché d’avance ; relier et « Crée
   await expect(role(page, 'labas')).toHaveCount(0);
 });
 
+test('L3-C7 un chantier choisi mais pas encore relié reste choisi quand on relie une autre ligne', async ({ page }) => {
+  const aRelier = [
+    { cote: 'tiers', chantier_ref: 'r1', chantier_id: null, code: null, nom: 'Chantier là-bas 1', client: null, statut: 'en_cours' },
+    { cote: 'tiers', chantier_ref: 'r2', chantier_id: null, code: null, nom: 'Chantier là-bas 2', client: null, statut: 'en_cours' },
+    { cote: 'tiers', chantier_ref: 'r3', chantier_id: null, code: null, nom: 'Chantier là-bas 3', client: null, statut: 'en_cours' },
+    { cote: 'ici', chantier_ref: null, chantier_id: ID, code: 'CH-0012', nom: 'Chantier A', client: null, statut: 'en_cours' },
+    { cote: 'ici', chantier_ref: null, chantier_id: idDe(2), code: 'CH-0002', nom: 'Chantier B', client: null, statut: 'en_cours' },
+  ];
+  await ouvrir(page, { ...RELIE(), tiers: tiers({ aRelier }) }, { route: 'reglages/rentabilite' });
+  const rangee = (ref) => page.locator(`tr[data-ref="${ref}"]`);
+  const choisir = async (ref, code) => {
+    await rangee(ref).getByRole('combobox').click();
+    await rangee(ref).getByRole('option', { name: code }).click();
+  };
+  await choisir('r2', /CH-0002/);
+  await choisir('r3', /CH-0012/);
+  await choisir('r1', /CH-0012/);
+  await rangee('r1').locator('[data-action="relier"]').click();
+  await expect(rangee('r1')).toHaveCount(0);
+  await expect(rangee('r2').getByRole('combobox')).toHaveValue(/CH-0002/);
+  await expect(rangee('r2').locator('[data-action="relier"]')).toBeEnabled();
+  // Le chantier choisi sur r3 vient d'être pris par r1 : le choix tombe.
+  await expect(rangee('r3').getByRole('combobox')).toHaveValue('');
+  await expect(rangee('r3').locator('[data-action="relier"]')).toBeDisabled();
+  await rangee('r2').locator('[data-action="relier"]').click();
+  await expect(rangee('r2')).toHaveCount(0);
+  await expect(role(page, 'ici').locator('tr[data-chantier]')).toHaveCount(0);
+});
+
 test('L3-C8 « Changer de mode… » vers relié après un essai réussi, pour le titulaire seul', async ({ page }) => {
   await ouvrir(page, { tiers: tiers({ echanges: [], connexion: { etat: 'jamais' } }) }, { route: 'reglages/rentabilite' });
   await expect(action(page, 'changer-mode')).toHaveCount(0);

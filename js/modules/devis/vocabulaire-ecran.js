@@ -129,6 +129,7 @@ async function ouvrirCreation() {
     titre: 'Ajouter un mot appris',
     classe: 'dialogue-formulaire dialogue-vocabulaire',
     contenu: corps,
+    peutFermer: () => !enCours, // « Entrée » enregistre sans passer par le bouton
     boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Enregistrer', valeur: true, style: 'principal', avantFermeture: tenter }],
     auMontage: ({ boite, boutons, fermer }) => {
       fermerFenetre = fermer;

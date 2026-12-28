@@ -283,3 +283,32 @@ test('A7-11 mise en page : code postal et ville côte à côte sur ordinateur, l
   await champ(carte, 'code-postal').scrollIntoViewIfNeeded();
   await capturer(page, info, 'A7-11-code-postal-ville');
 });
+
+// « Enregistrer » laisse les champs ouverts pendant l'envoi : ce qui y est tapé à ce moment ne doit pas être remplacé par ce qui vient de partir.
+// Le clic et la frappe sont faits dans le même passage de la page : la frappe tombe forcément pendant l'envoi.
+const taperPendantLEnvoi = (page, bouton, selecteur, texte) => page.evaluate(({ bouton, selecteur, texte }) => {
+  document.querySelector(bouton).click();
+  document.querySelector(selecteur).value = texte;
+}, { bouton, selecteur, texte });
+
+test('saisie pendant l’envoi : « Identité légale » garde ce qui est tapé pendant l’enregistrement', async ({ page }) => {
+  await semerMaison();
+  await ouvrir(page, CHARLES);
+  const carte = page.locator('#reglages-identite-legale');
+  await remplir(carte, { ville: 'Ville Exemple', siren: '123 456 782' });
+  await taperPendantLEnvoi(page, '[data-action="enregistrer-identite"]', '#reglages-identite-legale [data-champ="ville"]', 'Autre Ville');
+  await expect(carte.locator('[data-role="message-identite"]')).toHaveText('Enregistré.');
+  await expect(champ(carte, 'ville')).toHaveValue('Autre Ville');
+  await expect(champ(carte, 'siren')).toHaveValue('123456782'); // un champ resté tel quel est toujours rangé
+  expect((await documentIdentite()).ville).toBe('Ville Exemple');
+});
+
+test('saisie pendant l’envoi : « Mon espace » d’une maison garde le nom tapé pendant l’enregistrement', async ({ page }) => {
+  await semerMaison();
+  await ouvrir(page, CHARLES);
+  const carte = page.locator('#reglages-mon-espace');
+  await champ(carte, 'nom').fill('Nom envoyé');
+  await taperPendantLEnvoi(page, '#reglages-mon-espace [data-action="enregistrer"]', '#reglages-mon-espace [data-champ="nom"]', 'Nom tapé ensuite');
+  await expect(carte.locator('[data-role="message-enregistrement"]')).toContainText('Enregistré.');
+  await expect(champ(carte, 'nom')).toHaveValue('Nom tapé ensuite');
+});

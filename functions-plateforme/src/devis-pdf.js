@@ -14,6 +14,7 @@ import { creerDeclencheurPdf, estFinalisation } from '../serveur/src/devis/pdf-d
 import { cheminPdfDevis, cheminAppartientALEspace, DUREE_LIEN_MINUTES } from '../serveur/src/devis/stockage.js';
 import { cheminDeUrl } from './espace.js';
 import { Refus } from './appels.js';
+import { clientActif } from './client-actif.js';
 import { MOTIF_IDENTIFIANT_CLIENT } from './etiquettes.js';
 import { controlerAppelant, MODULE_DEVIS } from './devis.js';
 import { adresseSite } from '../serveur/src/securite/maison.js';
@@ -146,6 +147,10 @@ export function creerDeclencheurPdfClient({ db, convertir, stockage, nomBucket =
       const client = evenement?.params?.client;
       if (typeof client !== 'string' || !MOTIF_IDENTIFIANT_CLIENT.test(client) || client === 'interne') {
         journal({ action: 'pdf_auto', statut: 'refus', code: 'client_invalide', dureeMs: 0 });
+        return { suite: 'ignore' };
+      }
+      if (!(await clientActif(db, client))) {
+        journal({ action: 'pdf_auto', statut: 'refus', code: 'client_inactif', dureeMs: 0 });
         return { suite: 'ignore' };
       }
       const fiche = await db.doc(`clients/${client}`).get();

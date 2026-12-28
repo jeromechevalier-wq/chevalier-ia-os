@@ -166,9 +166,15 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
     else { toast(r.texte, { type: 'erreur', duree: 8000 }); if (r.aReessayer.length > 0) bandeauRefus({ items: r.aReessayer }); }
     void etatApres(r.ecrit);
   }
+  function bandeauDissocie(d) {
+    bandeaux.add(d);
+    toast(TEXTE_DISSOCIE_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(d); void annulerDissociation(d); } } });
+  }
   /** « Annuler » de « Sorti du groupe. » : revalide les MÊMES liens, sauf si l'un des articles a un nouveau rapprochement entre-temps (relu juste avant : rien n'est écrasé). */
   async function annulerDissociation(d) {
-    if (verrou || d.items.length === 0) return;
+    if (d.items.length === 0) return;
+    // Une autre écriture part : le message s'est fermé au clic ; on le dit et on le repropose (sinon l'annulation serait perdue sans un mot).
+    if (verrou) { toast(TEXTE_ACTION_EN_COURS, { type: 'erreur', duree: 6000 }); bandeauDissocie(d); return; }
     verrou = true;
     let r;
     try {
@@ -189,9 +195,7 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
     if (apres) retirerDesBandeaux(bandeaux, apres.ids);
     const { dissocies, refuses, sortis } = resultatDeSortie(r.faits); // UNE copie, partagée avec la liste (sorties.js)
     if (dissocies.length > 0) {
-      const a = { items: dissocies };
-      bandeaux.add(a);
-      toast(TEXTE_DISSOCIE_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(a); void annulerDissociation(a); } } });
+      bandeauDissocie({ items: dissocies });
     }
     if (refuses.length > 0) bandeauRefus({ items: refuses });
     const ecrit = sortis.length > 0 ? ecritSortis(sortis) : null;

@@ -81,7 +81,13 @@ export async function envoyerPropositions({ donnees, ctx, espace, sortie, rendez
 /** Ce participant a-t-il répondu STOP ? Repère de sa fiche OU numéro dans la liste `rdv_parametres/desinscrits` (même contrôle pour la création d'un SMS à la main et pour le renvoi). */
 const estBloque = (p, liste) => p.desinscrit === true || (Array.isArray(liste?.numeros) && liste.numeros.includes(p.telephone));
 
-/** Crée un SMS à la main (pluie ou annulation) pour chaque participant : { ok, nombre, nombreBloques, declenche, caracteres, segments }. `nombre` ne compte pas les désinscrits (STOP), comptés à part dans `nombreBloques`. */
+const ESSAIS_RESERVATION = 3;
+
+/**
+ * Crée un SMS à la main (pluie ou annulation) pour chaque participant : { ok, nombre, nombreBloques, declenche, caracteres, segments }. `nombre` ne compte pas les désinscrits (STOP), comptés à part dans `nombreBloques`.
+ * Deux appels au même instant ne créent qu'une série : les SMS ne sont écrits que si le rendez-vous n'a pas changé depuis sa lecture (`attendus`), et la même écriture le change (`smsManuelLe.<type>`).
+ * Le perdant relit tout : il trouve les SMS du gagnant et est refusé par l'anti-doublon. Si le rendez-vous a changé pour une autre raison (réponse reçue, autre type de SMS), la demande aboutit à la relecture.
+ */
 export async function envoyerSms({ donnees, ctx, espace, sortie, rendezVousId, type, texte }) {
   if (!TYPES_SMS_MANUEL.includes(type)) throw new ErreurRdvEnvoi('invalid-argument', 'Type de SMS inconnu.');
   if (typeof texte !== 'string' || !texte.trim() || texte.length > 1000) throw new ErreurRdvEnvoi('invalid-argument', 'Écris le texte du SMS (1 000 caractères au plus).');
@@ -91,6 +97,22 @@ export async function envoyerSms({ donnees, ctx, espace, sortie, rendezVousId, t
   const sms = R.preparerSms(R.avecMentionStop(texte, reglages ?? {}));
   if (sms.encodage !== 'gsm7') throw new ErreurRdvEnvoi('invalid-argument', 'Ce texte contient un caractère spécial qui ne peut pas être envoyé tel quel : retire-le.');
   if (sms.segments > SEGMENTS_MAX_MANUEL) throw new ErreurRdvEnvoi('invalid-argument', `Ce SMS est trop long (${SEGMENTS_MAX_MANUEL} SMS au plus).`);
+  let reserve;
+  for (let essai = 1; !reserve; essai += 1) {
+    try {
+      reserve = await reserverSmsManuel({ donnees, ctx, rendezVousId, type, sms });
+    } catch (e) {
+      if (e?.name !== 'ErreurConflit') throw e;
+      if (essai >= ESSAIS_RESERVATION) throw new ErreurRdvEnvoi('failed-precondition', 'Le rendez-vous vient de changer : réessaie.');
+    }
+  }
+  const { nombre, nombreBloques } = reserve;
+  // Tous bloqués : rien à faire partir (le rendez-vous annulé est quand même annulé et archivé ci-dessus).
+  return { ok: true, nombre, nombreBloques, declenche: nombre > 0 ? await declencher(sortie, espace, rendezVousId) : false, caracteres: sms.caracteres, segments: sms.segments };
+}
+
+/** Un essai de `envoyerSms` : lit, contrôle, puis écrit les SMS et la réservation en un seul lot. Lève ErreurConflit (rien d'écrit) si le rendez-vous a changé entre-temps. */
+async function reserverSmsManuel({ donnees, ctx, rendezVousId, type, sms }) {
   const { rdv, participants } = await lireRendezVous(donnees, rendezVousId);
   if (rdv.archive && !rdv.annule) throw new ErreurRdvEnvoi('failed-precondition', 'Ce rendez-vous est archivé.');
   if (!participants.length) throw new ErreurRdvEnvoi('failed-precondition', 'Ce rendez-vous n’a aucun participant.');
@@ -99,21 +121,22 @@ export async function envoyerSms({ donnees, ctx, espace, sortie, rendezVousId, t
   const recents = (await donnees.liste(T.msg, { champ: 'rendezVousId', valeur: rendezVousId })).filter((m) => m.manuel === true && m.typeMessage === type && ctx.maintenant.getTime() - (m.creeLe?.toMillis?.() ?? new Date(m.creeLe).getTime()) < 120_000);
   if (recents.length) throw new ErreurRdvEnvoi('failed-precondition', 'Ce SMS vient déjà d’être demandé : patiente deux minutes avant de le renvoyer.');
   const suffixe = ctx.maintenant.getTime().toString(36);
+  // Le type entre dans l'identifiant et l'échéance : « pluie » et « annulation » demandés à la même milliseconde ne s'écrasent pas.
   // Un désinscrit (STOP) : le message est créé « bloque » (trace visible dans l'historique), il ne part jamais et ne repart pas après « Réautoriser ».
   const ecritures = participants.map((p, i) => ({
-    type: 'set', collection: T.msg, id: `man_${rendezVousId}_${suffixe}_${i + 1}`,
+    type: 'set', collection: T.msg, id: `man_${rendezVousId}_${type}_${suffixe}_${i + 1}`,
     donnees: {
       rendezVousId, participantId: p.id, tour: rdv.tour ?? 1, sens: 'sortant', manuel: true, typeMessage: type, numero: p.telephone, texte: sms.texte,
-      caracteres: sms.caracteres, segments: sms.segments, etatEnvoi: estBloque(p, desinscrits) ? 'bloque' : 'a_envoyer', essais: 0, echeance: `${rendezVousId}:man:${suffixe}:${p.id}`, creeLe: ctx.maintenant,
+      caracteres: sms.caracteres, segments: sms.segments, etatEnvoi: estBloque(p, desinscrits) ? 'bloque' : 'a_envoyer', essais: 0, echeance: `${rendezVousId}:man:${type}:${suffixe}:${p.id}`, creeLe: ctx.maintenant,
       ...(rdv.test === true ? { test: true } : {}),
     },
   }));
   const nombreBloques = participants.filter((p) => estBloque(p, desinscrits)).length;
   const nombre = participants.length - nombreBloques;
-  if (type === 'annulation') ecritures.push({ type: 'update', collection: T.rdv, id: rendezVousId, donnees: { annule: true, archive: true } });
-  await donnees.appliquer(ecritures);
-  // Tous bloqués : rien à faire partir (le rendez-vous annulé est quand même annulé et archivé ci-dessus).
-  return { ok: true, nombre, nombreBloques, declenche: nombre > 0 ? await declencher(sortie, espace, rendezVousId) : false, caracteres: sms.caracteres, segments: sms.segments };
+  const patch = { smsManuelLe: { ...rdv.smsManuelLe, [type]: ctx.maintenant }, ...(type === 'annulation' ? { annule: true, archive: true } : {}) };
+  ecritures.push({ type: 'update', collection: T.rdv, id: rendezVousId, donnees: patch });
+  await donnees.appliquer(ecritures, { attendus: [{ collection: T.rdv, id: rendezVousId, avant: rdv }] });
+  return { nombre, nombreBloques };
 }
 
 const DOUBLE_CLIC_MS = 120_000;
@@ -128,7 +151,7 @@ const TYPES_AVEC_CRENEAUX = ['confiance', 'creneaux', 'relance'];
  * si le renvoi est abandonné à son tour, il peut l'être à nouveau). Le nouveau SMS a un identifiant fixe (`ren_<ancien>`) et l'écriture exige que l'ancien n'ait pas changé : deux appels
  * simultanés ne créent qu'un SMS.
  * Refus : envoi pas branché, participant d'un autre rendez-vous, participant désinscrit (STOP : aussi la liste `desinscrits`), aucun SMS abandonné, double clic (2 minutes), rendez-vous archivé ou annulé
- * (sauf le SMS d'ANNULATION lui-même), rendez-vous plus ouvert ou sans créneau à venir pour les SMS de présentation, de créneaux et de relance.
+ * (sauf le SMS d'ANNULATION lui-même), rappel ou confirmation dont le moment est passé (`R.momentPasse`), rendez-vous plus ouvert ou sans créneau à venir pour les SMS de présentation, de créneaux et de relance.
  * Jamais le numéro ni le texte dans la réponse d'erreur. Les SMS « envoyés », « en échec » ou « réservés » ne se renvoient pas ici (la fonction planifiée les reprend seule).
  */
 export async function renvoyerSms({ donnees, ctx, espace, sortie, rendezVousId, participantId }) {
@@ -152,6 +175,7 @@ export async function renvoyerSms({ donnees, ctx, espace, sortie, rendezVousId, 
       if (!R.estOuvert(rdv)) return 'Ce rendez-vous n’est plus ouvert : ce SMS n’a plus de sens.';
       if (!aVenir) return 'Tous les créneaux sont passés : ce SMS n’a plus de sens.';
     }
+    if (R.momentPasse(m, rdv, maintenantMs)) return 'Le moment de ce SMS est passé : il n’a plus de sens.';
     return null;
   };
   const renvoyables = abandonnes.filter((m) => !sens(m));

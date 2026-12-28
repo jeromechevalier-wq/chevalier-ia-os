@@ -16,6 +16,8 @@
 -- X1 : 052 rejouée = identique ; X2 : 051-revenir refuse tant que 052 est là ; X3 : 052-revenir remet 043 / 048 / 051 ; X4 : droits ; X5 : isolement par espace ;
 -- X6 : contester_prix_ligne sur un prix gardé ; X7 : vitesse (moins de 2 s).
 \ir aides.inc
+-- 229 d abord : elle reecrit des lecteurs de prix que ce fichier rejoue ou compare.
+\ir ../scripts/229-revenir.sql
 -- 053 (note de suivi, 03/12/2026) refait la garde : ce test prouve 052 SEULE (X1 compare la garde, X3 joue 052-revenir, qui refuse tant que 053 est là) ; on repart donc de la base de 052 (le comportement avec 053 est prouvé par le test 54).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
 -- 131 (« en hausse » sans seuil, 19/12/2026) a refait v_hausses_etat et ajouté v_hausses_avant : 131-revenir tout d'abord (ce test prouve la règle d'avant, avec le seuil de 0,05 %).
