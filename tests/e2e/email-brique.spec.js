@@ -389,7 +389,7 @@ test('8 double clic sur « Envoyer » : une seule demande ; deux demandes porten
   await expect(champA(page)).toBeDisabled();
   await expect(page.locator('[data-action="ajouter-fichier-email"]')).toBeDisabled();
   await page.evaluate(() => { document.querySelector('[data-action="envoyer-email"]').click(); });
-  await expect(resultat(page)).toContainText('L’e-mail n’a pas pu partir.');
+  await expect(resultat(page)).toContainText('On ne sait pas si l’e-mail est parti.');
   let demandes = (await appels(page)).envoyer;
   expect(demandes).toHaveLength(1);
   // Coupure sans code : on ne sait pas si la demande est arrivée. La suivante porte le MÊME numéro (le serveur ne l'accepte qu'une fois).
@@ -408,6 +408,20 @@ test('8 double clic sur « Envoyer » : une seule demande ; deux demandes porten
   expect(demandes[2].demande_id).toMatch(UUID);
   expect(demandes[2].demande_id).not.toBe(demandes[0].demande_id);
   expect(demandes.map((d) => d.renvoyer)).toEqual([false, false, false]);
+});
+
+test('8 réponse perdue : « on ne sait pas », même numéro de demande à l’essai suivant, qui apprend que l’e-mail est déjà parti', async ({ page }) => {
+  await monter(page, { ...BASE, reponses: [{ coupure: true }, { etat: 'deja_parti' }] });
+  await envoyer(page).click();
+  await expect(resultat(page).locator('[data-ton="attention"]')).toHaveText('On ne sait pas si l’e-mail est parti. Réessaie sans fermer cette fenêtre : il ne partira pas deux fois.');
+  await expect(resultat(page)).not.toContainText('n’a pas pu partir');
+  await envoyer(page).click();
+  await expect(resultat(page)).toContainText('Cet e-mail est déjà parti');
+  await expect(envoyer(page)).toBeHidden();
+  const demandes = (await appels(page)).envoyer;
+  expect(demandes).toHaveLength(2);
+  expect(demandes[1].demande_id).toBe(demandes[0].demande_id);
+  expect(demandes[1].renvoyer).toBe(false);
 });
 
 test('8 même e-mail dans les 10 minutes : « Renvoyer quand même ? » ; « Renvoyer » repart avec l’accord, « Ne pas renvoyer » n’envoie rien', async ({ page }) => {
@@ -548,7 +562,7 @@ test('10 chaque code d’échec montre sa phrase ; adresses, objet, texte et pi�
     // La phrase, à sa place : sous le champ concerné, sinon dans la ligne de résultat.
     const ou = { adresses: '[data-erreur="adresses-email"]', pieces: '[data-erreur="pieces-email"]', texte: '[data-erreur="texte-email"]' }[refus.champ] ?? '[data-zone="resultat-email"] [data-ton]';
     await expect(page.locator(ou), code).toHaveText(refus.texte);
-    await expect(page.locator(ou), code).toHaveCSS('color', await couleur(refus.ton === 'limite' ? '--texte2' : '--retard'));
+    await expect(page.locator(ou), code).toHaveCSS('color', await couleur({ limite: '--texte2', attention: '--attention' }[refus.ton] ?? '--retard'));
     await expect(resultat(page), code).toHaveAttribute('data-code', refus.code);
     if (!refus.champ) await expect(page.locator('[data-valeur="tout-est-garde-email"]'), code).toHaveText('Adresses, objet, texte et pièces sont gardés.');
     // Tout est gardé.
