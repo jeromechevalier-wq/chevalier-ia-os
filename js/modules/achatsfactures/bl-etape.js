@@ -64,7 +64,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
       habitudes = r.habitudes ?? null;
       if (habitudes) feuilleCommune(); // l'étoile et son menu
       etoiles.mettre(liensDesPasDeBl(habitudes, { automatique: automatique === true }), { nouvelle });
-      demanderAutomatique(); // dans TOUS les cas : « Utiliser BL <numéro> » existe aussi sur une facture sans habitude (toutes les lignes ont un numéro lu, fournisseur non reconnu)
+      if (habitudes) demanderAutomatique(); // sinon à l'ouverture de l'étape (`extension`) : rien de plus à lire tant qu'elle reste fermée
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : bons de livraison illisibles', e?.code ?? e?.message);
@@ -372,6 +372,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
   function extension(d) {
     const ext = { bloc: 'etape-bons', titre: MOTS_BL.titre, classe: 'etape-bons', avant: [], apres: [] };
     if (etat === 'chargement') { ext.avant.push(h('p', { class: 'aide', role: 'status' }, MOTS_BL.chargement)); return ext; }
+    demanderAutomatique(); // dans TOUS les cas, étape ouverte : « Utiliser BL <numéro> » existe aussi sur une facture sans habitude (toutes les lignes ont un numéro lu, fournisseur non reconnu)
     fermerListe(); // une liste restée ouverte appartient à l'ancien dessin
     const g = groupes(d);
     const vu = blVu();
