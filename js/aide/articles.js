@@ -230,7 +230,7 @@ export const ARTICLES = Object.freeze([
         ['La ligne ne devait pas changer ? Clique sur **Remettre à « À contacter »**. L’e-mail, lui, est déjà parti.'],
       ] },
       { titre: 'Si ça ne marche pas', etapes: [
-        ['La boîte d’envoi n’est pas branchée : clique sur **Copier**, colle le message dans ta messagerie, et joins les factures avec **↓ télécharger**.', 'email-copier'],
+        ['La boîte d’envoi n’est pas branchée : **Envoyer** répond en rouge que l’e-mail n’est pas parti. Clique sur **Copier**, colle le message dans ta messagerie, et joins les factures avec **↓ télécharger**.', 'email-copier'],
         ['**Envoyer** reste gris : lis la raison écrite dessous (une adresse, un objet ou un article coché manque).'],
         ['**On ne sait pas si l’e-mail est parti** : regarde dans ta boîte si tu as reçu la copie avant de renvoyer.'],
         ['La boîte refuse la connexion : le mot de passe a peut-être changé. Il faut la brancher à nouveau dans les **Réglages**.'],
