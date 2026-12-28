@@ -4,6 +4,7 @@ import { h, icone, vider, remplir, toast, confirmer, dialogue } from '../../os/u
 import * as D from './donnees.js';
 import * as PD from '../projets/donnees.js';
 import * as L from './logique.js';
+import { remettreALaPlace } from './filtres-enregistres-logique.js';
 import * as P from '../projets/logique.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { estChezClient, logoEspace } from '../../os/contexte.js';
@@ -151,9 +152,10 @@ function editeurEmplacements({ genre, visible = true }) {
     if (Object.keys(erreurs).length) { afficherErreurs(erreurs); toast('Corrige les erreurs avant d’enregistrer', { type: 'erreur' }); return; }
     enCours = true;
     majBoutons();
+    const envoye = empreinte(); // ce qui part : ce qui est retapé pendant l’envoi reste à enregistrer
     try {
       if (etape) await D.enregistrerEtapes(brouillon, role); else await D.enregistrerPhases(brouillon, role);
-      reference = empreinte();
+      reference = envoye;
       toast(etape ? 'Étapes enregistrées' : 'Phases enregistrées');
     } catch (e) { console.warn(e); toast('Enregistrement impossible', { type: 'erreur' }); } // le brouillon reste modifié : le bouton reste jaune
     finally { enCours = false; majBoutons(); }
@@ -199,9 +201,13 @@ function sectionOptions({ avecProjets = true } = {}) {
     const o = D.etat.config.options;
     const r = D.etat.reglages;
     const prenom = h('input', { type: 'text', class: 'champ', value: r.prenomCelebration || '', placeholder: 'Prénom (facultatif)', 'aria-label': 'Prénom dans les célébrations', maxlength: '40',
-      onchange: async (e) => { await D.enregistrerReglages({ prenomCelebration: L.nettoyerEspaces(e.target.value) }); toast('Prénom enregistré'); } });
+      onchange: async (e) => {
+        try { await D.enregistrerReglages({ prenomCelebration: L.nettoyerEspaces(e.target.value) }); toast('Prénom enregistré'); } catch (err) { console.warn(err); toast('Enregistrement impossible', { type: 'erreur' }); }
+      } });
     const image = h('input', { type: 'text', class: 'champ', value: r.imageCelebration || '', placeholder: 'Adresse d’une image (facultatif)', 'aria-label': 'Image des célébrations', autocapitalize: 'off', spellcheck: false,
-      onchange: async (e) => { await D.enregistrerReglages({ imageCelebration: L.nettoyerEspaces(e.target.value) }); toast('Image enregistrée'); } });
+      onchange: async (e) => {
+        try { await D.enregistrerReglages({ imageCelebration: L.nettoyerEspaces(e.target.value) }); toast('Image enregistrée'); } catch (err) { console.warn(err); toast('Enregistrement impossible', { type: 'erreur' }); }
+      } });
     // Société qui fait les factures (écran Paiements, étape « Demandée à … », 16/12/2026) : facultatif ; vide, l'écran écrit « la société de facturation ».
     const societe = h('div', { class: 'option-ligne', dataset: { ligne: 'societeFacturation' } },
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Société qui fait les factures'),
@@ -241,8 +247,8 @@ function libelleActivite(a) {
   return `${L.libelleTypeActivite(a.type)} : ${a.titre} (${j === 0 ? 'le jour même' : `dans ${j} jour${j > 1 ? 's' : ''}`})`;
 }
 
-/** Fenêtre de création / modification d'un modèle d'affaire ; renvoie le modèle enregistré ou null. */
-async function dialogueModeleAffaire(modele) {
+/** Fenêtre de création / modification d'un modèle d'affaire. `enregistrer(modèle)` rend false en cas de refus : la fenêtre reste ouverte avec la saisie. */
+async function dialogueModeleAffaire(modele, enregistrer) {
   const nouveau = !modele;
   const m = modele ? { ...modele, activites: (modele.activites || []).map((a) => ({ ...a })) } : { id: null, nom: '', offreId: null, etape: null, priorite: 'tiede', montant: null, besoin: '', activites: [], actif: true };
   const nom = h('input', { type: 'text', class: 'champ', value: m.nom, 'aria-label': 'Nom du modèle', autofocus: true, maxlength: '80' });
@@ -273,8 +279,8 @@ async function dialogueModeleAffaire(modele) {
     titreA.value = '';
     rendreListe();
   } }, icone('plus', { taille: 14 }), 'Ajouter l’activité');
-  let resultat = null;
-  const ok = await dialogue({
+  const id = m.id || `modele-${L.idAleatoire()}`; // le même à chaque essai
+  await dialogue({
     titre: nouveau ? 'Nouveau modèle d’affaire' : 'Modifier le modèle d’affaire',
     classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' },
@@ -293,40 +299,41 @@ async function dialogueModeleAffaire(modele) {
         const valeurs = { nom: nom.value, offreId: offre.value || null, etape: etape.value || null, priorite: priorite.value, montant: montant.value, besoin: besoin.value, activites: m.activites, actif: m.actif };
         const e = L.validerModeleAffaire(valeurs, D.etat.config);
         if (Object.keys(e).length) { erreur.textContent = Object.values(e)[0]; return false; }
-        resultat = L.nouveauModeleAffaire(valeurs, { id: m.id || `modele-${L.idAleatoire()}`, ordre: modele?.ordre ?? (D.etat.modelesAffaire.length + 1) });
-        return true;
+        return enregistrer(L.nouveauModeleAffaire(valeurs, { id, ordre: modele?.ordre ?? (D.etat.modelesAffaire.length + 1) }));
       },
     }],
   });
-  return ok ? resultat : null;
+}
+
+/** Enregistre la liste des modèles ; un refus est dit à l'écran. `message` : ce qui est dit quand c'est fait (rien pour l'ordre et l'activation, qui se voient). */
+async function enregistrerModeles(items, message = null) {
+  try {
+    await D.enregistrerModelesAffaire(items);
+    if (message) toast(message);
+    return true;
+  } catch (e) { console.warn(e); toast('Enregistrement impossible', { type: 'erreur' }); return false; }
 }
 
 function sectionModelesAffaire() {
   const sec = section('reglages-modeles-affaire', 'Modèles d’affaires', 'copy',
     'Un modèle préremplit une nouvelle affaire (offre, étape de départ, priorité, montant, besoin) et lui crée ses activités types. On le choisit dans la fenêtre « Ajouter une affaire ». Les modèles de projets sont plus bas.');
   const liste = h('div', { class: 'liste-reglages' });
-  sec.append(liste, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nouveau-modele-affaire' }, onclick: async () => {
-    const m = await dialogueModeleAffaire(null);
-    if (m) { await D.enregistrerModelesAffaire([...D.etat.modelesAffaire, m]); toast('Modèle ajouté'); }
-  } }, icone('plus', { taille: 16 }), 'Ajouter un modèle d’affaire'));
+  sec.append(liste, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nouveau-modele-affaire' }, onclick: () => dialogueModeleAffaire(null, (m) => enregistrerModeles([...D.etat.modelesAffaire.filter((x) => x.id !== m.id), m], 'Modèle ajouté')) }, icone('plus', { taille: 16 }), 'Ajouter un modèle d’affaire'));
 
   function ligne(m, i, tous) {
-    const deplacer = (j) => { const c = [...tous]; [c[i], c[j]] = [c[j], c[i]]; D.enregistrerModelesAffaire(c); };
+    const deplacer = (j) => { const c = [...tous]; [c[i], c[j]] = [c[j], c[i]]; void enregistrerModeles(c); };
     return h('div', { class: `ligne-reglage${m.actif === false ? ' archivee' : ''}`, dataset: { modeleAffaire: m.id } },
       h('span', { class: 'nom-filtre' }, icone('copy', { taille: 14 }), m.nom, h('span', { class: 'aide' }, ` · ${(m.activites || []).length} activité${(m.activites || []).length > 1 ? 's' : ''}`)),
       m.actif === false ? h('span', { class: 'badge' }, 'Inactif') : null,
       h('div', { class: 'groupe-boutons' },
         h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Monter', title: 'Monter', disabled: i === 0, onclick: () => deplacer(i - 1) }, icone('arrow-up', { taille: 16 })),
         h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Descendre', title: 'Descendre', disabled: i === tous.length - 1, onclick: () => deplacer(i + 1) }, icone('arrow-down', { taille: 16 })),
-        h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'modifier-modele-affaire' }, onclick: async () => {
-          const maj = await dialogueModeleAffaire(m);
-          if (maj) { await D.enregistrerModelesAffaire(tous.map((x) => (x.id === m.id ? maj : x))); toast('Modèle enregistré'); }
-        } }, icone('pencil', { taille: 14 }), 'Modifier'),
-        h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => D.enregistrerModelesAffaire(tous.map((x) => (x.id === m.id ? { ...x, actif: x.actif === false } : x))) },
+        h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'modifier-modele-affaire' }, onclick: () => dialogueModeleAffaire(m, (maj) => enregistrerModeles(tous.map((x) => (x.id === m.id ? maj : x)), 'Modèle enregistré')) }, icone('pencil', { taille: 14 }), 'Modifier'),
+        h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => enregistrerModeles(tous.map((x) => (x.id === m.id ? { ...x, actif: x.actif === false } : x))) },
           icone(m.actif === false ? 'archive-restore' : 'archive', { taille: 14 }), m.actif === false ? 'Activer' : 'Désactiver'),
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'supprimer-modele-affaire' }, onclick: () => retirerAvecAnnulation({
           titre: 'Supprimer le modèle', message: `Supprimer « ${m.nom} » ? Les affaires déjà créées ne changent pas.`, libelleOk: 'Supprimer', danger: true,
-          faire: () => D.enregistrerModelesAffaire(tous.filter((x) => x.id !== m.id)), defaire: () => D.enregistrerModelesAffaire(tous), messageFait: 'Modèle supprimé' }) }, icone('trash-2', { taille: 14 }), 'Supprimer')));
+          faire: () => D.enregistrerModelesAffaire(tous.filter((x) => x.id !== m.id)), defaire: () => D.enregistrerModelesAffaire(remettreALaPlace(D.etat.modelesAffaire, m, i)), messageFait: 'Modèle supprimé' }) }, icone('trash-2', { taille: 14 }), 'Supprimer')));
   }
   function rafraichir() {
     const tous = D.etat.modelesAffaire;

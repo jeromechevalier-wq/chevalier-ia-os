@@ -6,7 +6,7 @@ import * as D from './donnees.js';
 import * as L from './logique.js';
 import { etatVide, lienAffaire, lienPersonne, pastilleEtape, boutonEtoile, lien, cheminAffaire } from './composants.js';
 import { devisDesModules, surChangementPastilles } from './pastilles-externes.js';
-import { ligneActivite, faireActivite, dialogueActivite } from './activites.js';
+import { ligneActivite, faireActivite, dialogueActivite, titreEnSaisie, SAISIE_TITRE_FINIE } from './activites.js';
 import { exporterToutesLesDonnees } from './export.js';
 import { estChezClient } from '../../os/contexte.js';
 import { maisonNeutre } from '../../os/identite-maison.js';
@@ -16,14 +16,15 @@ import { ligneTachePointsCles } from '../projets/taches.js';
 import { cheminProjet } from '../projets/composants.js';
 
 let moisAffiche = null;
+let moisChoisi = null; // un mois PASSÉ choisi avec les flèches ; null = le mois en cours, suivi même quand il change (appli restée ouverte)
 let nomDuCompte = '';
 let relanceVoirTout = false;
 const relancesEnCours = new Set(); // lignes dont « J'ai relancé » est en train de s'écrire (un double clic n'écrit qu'une fois)
 
 // `objectifs: false` (chez un client, chantier 7) : la section « Objectifs du mois » n'est pas montée (les objectifs sortent de la coquille au chantier 8).
 export function rendreAccueil(conteneur, { compte, objectifs = true }) {
-  const moisActuel = moisCourantParis();
-  if (!moisAffiche || moisAffiche > moisActuel) moisAffiche = moisActuel;
+  let moisActuel = moisCourantParis();
+  moisAffiche = moisChoisi && moisChoisi < moisActuel ? moisChoisi : moisActuel;
   retires = new Map();
   nomDuCompte = compte.nom;
   relanceVoirTout = false;
@@ -36,6 +37,7 @@ export function rendreAccueil(conteneur, { compte, objectifs = true }) {
   const suivant = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Mois suivant', onclick: () => changerMois(1) }, icone('chevron-right'));
   const zoneFavoris = h('div', { class: 'zone-favoris' });
   const zonePoints = h('div', { class: 'zone-a-faire' });
+  zonePoints.addEventListener(SAISIE_TITRE_FINIE, () => { if (D.estPret()) rendrePointsCles(zonePoints); });
   const zoneRelancer = h('div', { class: 'zone-a-relancer' });
   const sectionRelancer = h('section', { class: 'carte-section section-a-relancer', 'aria-labelledby': 'titre-a-relancer', hidden: true },
     h('div', { class: 'section-tete' }, h('h2', { id: 'titre-a-relancer' }, icone('mail', { taille: 18 }), 'À relancer')),
@@ -68,12 +70,23 @@ export function rendreAccueil(conteneur, { compte, objectifs = true }) {
   function monterObjectifs() {
     libelleMois.textContent = L.libelleMois(moisAffiche);
     suivant.disabled = moisAffiche >= moisActuel;
-    if (objectifs) majObjectifs = rendreObjectifs(zoneObjectifs, { mois: moisAffiche });
+    if (objectifs) majObjectifs = rendreObjectifs(zoneObjectifs, { mois: moisAffiche, moisDuClic });
+  }
+  // Minuit passé sur cet écran : « +1 » suit le mois en cours et l'écran avec lui ; un mois passé choisi aux flèches ne bouge pas.
+  function moisDuClic() {
+    moisActuel = moisCourantParis();
+    if (!moisChoisi && moisAffiche !== moisActuel) {
+      moisAffiche = moisActuel;
+      monterObjectifs();
+    }
+    return moisAffiche;
   }
   function changerMois(n) {
+    moisActuel = moisCourantParis();
     const m = L.decalerMois(moisAffiche, n);
     if (m > moisActuel) return;
     moisAffiche = m;
+    moisChoisi = m === moisActuel ? null : m;
     monterObjectifs();
   }
 
@@ -171,6 +184,7 @@ function groupe(titre, cle, nombre, contenu, classe = '') {
 }
 
 function rendrePointsCles(zone) {
+  if (titreEnSaisie(zone)) return; // redessiné dès que la saisie est finie
   vider(zone);
   const aujourdhui = D.ctx().aujourdhui;
   const pc = L.pointsCles({ activites: D.etat.activites, affaires: D.etat.affaires }, aujourdhui);

@@ -95,11 +95,13 @@ function panneauMain(source, verrou) {
   async function ajouter() {
     if (verrou.pris || !v.angle.trim()) return;
     verrou.pris = true; maj(); erreur.textContent = '';
+    const envoye = angle.champ.value;
     try {
       await ajouterPistes(source, [{ angle: v.angle, pilier: v.pilier ?? '', format: v.format ?? '', service: v.service ?? '' }], { voie: 'main', auteur: 'utilisateur' });
       ajoutees++;
       confirmation.textContent = `${pluriel(ajoutees, 'piste ajoutée', 'pistes ajoutées')}. Tu peux en saisir une autre.`;
-      v.angle = ''; angle.champ.value = ''; angle.champ.focus();
+      // Le champ reste saisissable pendant l'écriture : la piste suivante, déjà tapée, n'est pas effacée.
+      if (angle.champ.value === envoye) { v.angle = ''; angle.champ.value = ''; angle.champ.focus(); }
     } catch (e) { console.warn(e); erreur.textContent = messageErreur(e); } finally { verrou.pris = false; maj(); }
   }
   bouton.addEventListener('click', ajouter);

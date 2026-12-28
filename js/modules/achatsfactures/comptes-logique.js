@@ -17,7 +17,6 @@ export const MOTS_COMPTES = Object.freeze({
   erreur: 'Les comptes de cette facture n’ont pas pu être lus.',
   toute: 'Toute la facture',
   compteFacture: 'Compte de la facture',
-  lignes: 'Une ligne, seulement si elle diffère',
   aChoisir: 'À choisir',
   commeFacture: 'Comme toute la facture',
   parLigne: 'Chaque ligne a son compte',
@@ -72,12 +71,13 @@ export function pourcentageComptes(rangees) {
   const facture = rangeeFacture(rangees);
   if (!lignes.length) { const ok = facture?.confirme === true; return { pct: ok ? 100 : 0, complet: ok }; }
   const complet = lignes.every((r) => r.confirme === true) && (facture?.confirme === true || facture?.etat === 'par_ligne');
-  const montants = lignes.map((r) => (r.montant_ht === null || r.montant_ht === undefined ? NaN : Math.abs(Number(r.montant_ht))));
+  // En centimes entiers, et la multiplication AVANT la division : sinon 29 sur 50 donne 57,999… puis 57 %.
+  const montants = lignes.map((r) => (r.montant_ht === null || r.montant_ht === undefined ? NaN : Math.abs(Math.round(Number(r.montant_ht) * 100))));
   if (montants.some((m) => !Number.isFinite(m))) return { pct: complet ? 100 : null, complet };
   const total = montants.reduce((a, b) => a + b, 0);
   if (!(total > 0)) return { pct: complet ? 100 : null, complet };
   const fait = montants.reduce((a, m, i) => a + (lignes[i].confirme === true ? m : 0), 0);
-  return { pct: complet ? 100 : Math.min(99, Math.floor((fait / total) * 100)), complet };
+  return { pct: complet ? 100 : Math.min(99, Math.floor((fait * 100) / total)), complet };
 }
 
 /** Le lien du compte de toute la facture, pour l'étoile : ses phrases et sa clé d'attente (jamais celle d'un article). */

@@ -4,8 +4,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { lister_hausses_achat, decider_hausse_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES, COLONNES_HAUSSES_CARTES, COLONNES_HAUSSES_AVANT } from '../functions/src/base/assistant-achats.js';
+import { lister_hausses_achat, decider_hausse_achat, accepter_hausses_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
+import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES, COLONNES_HAUSSES_CARTES, COLONNES_HAUSSES_AVANT, COLONNES_HAUSSES_A_VERIFIER } from '../functions/src/base/assistant-achats.js';
 import { COLONNES_CALCUL_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, FO1 } from './_achats-essai.js';
 
@@ -98,6 +98,28 @@ describe('043 : les hausses de prix par l’assistant', () => {
     const appels = base.journal.filter((j) => j.sql.includes('"decider_hausse"'));
     assert.equal(appels.length, 1);
     assert.deepEqual(appels[0].valeurs, [A1, 'acceptee', '2026-11-20', 26, EMAIL]);
+  });
+
+  test('29 assistant : la liste donne la négociation ouverte ; accepter sans l’avoir montrée est refusé, avec elle (negociationVue) la base est appelée ; même chose par lot', async () => {
+    const NEG = id(801);
+    const d = [ligne(A1, { decision_id: NEG, decision: 'a_negocier', prix_decision: 24, date_prix_decision: '2026-10-01' })];
+    const base = avecHausses(d);
+    base.donnees.decisions_hausses = [{ id: NEG, article_fournisseur_id: A1, decision: 'a_negocier', archive_le: null }];
+    const vrai = base.ouvrir;
+    base.ouvrir = async (...a) => { const cx = await vrai(...a); const lire = cx.interroger; return { ...cx, interroger: async (sql, v) => (/"(decider_hausse|accepter_hausses)"/.test(sql) ? (base.journal.push({ sql, valeurs: v }), { rows: [{ valeur: sql.includes('"accepter_hausses"') ? { decision_ids: [DEC], nb: 1 } : DEC }] }) : lire(sql, v)) }; };
+    const { s } = service({ base });
+    const appels = () => base.journal.filter((j) => /"(decider_hausse|accepter_hausses)"/.test(j.sql)).length;
+    assert.equal((await lister_hausses_achat.executer(contexte(s, {}))).hausses[0].negociationId, NEG);
+    const vu = { articleFournisseurId: A1, dateDernier: '2026-11-20', prixDernier: 26 };
+    await assert.rejects(decider_hausse_achat.executer(contexte(s, { ...vu, decision: 'acceptee' })), (e) => e.code === 'negociation_ouverte' && /négociation a été ouverte/.test(e.message));
+    await assert.rejects(accepter_hausses_achat.executer(contexte(s, { hausses: [vu] })), (e) => e.code === 'negociation_ouverte' && e.message.includes(A1));
+    assert.equal(appels(), 0);
+    assert.equal((await decider_hausse_achat.executer(contexte(s, { ...vu, decision: 'acceptee', negociationVue: NEG }))).decisionId, DEC);
+    assert.equal((await accepter_hausses_achat.executer(contexte(s, { hausses: [{ ...vu, negociationVue: NEG }] }))).nb, 1);
+    assert.equal(appels(), 2);
+    assert.ok(z.strictObject(decider_hausse_achat.schema).safeParse({ ...vu, decision: 'acceptee', negociationVue: NEG }).success);
+    assert.match(decider_hausse_achat.description, /negociationVue/);
+    assert.match(accepter_hausses_achat.description, /negociationVue/);
   });
 
   test('H-M4 les outils : lecture pour tous les profils de lecture, décision pour les profils d’écriture ; schéma strict (décision fermée, date AAAA-MM-JJ, prix positif)', () => {
@@ -212,4 +234,20 @@ describe('043 : les hausses de prix par l’assistant', () => {
     }
     assert.ok(!base.tablesLues().includes('v_hausses_calcul_surcout'));
   });
+});
+
+// Migration 229 : une hausse « à vérifier » (libellés sans rapport) : « à vérifier » à la place du pourcentage, aucun euro, pas comptée.
+test('229-8 lister : « à vérifier » avec les deux libellés au lieu du pourcentage et des euros ; le total ne la compte pas', async () => {
+  const d = donneesDeBase();
+  d.v_hausses_etat = [ligne(A1, { variation_pct: 3979.7 }), ligne(A2, {})];
+  d.articles_fournisseur = [{ id: A1, designation: 'Camion', reference: 'C1', unite: 'u', fournisseur_id: FO1 }, { id: A2, designation: 'Vis', reference: 'V5', unite: 'boîte', fournisseur_id: FO1 }];
+  d.v_hausses_a_verifier = [{ article_fournisseur_id: A1, libelle_avant: 'Camion benne diesel', libelle_dernier: 'Remise en état après casse', facture_avant_id: id(801), facture_dernier_id: id(802) }];
+  const base = fausseBase({ donnees: d, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'], v_hausses_a_verifier: [...COLONNES_HAUSSES_A_VERIFIER] } });
+  const { s } = service({ base });
+  const r = await lister_hausses_achat.executer(contexte(s, {}));
+  const h = r.hausses.find((x) => x.articleFournisseurId === A1);
+  assert.deepEqual([h.variation, h.libelleAvant, h.libelleDernier, h.aTraiter], ['à vérifier', 'Camion benne diesel', 'Remise en état après casse', false]);
+  assert.ok(Object.keys(h).every((k) => !/variationPct|surcout|cout|enjeu|ecart/i.test(k)), Object.keys(h).join());
+  assert.equal(r.total, 1);
+  assert.match(r.message, /^1 article\(s\) en hausse .* 1 à vérifier/);
 });

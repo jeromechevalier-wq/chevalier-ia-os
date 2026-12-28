@@ -111,15 +111,27 @@ test.describe('chez un client de la plateforme', () => {
     await ecrireDocument(`clients/studio/membres/${ALICE}`, { role: 'editeur' });
     await ecrireDocument('clients/studio', { modules: { affaires: true, projets: true }, equipe: [{ email: ALICE, role: 'editeur' }] });
   });
-  const ouvrir = async (page) => {
+  const ouvrir = async (page, avantConnexion) => {
     await page.goto(`${URL_APP}#/espace/studio`);
     await page.waitForFunction(() => !!window.__chevalierTest);
+    await avantConnexion?.();
     await connecterCompte(page, ALICE);
+  };
+
+  // La page de connexion d'un client charge en arrière-plan de quoi « oublier les filtres » (js/os/espace.js, compte déconnecté) : depuis la PR 1657, seulement les fichiers
+  // de la coque (journal, sources d'export), plus les écrans des modules (aucun n'est encore monté). Se connecter avant leur arrivée ferait varier le compte d'un
+  // lancement à l'autre. On attend donc la fin AVANT de se connecter : l'application les a demandés (demande vue), puis on redemande les mêmes fichiers (mêmes instances :
+  // la promesse se résout quand ils sont là). Si l'application ne les charge plus, la première attente échoue.
+  const attendreFondDeConnexion = async (page, scripts) => {
+    await expect.poll(() => scripts.includes('/js/os/sources-export.js'), { message: 'la page de connexion charge les fichiers dont elle oublie les filtres' }).toBe(true);
+    await page.evaluate(async () => {
+      await Promise.all(['os/journal.js', 'os/sources-export.js'].map((f) => import(`/js/${f}`)));
+    });
   };
 
   test('C9 même code chez un client : l’accueil s’affiche, fichiers JS sous le plafond du client, aucun demandé deux fois', async ({ page }, info) => {
     const scripts = suivreScripts(page);
-    await ouvrir(page);
+    await ouvrir(page, () => attendreFondDeConnexion(page, scripts));
     await expect(page.locator('.coquille')).toBeVisible();
     await expect(page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
     await expect(page.locator('.menu-nav').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();

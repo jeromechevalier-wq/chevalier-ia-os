@@ -148,11 +148,13 @@ test('5 factures rangées : chantier et bons calculés sur le mois, « indisponi
     { facture_id: d, chantiers_reste: 1, chantiers_montants: 1, chantiers_total_ht: 400, chantiers_fait_ht: 0 }, // rejetée
     { facture_id: e, chantiers_reste: 1, chantiers_montants: 1, chantiers_total_ht: 500, chantiers_fait_ht: 0 }, // autre mois
   ];
-  const bons = [{ facture_id: a, cites: 2, recus: 2 }, { facture_id: b, cites: 3, recus: 1 }, { facture_id: c, cites: 0, recus: 0 }, { facture_id: e, cites: 1, recus: 0 }];
+  // Rangées de v_bl_factures_avancement (la colonne « BL » de la liste) : un morceau par ligne de facture, avec le choix fait sur CHAQUE ligne.
+  const bl = (facture_id, morceaux, reste, total_ht, fait_ht, montants = morceaux) => ({ facture_id, morceaux, reste, montants, total_ht, fait_ht });
+  const bons = [bl(a, 2, 0, 100, 100), bl(b, 3, 2, 200, 60), bl(c, 1, 1, null, null, 0), bl(e, 1, 1, 500, 0)];
   const r = L.calculerRangement(factures, '2026-11-01', { avancement, bons });
   assert.equal(r.nbFactures, 3);
   assert.deepEqual(r.chantier, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 150 } });
-  assert.deepEqual(r.bons, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 200, bons: 2 } });
+  assert.deepEqual(r.bons, { etat: 'ok', pct: 53, mesurees: 2, restantes: { nb: 1, montant: 140 } }); // en euros : 160 € sur 300 €
   assert.equal(r.compte.etat, 'eteint');
   const sans = L.calculerRangement(factures, '2026-11-01', {});
   assert.equal(sans.chantier.etat, 'indisponible');
@@ -160,6 +162,47 @@ test('5 factures rangées : chantier et bons calculés sur le mois, « indisponi
   assert.equal(sans.bons.etat, 'indisponible');
   assert.equal(sans.bons.pct, null);
   assert.equal(L.calculerRangement(factures, '2026-11-01', { avancement: [], bons: [] }).chantier.etat, 'vide');
+});
+
+test('22 le rond « bons » suit la colonne « BL » de la liste : mêmes factures, mêmes choix par ligne, même « fait » ou « pas fait »', async () => {
+  const { poserAvancement } = await import('../js/modules/achatsfactures/logique.js');
+  const factures = [f('2026-11-01', 100), f('2026-11-01', 200), f('2026-11-01', 300), f('2026-11-01', 400), { ...f('2026-11-01', 999), archivee_le: '2026-11-20' }];
+  const rangee = (i, morceaux, reste, total_ht, fait_ht, montants = morceaux) => ({ facture_id: factures[i].facture_id, morceaux, reste, montants, total_ht, fait_ht });
+  // 0 : toutes les lignes « Aucun BL » (aucun bon cité : l'ancien rond l'ignorait) ; 1 : une ligne sur deux à choisir (aucun bon cité non plus : la colonne dit 50 %) ;
+  // 2 : sans montant (« – » dans la colonne) ; 3 : des bons tous reliés ; 4 : archivée (« – » dans la colonne).
+  const bons = [rangee(0, 2, 0, 100, 100), rangee(1, 2, 1, 200, 100), rangee(2, 1, 1, null, null, 0), rangee(3, 2, 0, 400, 400), rangee(4, 1, 1, 999, 0)];
+  const colonne = poserAvancement(factures.map((x) => ({ id: x.facture_id, archivee_le: x.archivee_le })), [], { bl: bons }).map((x) => x.avancement.bl.pct);
+  assert.deepEqual(colonne, [100, 50, null, 100, null]);
+  const r = L.calculerRangement(factures, '2026-11-01', { avancement: [], bons });
+  const mesurees = colonne.filter((p) => p !== null);
+  assert.deepEqual(r.bons, { etat: 'ok', pct: 85, /* en euros : 600 € sur 700 € */ mesurees: mesurees.length, restantes: { nb: mesurees.filter((p) => p < 100).length, montant: 100 } });
+});
+
+test('22 les textes du rond ne parlent plus de bons « cités » (l’ancienne règle)', () => {
+  assert.doesNotMatch(lire('js/modules/tableauachats/une-page.js'), /cite un bon|bons cités/);
+});
+
+test('22 les trois taux se comptent en % des EUROS, avec la règle de la fiche et de la liste : 100 € finis sur 1 000 € = 10 %, jamais 100 tant qu’il reste quelque chose', async () => {
+  const { pourcentDeSommes } = await import('../js/modules/achatsfactures/logique.js');
+  const factures = [f('2026-11-01', 100), f('2026-11-01', 900)];
+  const [a, b] = factures.map((x) => x.facture_id);
+  const calcul = (petite, grande) => {
+    const ligne = (facture_id, total, fini) => ({ facture_id, morceaux: 1, reste: fini === total ? 0 : 1, montants: 1, total_ht: total, fait_ht: fini });
+    return L.calculerRangement(factures, '2026-11-01', {
+      avancement: [[a, 100, petite], [b, 900, grande]].map(([facture_id, total, fini]) => ({ facture_id, chantiers_reste: fini === total ? 0 : 1, chantiers_montants: 1, chantiers_total_ht: total, chantiers_fait_ht: fini })),
+      bons: [ligne(a, 100, petite), ligne(b, 900, grande)],
+      comptes: [[a, 100, petite], [b, 900, grande]].map(([facture_id, total, fini]) => ({ facture_id, ligne_id: `l-${facture_id}`, montant_ht: total, etat_compte: fini === total ? 'valide' : 'propose' })),
+    });
+  };
+  const dix = calcul(100, 0);
+  for (const nom of ['chantier', 'bons', 'compte']) assert.deepEqual(dix[nom], { etat: 'ok', pct: 10, mesurees: 2, restantes: { nb: 1, montant: 900 } }, nom);
+  assert.equal(dix.chantier.pct, pourcentDeSommes({ nombre: 2, reste: 1, montants: 2, total: 100000, fait: 10000 }).pct);
+  const presque = L.calculerRangement([f('2026-11-01', 1000)], '2026-11-01', {
+    avancement: [{ facture_id: `f${n}`, chantiers_reste: 1, chantiers_montants: 2, chantiers_total_ht: 1000, chantiers_fait_ht: 999.99 }],
+  });
+  assert.equal(presque.chantier.pct, 99);
+  const tout = calcul(100, 900);
+  for (const nom of ['chantier', 'bons', 'compte']) assert.equal(tout[nom].pct, 100, nom);
 });
 
 test('6 hausses : le coût net lu dans les carnets depuis le 1er janvier de l’année d’avant, « dont cette année », articles non calculés, à décider, négociations en cours', () => {
@@ -275,7 +318,7 @@ test('T31-1 compte : part des factures du mois dont tout le compte est choisi (u
   const factures = [f('2026-11-01', 100), f('2026-11-01', 200), f('2026-11-01', 300), f('2026-11-01', 400, 'refusee'), f('2026-10-01', 500)];
   const [a, b, c, d, e] = factures.map((x) => x.facture_id);
   const comptes = [rc(a, 'valide', 60, 'l1'), rc(a, 'valide', 40, 'l2'), rc(a, 'a_choisir', 0), rc(b, 'valide', 150, 'l3'), rc(b, 'propose', 50, 'l4'), rc(c, 'valide', 300), rc(d, 'a_choisir', 400), rc(e, 'a_choisir', 500)];
-  assert.deepEqual(L.calculerRangement(factures, '2026-11-01', { comptes }).compte, { etat: 'ok', pct: 66, mesurees: 3, restantes: { nb: 1, montant: 50 } });
+  assert.deepEqual(L.calculerRangement(factures, '2026-11-01', { comptes }).compte, { etat: 'ok', pct: 91, mesurees: 3, restantes: { nb: 1, montant: 50 } }); // en euros : 550 € sur 600 €
 });
 
 test('T31-2 compte, cas vide : aucune facture à mesurer, jamais un pourcentage', () => {
@@ -307,4 +350,25 @@ test('11 l’ancien tableau de bord est supprimé : `tableau` ouvre la page, plu
   // Les liens qui dépendaient de l'ancien module sont rebranchés : la fiche d'un article ouvre « Prix en hausse », « Prix et hausses » garde ses adresses.
   assert.match(lire('js/modules/achatsarticles/fiche-article.js'), /lien\('tableauachats\/prix-en-hausse\/tous'\), dataset: \{ action: 'voir-prix-hausses' \}/);
   assert.match(ecrans, /segs\[1\] === FILTRE_HAUSSES \|\| \(segs\[1\] === SEGMENT_PRIX && segs\.length === 2\)/);
+});
+
+test('budgets : l’arrondi ne franchit ni les 90 % ni les 100 % (sinon la page contredit la fiche du chantier)', () => {
+  const ch = (id, budget, accepte) => ({ chantier_id: id, chantier: id, statut: 'en_cours', archive: false, budget_ht: budget, budget_renseigne: true, accepte_ht: accepte, en_attente_ht: 0 });
+  const b = L.calculerBudgets([ch('a', 1000, 895), ch('b', 1000, 996), ch('c', 1000.1, 900.09), ch('d', 1000, 1000), ch('e', 1000, 894)]);
+  const pct = Object.fromEntries(b.lignes.map((l) => [l.id, l.pct]));
+  assert.deepEqual(pct, { a: 89, b: 99, c: 90, d: 100, e: 89 });
+  assert.equal(b.nbPlus90, 3); // b, c, d : 89,5 % n'est pas « 90 % ou plus »
+});
+
+test('factures rangées : 29 sur 50 font 58 %, pas 57 % (calcul à virgule)', () => {
+  const factures = Array.from({ length: 50 }, () => f('2026-11-01', 100));
+  const avancement = factures.map((x, i) => ({ facture_id: x.facture_id, chantiers_reste: i < 29 ? 0 : 1, chantiers_montants: 1, chantiers_total_ht: 100, chantiers_fait_ht: i < 29 ? 100 : 0 }));
+  assert.equal(L.calculerRangement(factures, '2026-11-01', { avancement }).chantier.pct, 58);
+});
+
+test('arrondi des demis : variation et part en attente comptées juste', () => {
+  assert.equal(L.variationPct(29, 40), -27); // −27,5 % : −27 (le demi vers le haut), jamais −28
+  assert.equal(L.variationPct(0.29, 0.4), -27);
+  const b = L.calculerBudgets([{ chantier_id: 'c1', chantier: 'Chantier', statut: 'en_cours', archive: false, budget_ht: 40, budget_renseigne: true, accepte_ht: 0, en_attente_ht: 23 }]);
+  assert.equal(b.lignes[0].pctAttente, 58); // 57,5 %
 });

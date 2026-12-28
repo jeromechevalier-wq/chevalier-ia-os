@@ -18,11 +18,11 @@ const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
   test('H-1 C8-14 deux boutons (« Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026), une couleur par décision ; l\'ancienne décision se lit toujours', () => {
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['À négocier', 'Accepter la hausse du prix']); // 39-1 (20/12/2026) : « À négocier » toujours à gauche
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['À négocier', 'Ne pas négocier']); // 39-1 (20/12/2026) : « À négocier » toujours à gauche
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
-  test('H-1 (060) pas de ligne dans la base : « sans_achat » ; pas en hausse : « À négocier » seul, jamais « Accepter la hausse du prix » (voir tests/tableauachats-negocier-tout-article.test.js)', () => {
+  test('H-1 (060) pas de ligne dans la base : « sans_achat » ; pas en hausse : « À négocier » seul, jamais « Ne pas négocier » (voir tests/tableauachats-negocier-tout-article.test.js)', () => {
     assert.equal(etatZone({ hausse: null, carte: carte(), filtres: DEFAUT }).genre, 'sans_achat');
     assert.equal(etatZone({ hausse: base({ en_hausse: false, a_traiter: false }), carte: carte(), filtres: DEFAUT }).genre, 'negocier_seul');
   });
@@ -178,8 +178,8 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
 });
 
 describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12/2026)', () => {
-  test('C13 (39-2, 39-4 ; 20/12/2026) bouton « Accepter la hausse du prix », pastille « ✓ Hausse acceptée · … », export « Hausse acceptée » (le même mot partout)', () => {
-    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, 'Accepter la hausse du prix');
+  test('C13 (39-2, 39-4 ; 20/12/2026) bouton « Ne pas négocier », pastille « ✓ Hausse acceptée · … », export « Hausse acceptée » (le même mot partout)', () => {
+    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, 'Ne pas négocier');
     assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, 'À négocier');
     const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
@@ -213,7 +213,7 @@ describe('131 le prix d\u2019avant : phrase et vérification de la carte', () =>
     assert.equal(texteVariation(21.1).replace(/\s/g, ' '), '+21,1 %'); assert.equal(texteVariation(0.0099).replace(/\s/g, ' '), '+0,01 %'); assert.equal(texteVariation(-8.33).replace(/\s/g, ' '), '−8,3 %');
   });
   test('131 la phrase du dessin SIMPLIF-FICHE (page 5), avec le prix d\u2019avant et le dernier', () => {
-    assert.equal(phrasePassage(avec()).replace(/\s/g, ' '), 'Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix de référence.');
+    assert.equal(phrasePassage(avec()).replace(/\s/g, ' '), 'Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. « Ne pas négocier » en fait ton prix de référence.');
   });
   test('132 la phrase donne la date du PASSAGE (premier achat au nouveau prix), pas celle du dernier achat : 10 -> 12 -> 12', () => {
     const p = phrasePassage(avec({ prix_avant: 10, date_avant: '2026-05-31', prix_dernier: 12, date_dernier: '2026-09-30', date_passage: '2026-07-15' })).replace(/\s/g, ' ');

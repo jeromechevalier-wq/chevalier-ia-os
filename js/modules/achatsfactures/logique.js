@@ -1,6 +1,7 @@
 // Logique PURE de l'écran « Factures » du module Achats (25/11/2026, PR 8a) : formats, recherche, filtres, tri, regroupement par statut, compteurs, totaux, pastilles de carte,
 // vues. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
+import { pourcentDeSommes } from '../achatscommun/vues-communes.js';
 
 // ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
 // Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
@@ -64,16 +65,8 @@ const vide = (v) => v === null || v === undefined || v === '';
 export const centimes = (v) => (vide(v) ? null : Math.round(Number(v) * 100));
 const entier = (v) => (vide(v) ? 0 : Number(v));
 
-/**
- * LA règle : `nombre` morceaux, dont `reste` encore à faire ; `montants` d'entre eux ont un montant ; `total` et `fait` en centimes.
- * Pas de montant lu ou total pas positif : `pct` null (l'écran dit « – ⓘ ») ; plus rien à faire : 100 ; sinon arrondi EN DESSOUS, entre 0 et 99 (jamais 100 tant qu'il reste quelque chose).
- */
-export function pourcentDeSommes({ nombre, reste, montants, total, fait }) {
-  const aFaire = reste > 0;
-  if (!(montants > 0) || !(total > 0)) return { pct: null, complet: nombre > 0 && !aFaire };
-  if (!aFaire) return { pct: 100, complet: true };
-  return { pct: Math.max(0, Math.min(99, Math.floor(((fait ?? 0) * 100) / total))), complet: false };
-}
+// LA règle du pourcentage d'un rond (montant fait / montant total) : partagée avec le tableau de bord.
+export { pourcentDeSommes };
 
 /** Le pourcentage « Chantiers » d'une rangée de v_factures_avancement : même résultat que `pourcentageChantiers` sur les rangées de la facture. */
 export const chantiersDeSommes = (s) => pourcentDeSommes({

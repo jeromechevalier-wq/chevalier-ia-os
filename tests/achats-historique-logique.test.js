@@ -78,6 +78,11 @@ describe('H2-5 les affectations', () => {
   });
   test('H2-5 « Quoi ? » : la catégorie avec le mot de l\'écran des Achats ; suffixes bon, ligne, reprise du chantier ; reprises et remises à choisir', () => {
     assert.equal(aff({ question: 'quoi', reponse: 'categorie', categorie: 'materiaux' }), 'Catégorie : Matériaux');
+    // 245 : la tâche d'une facture.
+    assert.equal(aff({ question: 'tache', reponse: 'tache', tache: 'Peinture' }), 'Tâche : Peinture');
+    assert.equal(aff({ question: 'tache', reponse: 'sans_tache' }), 'Sans tâche');
+    assert.equal(aff({ question: 'tache', reponse: 'a_choisir' }), 'Sans tâche');
+    assert.equal(aff({ question: 'tache', reponse: 'comme_au_dessus' }), 'Reprend la tâche du dessus');
     assert.equal(aff({ reponse: 'chantier', chantier: 'Chantier 1', niveau: 'bon', bon_numero: 'BL-7' }), 'Affectée au chantier « Chantier 1 » (bon BL-7)');
     assert.equal(aff({ reponse: 'stock', niveau: 'ligne', ligne_position: 2 }), 'Affectée au stock (ligne 2)');
     assert.equal(aff({ reponse: 'aucun', origine: 'cadre_chantier' }), 'Affectée à aucun chantier (reprise du chantier de la fiche)');

@@ -153,7 +153,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
   // AF2 (103) : les parts des factures affectées à la main (v_td_factures_chantiers, filtre affectee = vrai) : une lecture de plus.
   // 23/12/2026 : sans les onglets Dirigeant et Fournisseurs, plus de lecture de fournisseurs, v_negociations_totaux ni v_td_fournisseurs_* par cet écran.
-  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_negociations_etats', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_a_verifier', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_negociations_etats', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -616,7 +616,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Voir toutes les lignes »
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Ne pas négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveAttribute('data-etat', 'sans_achat'); // 060 : sans ligne dans la vue (aucun achat) : la zone reste, bouton grisé et « – ⓘ » (test 6)
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'H-1-deux-boutons');
@@ -630,7 +630,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await expect(zoneHausse(page, 'art-treillis').locator('[data-action="contacter-groupe"]')).toHaveCount(0);
   await capturer(page, info, 'H-1-decision-autre-personne');
   await ouvrirGroupe(page, 'art:art-beton');
-  await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul'); // 060 : la base dit « pas en hausse » : « À négocier » seul, sans « Accepter la hausse du prix » (test 2)
+  await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul'); // 060 : la base dit « pas en hausse » : « À négocier » seul, sans « Ne pas négocier » (test 2)
   const puce = page.locator('[data-role="a-negocier"]');
   await expect(puce).toHaveText('À négocier1');
   await puce.click();
@@ -648,7 +648,7 @@ const capturerCarte = async (page, info, id, nom) => {
   await carteArticle(page, id).screenshot({ path: `${DOSSIER}NT-${nom}-${info.project.name}.png`, animations: 'disabled' });
 };
 
-test('2 Prix et hausses : (39-2, 39-3) un article en baisse a le bouton « À négocier » seul, sans phrase grise ; « Accepter la hausse du prix » n\'y est pas ; un clic décide par la porte', async ({ page }, info) => {
+test('2 Prix et hausses : (39-2, 39-3) un article en baisse a le bouton « À négocier » seul, sans phrase grise ; « Ne pas négocier » n\'y est pas ; un clic décide par la porte', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page);
@@ -656,7 +656,7 @@ test('2 Prix et hausses : (39-2, 39-3) un article en baisse a le bouton « À n�
   const zone = zoneHausse(page, 'art-beton');
   await expect(zone).toHaveAttribute('data-etat', 'negocier_seul');
   await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier']);
-  await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0); // « Accepter la hausse du prix » reste réservé aux hausses
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0); // « Ne pas négocier » reste réservé aux hausses
   await expect(zone.locator('[data-role="hausse-avertissement"]')).toHaveCount(0); // 39-3 (20/12/2026) : plus de phrase grise sous « À négocier »
   await expect(zone).not.toContainText('classé en hausse');
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
@@ -686,7 +686,7 @@ test('2 Prix et hausses : un article en hausse garde ses deux boutons (rien de p
   await ouvrir(page);
   await allerPrixTout(page);
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']);
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Ne pas négocier']);
   await ouvrirGroupe(page, 'art:art-beton');
   const zone = zoneHausse(page, 'art-beton');
   await zone.locator('[data-decision="a_negocier"]').click();
@@ -1078,7 +1078,7 @@ test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (
   await ouvrir(page);
   await ouvrirRond(page);
   const zone = carteDe(page, 'art-rond');
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']);
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Ne pas négocier']);
   await expect(zone.locator('[data-decision="changer_fournisseur"]')).toHaveCount(0);
   await expect(panneau(page, 'prix')).not.toContainText('Changer de fournisseur');
   await zone.scrollIntoViewIfNeeded();

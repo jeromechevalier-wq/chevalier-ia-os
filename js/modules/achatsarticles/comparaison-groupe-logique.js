@@ -1,5 +1,5 @@
 // Calcul PUR de la comparaison des fournisseurs d'un groupe (fiche d'un article ET fenêtre « Groupe » : un seul calcul, décision de Jérôme du 06/12/2026, Q3). Aucune base, aucun écran.
-import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js';
+import { arrondiSurcout, ecartFort, variationAuDixieme } from '../achatscommun/ecarts.js';
 
 /**
  * Écart d'un article plus cher que le moins cher : { euros, pct, fort } (pct arrondi à 0,1 %, rouge dès 5 % comme Prix et hausses), ou null.
@@ -7,7 +7,7 @@ import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js';
  */
 export function ecartDe(p, prixMin) {
   if (!(prixMin > 0) || p === null || p === undefined || !Number.isFinite(p)) return null;
-  const pct = Math.round(((p - prixMin) / prixMin) * 1000) / 10;
+  const pct = variationAuDixieme(prixMin, p);
   return { euros: p - prixMin, pct, fort: ecartFort(pct) };
 }
 
@@ -38,6 +38,6 @@ export function premierDernier(series, fenetre, masques = []) {
   return (series ?? []).filter((s) => !caches.has(s.id)).map((s) => ({ s, pts: (s.points ?? []).filter(dedans).sort((a, b) => a.date.localeCompare(b.date)) })).filter((x) => x.pts.length > 0)
     .map(({ s, pts }) => {
       const premier = pts[0], dernier = pts[pts.length - 1];
-      return { id: s.id, lettre: s.lettre, rang: s.rang ?? 0, premier: premier.prix, dernier: dernier.prix, unite: s.unite ?? '', pct: pts.length >= 2 && premier.prix > 0 ? Math.round(((dernier.prix - premier.prix) / premier.prix) * 1000) / 10 : null };
+      return { id: s.id, lettre: s.lettre, rang: s.rang ?? 0, premier: premier.prix, dernier: dernier.prix, unite: s.unite ?? '', pct: pts.length >= 2 && premier.prix > 0 ? variationAuDixieme(premier.prix, dernier.prix) : null };
     });
 }

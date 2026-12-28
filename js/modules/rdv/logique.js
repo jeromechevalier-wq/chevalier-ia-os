@@ -32,6 +32,7 @@ export const TARIFS_AU_DEFAUT = '1er novembre 2026';
 
 const HEURE_MS = 3600 * 1000;
 const MINUTE_MS = 60 * 1000;
+const ECART_PASSAGES_MS = 15 * MINUTE_MS; // le serveur passe toutes les 15 minutes
 const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 const JOURS_LONGS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -121,6 +122,19 @@ export function lirePlage(plage) {
   let debut = minutesDe(p.debut, 8 * 60), fin = minutesDe(p.fin, 20 * 60 + 30);
   if (fin <= debut) { debut = 8 * 60; fin = 20 * 60 + 30; }
   return { debut, fin };
+}
+
+/**
+ * Un rappel la veille réglé en dehors de la plage d'envoi ne partirait pas à l'heure demandée : la raison à afficher, ou '' si tout va bien.
+ * Bornes comprises ; rappel éteint : rien à redire.
+ */
+export function raisonRappelHorsPlage(parametres) {
+  const p = params(parametres);
+  if (!p.rappel.actif) return '';
+  const { debut, fin } = lirePlage(p.plage);
+  const heure = minutesDe(p.rappel.heure, 19 * 60);
+  if (heure >= debut && heure <= fin) return '';
+  return `Refusé : le rappel de ${heureDeMinutes(heure)} est en dehors de la plage d’envoi (${heureDeMinutes(debut)} à ${heureDeMinutes(fin)}). Choisis une heure dans la plage, ou change d’abord la plage.`;
 }
 
 /** Premier instant (≥ ms) où un SMS d'échéance peut partir : tout de suite dans la plage, sinon à l'ouverture suivante. */
@@ -849,6 +863,8 @@ export function smsDus({ rdv, participants = [], parametres, messages = [], main
     if (def.typeMessage !== 'alerte' && desinscrits.includes(def.numero)) return; // « STOP » reçu : plus aucun SMS vers ce numéro (les alertes vont à la professionnelle)
     const dueLe = def.horsPlage === false ? def.instant : prochaineOuverture(def.instant, p.plage);
     if (dueLe > nowMs) return;
+    // Un SMS en retard (panne, crédit épuisé, nouvel essai) ne part pas la nuit : hors de la plage, seul le premier passage du serveur après son heure l'envoie encore.
+    if (def.horsPlage !== false && nowMs - dueLe >= ECART_PASSAGES_MS && prochaineOuverture(nowMs, p.plage) !== nowMs) return;
     if (Number.isFinite(def.avant) && (dueLe >= def.avant || nowMs >= def.avant)) return;
     const sms = def.texte !== undefined ? preparerSms(def.texte) : construireSms(def.modele, def.valeurs, p);
     if (!sms.texte.trim()) return; // un modèle qui ne donne aucun texte (ex. `{lien}` seul, sans adresse) n'envoie rien
@@ -868,8 +884,9 @@ export function smsDus({ rdv, participants = [], parametres, messages = [], main
     return m?.etatEnvoi === 'envoye' && String(m.texte ?? '').includes(`/rdv/liste/${rdv.id}`);
   });
   const lienPour = (sousType, n) => (ALERTES_DE_DECISION.includes(sousType) && lienDejaParti(n) ? '' : lien);
-  const alerter = (sousType, nature, ctx, sauf = '') => {
+  const alerter = (sousType, nature, ctx, sauf = '', dejaDite = () => false) => {
     for (const n of actifsAlerte) {
+      if (dejaDite(n)) continue;
       if (sauf && deja.has(idEcheance(rdv.id, tour, `alerte-${sauf}`, n.id))) continue;
       proposer({
         idEcheance: idEcheance(rdv.id, tour, `alerte-${nature}`, n.id), typeMessage: 'alerte', sousType, numero: n.numero,
@@ -938,7 +955,10 @@ export function smsDus({ rdv, participants = [], parametres, messages = [], main
   // 4 ter. Une réponse arrivée APRÈS la confirmation (« empêchement », STOP…) : la professionnelle est alertée une seule fois par réponse.
   for (const x of participants) {
     if (!x.reponseTardive || !x.idReponseTardive) continue;
-    alerter(x.desinscrit ? 'desinscription' : 'tardive', `tardive-${x.id}-${x.idReponseTardive}`, { instant: enMs(x.reponseTardiveLe) || nowMs, nom: x.nom, reponse: x.reponseTardive });
+    const nature = `tardive-${x.id}-${x.idReponseTardive}`;
+    // La fiche garde cette réponse après « Proposer d'autres créneaux » : une alerte partie dans une série précédente ne repart pas.
+    const dejaDite = (n) => [...deja.keys()].some((k) => k.endsWith(`:alerte-${nature}:${n.id}`));
+    alerter(x.desinscrit ? 'desinscription' : 'tardive', nature, { instant: enMs(x.reponseTardiveLe) || nowMs, nom: x.nom, reponse: x.reponseTardive }, '', dejaDite);
   }
 
   // 5. Confirmation (jamais retardée par la plage) et rappel de la veille.
@@ -1405,6 +1425,16 @@ export function planModifierRendezVous({ rdv, participants = [], messages = [], 
 const versISO0 = (v) => { const ms = enMs(v); return Number.isFinite(ms) ? versISO(ms) : String(v); };
 
 /**
+ * Ce SMS ne veut plus rien dire : mêmes bornes que l'envoi automatique (`smsDus`). Le rappel « demain » s'arrête au début du jour du rendez-vous, la confirmation à l'heure du rendez-vous.
+ */
+export function momentPasse(message, rdv, maintenant) {
+  const choisi = enMs(rdv?.creneauChoisi);
+  if (!Number.isFinite(choisi)) return false;
+  if (message?.typeMessage === 'rappel') return enMs(maintenant) >= debutDuJour(choisi);
+  return message?.typeMessage === 'confirmation' && enMs(maintenant) >= choisi;
+}
+
+/**
  * Le SMS « abandonné » que le bouton « Renvoyer le SMS » reprendrait pour ce participant (C2), ou null : même règle que le serveur (série courante, jamais une alerte, pas déjà renvoyé, pas de STOP ;
  * rendez-vous annulé ou archivé : seulement le SMS d'annulation ; présentation, créneaux et relance : seulement si le rendez-vous est ouvert avec un créneau à venir).
  */
@@ -1415,6 +1445,7 @@ export function smsARenvoyer(rdv, participant, messages, { maintenant = Date.now
   const renvoyable = (m) => {
     if (m.typeMessage !== 'annulation' && (rdv.annule || rdv.archive)) return false;
     if (['confiance', 'creneaux', 'relance'].includes(m.typeMessage ?? 'creneaux') && (!estOuvert(rdv) || !aVenir)) return false;
+    if (momentPasse(m, rdv, maintenant)) return false;
     return true;
   };
   const liste = (messages || []).filter((m) => m.participantId === participant.id && m.sens !== 'entrant' && m.etatEnvoi === 'abandonne' && m.typeMessage !== 'alerte' && (m.tour ?? 1) === (rdv.tour ?? 1) && !m.renvoyeLe && renvoyable(m));

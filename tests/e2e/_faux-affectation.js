@@ -56,7 +56,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 export async function poserFauxReseau(page, options = {}) {
   if (options.comptes) await page.addInitScript(poserFauxComptes, options.comptes);
   if (options.categories) await page.addInitScript(poserFauxCategories, options.categories);
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa, personnes }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa, personnes, taches }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, agencePar: agencesPosees && typeof agencesPosees === 'object' ? agencesPosees : {}, reprises: reprises ?? {}, chantiersEnPanne };
@@ -316,10 +316,35 @@ export async function poserFauxReseau(page, options = {}) {
         return rep({ ok: true, lien_id: 'lien-personne' });
       }
       if (personnes && u.pathname === '/action/regler_mode_choix_ia') return rep({ ok: true, lien_id: corps.id });
+      // 245 : la case « Tâche », seulement avec l'option `taches` ({ mode, liste, sansLien, posees, vueAbsente, refus }) ; sinon la base n'a pas la vue (aucune case).
+      if (taches && u.pathname === '/rest/v1/rpc/rentabilite_mode') return rep(taches.mode ?? 'relie');
+      if (taches && u.pathname === '/rest/v1/v_affectation_taches') {
+        if (taches.vueAbsente) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+        faux.posees ??= JSON.parse(sessionStorage.getItem('f245-posees') ?? 'null') ?? taches.posees ?? [];
+        return liste(faux.posees.filter((x) => x.facture_id === eq(u, 'facture_id')));
+      }
+      if (taches && u.pathname === '/rest/v1/v_taches_tiers') { const demandes = u.searchParams.get('chantier_id') ?? ''; return liste((taches.liste ?? []).filter((t) => demandes.includes(`"${t.chantier_id}"`))); }
+      if (taches && u.pathname === '/rest/v1/v_chantiers_a_relier') return liste((taches.sansLien ?? []).map((id) => ({ cote: 'ici', chantier_id: id })));
+      if (taches && u.pathname === '/action/affecter_tache') {
+        if (taches.refus) return rep({ code: 'tache_autre_chantier', message: taches.refus }, 409);
+        faux.posees ??= taches.posees ?? [];
+        const meme = (x) => x.facture_id === corps.facture_id && x.niveau === corps.niveau && (x.bon_numero ?? null) === (corps.bon_numero ?? null) && (x.ligne_id ?? null) === (corps.ligne_id ?? null);
+        const ici = faux.posees.find(meme);
+        if ((ici?.ordre ?? null) !== (corps.ordre_vu ?? null)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        const rangee = lignesAffectees(f).find((r) => corps.niveau === 'ligne' ? r.ligne_id === corps.ligne_id : corps.niveau === 'bon' ? bonDe(r.position) === corps.bon_numero : true);
+        const t = (taches.liste ?? []).find((x) => x.tache_ref === corps.tache_ref);
+        faux.ordre += 1;
+        const e = { facture_id: corps.facture_id, niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ordre: faux.ordre, reponse: corps.reponse,
+          tache_ref: corps.tache_ref ?? null, tache_nom: t?.nom ?? null, tache_chantier_id: corps.reponse === 'tache' ? (corps.niveau === 'facture' ? valeurFacture(f).chantier_id : rangee.chantier_id) : null, cree_par: 'personne@exemple.test' };
+        faux.posees = [...faux.posees.filter((x) => !meme(x)), e];
+        sessionStorage.setItem('f245-posees', JSON.stringify(faux.posees));
+        return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: corps.reponse });
+      }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(agencesPosees ? { email: 'personne@exemple.test' } : {}) } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, liensIa: null, personnes: null, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, liensIa: null, personnes: null, taches: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 
@@ -349,4 +374,10 @@ export async function choisir(page, caseOu, texte) {
   await expect(page.locator('[data-role="case-ou"].en-cours, [data-role="case-quoi"].en-cours')).toHaveCount(0);
 }
 export const affectations = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/affecter_facture').map((a) => a.corps));
-export const grisDe = (page, ligneId) => etape(page).locator(`tr[data-etape-cle="ligne:${ligneId}"] .etape-ou`);
+/**
+ * 27/12/2026, UN seul tableau « Les lignes » : la ligne du PDF (`tr.etape-ligne`) et, sous elle, la rangée de ses cases (`tr[data-role="rang-etape"]`, même `data-etape-cle`). Une ligne qui suit son bon
+ * (ou la facture) n'a PAS de rangée de cases : la ligne du bon, au-dessus, dit déjà où elle va (plus de texte « comme le bon : … » répété sur chaque ligne).
+ */
+export const ligneDuPdf = (page, ligneId) => etape(page).locator(`tr.etape-ligne[data-etape-cle="ligne:${ligneId}"]`);
+export const casesDeLigne = (page, ligneId) => etape(page).locator(`tr[data-role="rang-etape"][data-etape-cle="ligne:${ligneId}"]`);
+export const suitLeDessus = (page, ligneId) => expect(casesDeLigne(page, ligneId)).toHaveCount(0);

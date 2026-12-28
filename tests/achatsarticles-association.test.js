@@ -673,3 +673,9 @@ describe('C12 PR 2 : la ligne du surcoût du groupe n’est plus jamais cachée 
     expect(calculsDuGroupe(null, ['w1']).lignes).toEqual([])
   })
 })
+
+it('arrondi des demis : la bande d’écart de 0,16 € à 0,21 € vaut 31,25 % tout juste (« 31,3 % »)', () => {
+  const xs = de('w1', 'w2', 'w3')
+  const c = comparerPrix(xs, saisiesDepart(xs, 'sac', 'R-mur'), new Map([['w1', 0.16], ['w2', 0.21], ['w3', 0.17]]))
+  expect(c.pourcent).toBe(31.25)
+})

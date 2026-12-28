@@ -1,5 +1,68 @@
 # À faire au début de la prochaine session
 
+## Rapport de la nuit du 27/12/2026
+
+Relevé sur GitHub le soir du 27/12 (heure de Paris) : 130 PR fusionnées ce jour-là. « Fusionné » ne veut pas dire « en ligne » ni « migration installée ».
+
+### Ce qui est fusionné
+
+| Sujet | PR |
+|---|---|
+| Achats : négocier depuis la ligne, fenêtre « Contacter », saisie à la main (facture et bon de livraison, migration 233), agences (migration 234), article fournisseur, chiffres du tableau de bord, gestes rapides | 1608, 1614, 1616, 1621, 1628, 1633, 1686, 1691, 1694, 1697, 1727, 1741 |
+| Rapprochement des bons de livraison : « Pas de BL » retenu, proposé, puis posé seul (migrations 225 et 227) | 1596, 1603, 1629 |
+| Vitesse des vues (migrations 226 et 230), contrôle de nuit de la répartition, comptage pour le rapport mensuel | 1602, 1605, 1607, 1612 |
+| Chantier : lien avec le logiciel de chantier (migration 223), défauts d'envoi et d'historique | 1594, 1670, 1672, 1674 |
+| E-mail depuis l'écran : base (migration 231), serveur, réglage de la boîte d'envoi ; robots sans double envoi | 1615, 1625, 1630, 1640, 1660 |
+| Rendez-vous et SMS : plus de doubles envois, de réponses perdues ni de fiches en double | 1680, 1683, 1696, 1704, 1720, 1723, 1724, 1744, 1748 |
+| Échéances : alerte si le rappel échoue, bons jours affichés | 1643, 1709 |
+| Devis : saisie gardée, arrondis, dates impossibles, réponses tardives | 1661, 1667, 1668, 1689, 1703, 1716, 1722, 1728, 1729 |
+| Catalogue et articles : familles désactivées, liste coupée, « Annuler » | 1645, 1648, 1649, 1652, 1659, 1747 |
+| Trésorerie et Prévisionnel : saisie et montants qui ne se perdent plus, refus annoncés | 1682, 1688, 1719, 1735, 1751, 1752 |
+| Fiches, affaires et projets : gestes croisés, « Annuler », refus annoncés, adresses mal encodées | 1676, 1690, 1692, 1705, 1714, 1717, 1721, 1726, 1736, 1743 |
+| Courrier, Documents, Visites : rien de perdu sur une panne, accents, saisie gardée | 1681, 1693, 1701, 1702, 1708, 1712, 1732, 1739, 1740 |
+| Socle commun (listes, menus, fenêtres au clavier, recherche, pourcentages, dates) | 1678, 1685, 1699, 1700, 1707, 1711, 1745 |
+| Autres écrans et modules : étoile, aide, page de connexion, Réglages, Accueil, réseaux sociaux, automatisations, exports et sauvegardes, maintenance | 1613, 1644, 1657, 1662, 1675, 1677, 1679, 1684, 1695, 1698, 1710, 1715, 1718, 1730, 1731, 1733, 1734, 1737, 1749 |
+| Assistant | 1663, 1669, 1687 |
+| Gabarits de modules : boîte à outils d'écran, outil de mesure, module témoin (invisible hors mode d'essai), fichiers communs sortis des Achats | 1609, 1610, 1620, 1624, 1626, 1627, 1631 |
+| Tests stabilisés ou plus lisibles | 1635, 1638, 1639, 1647, 1651, 1653, 1655, 1656, 1664, 1666, 1706, 1713 |
+| Docs | 1606, 1617, 1665 |
+
+Migrations notées installées dans des PR fusionnées : 223, 225, 226 et 227 (PR 1606 et 1617). Pour les autres, vérifier avant de s'y fier.
+
+### Ce qui attend
+
+**PR ouvertes, pas en brouillon** (à finir, relire ou fusionner) :
+
+| PR | Quoi | À savoir |
+|---|---|---|
+| 1742 | Essais de la base découpés | Relecture Fable requise ; tests en cours au relevé |
+| 1753 | Captures de tests sorties de git | Tests en cours au relevé |
+| 1755 | Échéances : fenêtre en double, famille recréée | Tests en cours au relevé |
+| 1754 | Une réponse lente ne ramène plus sur une page quittée | Tests en cours au relevé |
+| 1750 | Fenêtres : pas d'abandon pendant un enregistrement | Tests en cours au relevé |
+| 1738 | Prévisionnel : montants prêtés à une autre ligne | Tests en cours au relevé |
+| 1650 | Test d'écran qui échoue au hasard | « Tests » au rouge au relevé |
+
+**PR en brouillon** :
+
+| Sujet | PR | À savoir |
+|---|---|---|
+| À trancher par le propriétaire | 1746, 1671, 1619 | Deux bandeaux « Annuler » ; contenu de la sauvegarde de Trésorerie ; écarts au dessin de la brique e-mail. La 1671 a « Tests » au rouge |
+| Fiche facture : tableau unique « Les lignes » | 1618, puis 1623 | Dans cet ordre |
+| Écran « Bons de livraison » (migration 235) | 1632 | La PR 1621, dont elle part, est fusionnée |
+| E-mail : envoi des hausses, aide, correctifs | 1637, 1642, 1646 | En conflit avec `main` et « Tests » au rouge. La 1642 note la migration 230 installée |
+| Achats : prix des vrais achats (229), comptes proposés (232) | 1611, 1622 | En conflit ; 1622 : relecture Fable requise |
+| Sauvegarde du client | 1654, puis 1658 | Migration 240 pas installée ; relecture Fable requise ; 1654 « Tests » au rouge |
+| Gabarits : module témoin côté assistant, générateur | 1634, puis 1636 | Empilées |
+| Outils de mesure et d'essai | 1604, 1536 | La 1536 n'a pas été jouée en entier |
+
+### Leçons
+
+- **Test instable du lanceur, réparé** (PR 1713) : le journal d'une série était relu avant d'être fini d'écrire, donc une série verte pouvait être déclarée en échec. La relecture attend la fermeture du fichier. Un fichier de test tombé une fois en bloc sur cette PR reste sans cause connue ; son erreur sera affichée au prochain rouge.
+- **Essais de la base trop longs** (PR 1742, pas fusionnée) : deux essais de 45 à 50 minutes, chacun seul sur sa machine, sont répartis sur 4 machines. Aucun contrôle retiré. Lire les durées réelles avant de dire le gain.
+- **Captures suivies par git** (PR 1753, pas fusionnée) : les tests d'écran les réécrivent, la copie de travail reste « modifiée » et ne peut plus être retirée. En attendant la fusion, ne pas les commiter.
+- **Dépôt principal du Mac** : un fichier `.git/gc.log` (trop d'objets inutiles en attente) bloque le ménage automatique de git. Rien n'a été fait : à traiter à un moment sans session de codage en cours.
+
 ## Rapport de la nuit du 23/12/2026
 
 **Fusionné cette nuit** (vérifié sur GitHub, « Tests » vert) :
@@ -572,7 +635,7 @@ Le test 34 de la base (PR 853) s'est bloqué lui-même : il tenait le verrou d'u
 - Les droits réels du compte du serveur MCP dans la base (PR 792 : lecture de la porte, signal de rafraîchissement, `pg_trgm`, `par_ou` de la première vraie écriture).
 - La fédération d'identité Google et les secrets du robot de la PR 799 (ils n'existent pas encore).
 - Les scripts de test des migrations ne tournent pas sur GitHub : la coche « Tests » ne couvre pas les migrations.
-- `npm run test:module devis` seul échoue sur 5 tests de `devis-mcp.test.js` (ordre des fichiers sur un émulateur vide), aussi sur `main` : à mettre dans `.github/A-FAIRE.md`.
+- `npm run test:module devis` seul échoue sur 5 tests de `devis-mcp.test.js` (ordre des fichiers sur un émulateur vide), aussi sur `main` : à mettre dans `.github/A-FAIRE.md`. **✅ Réglé** (vérifié le 27/12/2026 : `devis-mcp.test.js` seul sur un émulateur vide, 112 sur 112).
 - À corriger dans une prochaine PR de docs : `outils/base/REGLES.md` et `.github/A-FAIRE.md` disent encore que 014 et 015 ne sont pas installées (elles le sont).
 
 ## Nuit du 28/11/2026

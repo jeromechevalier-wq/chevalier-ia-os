@@ -219,7 +219,12 @@ export function rendreTableau(conteneur, ancre) {
     minuteurAvis = setTimeout(() => remplir(avis), 10000);
   }
   const actions = {
-    ouvrir(i, ou = 'familles') { clearTimeout(minuteurAvis); remplir(avis); Object.assign(saisie, { id: i.id, ou, brouillon: '', note: '', envoi: false, erreur: '' }); rendre(); contenu.querySelector('[data-focus="saisie-champ"]')?.focus(); },
+    ouvrir(i, ou = 'familles') {
+      if (saisie.envoi) return; // un envoi est en route : sa réponse fermerait, ou marquerait en erreur, la saisie qu'on ouvrirait ici
+      clearTimeout(minuteurAvis); remplir(avis); Object.assign(saisie, { id: i.id, ou, brouillon: '', note: '', envoi: false, erreur: '' });
+      rendre();
+      contenu.querySelector('[data-focus="saisie-champ"]')?.focus();
+    },
     annuler(i) {
       const ou = saisie.ou;
       videSaisie();

@@ -265,9 +265,14 @@ export function lignesHistorique(historique, lignes = []) {
 export const ENTETES_CORRECTIONS = Object.freeze(['Quand', 'Qui', 'Fournisseur', 'Facture', 'Champ', 'Lu sur la facture', 'Corrigé en', 'En vigueur', 'Par où', 'Remarque']);
 /** L'export « Corrections » (v_corrections_facture, tout l'historique). `numeros` : Map facture_id → numéro de la facture. */
 export function correctionsCsv(rangs, numeros = new Map()) {
+  // La base garde les nombres en texte avec un point (« 12.5 ») : le fichier les écrit avec la virgule, avec les mêmes décimales (un tableur français lirait « 12.5 » comme un texte ou une date).
+  const cellule = (champ, v) => {
+    const n = ['total', 'nombre', 'pourcent'].includes(meta(champ).sorte) ? /^-?\d+(?:\.(\d+))?$/.exec(String(v ?? '')) : null;
+    return n ? { nombre: Number(v), decimales: (n[1] ?? '').length } : v ?? '';
+  };
   return construireCsv(ENTETES_CORRECTIONS, (rangs ?? []).map((x) => [
     x.quand ? dateHeureFr(x.quand) : '', x.qui ?? '', x.fournisseur ?? '', numeros.get(x.facture_id) ?? '', libelleDuChamp(x, []),
-    x.valeur_lue ?? '', x.genre === 'retour_lue' ? 'remis à la valeur lue' : x.genre === 'ajout_ligne' ? 'ligne ajoutée' : x.valeur ?? '',
+    cellule(x.champ, x.valeur_lue), x.genre === 'retour_lue' ? 'remis à la valeur lue' : x.genre === 'ajout_ligne' ? 'ligne ajoutée' : cellule(x.champ, x.valeur),
     x.en_vigueur ? 'Oui' : 'Non', libelleParOu(x.par_ou) ?? '',
     !x.par_ou ? BULLE_NON_CONSERVE : x.valeur_lue === null && x.genre === 'correction' ? 'Aucune valeur lue.' : '',
   ]));

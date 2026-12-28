@@ -1,5 +1,6 @@
 // Gabarit « fenêtre e-mail », PR E3 : le SERVICE D'ÉCRAN qui envoie l'e-mail qu'une personne vient d'écrire (bouton « Envoyer »). Préfixe `courriel_`, écran seulement.
-// Deux actions : `courriel_etat` (la boîte d'envoi de l'espace est-elle branchée ?) et `courriel_envoyer`. Régler et débrancher la boîte : PR E4, pas ici.
+// Quatre actions : `courriel_etat` (la boîte d'envoi de l'espace est-elle branchée ?), `courriel_envoyer`, et, pour les comptes TITULAIRES seulement (PR E4, Réglages > « Boîte d'envoi des e-mails ») :
+// `courriel_regler` (teste la connexion, range le secret, envoie un e-mail d'essai à la boîte elle-même) et `courriel_debrancher`. Leurs contrôles sans réseau sont dans courriel-reglage.js.
 // RÈGLES :
 //  - Personne d'autre qu'une personne à l'écran : toute voie autre que `navigateur` (assistant, n8n, robots) est refusée ICI, avant la base ; rien n'est branché dans le serveur de l'assistant ;
 //    la base refuse aussi (règle par ligne « écran seulement » de la migration 231).
@@ -13,17 +14,21 @@
 //  - Jamais « parti » pour un e-mail pas parti, jamais « rien n'est parti » dans le doute : une coupure pendant l'envoi, ou un envoi qui dépasse son temps, n'écrit AUCUNE issue et répond « incertain ».
 //  - Durée bornée : la porte coupe à 120 s ; l'envoi (essai et nouvel essai) doit finir avant BUDGET_ENVOI_MS, ce qui laisse le temps d'écrire l'issue.
 //  - Journal : une ligne par envoi, liste blanche (ligneDeJournalCourrielApp) : des codes et des nombres. Jamais une adresse, un objet, un texte, un nom de fichier ni le texte d'une erreur.
-// L'envoi lui-même est injecté (`envoyer`) : le seul fichier qui parle à un serveur d'envoi reste tresorerie-courriel-envoi.js.
+//  - Régler la boîte (E4) : le serveur d'envoi vient d'une LISTE FERMÉE (dans le fichier d'envoi), jamais de la demande. Connexion refusée : rien n'est écrit. Connexion acceptée : le secret est écrit
+//    par l'écrivain injecté, PUIS l'e-mail d'essai part, à la boîte elle-même et à elle seule. Le mot de passe n'est jamais relu, renvoyé ni journalisé.
+// L'envoi lui-même est injecté (`envoyer`), la vérification d'une connexion aussi (`verifier`) : le seul fichier qui parle à un serveur d'envoi reste tresorerie-courriel-envoi.js.
+import { randomUUID } from 'node:crypto';
 import { creerAccesBase } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { lireReglageEnvoi, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-courriel-envoi.js';
+import { lireReglageEnvoi, typeDeBoite, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-courriel-envoi.js';
 import { lireFichierFacture } from './reserve-factures.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { USAGES_COURRIEL, RefusUsage, usageValide } from './courriel-usages.js';
+import { ACTIONS_REGLAGE_COURRIEL, BUDGET_VERIFICATION_MS, BUDGET_ECRITURE_MS, OBJET_ESSAI, MESSAGE_ESSAI, controlerReglage, refusReglage, refusNonTitulaire, texteBoiteBranchee, texteBoiteDebranchee, brancheLe } from './courriel-reglage.js';
 
 export const PREFIXE_COURRIEL_APP = 'courriel_';
-export const ACTIONS_COURRIEL_APP = Object.freeze(['courriel_etat', 'courriel_envoyer']);
+export const ACTIONS_COURRIEL_APP = Object.freeze(['courriel_etat', 'courriel_envoyer', ...ACTIONS_REGLAGE_COURRIEL]);
 /** Les refus rendus à l'écran (spec § 17.1) : liste fermée, les phrases sont dans la brique d'écran. */
 export const CODES_REFUS_COURRIEL = Object.freeze(['pas_branche', 'boite_refusee', 'boite_injoignable', 'envoi_refuse', 'plafond', 'adresse_refusee', 'piece_refusee', 'trop_lourd', 'texte_refuse', 'usage_refuse', 'autre']);
 
@@ -202,8 +207,8 @@ export function lireEchecEnvoi(e) {
 }
 
 // ---------------------------------------------------------------- journal
-const NOMBRES_JOURNAL = ['dureeMs', 'destinataires', 'copies', 'pieces_proposees', 'pieces_ajoutees', 'poids', 'acceptes', 'refusees', 'essais'];
-const MOTS_JOURNAL = ['evenement', 'action', 'usage', 'statut', 'code', 'metier'];
+const NOMBRES_JOURNAL = ['dureeMs', 'destinataires', 'copies', 'pieces_proposees', 'pieces_ajoutees', 'poids', 'acceptes', 'refusees', 'essais', 'port'];
+const MOTS_JOURNAL = ['evenement', 'action', 'usage', 'statut', 'code', 'metier', 'type', 'essai'];   // `type` : le mot du type de boîte (liste fermée) ; `essai` : ce que l'e-mail d'essai est devenu ; `port` : 465 ou 587
 const MOT = /^[a-z][a-z0-9_]{0,39}$/;
 /** Une ligne du journal du serveur : LISTE BLANCHE. Des mots courts sans signe (jamais une adresse : « @ » et « . » n'y passent pas) et des nombres ; un message fixe pour l'alerte. */
 export function ligneDeJournalCourrielApp(entree) {
@@ -236,10 +241,12 @@ function attendreParDefaut(ms) {
  *  lireConfiguration, ouvrirConnexion : ceux de la porte ; lireSecret(nom) : le lecteur de secrets de la porte ; stockage : la réserve des factures (pièces proposées) ;
  *  estCompteAutorise(email) : un compte qui écrit dans l'espace ; outilsUsages : ce que les usages reçoivent pour décider qui peut envoyer (ex. estTitulaire) ;
  *  envoyer(args) : `envoyerCourriel` du fichier d'envoi ; usages : le registre (liste fermée) ; maintenant, attendre(ms), journal.
+ *  Pour régler la boîte (E4) : ecrireSecret(nom, texte) : l'écrivain de secrets (absent : « pas possible pour l'instant ») ; verifier(args) : `verifierBoite` du fichier d'envoi ;
+ *  numeroDemande() : le numéro de demande de l'e-mail d'essai (un uuid neuf). Le compte titulaire est reconnu par `outilsUsages.estTitulaire`, le même que pour l'usage « essai ».
  * Rend { executer, actions, prefixe, ecranSeulement }.
  */
-export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, lireSecret, stockage = null, estCompteAutorise, outilsUsages = {}, envoyer, usages = USAGES_COURRIEL,
-  maintenant = Date.now, attendre = attendreParDefaut, journal = () => {} }) {
+export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, lireSecret, ecrireSecret = null, stockage = null, estCompteAutorise, outilsUsages = {}, envoyer, verifier = null, usages = USAGES_COURRIEL,
+  numeroDemande = randomUUID, maintenant = Date.now, attendre = attendreParDefaut, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   // Seules les déclarations bien formées, rangées sous leur propre nom, sont servies.
   const registre = new Map(Object.entries(usages ?? {}).filter(([nom, u]) => usageValide(u) && u.nom === nom));
@@ -252,13 +259,18 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     try { return await Promise.race([promesse, Promise.resolve(limite).then(() => DEPASSE)]); } finally { limite?.annuler?.(); }
   }
 
-  /** La boîte d'envoi de l'espace : { reglage, de } (de = l'adresse nue), ou null si elle n'est pas branchée (secret absent, illisible, « débranché », ou expéditeur hors règle). */
+  /** La boîte d'envoi de l'espace : { reglage, de, depuis, choix } (de = l'adresse nue ; depuis = la date du branchement, ou null ; choix = le type et le numéro, ou null), ou null si elle n'est pas branchée (secret absent, illisible, « débranché », ou expéditeur hors règle). */
   async function lireBoite(config) {
     let brut = null;
     try { brut = await lireSecret(nomSecretCourrielApp(config.espace)); } catch { return null; }
     const reglage = lireReglageEnvoi(brut);
     const de = reglage ? adresseNue(reglage.de) : null;
-    return de ? { reglage, de } : null;
+    return de ? { reglage, de, depuis: brancheLe(brut), choix: typeDeBoite(reglage) } : null;
+  }
+
+  /** Ce compte est-il titulaire de l'espace ? Demandé au serveur à CHAQUE appel ; une panne ou une fiche illisible = non. */
+  async function estTitulaire(qui) {
+    try { return typeof outils.estTitulaire === 'function' && (await outils.estTitulaire(qui)) === true; } catch { return false; }
   }
 
   function traduire(e) {
@@ -275,8 +287,10 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
   }
 
   // ————— courriel_etat —————
-  async function etat(config, qui) {
-    const pasBranche = { branche: false, de: null, restant_aujourd_hui: null };
+  // `pourReglage` (E4) : l'écran des Réglages d'un TITULAIRE reçoit en plus `branche_le` (la date du branchement, ou null) et, s'ils se reconnaissent, `type` et `numero` (jamais le serveur). Tout autre compte, ou toute autre demande : la réponse du contrat, sans rien de plus.
+  async function etat(config, qui, pourReglage = false) {
+    const plus = (depuis) => (pourReglage ? { branche_le: depuis } : {});
+    const pasBranche = { branche: false, de: null, restant_aujourd_hui: null, ...plus(null) };
     const boite = await lireBoite(config);
     if (!boite) return pasBranche;
     let lu;
@@ -287,7 +301,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
       throw e;
     }
     const restant = Number(lu?.restant);
-    return { branche: true, de: boite.de, restant_aujourd_hui: Number.isInteger(restant) && restant >= 0 ? restant : null };
+    return { branche: true, de: boite.de, restant_aujourd_hui: Number.isInteger(restant) && restant >= 0 ? restant : null, ...plus(boite.depuis), ...(pourReglage ? boite.choix : null) };
   }
 
   // ————— courriel_envoyer —————
@@ -299,7 +313,8 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     return { etat: 'incertain' };   // en cours (une autre demande l'envoie peut-être en ce moment) ou incertain
   }
 
-  async function envoyerDemande(config, qui, d, debut, noter) {
+  /** `boiteDonnee` (E4, e-mail d'essai seulement) : la boîte qui vient d'être vérifiée et rangée, pour ne pas dépendre d'une relecture du secret. */
+  async function envoyerDemande(config, qui, d, debut, noter, boiteDonnee = null) {
     const demande = controlerDemande(d);
     noter.usage = demande.usage;
     const usage = registre.get(demande.usage);
@@ -313,7 +328,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     if (!peut) throw refusCourriel('usage_refuse');
 
     // La boîte : son adresse nue est mise en copie visible si la personne l'a demandé (jamais en double, jamais comptée dans les 10).
-    const boite = await lireBoite(config);
+    const boite = boiteDonnee ?? await lireBoite(config);
     if (!boite) throw refusCourriel('pas_branche');
     const dansLaDemande = new Set([...demande.a, ...demande.cc].map((x) => x.toLowerCase()));
     const copies = demande.copieAMoi && !dansLaDemande.has(boite.de.toLowerCase()) ? [...demande.cc, boite.de] : demande.cc;
@@ -418,6 +433,51 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     return { etat: 'parti', parti_le: partiLe, refusees, metier };
   }
 
+  // ————— courriel_regler, courriel_debrancher (E4, titulaires seulement : contrôlé dans `executer`, avant tout) —————
+  /** Écrit le secret de la boîte, dans un temps borné. Tout échec (droit manquant, panne, écrivain absent, temps dépassé) : `pas_possible`, sans autre détail. */
+  async function rangerSecret(config, texte) {
+    if (typeof ecrireSecret !== 'function') throw refusReglage('pas_possible');
+    let rendu;
+    try { rendu = await borner(Promise.resolve().then(() => ecrireSecret(nomSecretCourrielApp(config.espace), texte)), BUDGET_ECRITURE_MS); } catch { throw refusReglage('pas_possible'); }
+    if (rendu === DEPASSE) throw refusReglage('pas_possible');
+  }
+
+  async function regler(config, qui, d, debut, noter) {
+    const demande = controlerReglage(d, { adresseValide });
+    noter.type = demande.type;
+    if (typeof verifier !== 'function') throw refusReglage('pas_possible');
+    // 1. La connexion, SANS rien envoyer. Le serveur d'envoi est choisi par le fichier d'envoi dans sa liste fermée, à partir du type et du numéro. Refusée ou sans réponse : rien n'est écrit.
+    let verifie;
+    try {
+      verifie = await borner(Promise.resolve().then(() => verifier({ type: demande.type, numero: demande.numero, adresse: demande.adresse, mot_de_passe: demande.motDePasse, delais: DELAIS_ESSAI })), BUDGET_VERIFICATION_MS);
+    } catch (e) {
+      throw refusReglage(e?.code === 'reglage_smtp' ? 'reglage_refuse' : (e?.code === 'smtp_refuse' ? 'boite_refusee' : 'boite_injoignable'));
+    }
+    if (verifie === DEPASSE) throw refusReglage('boite_injoignable');
+    // Ce que le lecteur du réglage relira : la même boîte, la même adresse. Sinon rien n'est écrit.
+    const reglage = lireReglageEnvoi(verifie);
+    if (!reglage || reglage.utilisateur !== demande.adresse || adresseNue(reglage.de) !== demande.adresse || reglage.mot_de_passe !== demande.motDePasse) throw refusReglage('pas_possible');
+    noter.port = reglage.port;
+    // 2. Le secret, par l'écrivain injecté.
+    const depuis = new Date(maintenant()).toISOString();
+    await rangerSecret(config, texteBoiteBranchee(reglage, Date.parse(depuis)));
+    // 3. L'e-mail d'essai, APRÈS l'écriture : à la boîte elle-même, et à elle SEULE (ni copie, ni autre adresse, ni pièce : rien de la demande n'y entre). Il passe par le chemin d'un envoi
+    //    ordinaire (usage « essai ») : il est réservé, compté dans le plafond du jour et son issue est notée par les fonctions de la base. Son échec ne défait pas le branchement.
+    let essai = 'echec';
+    try {
+      const rendu = await envoyerDemande(config, qui, { usage: 'essai', cible: {}, demande_id: numeroDemande(), a: [demande.adresse], cc: [], copie_a_moi: false, objet: OBJET_ESSAI, message: MESSAGE_ESSAI,
+        pieces_proposees: [], pieces_ajoutees: [], renvoyer: true }, debut, noter, { reglage, de: demande.adresse, depuis });
+      essai = rendu?.etat === 'parti' ? 'parti' : 'incertain';
+    } catch (e) { essai = traduire(e).code === 'plafond' ? 'plafond' : 'echec'; }
+    noter.essai = essai;
+    return { branche: true, de: demande.adresse, branche_le: depuis, ...typeDeBoite(reglage), essai };
+  }
+
+  async function debrancher(config) {
+    await rangerSecret(config, texteBoiteDebranchee(maintenant()));
+    return { branche: false, de: null, branche_le: null };
+  }
+
   async function executer(appelant, corps) {
     const debut = maintenant();
     const d = objetSimple(corps) ? corps : {};
@@ -434,10 +494,18 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     let autorise = false;
     try { autorise = qui.includes('@') && (await estCompteAutorise(qui)) === true; } catch { autorise = false; }
     if (!autorise) refuser(new ErreurPorte(403, 'acces_refuse', 'Accès à la base refusé.'));
+    // Régler ou débrancher la boîte : comptes titulaires seulement, AVANT la configuration, le secret, la base et toute connexion.
+    const reglage = ACTIONS_REGLAGE_COURRIEL.includes(action);
+    if (reglage && !(await estTitulaire(qui))) refuser(refusNonTitulaire());
     let config;
     try { config = await lireConfiguration(); } catch { refuser(new ErreurPorte(503, 'porte_non_branchee', 'La base n’est pas branchée.')); }
     let reponse;
-    try { reponse = action === 'courriel_etat' ? await etat(config, qui) : await envoyerDemande(config, qui, d, debut, noter); } catch (e) { refuser(traduire(e)); }
+    try {
+      if (action === 'courriel_etat') reponse = await etat(config, qui, d.reglage === true && (await estTitulaire(qui)));
+      else if (action === 'courriel_regler') reponse = await regler(config, qui, d, debut, noter);
+      else if (action === 'courriel_debrancher') reponse = await debrancher(config);
+      else reponse = await envoyerDemande(config, qui, d, debut, noter);
+    } catch (e) { refuser(traduire(e)); }
     ecrire('ok', action === 'courriel_envoyer' ? reponse.etat : undefined);
     return reponse;
   }
