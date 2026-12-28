@@ -46,7 +46,24 @@ select public.poser_contrainte_liste('affectations_achats', 'affectations_achats
   '(tache_ref is not null) = (reponse = ''tache'') and (tache_nom is not null) = (reponse = ''tache'') and (tache_chantier_id is not null) = (reponse = ''tache'') '
   || 'and not (reponse = ''sans_tache'' and niveau = ''facture'')');
 
--- ------------------------------------------------------------------ 2. Ce qui est posé : une vue à part (v_affectation_endroits ne change pas : un rejeu de 100 reste possible)
+-- ------------------------------------------------------------------ 2. Ce qui est posé
+-- v_affectation_endroits : le texte de 100, sans un mot de changé. Son « x.* » est développé à la création : sans la recréer ici, une base installée par le flux garde
+-- l'ancienne définition alors qu'une base neuve (ou un rejeu de 100) prend les trois colonnes neuves. Ses colonnes rendues ne changent pas : un rejeu de 100 reste possible.
+create or replace view public.v_affectation_endroits with (security_invoker = true) as
+select a.espace_id, a.facture_id, a.question, a.niveau, a.bon_numero, a.ligne_id, a.ligne_position, a.lignes_du_bon, a.ordre, a.reponse, a.chantier_id, a.categorie, a.parts,
+       a.origine, a.cree_par, a.cree_le, a.par_ou,
+       case a.niveau
+         when 'facture' then true
+         when 'bon' then exists (select 1 from public.bons_de_facture(a.facture_id) b where b.numero = a.bon_numero)
+                         and not exists (select 1 from unnest(a.lignes_du_bon) u(id)
+                                          where not exists (select 1 from public.lignes_facture_lues l where l.id = u.id and l.facture_id = a.facture_id and l.archive_le is null))
+         else exists (select 1 from public.lignes_facture_lues l where l.id = a.ligne_id and l.facture_id = a.facture_id and l.archive_le is null)
+       end as endroit_existe
+  from (select distinct on (x.facture_id, x.question, x.niveau, x.bon_numero, x.ligne_id) x.*
+          from public.affectations_achats x
+         order by x.facture_id, x.question, x.niveau, x.bon_numero, x.ligne_id, x.ordre desc) a;
+
+-- La tâche a sa vue à part.
 create or replace view public.v_affectation_taches with (security_invoker = true) as
 select a.espace_id, a.facture_id, a.niveau, a.bon_numero, a.ligne_id, a.ordre, a.reponse, a.tache_ref, a.tache_nom, a.tache_chantier_id, a.cree_par, a.cree_le
   from (select distinct on (x.facture_id, x.niveau, x.bon_numero, x.ligne_id) x.*
