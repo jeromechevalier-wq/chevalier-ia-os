@@ -3,6 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { propositionsComptes, resteComptes, phraseResteComptes, pourcentageComptes, comptesDuMenu, corpsCompte, sousTitreCompte, liensDesComptes, lignesComptes, comptesCsv, phraseIncomplet, bornesPeriode, ENTETES_COMPTES, motEtatCompte, phraseDHabitude, marqueProposition, carnetRange } from '../js/modules/achatsfactures/comptes-logique.js';
+import { MOTS_LIEN_COMPTE_ARTICLE } from '../js/modules/regles/textes.js';
 import { creerDonneesComptes, COLONNES_CARNET, COLONNES_COMPTES_FACTURE } from '../js/modules/achatsfactures/comptes-donnees.js';
 import { ETAPES_FACTURE } from '../js/modules/achatsfactures/memoire-pdf-onglet.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
@@ -163,7 +164,7 @@ test('CO-10 aucun appel à une IA ni à un service extérieur dans le code des c
 test('CF-1 la facture : sa clé d’attente et ses phrases ; les mots de la rangée ; « D’habitude » ; la rangée du carnet en tête', () => {
   const lie = (o) => F({ lien_id: 'r', lien_compte_id: 'a', mode_ia: 'manuel', validations_de_suite: 4, retenable: true, ...o });
   const [f, l] = liensDesComptes([lie(), L(1, { designation: 'toute-la-facture', retenable: true })]);
-  assert.deepEqual([f.endroit, f.lien_id, f.choix_id, f.retenable, f.cle, l.cle, l.mots], ['facture', 'r', 'a', true, 'toute-la-facture', undefined, undefined]);
+  assert.deepEqual([f.endroit, f.lien_id, f.choix_id, f.retenable, f.cle, l.cle, l.mots], ['facture', 'r', 'a', true, 'toute-la-facture', undefined, MOTS_LIEN_COMPTE_ARTICLE]);
   assert.equal(f.mots.question(f.texte_lu, 4), 'Validé 4 fois de suite pour ce fournisseur. Toujours automatiquement ?');
   const mot = (o) => motEtatCompte(lie(o), COMPTES, 'lea@exemple.fr');
   const parLea = { etat: 'valide', confirme: true, choisi_par: 'lea@exemple.fr', origine: 'personne' };

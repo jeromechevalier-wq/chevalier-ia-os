@@ -4,7 +4,7 @@ import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { construireCsv } from './export-csv.js';
 import { motCategorie } from './affectation-mots.js';
 import { dateFr } from './logique.js';
-import { ETIQUETTES_ETAT, MOTS_LIEN_COMPTE_FACTURE } from '../regles/textes.js';
+import { ETIQUETTES_ETAT, MOTS_LIEN_COMPTE_ARTICLE, MOTS_LIEN_COMPTE_FACTURE } from '../regles/textes.js';
 import { parQui } from '../achatscommun/qui-quand.js';
 
 export const MOTS_COMPTES = Object.freeze({
@@ -80,14 +80,18 @@ export function pourcentageComptes(rangees) {
   return { pct: complet ? 100 : Math.min(99, Math.floor((fait * 100) / total)), complet };
 }
 
+/** Le compte retenu, tel qu'il s'écrit dans le menu de l'étoile ; null : pas dans la liste lue. */
+const valeurDuCompte = (comptes, id) => { const c = comptes.find((x) => x.id === id); return c ? libelleCompte(c) : null; };
+
 /** Le lien du compte de toute la facture, pour l'étoile : ses phrases et sa clé d'attente (jamais celle d'un article). */
 export const LIEN_FACTURE = Object.freeze({ cle: 'toute-la-facture', texte_lu: MOTS_COMPTES.compteFacture, mots: MOTS_LIEN_COMPTE_FACTURE });
 /**
  * Ce que l'étoile demande (etoile-lien.js) : toute la facture (le lien du fournisseur, migration 186), puis une rangée par ligne, où le « texte lu » est l'article. Base avec 181 seule : la facture n'est
  * jamais « retenable », son étoile est grise et sans menu.
  */
-export const liensDesComptes = (rangees) => [rangeeFacture(rangees), ...rangeesLignes(rangees)].filter(Boolean).map((r) => ({ endroit: r.endroit,
-  ...(r.endroit === 'facture' ? LIEN_FACTURE : { texte_lu: r.designation || MOTS_COMPTES.sansNom }), lien_id: r.lien_id, choix_id: r.lien_compte_id, mode_ia: r.mode_ia,
+export const liensDesComptes = (rangees, comptes = []) => [rangeeFacture(rangees), ...rangeesLignes(rangees)].filter(Boolean).map((r) => ({ endroit: r.endroit,
+  ...(r.endroit === 'facture' ? LIEN_FACTURE : { texte_lu: r.designation || MOTS_COMPTES.sansNom, article: r.designation || null, mots: MOTS_LIEN_COMPTE_ARTICLE }),
+  valeur: r.lien_id ? valeurDuCompte(comptes, r.lien_compte_id) : null, lien_id: r.lien_id, choix_id: r.lien_compte_id, mode_ia: r.mode_ia,
   validations_de_suite: r.validations_de_suite, retenable: r.retenable }));
 
 /** Le compte que la règle du fournisseur propose ; null : pas de lien, étoile grise, ou compte retiré de la liste. */
