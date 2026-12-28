@@ -26,7 +26,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 11 : taxe ou débours hors du total HT acceptés, titre « pas une facture », ligne en cause nommée, montants recalculés (23/12/2026).
 // 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
 // 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
-export const VERSION_REGLE = 14;
+// 15 : « Destinataire », le nom écrit autrement (suite d'une liste fermée) à l'adresse de Mon espace (28/12/2026).
+export const VERSION_REGLE = 15;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -278,6 +279,88 @@ export function formesDe(nom) {
   while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
   return [...mots.slice(0, debut), ...mots.slice(fin)].sort().join(' ');
 }
+// ---- Règle 2 (28/12/2026) : le nom de l'entreprise écrit autrement, à l'adresse de Mon espace. Liste FERMÉE de ce qui peut précéder et suivre le nom : tout mot inconnu = pas de vert.
+const TETES_LIBRES = new Set(['societe', 'ste', 'la']);
+const SEPARATEURS_ADMIS = /^[\s\-–—,()/:'’]*$/; // « & », « + » et les autres signes : jamais de vert
+const SEPARATEUR_FORT = /[\-–—,(]/;        // tiret, virgule ou parenthèse : exigé devant un service, une agence, un chantier…
+const SERVICES_SEULS = new Set(['comptabilite', 'compta', 'direction', 'siege']);
+const SERVICES_SUIVIS = new Set(['service', 'agence', 'depot', 'chantier']);
+const CIVILITES = new Set(['m', 'mme', 'monsieur', 'madame']);
+const ATTENTIONS = [['a', 'l', 'attention', 'de'], ['a', 'a'], ['att']];
+const MOTS_DE_SUITE_MAX = 4;
+/** Les mots du texte BRUT (points retirés : « S.A.S. » → « SAS »), chacun avec le séparateur qui le précède ; `queue` : ce qui suit le dernier mot. */
+function decouper(brut) {
+  const texte = String(brut ?? '').replace(/\./g, '');
+  const mots = [];
+  let fin = 0;
+  for (const m of texte.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+    mots.push({ mot: normaliser(m[0]).replace(/ /g, ''), avant: texte.slice(fin, m.index) });
+    fin = m.index + m[0].length;
+  }
+  return { mots, queue: texte.slice(fin) };
+}
+/** Ce qui suit le nom : vide, la ville ou le code postal de la fiche, une personne (« à l'attention de … », « M. … »), ou un service après un tiret, une virgule ou une parenthèse. */
+function suiteAdmise(mots, i, identite, vus = new Map()) {
+  if (i >= mots.length) return true;
+  if (vus.has(i)) return vus.get(i);   // chaque position n'est jugée qu'une fois : un texte piégé (« M. M. M. … ») ne fait pas tourner le calcul
+  vus.set(i, false);
+  const oui = suiteDepuis(mots, i, identite, (n) => suiteAdmise(mots, n, identite, vus));
+  vus.set(i, oui);
+  return oui;
+}
+function suiteDepuis(mots, i, identite, suite) {
+  const suivent = (attendus, a = i) => attendus.length > 0 && attendus.every((v, k) => mots[a + k]?.mot === v);
+  const ville = String(identite.ville ?? '').split(' ').filter(Boolean);
+  if (suivent(ville) && suite(i + ville.length)) return true;
+  const cps = [identite.cp, ...(identite.adresses ?? []).map((a) => a.cp)].filter(Boolean);
+  if (cps.includes(mots[i].mot) && suite(i + 1)) return true;
+  // Les mots libres d'un nom de personne ou de service : jusqu'au prochain tiret, virgule ou parenthèse, 4 au plus.
+  const apresLibres = (a, min, chiffres) => {
+    let k = a;
+    while (k < mots.length && k - a < MOTS_DE_SUITE_MAX && (k === a || !SEPARATEUR_FORT.test(mots[k].avant))) {
+      if (!mots[k].mot || (!chiffres && /\d/.test(mots[k].mot))) break;
+      k++;
+    }
+    for (let n = k; n >= a + min; n--) if (suite(n)) return true;
+    return false;
+  };
+  for (const a of ATTENTIONS) if (suivent(a) && apresLibres(i + a.length, 1, false)) return true;
+  if (CIVILITES.has(mots[i].mot) && apresLibres(i + 1, 1, false)) return true;
+  if (!SEPARATEUR_FORT.test(mots[i].avant)) return false;
+  if (SERVICES_SEULS.has(mots[i].mot) && suite(i + 1)) return true;
+  return SERVICES_SUIVIS.has(mots[i].mot) && apresLibres(i + 1, 0, true);
+}
+/**
+ * Le nom lu commence-t-il par un nom de l'espace ou un nom accepté (au plus un « Société », « Sté », « La » ou une forme juridique devant), suivi seulement de ce que la liste
+ * fermée admet, sans aucune forme juridique dans la suite ni forme qui contredise celle du nom (une société sœur à la même adresse reste orange) ?
+ */
+export function nomSuiviAdmis(nomLu, identite) {
+  const { mots, queue } = decouper(nomLu);
+  if (!mots.length || !SEPARATEURS_ADMIS.test(queue) || mots.some((m) => !m.mot || !SEPARATEURS_ADMIS.test(m.avant))) return false;
+  const connus = [...(identite.noms ?? []).map((nom) => ({ nom, alias: false })), ...(identite.alias ?? []).map((nom) => ({ nom, alias: true }))];
+  const tete = mots[0].mot;
+  for (const debut of TETES_LIBRES.has(tete) || FORMES_JURIDIQUES.has(tete) ? [0, 1] : [0]) {
+    const formeDevant = debut && FORMES_JURIDIQUES.has(tete) ? tete : '';
+    for (const c of connus) {
+      const n = nomEssentiel(c.nom);
+      if (!n) continue;
+      let colle = '';
+      let k = debut;
+      while (k < mots.length && colle.length < n.length) colle += mots[k++].mot;
+      if (colle !== n || mots.slice(k).some((m) => FORMES_JURIDIQUES.has(m.mot))) continue;
+      // Un nom accepté se reconnaît avec SA forme (comme `estAlias`) ; un nom de l'espace : aucune forme écrite devant ne contredit celles des noms de même essentiel.
+      if (c.alias) { if (formeDevant !== formesDe(c.nom)) continue; }
+      else if (formeDevant) {
+        const formes = (identite.noms ?? []).filter((v) => nomEssentiel(v) === n).map(formesDe).filter(Boolean);
+        if (formes.length && !formes.includes(formeDevant)) continue;
+      }
+      if (suiteAdmise(mots, k, identite)) return true;
+    }
+  }
+  return false;
+}
+/** La phrase verte de la règle 2 : le nom lu est montré. */
+export const phraseNomEcritAutrement = (nomLu) => `${PHRASE_NOM_ET_ADRESSE} (nom lu : « ${String(nomLu).trim().replace(/\s+/g, ' ')} »)`;
 /**
  * `identite` : { nom, noms: [...], alias: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
  * Sans identité (null) : « indisponible » (gris, jamais vert, pas « à confirmer »), avec la phrase qui explique pourquoi.
@@ -336,6 +419,10 @@ export function controleDestinataire(x, identite = null) {
   // Cas 6 : même nom essentiel, formes juridiques contradictoires (deux entités) : orange, avec ou sans adresse concordante.
   const lue = { nom: detailDe('nom lu', nomLu), adresse: detailDe('adresse lue', txt(d.adresse)) }; // détail de l'empreinte d'un acquittement (constatDe), jamais affiché
   if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; '), ...aAccepter(nomLu, [marque && 'marque', 'forme', !adresseFiche && 'adresse']) };
+  // Règle 2 (28/12/2026) : le nom écrit autrement à l'adresse EXACTE de la fiche (rue et code postal), sans aucun numéro lu, sans marque d'inversion ni de doute, et jamais le nom du fournisseur lu.
+  if (nomLu && !nomOk && !siret && adresseFiche && !marque && !(nomVendeur !== '' && nomEssentiel(nomVendeur) === nomEssentiel(nomLu)) && nomSuiviAdmis(nomLu, identite)) {
+    return { ...base, etat: 'ok', phrase: phraseNomEcritAutrement(nomLu) };
+  }
   // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché.
   if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true, detailConstat: lue.adresse };
   // Le nom lu est TOUJOURS montré (`nomLuDestinataire`). A1 (décision de 3 h 01) : le bouton reste quand le nom est risqué, avec un avertissement ; sans risque (adresse de la
