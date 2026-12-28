@@ -707,6 +707,20 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 232 : une passe de suggestions de comptes et une réponse (écrites comme le service : par l'écran, une personne, sous la marque de la passe ; données inventées), puis la voie et la
+-- personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_passe uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.suggestions_comptes_porte', 'passe', true);
+  insert into public.suggestions_comptes_passes (lancee_par, bail_expire_le, plafond_eur, modele) values ('alice@exemple.test', now() + interval '150 seconds', 2, 'modele-essai') returning id into v_passe;
+  insert into public.suggestions_comptes_reponses (passe_id, niveau, cle, designation, surete, modele, issue) values (v_passe, 'designation', 'd:article essai', 'Article essai', 0.5, 'modele-essai', 'rien');
+  perform set_config('app.suggestions_comptes_porte', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 091 : un écart de lecture et sa cause (écrits comme le service : par l'écran, une personne ; données inventées), puis la voie et la personne d'avant sont remises.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid; v_x uuid;

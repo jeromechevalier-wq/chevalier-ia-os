@@ -41,7 +41,7 @@ import { fenetrePartage } from './affectation-partage.js';
 import { GENRE_CHANTIER, favorisEnTete } from '../achatscommun/favoris.js';
 import { chargerFavoris, estFavori, favorisConnus, marqueFavori } from '../achatscommun/favoris-partages.js';
 import { creerEtapeComptes } from './comptes-etape.js';
-import { MOTS_HABITUDE, categoriesParEndroit, liensDesCategories } from './categories-logique.js';
+import { MOTS_HABITUDE, categoriesParEndroit, liensDesCategories, categorieDeduite } from './categories-logique.js';
 import { MOTS_COMPTES, pourcentageComptes } from './comptes-logique.js';
 import { lusParBon, luSurLaFacture } from './affectation-donnees.js';
 import { etatTache, griseTache, rangerTaches, clesDesTaches, tachesCherchees } from './taches-logique.js';
@@ -629,13 +629,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   /** Le menu d'une case catégorie : ce que la case devient (« À choisir » sur toute la facture, « Comme la facture (…) », « Comme le bon (…) »), puis les huit mots, dans l'ordre, chacun avec sa case ronde. */
-  function ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne = null, etatCase, valeurDessus = null, comme = '', suggestion = null }) {
+  function ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne = null, etatCase, valeurDessus = null, comme = '', suggestion = null, deduite = false }) {
     const lieu = ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang } : {};
     const poserIci = (choix) => poserQuoi(d, { niveau, numeroBon, ...lieu, ...choix });
     const entree = (texte, choix, role, coche = null) => ({ texte, role, coche, choisir: () => poserIci(choix) });
     ouvrirListe(zone, { libelle: MOTS_ETAPE.menuCategorie, classe: 'etape-menu-quoi', aChoisir: niveau === 'facture' ? () => poserIci({ reponse: 'a_choisir' }) : null, entrees: () => [
       // 190 : l'habitude en premier ; elle n'est pas répétée plus bas.
-      ...(suggestion ? [{ ...entree(motCategorie(suggestion), { reponse: 'categorie', categorie: suggestion }, 'entree-proposee'), marque: MOTS_HABITUDE.marqueListe, roleMarque: 'marque-habitude' }, { separation: true }] : []),
+      ...(suggestion ? [{ ...entree(motCategorie(suggestion), { reponse: 'categorie', categorie: suggestion }, 'entree-proposee'), marque: deduite ? MOTS_HABITUDE.marqueListeSuggere : MOTS_HABITUDE.marqueListe, roleMarque: 'marque-habitude' }, { separation: true }] : []),
       ...(niveau === 'facture' ? [] : [entree(phraseComme(comme, motCategorie(valeurDessus?.categorie) ?? MOTS_ETAPE.aChoisirGris), { reponse: 'comme_au_dessus' }, 'entree-comme_au_dessus'), { separation: true }]),
       ...CATEGORIES_AFFECTATION.filter((c) => c.code !== suggestion).map((c) => entree(c.mot, { reponse: 'categorie', categorie: c.code }, 'entree-categorie', etatCase.style === 'ici' && etatCase.categorie === c.code)),
     ] });
@@ -675,7 +675,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     // 197 : posée par le robot (cree_par) : bord plein, gris.
     const posee = !suggestion && !grise && etatCase.style === 'ici' && auteur === AUTEUR_AUTO;
     const boite = caseChoix({ ...(suggestion ? { etat: 'propose' } : posee ? { etat: 'auto' } : { style: grise && !etatCase.categorie ? 'grisee' : etatCase.style }), texte: motCategorie(suggestion ?? etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle: maCle, desactive: fige || enCours !== null, enCours: enCours === maCle,
-      surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, comme, suggestion }),
+      surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, comme, suggestion, deduite: Boolean(suggestion) && categorieDeduite(rangeesCat, cle) }),
       coche: suggestion && !fige ? { valeur: motCategorie(suggestion), enCours: enCours === maCle, onclick: () => poserQuoi(d, { ...lieu, reponse: 'categorie', categorie: suggestion }) } : null,
       etoile: etoiles.present() ? etoileDeCategorie(cle, Boolean(bloque) || enCours !== null) : null });
     if (grise) {
@@ -935,7 +935,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     if (habitude) noterQuoi({ niveau: 'ligne', ligneId: l.id, lignePosition: l.position ?? x.rang, categorie: habitude });
     const montreCat = propreQuoi || Boolean(habitude);
     const tout = ouvert || montrees.has(cle) || surligne.has(cle); // le groupe est déplié, la ligne a été cliquée, ou « Reste » la montre
-    const sousHabitude = () => (habitude ? [sousCase('propose'), h('small', { class: 'aide etape-habitude', dataset: { role: 'habitude' } }, MOTS_HABITUDE.sousLaLigne(motCategorie(habitude), motCategorie(etatQuoi.categorie)))] : null);
+    const sousHabitude = () => (habitude ? [sousCase('propose'), h('small', { class: 'aide etape-habitude', dataset: { role: 'habitude' } }, (categorieDeduite(rangeesCat, cle) ? MOTS_HABITUDE.sousLaLigneSuggere : MOTS_HABITUDE.sousLaLigne)(motCategorie(habitude), motCategorie(etatQuoi.categorie)))] : null);
     const sansCategorie = () => h('span', { class: 'etape-gris', dataset: { role: 'sans-categorie' } }, valeurManquante(MOTS_ETAPE.sansCategorie, MOTS_ETAPE.caseCategorie));
     const surlignee = (question) => (surligne.has(cle) && surligneCase === question ? ' etape-surligne-case' : '');
     const nomme = (texte, ...dedans) => h('div', { class: 'etape-rangee etape-rangee-ligne' }, h('span', { class: 'etape-rangee-nom' }, texte), h('div', { class: 'etape-rangee-case' }, dedans));
