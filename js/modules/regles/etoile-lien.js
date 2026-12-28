@@ -11,7 +11,7 @@
 import { h } from '../../os/ui.js';
 import { etoileIA } from './etoile.js';
 import { ouvrirListe, fermerListe, listeOuverte } from './liste-choix.js';
-import { MODES_ETOILE, TEXTES_LIEN_IA as T, TEXTES_ETOILE } from './textes.js';
+import { MODES_ETOILE, TEXTES_LIEN_IA as T, TEXTES_ETOILE, CHOIX_ACTUEL_MENU } from './textes.js';
 
 /** À partir de combien de validations de suite la question est posée (décision du 23/12/2026). */
 export const SUITE_POUR_DEMANDER = 3;
@@ -31,8 +31,9 @@ export const doitDemander = (lien, valeurId) => Boolean(lien?.lien_id) && lien.m
 
 /**
  * `regler(lienId, mode, modeVu)` : la porte (lève si elle refuse) ; `surChangement()` : l'écran relit ses propositions et se redessine ; `redessiner()` ; `lecture()` : ce compte ne règle pas l'étoile (lecteur) : un simple signe, sans menu ni question.
+ * `fournisseur()` : le nom du fournisseur montré, pour les menus en phrases claires (`mots.clair`, 28/12/2026) ; un lien peut porter le sien (`fournisseur`, les Réglages).
  */
-export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner = () => {}, lecture = () => false }) {
+export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner = () => {}, lecture = () => false, fournisseur = () => '' }) {
   let liens = null;
   let attentes = new Map(); // texte lu (sans lien) → le réglage voulu pour le lien qui naîtra
   let messages = new Map(); // texte lu → la phrase d'un refus ou d'un choix non retenu
@@ -81,10 +82,14 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
 
   function ouvrirMenu(zone, l) {
     const actuel = modeDe(l);
-    ouvrirListe(zone, { libelle: motsDe(l).menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, motsDe(l).menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
+    // Sans nom de fournisseur, les phrases d'avant (jamais une phrase à trou).
+    const nom = String(l.fournisseur ?? fournisseur() ?? '').trim();
+    const clair = nom ? motsDe(l).clair?.(l, nom) ?? null : null;
+    const { menuTitre, choix } = clair ?? motsDe(l);
+    ouvrirListe(zone, { libelle: menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
       texte: h('b', {}, m.long), signe: etoileIA(m.mode), role: 'choix-etoile', mode: m.mode, coche: m.mode === actuel,
       // 220 : un lien sans validation automatique (une personne) montre ce choix, grisé.
-      ferme: m.mode === 'auto' && l.sansAuto === true, sousTitre: motsDe(l).choix[m.mode], choisir: () => choisir(l, m.mode) })) });
+      ferme: m.mode === 'auto' && l.sansAuto === true, sousTitre: choix[m.mode], marque: clair && m.mode === actuel ? CHOIX_ACTUEL_MENU : null, roleMarque: 'choix-actuel', choisir: () => choisir(l, m.mode) })) });
   }
 
   return {

@@ -44,7 +44,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
   let ouvertureBl = null; // l'identifiant du BL en cours d'ouverture
 
   // 225 : l'étoile d'un article (la même que les catégories).
-  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModePasDeBl(id, mode, modeVu), surChangement: () => charger(derniere), redessiner: () => redessiner(), lecture: () => lecture() });
+  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModePasDeBl(id, mode, modeVu), surChangement: () => charger(derniere), redessiner: () => redessiner(), lecture: () => lecture(), fournisseur: () => nomFournisseur });
+  let nomFournisseur = ''; // pour le menu de l'étoile
   let derniere = null; // la facture de la dernière lecture
 
   function oublier() { compte = null; rangees = []; endroits = null; habitudes = null; recus = null; enCours = null; erreur = null; deplies = new Set(); montrees = new Set(); forcer = null; recherche = null; ouvertureBl = null; }
@@ -370,6 +371,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, voi
    * (« Hors des lignes », « Autres bons de cette facture ») et « Ce qui a été lu sur le BL ».
    */
   function extension(d) {
+    nomFournisseur = d.f.nom_court_fournisseur || d.f.fiche_fournisseur?.nom || d.f.fournisseur || '';
     const ext = { bloc: 'etape-bons', titre: MOTS_BL.titre, classe: 'etape-bons', avant: [], apres: [] };
     if (etat === 'chargement') { ext.avant.push(h('p', { class: 'aide', role: 'status' }, MOTS_BL.chargement)); return ext; }
     demanderAutomatique(); // dans TOUS les cas, étape ouverte : « Utiliser BL <numéro> » existe aussi sur une facture sans habitude (toutes les lignes ont un numéro lu, fournisseur non reconnu)

@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit } from '../js/modules/regles/textes.js';
+import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, MOTS_LIEN_PAS_DE_BL, MOTS_LIEN_PAS_DE_BL_AUTO, MOTS_LIEN_CATEGORIE_ARTICLE_AUTO, MOTS_LIEN_COMPTE_ARTICLE, MOTS_LIEN_COMPTE_FACTURE, designationCourte, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit } from '../js/modules/regles/textes.js';
 import { creerDonneesRegles, fournisseurValide } from '../js/modules/regles/donnees.js';
 import { inscriptionsRegles, csvTableRegles, TABLES_EXPORT, MESSAGE_COUPE } from '../js/modules/regles/export.js';
 import { lusParBon } from '../js/modules/achatsfactures/affectation-donnees.js';
@@ -99,6 +99,29 @@ describe('S13 textes et mots interdits', () => {
     const bloc = css.slice(css.indexOf('A10 (22/12/2026)'));
     assert.match(bloc, /\.etoile-ia-bouton\s*\{[^}]*var\(--h-ctrl-petit\)/);
     assert.ok(!/#[0-9a-f]{3,8}\b/i.test(bloc), 'aucune couleur en dur');
+  });
+});
+
+describe('28/12 menu de l\'étoile en phrases claires', () => {
+  const article = { texte_lu: 'Sac de ciment 35 kg', article: 'Sac de ciment 35 kg' };
+  test('en-tête, choix avec la valeur, « Aucun BL » (mots validés)', () => {
+    const m = MOTS_LIEN_PAS_DE_BL_AUTO.clair(article, 'Fournisseur A');
+    assert.equal(m.menuTitre.replace(/\u00a0/g, ' '), 'Les prochaines fois que Fournisseur A facture « Sac de ciment 35 kg », pour le bon de livraison :');
+    assert.deepEqual([m.choix.auto, m.choix.manuel, m.choix.sans_ia], ['« Aucun BL » est mis tout seul. Tu n’as rien à faire.', '« Aucun BL » est proposé. Tu cliques pour valider.', 'La case reste vide. Tu choisis le bon de livraison.']);
+    assert.match(MOTS_LIEN_PAS_DE_BL.clair(article, 'Fournisseur A').choix.auto, /sera installé/);
+  });
+  test('désignation : 40 caractères au plus, « … » seulement si coupée ; élision ; ligne sans désignation', () => {
+    assert.equal(designationCourte('a'.repeat(40)), 'a'.repeat(40));
+    assert.equal(designationCourte('a'.repeat(41)), `${'a'.repeat(40)}…`);
+    assert.match(MOTS_LIEN_COMPTE_ARTICLE.clair(article, 'Abram').menuTitre, /^Les prochaines fois qu’Abram facture «\u00a0/);
+    assert.equal(MOTS_LIEN_CATEGORIE_ARTICLE_AUTO.clair({ texte_lu: 'ligne sans désignation', article: null }, 'Fournisseur A').menuTitre, 'Les prochaines fois que Fournisseur A facture cet article, pour la catégorie :');
+  });
+  test('catégorie et compte : la valeur retenue, sinon « Ton choix » ; toute la facture', () => {
+    assert.equal(MOTS_LIEN_CATEGORIE_ARTICLE_AUTO.clair({ ...article, valeur: 'Matériaux' }, 'A').choix.manuel, '« Matériaux » est proposé. Tu cliques pour valider.');
+    assert.equal(MOTS_LIEN_COMPTE_ARTICLE.clair(article, 'A').choix.auto, 'Ton choix est mis tout seul. Tu n’as rien à faire.');
+    const f = MOTS_LIEN_COMPTE_FACTURE.clair({ valeur: '601 · Achats' }, 'Fournisseur A');
+    assert.equal(f.menuTitre, 'Les prochaines fois que Fournisseur A t’envoie une facture, pour le compte de la facture :');
+    assert.equal(f.choix.sans_ia, 'Rien n’est proposé. Tu choisis le compte.');
   });
 });
 

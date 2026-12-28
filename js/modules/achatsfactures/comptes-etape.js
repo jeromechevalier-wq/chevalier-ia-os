@@ -22,7 +22,8 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
   let erreur = '';
   let deplie = false; // « Déplier » : le compte de chaque ligne est montré
   let montrees = new Set(); // les lignes cliquées : leur compte est montré sous elles
-  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeCompte(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(), surChangement: () => relire() });
+  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeCompte(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(), surChangement: () => relire(), fournisseur: () => nomFournisseur });
+  let nomFournisseur = ''; // pour le menu de l'étoile
 
   const compte = (id) => comptes.find((c) => c.id === id) ?? null;
   const auteur = (r) => (r.origine === 'automatique' ? AUTEUR_AUTO : r.choisi_par);
@@ -38,7 +39,7 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
       if (n !== numero) return;
       sansVue = r.absente; comptes = r.comptes; rangees = r.rangees;
       etat = comptes.length && rangees.length ? 'ok' : 'absente';
-      etoiles.mettre(etat === 'ok' ? liensDesComptes(rangees) : null);
+      etoiles.mettre(etat === 'ok' ? liensDesComptes(rangees, comptes) : null);
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : comptes illisibles', e?.code ?? e?.message);
@@ -137,7 +138,8 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
      * des propositions et le compte de la facture ; sous une ligne : son compte, quand il diffère de celui de la facture, qu'il est proposé ou à choisir, qu'on a cliqué la ligne, ou que tout est
      * déplié. Rien sur la ligne d'un bon : un compte ne se choisit pas par bon. `bloque` : la phrase qui dit pourquoi rien ne se change (facture rejetée), ou null.
      */
-    extension({ bloque = null } = {}) {
+    extension({ bloque = null, fournisseur = '' } = {}) {
+      nomFournisseur = fournisseur;
       fermerListe();
       const ext = { bloc: 'etape-comptes', titre: M.titre, classe: 'etape-comptes', avant: [], apres: [] };
       if (etat === 'chargement') { ext.avant.push(h('p', { class: 'aide', role: 'status' }, M.chargement)); return ext; }

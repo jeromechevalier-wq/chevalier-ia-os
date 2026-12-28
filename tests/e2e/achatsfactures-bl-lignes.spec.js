@@ -399,6 +399,19 @@ test('3.8 l’étoile de la ligne : son menu, « grise » enregistrée avec le r
   await expect.poll(async () => gestesEtoile(page)).toEqual([['regler_mode_pas_de_bl', { id: LIEN, mode: 'sans_ia', mode_vu: 'manuel' }]]);
 });
 
+test('28/12 le menu de l’étoile en phrases claires, « ✓ choix actuel » (automatique des bons installé)', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...sansNumero(x, { 12: { etat: 'propose', lien_id: LIEN, mode_ia: 'manuel' } }), auto: true }));
+  await ouvrirEtape(page);
+  await ligne(page, 12).locator('[data-role="etoile-lien"] button').click();
+  const menu = page.locator('.menu-etoile');
+  await expect(menu.locator('.menu-etoile-titre')).toHaveText('Les prochaines fois que Fournisseur A facture « Article 12 », pour le bon de livraison :');
+  await expect(menu.locator('.etape-menu-sous-titre')).toHaveText(['« Aucun BL » est mis tout seul. Tu n’as rien à faire.', '« Aucun BL » est proposé. Tu cliques pour valider.', 'La case reste vide. Tu choisis le bon de livraison.']);
+  await expect(menu.locator('[data-mode="manuel"] [data-role="choix-actuel"]')).toHaveText('✓ choix actuel');
+  await expect(menu.locator('[data-role="choix-actuel"]')).toHaveCount(1);
+  await ligne(page, 12).scrollIntoViewIfNeeded();
+  await photo(page, '28-12-menu-etoile');
+});
+
 test('3.2 compte lecteur : aucune proposition ni étoile ; base sans 225 : la liste d’avant', async ({ page }) => {
   await ouvrir(page, (x) => sansNumero(x, null));
   await ouvrirEtape(page);

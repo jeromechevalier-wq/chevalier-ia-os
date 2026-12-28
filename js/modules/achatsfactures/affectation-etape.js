@@ -101,7 +101,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   // 190 (24/12/2026) : LA MÉMOIRE DES CATÉGORIES. La base suggère la catégorie habituelle d'un article (rien n'est enregistré sans clic) ; l'étoile d'une ligne règle l'habitude de SON article. Lue à part :
   // base sans 190 ou panne : `categories` null, l'étape sans suggestion et l'étoile grise d'avant.
   let categories = null; // endroit → rangée de v_categories_facture
-  const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
+  let nomFournisseur = ''; // pour le menu de l'étoile (catégories et comptes)
+  const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(), fournisseur: () => nomFournisseur,
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
   // 197 : la base porte-t-elle l'automatique des catégories (le menu de l'étoile le dit) ? Demandé une fois par session, « non » compris, et seulement quand une étoile se dessine (pas au chargement de la page).
   let automatique = null;
@@ -980,8 +981,9 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * « Toute la facture » ; sur la ligne de chaque bon, ses cases à droite ; sous une ligne, ses cases quand elle diffère, qu'on l'a cliquée ou que son bon est déplié.
    */
   function extension(d) {
+    nomFournisseur = d.f.nom_court_fournisseur || d.f.fiche_fournisseur?.nom || d.f.fournisseur || '';
     if (etapeOuverte === 'bons' && bons) { fermerMenu(); return bons.extension(d); }
-    if (etapeOuverte === 'comptes') { const b = blocageAffectation(d.f); return comptes.extension({ bloque: b ? MESSAGES_AFFECTATION[b] : null }); }
+    if (etapeOuverte === 'comptes') { const b = blocageAffectation(d.f); return comptes.extension({ bloque: b ? MESSAGES_AFFECTATION[b] : null, fournisseur: nomFournisseur }); }
     fermerMenu(); // un menu resté ouvert appartient à l'ancien dessin
     const ext = { bloc: 'etape-chantiers', titre: MOTS_ETAPE.titre, classe: 'etape-chantiers', vide: MOTS_ETAPE.vide, avant: [], apres: [] };
     if (etat === 'chargement') { ext.avant.push(h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement)); return ext; }

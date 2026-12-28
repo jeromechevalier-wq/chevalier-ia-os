@@ -121,7 +121,7 @@ test('MC-E6 pas de chantier : la case est grisée, sans suggestion ; le chantier
 test('MC-E7 l’étoile grise : plus de suggestion pour cet article, la ligne suit son bon ; un choix ne change pas le lien', async ({ page }) => {
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')] });
   await rangLigne(page, 1).locator('[data-role="etoile-ia"]').last().click();
-  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText('Pour cet article, la catégorie…');
+  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText(/^Les prochaines fois qu(e |’).+ facture «\s.+\s», pour la catégorie :$/);
   await expect(menu(page).locator('[data-mode="auto"]')).toContainText('Sera rempli sans clic quand l’automatique des catégories sera installé.');
   await capturer(page, '4-menu-de-l-etoile', rangBon(page, '8812'));
   await menu(page).locator('[data-mode="sans_ia"]').click();
@@ -279,7 +279,7 @@ test('CA-E2 une ligne posée par le robot sous un bon d’une autre catégorie :
   await capturer(page, '5-ligne-posee-par-le-robot', rangBon(page, '8812'));
 });
 
-for (const [titre, automatique, phrase] of [['avec', true, 'Tu n’as rien à faire.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
+for (const [titre, automatique, phrase] of [['avec', true, 'est mis tout seul. Tu n’as rien à faire.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
   test(`CA-E3 le menu de l’étoile sur une base ${titre} l’automatique`, async ({ page }) => {
     await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')], categories: { automatique } });
     await rangLigne(page, 1).locator('[data-role="etoile-ia"]').last().click();
