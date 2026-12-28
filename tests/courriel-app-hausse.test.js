@@ -23,7 +23,7 @@ const NAV = (email = QUI) => ({ voie: 'navigateur', email });
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const F_A = id(1), F_B = id(2);                       // deux fournisseurs
 const D1 = id(11), D2 = id(12), D_B = id(13), D_FINIE = id(14), D_ARCHIVEE = id(15);
-const FA1 = id(21), FA2 = id(22), FA_B = id(23), FA_SANS_FICHIER = id(24), FA_AUTRE_ESPACE = id(25);
+const FA1 = id(21), FA2 = id(22), FA_B = id(23), FA_SANS_FICHIER = id(24), FA_AUTRE_ESPACE = id(25), FA_ARCHIVEE = id(26);
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(2000, 32)]);
 const code = (promesse, attendu, statut) => assert.rejects(promesse, (e) => { assert.equal(e.code, attendu, `${e.code} : ${e.message}`); if (statut) assert.equal(e.statut, statut); return true; });
 
@@ -37,6 +37,7 @@ const donnees = () => ({
   factures: [
     { id: FA1, fournisseur_id: F_A, numero: 'FA-2026-0412', fichier_path: 'espace-essai/fa1.pdf' }, { id: FA2, fournisseur_id: F_A, numero: 'FA/2026:0431', fichier_path: 'espace-essai/fa2.pdf' },
     { id: FA_B, fournisseur_id: F_B, numero: 'FB-1', fichier_path: 'espace-essai/fb.pdf' }, { id: FA_SANS_FICHIER, fournisseur_id: F_A, numero: 'FA-3', fichier_path: null },
+    { id: FA_ARCHIVEE, fournisseur_id: F_A, numero: 'FA-4', fichier_path: 'espace-essai/fa4.pdf', archivee_le: '2026-12-01T08:00:00Z' },
   ],
 });
 
@@ -63,7 +64,7 @@ function fausseBase({ refusGeste = null, gesteSansReference = false, pasInstalle
       return { rows: [{ r: {} }] };
     }
     if (sql.includes('from public.decisions_hausses')) return { rows: etat.negociations.filter((n) => v[0].includes(n.id)) };
-    if (sql.includes('from public.factures')) return { rows: etat.factures.filter((f) => v[0].includes(f.id) && f.fournisseur_id === v[1]) };
+    if (sql.includes('from public.factures')) return { rows: etat.factures.filter((f) => v[0].includes(f.id) && f.fournisseur_id === v[1] && !(sql.includes('f.archivee_le is null') && f.archivee_le)) };
     if (sql.includes('public.noter_contacts_groupes(')) {
       if (refusGeste) throw Object.assign(new Error('refus'), { code: 'P0001', detail: refusGeste });
       const appel = gesteSansReference ? null : randomUUID();
@@ -184,8 +185,8 @@ describe('E5 critère 31 : les pièces jointes sont des factures de cet espace E
     assert.deepEqual(p.base.envois()[0].factures, [FA2, FA1]);
     assert.deepEqual([nomPieceFacture(null), nomPieceFacture('  '), nomPieceFacture('../../etc')], ['Facture.pdf', 'Facture.pdf', 'Facture .. .. etc.pdf']);
   });
-  test('31 une facture d’un AUTRE fournisseur, d’un AUTRE espace (invisible ici), inconnue ou sans fichier : `piece_refusee` ; la réservation est annulée, rien n’est lu dans la réserve, rien ne part, aucun contact noté', async () => {
-    for (const [nom, pieces] of [['autre fournisseur', [FA1, FA_B]], ['autre espace', [FA_AUTRE_ESPACE]], ['inconnue', [randomUUID()]], ['sans fichier', [FA_SANS_FICHIER]]]) {
+  test('31 une facture d’un AUTRE fournisseur, d’un AUTRE espace (invisible ici), inconnue, sans fichier ou archivée : `piece_refusee` ; la réservation est annulée, rien n’est lu dans la réserve, rien ne part, aucun contact noté', async () => {
+    for (const [nom, pieces] of [['autre fournisseur', [FA1, FA_B]], ['autre espace', [FA_AUTRE_ESPACE]], ['inconnue', [randomUUID()]], ['sans fichier', [FA_SANS_FICHIER]], ['archivée', [FA1, FA_ARCHIVEE]]]) {
       const p = monter();
       await code(p.envoyer({ pieces_proposees: pieces }), 'piece_refusee', 400);
       assert.deepEqual([p.base.envois().length, p.lus.length, p.partis.length, p.base.contacts().length], [0, 0, 0, 0], nom);

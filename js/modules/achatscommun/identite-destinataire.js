@@ -68,6 +68,7 @@ export function identiteDestinataire(fiche, ancien) {
   if (!siren) return avant;
   const raison = texte(fiche.raison_sociale);
   const cp = sansAccents(texte(fiche.code_postal));
+  const ville = sansAccents(texte(fiche.ville)); // règle 2 (28/12/2026) : « Nom - Ville » ; champ absent quand la fiche n'a pas de ville
   const adresses = [fiche.adresse_ligne1, fiche.adresse_ligne2].map((l) => sansAccents(texte(l))).filter((l) => l.length >= RUE_MIN).map((rue) => Object.freeze({ rue, cp }));
   // Les noms et mots d'adresse de l'ancien champ ne servent que s'il parle de la même entreprise (même SIREN, ou aucun).
   const chiffres = (v) => (typeof v === 'string' ? v.replace(/\D/g, '') : '');
@@ -83,6 +84,7 @@ export function identiteDestinataire(fiche, ancien) {
     siret: repris?.siret ?? null,
     adresseMots: Object.freeze(meme ? repris?.adresseMots ?? textes(ancien?.adresse_mots).map(sansAccents).filter(Boolean) : []),
     adresses: Object.freeze(adresses),
+    ...(ville ? { ville, cp } : {}),
   });
 }
 

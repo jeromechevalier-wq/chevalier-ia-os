@@ -246,6 +246,17 @@ try {
     assert.equal((await vrai('courriel_suivi', { usage: 'hausse_fournisseur', references: [l.reference_metier] })).envois.length, 1, 'l’historique garde « e-mail envoyé »');
     assert.doesNotMatch(JSON.stringify(journalVrai), /@|exemple|Hausse de prix|Bonjour|Facture F-1|hote/);
   });
+  await essai('31 (vraie base) une facture supprimée depuis l’écran : `piece_refusee`, rien n’est réservé, lu ni envoyé ; remise, elle repart', async () => {
+    const facture = hausse.a.facture;
+    const d = () => HAUSSE({ pieces_proposees: [facture], a: ['autre-destinataire@exemple.test'] });
+    const geste = (appel) => faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('espace-a', '${TITULAIRE}')`, '-c', `select ${appel}`]);
+    const [n, envois, lus] = [demandes.length, compter('courriels_envois'), lusReserve.length];
+    geste(`public.supprimer_facture('${facture}', 'Essai', '${TITULAIRE}')`);
+    await refuse(vrai('courriel_envoyer', d()), 'piece_refusee');
+    assert.deepEqual([demandes.length, compter('courriels_envois'), lusReserve.length], [n, envois, lus]);
+    geste(`public.remettre_facture('${facture}', '${TITULAIRE}')`);
+    assert.equal((await vrai('courriel_envoyer', d())).etat, 'parti');
+  });
   await essai('18 une adresse ou un objet hors règle : refus avant la base, rien n’est réservé', async () => {
     const [avant, n] = [ouvertures, compter('courriels_envois')];
     await refuse(appeler('courriel_envoyer', DEMANDE({ objet: 'Objet\r\nBcc: x@exemple.test' })), 'texte_refuse');

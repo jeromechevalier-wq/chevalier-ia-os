@@ -26,7 +26,9 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 11 : taxe ou débours hors du total HT acceptés, titre « pas une facture », ligne en cause nommée, montants recalculés (23/12/2026).
 // 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
 // 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
-export const VERSION_REGLE = 14;
+// 15 : « Destinataire », le nom écrit autrement (suite d'une liste fermée) à l'adresse de Mon espace (28/12/2026).
+// 16 : « SIRET du fournisseur », SIREN déjà connu repris quand le SIRET lu est faux à la fin ou relu sur l'image (28/12/2026).
+export const VERSION_REGLE = 16;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -162,8 +164,9 @@ export function controleTotaux(x, avoir = false, lignes = null, corrige = false)
  *  Ce contrôle ne relit plus que le NUMÉRO lu sur la facture (présent, bonne longueur, clé de Luhn) et les doutes sur l'identité du fournisseur : aucun appel, aucune réponse d'annuaire.
  *  `_essai` (A41) est gardé dans la signature (les appelants le passent) mais ne change plus rien : sans annuaire, un fournisseur d'essai n'a plus de cas à part.
  *  `propre` (FOU1, facultatif) : { identite, siren } = l'identité de l'espace et le SIREN rangé de la facture ; absent : aucun signal « ta propre entreprise ». */
-export function controleSiret(x, _essai = false, nomFacture = null, propre = null) {
-  return avecPropreEntreprise(controleSiretLu(x, nomFacture), propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
+export function controleSiret(x, _essai = false, nomFacture = null, propre = null, connu = null) {
+  const lu = controleSiretLu(x, nomFacture);
+  return avecPropreEntreprise(connu ? avecSirenConnu(lu, x, connu) : lu, propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
 }
 /** FOU1 : le SIREN du fournisseur s'il est celui de l'entreprise elle-même (son SIREN, ou les 9 premiers chiffres de son SIRET), sinon null. Jamais comparé au destinataire LU ;
  *  identité absente ou illisible : null (aucune alerte inventée). */
@@ -212,6 +215,52 @@ function phraseDouteIdentifiants(x) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
   const phrases = Object.keys(AVERTISSEMENTS_IDENTIFIANTS).filter((k) => a.some((v) => v === k || v.startsWith(`${k}:`))).map((k) => AVERTISSEMENTS_IDENTIFIANTS[k]);
   return phrases.length ? ` ; ${phrases.join(' ; ')} : à vérifier` : '';
+}
+// ---- SIREN déjà connu (règle 1, cas B et C, 28/12/2026). Seule la couleur change : la valeur lue n'est jamais modifiée et la clé de la base est déjà la bonne (`sirenDe`).
+/** Un de ces avertissements de lecture : jamais de reprise. */
+const AVERTISSEMENTS_SANS_REPRISE = Object.freeze([...Object.keys(AVERTISSEMENTS_IDENTIFIANTS), 'fournisseur_est_le_client', 'fournisseur_nom_du_client', 'fournisseur_egal_destinataire', 'fournisseur_destinataire_inverses', 'tva_ue']);
+export const PHRASE_SIREN_NON_REPRIS_IBAN = 'SIREN connu non repris : IBAN différent';
+export const PHRASE_SIREN_NON_REPRIS_ILLISIBLE = 'SIREN connu non repris : IBAN illisible';
+/**
+ * Le SIREN lu sur `f` est-il déjà connu, sans rien qui fasse douter ? `{ preuveId }` : oui (une facture qui compte, du même SIREN, au nom cohérent) ; sinon
+ * `{ refus: 'panne' | 'aucune_preuve' | 'nom' | 'iban' }` (`illisible: true` : IBAN présent mais pas lisible en entier). Une facture de test ou un avoir ne prouve rien, une facture
+ * « à valider » ou rejetée non plus. IBAN : absent, masqué « prélèvement », ou valide et déjà porté par une preuve ou reconnu pour ce fournisseur.
+ */
+export function sirenDejaConnu(f, x, memeFournisseur, ibansReconnus = []) {
+  if (!Array.isArray(memeFournisseur)) return { refus: 'panne' };
+  const siren = sirenDe(x);
+  const avertissements = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  const douteux = avertissements.some((v) => AVERTISSEMENTS_SANS_REPRISE.some((k) => v === k || v.startsWith(`${k}:`)));
+  if (!siren || douteux || tvaUeDe(x) || f?.test === true || (f?.fournisseur_siren && f.fournisseur_siren !== siren)) return { refus: 'aucune_preuve' };
+  const preuves = memeFournisseur.filter((a) => a.id !== f.id && a.fournisseur_siren === siren && a.statut === 'acceptee' && a.test !== true && a.type_document !== 'avoir');
+  if (!preuves.length) return { refus: 'aucune_preuve' };
+  const nom = x.fournisseur?.nom;
+  const preuve = typeof nom === 'string' && nom.trim() ? preuves.find((a) => nomsCoherents(nom, a.fournisseur)) : null;
+  if (!preuve) return { refus: 'nom' };
+  const brut = String(x.iban ?? '').trim();
+  const iban = ibanFacture({ iban_normalise: f.iban_normalise, extraction: x });
+  if ((!brut && !iban) || (iban && ibanMasque(iban))) return { preuveId: preuve.id };
+  if (!iban || ibanEtoile(brut) || !ibanValide(iban)) return { refus: 'iban', illisible: true };
+  const porte = preuves.some((a) => normaliserIban(a.iban_normalise) === iban) || (Array.isArray(ibansReconnus) ? ibansReconnus : []).some((r) => r && normaliserIban(r.iban) === iban);
+  return porte ? { preuveId: preuve.id } : { refus: 'iban' };
+}
+/** Cas B : SIRET de 14 chiffres faux à la fin, les 9 premiers justes. Cas C : numéro relu sur l'image. Ailleurs, ou sans preuve : le contrôle d'avant. */
+function avecSirenConnu(c, x, { f, memeFournisseur, ibansReconnus }) {
+  if (!x?.fournisseur) return c;
+  const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
+  const fauxALaFin = c.etat === 'anomalie' && /^\d{14}$/.test(siret) && !siretValide(siret) && luhnValide(siret.slice(0, 9));
+  const relu = c.etat === 'alerte' && (Array.isArray(x.avertissements) ? x.avertissements : []).includes('identite_completee_par_image');
+  if (!fauxALaFin && !relu) return c;
+  // Cas B : un SIREN de 9 chiffres lu à part et différent du début du SIRET faux interdit la reprise (deux lectures qui se contredisent).
+  const sirenLu = String(x.fournisseur.siren ?? '').replace(/\s/g, '');
+  if (fauxALaFin && /^\d{9}$/.test(sirenLu) && sirenLu !== siret.slice(0, 9)) return c;
+  const r = sirenDejaConnu(f, x, memeFournisseur, ibansReconnus);
+  // Le refus s'ajoute à la phrase ; `phraseConstat` garde les mots d'avant, pour qu'un point déjà acquitté le reste.
+  if (r.refus === 'iban') return { ...c, phrase: `${c.phrase} ; ${r.illisible ? PHRASE_SIREN_NON_REPRIS_ILLISIBLE : PHRASE_SIREN_NON_REPRIS_IBAN}`, phraseConstat: c.phrase };
+  if (!r.preuveId) return c;
+  const siren = sirenDe(x);
+  const phrase = fauxALaFin ? `SIREN ${siren} (connu) ; SIRET lu ${siret} : faux à la fin, non retenu` : `SIREN ${siren} relu sur l’image, égal à celui déjà connu`;
+  return { id: c.id, titre: c.titre, etat: 'ok', phrase, preuveId: r.preuveId, detailConstat: detailDe('SIREN', siren) };
 }
 /** N° de TVA d'un fournisseur d'un autre pays de l'UE, lu sur la facture (« tva_ue », mis à plat, majuscules) ; null s'il n'y en a pas ou s'il n'a pas la forme d'un n° (2 lettres de pays + caractères). Sert d'identifiant de repli quand il n'y a pas de SIREN. */
 /**
@@ -278,6 +327,88 @@ export function formesDe(nom) {
   while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
   return [...mots.slice(0, debut), ...mots.slice(fin)].sort().join(' ');
 }
+// ---- Règle 2 (28/12/2026) : le nom de l'entreprise écrit autrement, à l'adresse de Mon espace. Liste FERMÉE de ce qui peut précéder et suivre le nom : tout mot inconnu = pas de vert.
+const TETES_LIBRES = new Set(['societe', 'ste', 'la']);
+const SEPARATEURS_ADMIS = /^[\s\-–—,()/:'’]*$/; // « & », « + » et les autres signes : jamais de vert
+const SEPARATEUR_FORT = /[\-–—,(]/;        // tiret, virgule ou parenthèse : exigé devant un service, une agence, un chantier…
+const SERVICES_SEULS = new Set(['comptabilite', 'compta', 'direction', 'siege']);
+const SERVICES_SUIVIS = new Set(['service', 'agence', 'depot', 'chantier']);
+const CIVILITES = new Set(['m', 'mme', 'monsieur', 'madame']);
+const ATTENTIONS = [['a', 'l', 'attention', 'de'], ['a', 'a'], ['att']];
+const MOTS_DE_SUITE_MAX = 4;
+/** Les mots du texte BRUT (points retirés : « S.A.S. » → « SAS »), chacun avec le séparateur qui le précède ; `queue` : ce qui suit le dernier mot. */
+function decouper(brut) {
+  const texte = String(brut ?? '').replace(/\./g, '');
+  const mots = [];
+  let fin = 0;
+  for (const m of texte.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+    mots.push({ mot: normaliser(m[0]).replace(/ /g, ''), avant: texte.slice(fin, m.index) });
+    fin = m.index + m[0].length;
+  }
+  return { mots, queue: texte.slice(fin) };
+}
+/** Ce qui suit le nom : vide, la ville ou le code postal de la fiche, une personne (« à l'attention de … », « M. … »), ou un service après un tiret, une virgule ou une parenthèse. */
+function suiteAdmise(mots, i, identite, vus = new Map()) {
+  if (i >= mots.length) return true;
+  if (vus.has(i)) return vus.get(i);   // chaque position n'est jugée qu'une fois : un texte piégé (« M. M. M. … ») ne fait pas tourner le calcul
+  vus.set(i, false);
+  const oui = suiteDepuis(mots, i, identite, (n) => suiteAdmise(mots, n, identite, vus));
+  vus.set(i, oui);
+  return oui;
+}
+function suiteDepuis(mots, i, identite, suite) {
+  const suivent = (attendus, a = i) => attendus.length > 0 && attendus.every((v, k) => mots[a + k]?.mot === v);
+  const ville = String(identite.ville ?? '').split(' ').filter(Boolean);
+  if (suivent(ville) && suite(i + ville.length)) return true;
+  const cps = [identite.cp, ...(identite.adresses ?? []).map((a) => a.cp)].filter(Boolean);
+  if (cps.includes(mots[i].mot) && suite(i + 1)) return true;
+  // Les mots libres d'un nom de personne ou de service : jusqu'au prochain tiret, virgule ou parenthèse, 4 au plus.
+  const apresLibres = (a, min, chiffres) => {
+    let k = a;
+    while (k < mots.length && k - a < MOTS_DE_SUITE_MAX && (k === a || !SEPARATEUR_FORT.test(mots[k].avant))) {
+      if (!mots[k].mot || (!chiffres && /\d/.test(mots[k].mot))) break;
+      k++;
+    }
+    for (let n = k; n >= a + min; n--) if (suite(n)) return true;
+    return false;
+  };
+  for (const a of ATTENTIONS) if (suivent(a) && apresLibres(i + a.length, 1, false)) return true;
+  if (CIVILITES.has(mots[i].mot) && apresLibres(i + 1, 1, false)) return true;
+  if (!SEPARATEUR_FORT.test(mots[i].avant)) return false;
+  if (SERVICES_SEULS.has(mots[i].mot) && suite(i + 1)) return true;
+  return SERVICES_SUIVIS.has(mots[i].mot) && apresLibres(i + 1, 0, true);
+}
+/**
+ * Le nom lu commence-t-il par un nom de l'espace ou un nom accepté (au plus un « Société », « Sté », « La » ou une forme juridique devant), suivi seulement de ce que la liste
+ * fermée admet, sans aucune forme juridique dans la suite ni forme qui contredise celle du nom (une société sœur à la même adresse reste orange) ?
+ */
+export function nomSuiviAdmis(nomLu, identite) {
+  const { mots, queue } = decouper(nomLu);
+  if (!mots.length || !SEPARATEURS_ADMIS.test(queue) || mots.some((m) => !m.mot || !SEPARATEURS_ADMIS.test(m.avant))) return false;
+  const connus = [...(identite.noms ?? []).map((nom) => ({ nom, alias: false })), ...(identite.alias ?? []).map((nom) => ({ nom, alias: true }))];
+  const tete = mots[0].mot;
+  for (const debut of TETES_LIBRES.has(tete) || FORMES_JURIDIQUES.has(tete) ? [0, 1] : [0]) {
+    const formeDevant = debut && FORMES_JURIDIQUES.has(tete) ? tete : '';
+    for (const c of connus) {
+      const n = nomEssentiel(c.nom);
+      if (!n) continue;
+      let colle = '';
+      let k = debut;
+      while (k < mots.length && colle.length < n.length) colle += mots[k++].mot;
+      if (colle !== n || mots.slice(k).some((m) => FORMES_JURIDIQUES.has(m.mot))) continue;
+      // Un nom accepté se reconnaît avec SA forme (comme `estAlias`) ; un nom de l'espace : aucune forme écrite devant ne contredit celles des noms de même essentiel.
+      if (c.alias) { if (formeDevant !== formesDe(c.nom)) continue; }
+      else if (formeDevant) {
+        const formes = (identite.noms ?? []).filter((v) => nomEssentiel(v) === n).map(formesDe).filter(Boolean);
+        if (formes.length && !formes.includes(formeDevant)) continue;
+      }
+      if (suiteAdmise(mots, k, identite)) return true;
+    }
+  }
+  return false;
+}
+/** La phrase verte de la règle 2 : le nom lu est montré. */
+export const phraseNomEcritAutrement = (nomLu) => `${PHRASE_NOM_ET_ADRESSE} (nom lu : « ${String(nomLu).trim().replace(/\s+/g, ' ')} »)`;
 /**
  * `identite` : { nom, noms: [...], alias: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
  * Sans identité (null) : « indisponible » (gris, jamais vert, pas « à confirmer »), avec la phrase qui explique pourquoi.
@@ -336,6 +467,10 @@ export function controleDestinataire(x, identite = null) {
   // Cas 6 : même nom essentiel, formes juridiques contradictoires (deux entités) : orange, avec ou sans adresse concordante.
   const lue = { nom: detailDe('nom lu', nomLu), adresse: detailDe('adresse lue', txt(d.adresse)) }; // détail de l'empreinte d'un acquittement (constatDe), jamais affiché
   if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; '), ...aAccepter(nomLu, [marque && 'marque', 'forme', !adresseFiche && 'adresse']) };
+  // Règle 2 (28/12/2026) : le nom écrit autrement à l'adresse EXACTE de la fiche (rue et code postal), sans aucun numéro lu, sans marque d'inversion ni de doute, et jamais le nom du fournisseur lu.
+  if (nomLu && !nomOk && !siret && adresseFiche && !marque && !(nomVendeur !== '' && nomEssentiel(nomVendeur) === nomEssentiel(nomLu)) && nomSuiviAdmis(nomLu, identite)) {
+    return { ...base, etat: 'ok', phrase: phraseNomEcritAutrement(nomLu) };
+  }
   // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché.
   if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true, detailConstat: lue.adresse };
   // Le nom lu est TOUJOURS montré (`nomLuDestinataire`). A1 (décision de 3 h 01) : le bouton reste quand le nom est risqué, avec un avertissement ; sans risque (adresse de la
@@ -1108,7 +1243,7 @@ function controlesSansPdf(f, x, identite) {
   return [totaux, siret, pasDePdf('destinataire', 'Destinataire'), numeroDate];
 }
 
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined, testsIllisibles = false } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
   const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture(f)], pointsAcquittes) : [];
@@ -1116,7 +1251,9 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const x = f.extraction_erreur ? null : f.extraction;
   const sansPdf = f.sans_pdf === true;
   const probleme = sansPdf ? null : problemeLecture(f);
-  const lues = sansPdf ? controlesSansPdf(f, x, identite) : [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
+  const lues = sansPdf ? controlesSansPdf(f, x, identite) : [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }, {
+    f: { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, test: fournisseurEssai || (contenu?.test ?? f.test) === true }, memeFournisseur: testsIllisibles ? null : memeFournisseur, ibansReconnus,
+  }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x, sans_pdf: sansPdf, fournisseur: f.fournisseur, refus_meme: f.refus_meme }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = sansPdf ? pasDePdf('iban', 'IBAN') : controleIban(e, memeFournisseur, { ibansReconnus });
