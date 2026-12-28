@@ -311,10 +311,17 @@ try {
 
   // ---------------------------------------------------------------- 4. Installation pour de bon
   let empreinteInstallee = '';
+  // Trois fonctions (104, 114, 139) sont créées une seule fois avec l'HEURE d'installation de leur base : leur corps diffère forcément d'une base à l'autre.
+  // Même règle que tester-espace-partout.mjs : seul leur md5 est masqué (retour, definer, volatilité, réglages et langue restent comparés), et ce que le md5 ne
+  // dit plus est vérifié à la place : chacune existe et son corps est « select '<date et heure>'::timestamptz », rien d'autre.
+  const DATES_D_INSTALLATION = ['r1_installee_le', 'liens_arrivee_installee_le', 'bl_lecture_depuis'];
   const empreinte = (base) => {
     const x = psqlEn(ADMIN, base, ['-f', path.join(ICI, 'empreinte-schema.sql')]);
     if (x.status) throw new Error(x.stderr);
-    return x.stdout;
+    for (const f of DATES_D_INSTALLATION) {
+      assert.equal(sql(base, `select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = '${f}' and prosrc ~ $x$^\\s*select\\s+'\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d(\\.\\d+)?[+-]\\d\\d(:\\d\\d)?'::timestamptz\\s*;?\\s*$$x$`), '1', `${base} : ${f} ne contient pas seulement une date`);
+    }
+    return x.stdout.replace(new RegExp(`^(fonction\\|(?:${DATES_D_INSTALLATION.join('|')})\\(\\)\\|.*?\\|md5=)[0-9a-f]+`, 'gm'), '$1---');
   };
   // Compare deux empreintes et ne montre que les lignes qui diffèrent (l'empreinte entière fait des milliers de lignes).
   const memeEmpreinte = (obtenue, attendue, quoi) => {
