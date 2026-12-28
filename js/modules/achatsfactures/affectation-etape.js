@@ -95,13 +95,15 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   const reglageIA = creerReglageIA({ donnees: () => regles, caseCode: 'chantier', variante: 'ligne', lectureSeule: () => lecture(),
     // Après chaque lecture ou enregistrement du réglage : l'étape se redessine (tant que le réglage n'est pas lu, rien n'est proposé : pas d'éclair de propositions en « sans IA »).
     surChangement: (mode) => { sansIa = mode === 'sans_ia'; redessiner(); } });
+  let nomFournisseur = ''; // pour les menus des étoiles
+  let chantiersVus = []; // de même : le nom du chantier retenu par un lien
+  const nomDuChantierRetenu = (id) => { const c = chantiersVus.find((x) => String(x.id) === String(id)); return c ? libelleChantier(c) : null; };
   // 178 : l'étoile de chaque texte lu. Un réglage changé change ce que la base propose : l'étape est relue.
-  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
+  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(), fournisseur: () => nomFournisseur, valeur: (l) => nomDuChantierRetenu(l.choix_id),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
   // 190 (24/12/2026) : LA MÉMOIRE DES CATÉGORIES. La base suggère la catégorie habituelle d'un article (rien n'est enregistré sans clic) ; l'étoile d'une ligne règle l'habitude de SON article. Lue à part :
   // base sans 190 ou panne : `categories` null, l'étape sans suggestion et l'étoile grise d'avant.
   let categories = null; // endroit → rangée de v_categories_facture
-  let nomFournisseur = ''; // pour le menu de l'étoile (catégories et comptes)
   const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(), fournisseur: () => nomFournisseur,
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
   // 197 : la base porte-t-elle l'automatique des catégories (le menu de l'étoile le dit) ? Demandé une fois par session, « non » compris, et seulement quand une étoile se dessine (pas au chargement de la page).
@@ -127,7 +129,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let personnes = null; // { panne, parBon, facture, liste } ou null
   let corrige = new Set(); // « ce n'est pas lui » : les endroits dont la case « Qui est-ce ? » est rouverte
   let erreursQui = new Map(); // endroit → le refus de la porte
-  const etoilesPers = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
+  const etoilesPers = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(), fournisseur: () => nomFournisseur,
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
   const mettrePersonnes = (r, options) => { personnes = personnesDeFacture(r); etoilesPers.mettre(liensPersonnes(personnes), options); };
   const unTexteLu = () => Boolean(lus.size || luFacture);
@@ -981,6 +983,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * « Toute la facture » ; sur la ligne de chaque bon, ses cases à droite ; sous une ligne, ses cases quand elle diffère, qu'on l'a cliquée ou que son bon est déplié.
    */
   function extension(d) {
+    chantiersVus = Array.isArray(d.chantiers) ? d.chantiers : [];
     nomFournisseur = d.f.nom_court_fournisseur || d.f.fiche_fournisseur?.nom || d.f.fournisseur || '';
     if (etapeOuverte === 'bons' && bons) { fermerMenu(); return bons.extension(d); }
     if (etapeOuverte === 'comptes') { const b = blocageAffectation(d.f); return comptes.extension({ bloque: b ? MESSAGES_AFFECTATION[b] : null, fournisseur: nomFournisseur }); }

@@ -123,9 +123,9 @@ export const TEXTES_LIEN_IA = Object.freeze({
 });
 
 /**
- * 28/12/2026 : le menu de l'étoile en phrases claires, pour les liens dont la portée est exacte (chez ce fournisseur : cet article, ou toute la facture). En tête : « Les prochaines fois que
- * <fournisseur> facture « <désignation> », pour <la case> : » ; sous chaque choix, ce qui arrivera avec la valeur retenue ; « ✓ choix actuel » sur le réglage en cours. Les liens d'un texte lu
- * (chantier, agence, personne) gardent leurs phrases.
+ * 28/12/2026 : TOUS les menus de l'étoile en phrases claires, selon ce que l'appli retient. En tête : fournisseur et article, « Les prochaines fois que <fournisseur> facture « <désignation> » » ;
+ * fournisseur et texte lu (chantier, agence, personne), « Les prochaines fois qu'une facture de <fournisseur> porte « <texte> » » ; fournisseur seul (compte de toute la facture), « Pour les
+ * prochaines factures de <fournisseur> ». Puis « , pour <la case> : ». Sous chaque choix, ce qui arrivera avec la valeur retenue ; « ✓ choix actuel » sur le réglage en cours.
  */
 export const DESIGNATION_MAX = 40;
 export const CHOIX_ACTUEL_MENU = '✓ choix actuel';
@@ -146,6 +146,17 @@ const SANS_COMPTE = 'Rien n’est proposé. Tu choisis le compte.';
 /** La désignation d'un lien d'article (`article`), jamais le texte de remplacement « ligne sans désignation ». */
 const articleDe = (lien) => (lien.article === undefined ? lien.texte_lu : lien.article);
 
+const texteLu = (pour, sansIa) => Object.freeze({
+  clair: (lien, fournisseur) => ({ menuTitre: `Les prochaines fois qu’une facture ${de(fournisseur)} porte «\u00a0${lien.texte_lu}\u00a0», pour ${pour} :`,
+    choix: sousChoix(lien.valeur, sansIa, lien.sansAuto ? lien.mots?.choix?.auto : null) }),
+});
+/** Les liens « texte lu → choix », par case (`case_code`). */
+export const MOTS_LIEN_TEXTE_LU = Object.freeze({
+  chantier: texteLu('le chantier', 'Rien n’est proposé. Tu choisis le chantier.'),
+  agence: texteLu('l’agence du fournisseur', 'Rien n’est proposé. Tu choisis l’agence.'),
+  personne: texteLu('la personne', 'Rien n’est proposé. Tu choisis la personne.'),
+});
+
 /** Le compte d'un article (étape « Comptes » et carnet des comptes). */
 export const MOTS_LIEN_COMPTE_ARTICLE = Object.freeze({
   clair: (lien, fournisseur) => ({ menuTitre: enTete(fournisseur, articleDe(lien), 'le compte'), choix: sousChoix(lien.valeur, SANS_COMPTE) }),
@@ -157,7 +168,7 @@ export const MOTS_LIEN_COMPTE_ARTICLE = Object.freeze({
  */
 export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
   menuTitre: 'Pour ce fournisseur, le compte de la facture…',
-  clair: (lien, fournisseur) => ({ menuTitre: `Les prochaines fois ${que(fournisseur)} t’envoie une facture, pour le compte de la facture :`, choix: sousChoix(lien.valeur, SANS_COMPTE) }),
+  clair: (lien, fournisseur) => ({ menuTitre: `Pour les prochaines factures ${de(fournisseur)}, le compte de la facture :`, choix: sousChoix(lien.valeur, SANS_COMPTE) }),
   question: (_texte, suite) => `Validé ${suite} fois de suite pour ce fournisseur. Toujours automatiquement ?`,
   attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans remplissage pour ce fournisseur.' }),
   nonRetenable: 'Le compte de la facture ne peut pas encore être retenu pour ce fournisseur.',

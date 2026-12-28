@@ -1222,7 +1222,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // 178 (23/12/2026) : l'étoile du texte qui désigne l'agence, à droite de la case ; elle remplace le réglage par fournisseur dès que la base la porte. Changée : la fiche est relue
   // (ce que la base propose a pu changer).
   let etoileAgenceDe = null; // la facture dont l'étoile est montrée : une autre facture oublie le choix en attente
-  const etoileAgence = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
+  const etoileAgence = creerEtoilesLiens({ fournisseur: () => d?.f?.nom_court_fournisseur || d?.f?.fiche_fournisseur?.nom || d?.f?.fournisseur || '',
+    valeur: (l) => { const a = d?.agences?.find((x) => x.id === l.choix_id); return a ? libelleAgence(a) : null; }, regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
     surChangement: () => { rapide.jeter(); return vivant && lecture === 'ok' && d ? charger(true) : null; } });
   const agenceEteinte = () => (etoileAgence.present() ? etoileAgence.eteinte('facture') : agenceSansIa);
   /** L'agence vient d'être enregistrée : le lien né de ce choix prend l'étoile choisie avant. */

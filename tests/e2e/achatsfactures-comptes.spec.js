@@ -171,7 +171,7 @@ test('CF-E1 aucun lien : l’étoile de la facture est en pointillés, alignée 
   expect(Math.abs(boites[0].x - boites[1].x)).toBeLessThan(2);
   await capturer(page, 'CF-E1-aucun-lien', etape(page));
   await etoile(facture(page)).click();
-  await expect(page.locator('.menu-etoile-titre')).toHaveText(/^Les prochaines fois qu(e |’).+ t’envoie une facture, pour le compte de la facture :$/);
+  await expect(page.locator('.menu-etoile-titre')).toHaveText(/^Pour les prochaines factures (de |d’).+, le compte de la facture :$/);
   await expect(page.locator('[data-role="choix-etoile"]')).toHaveCount(3);
   await capturer(page, 'CF-E1-menu', etape(page));
   await page.keyboard.press('Escape');

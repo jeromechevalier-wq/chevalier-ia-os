@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, MOTS_LIEN_PAS_DE_BL, MOTS_LIEN_PAS_DE_BL_AUTO, MOTS_LIEN_CATEGORIE_ARTICLE_AUTO, MOTS_LIEN_COMPTE_ARTICLE, MOTS_LIEN_COMPTE_FACTURE, designationCourte, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit } from '../js/modules/regles/textes.js';
+import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, MOTS_LIEN_PAS_DE_BL, MOTS_LIEN_PAS_DE_BL_AUTO, MOTS_LIEN_CATEGORIE_ARTICLE_AUTO, MOTS_LIEN_COMPTE_ARTICLE, MOTS_LIEN_COMPTE_FACTURE, designationCourte, MOTS_LIEN_TEXTE_LU, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit } from '../js/modules/regles/textes.js';
 import { creerDonneesRegles, fournisseurValide } from '../js/modules/regles/donnees.js';
 import { inscriptionsRegles, csvTableRegles, TABLES_EXPORT, MESSAGE_COUPE } from '../js/modules/regles/export.js';
 import { lusParBon } from '../js/modules/achatsfactures/affectation-donnees.js';
@@ -120,8 +120,15 @@ describe('28/12 menu de l\'étoile en phrases claires', () => {
     assert.equal(MOTS_LIEN_CATEGORIE_ARTICLE_AUTO.clair({ ...article, valeur: 'Matériaux' }, 'A').choix.manuel, '« Matériaux » est proposé. Tu cliques pour valider.');
     assert.equal(MOTS_LIEN_COMPTE_ARTICLE.clair(article, 'A').choix.auto, 'Ton choix est mis tout seul. Tu n’as rien à faire.');
     const f = MOTS_LIEN_COMPTE_FACTURE.clair({ valeur: '601 · Achats' }, 'Fournisseur A');
-    assert.equal(f.menuTitre, 'Les prochaines fois que Fournisseur A t’envoie une facture, pour le compte de la facture :');
+    assert.equal(f.menuTitre, 'Pour les prochaines factures de Fournisseur A, le compte de la facture :');
     assert.equal(f.choix.sans_ia, 'Rien n’est proposé. Tu choisis le compte.');
+  });
+  test('chantier, agence, personne : « une facture de … porte « texte » », avec la valeur retenue', () => {
+    const c = MOTS_LIEN_TEXTE_LU.chantier.clair({ texte_lu: 'RES LES PINS', valeur: 'Chantier A' }, 'Abram');
+    assert.equal(c.menuTitre.replace(/\u00a0/g, ' '), 'Les prochaines fois qu’une facture d’Abram porte « RES LES PINS », pour le chantier :');
+    assert.equal(c.choix.auto, '« Chantier A » est mis tout seul. Tu n’as rien à faire.');
+    assert.equal(MOTS_LIEN_TEXTE_LU.agence.clair({ texte_lu: 'x' }, 'A').choix.sans_ia, 'Rien n’est proposé. Tu choisis l’agence.');
+    assert.equal(MOTS_LIEN_TEXTE_LU.personne.clair({ texte_lu: 'x', sansAuto: true, mots: { choix: { auto: 'Pas encore.' } } }, 'A').choix.auto, 'Pas encore.');
   });
 });
 
