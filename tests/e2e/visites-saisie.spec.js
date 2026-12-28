@@ -255,6 +255,7 @@ test('VS-32 l’appareil refuse de garder le texte à moitié tapé : un message
 
 test('VS-33 une erreur sans code ne bloque pas la file : les suivants partent, l’élément peut être abandonné', ATTENDUES, async ({ page, context }) => {
   const { etat } = await ouvrir(page, VISITE());
+  await expect(champ(page)).toBeVisible(); // l'écran doit être chargé avant de couper le réseau (sinon, sur une machine lente, c'est lui qui ne se charge pas)
   // Vraie coupure : on attend, sans proposer d'abandonner.
   etat.panne.envoyer = true;
   await context.setOffline(true);
