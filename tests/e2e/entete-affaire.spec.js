@@ -79,17 +79,17 @@ test('J2 (montant réel) un montant enregistré suit les mêmes règles d’alig
   await expect(page.getByLabel('Montant estimé', { exact: true })).toBeVisible();
 });
 
-test('J9 l’en-tête d’une affaire ouverte montre « Perdue » et « … », plus de « Gagnée » ni de « En pause » ; la liste « Étape » gagne l’affaire et propose le projet', async ({ page }, info) => {
+test('J9 l’en-tête d’une affaire ouverte montre « Perdue » et « Archiver », plus de « Gagnée » ni de « En pause » ; la liste « Étape » gagne l’affaire et propose le projet', async ({ page }, info) => {
   await creerAffaire('a1', { titre: 'Audit des Lilas', etape: 'proposition_envoyee' });
   await connecter(page);
   await ouvrir(page, '#/crm/affaires/a1');
   const actions = page.locator('.fiche-tete .fiche-actions');
   await expect(actions.getByRole('button', { name: 'Perdue' })).toBeVisible();
   await expect(actions.getByRole('button', { name: 'En pause' })).toHaveCount(0); // la pause est supprimée (22/10/2026)
-  await expect(actions.getByRole('button', { name: 'Plus d’actions' })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Archiver' })).toBeVisible();
   await expect(actions.getByRole('button', { name: 'Gagnée' })).toHaveCount(0);
   await expect(page.locator('[data-action="gagnee"]')).toHaveCount(0);
-  // Trois éléments : « Créer un devis » (action du module Devis, PR 350), « Perdue » et « … ».
+  // Trois éléments : « Créer un devis » (action du module Devis, PR 350), « Perdue » et « Archiver ».
   await expect(actions.locator('> *')).toHaveCount(3);
   await capturer(page, info, 'J9-sans-gagnee');
   // Gagner par la liste « Étape » du Résumé : même chemin qu'avant (célébration, statut, création du projet proposée)
@@ -102,13 +102,12 @@ test('J9 l’en-tête d’une affaire ouverte montre « Perdue » et « … », 
   await expect(page.locator('[data-action="gagnee"]')).toHaveCount(0);
 });
 
-test('J9 (menu et état) le menu « … » garde ses actions et la liste « Étape » montre l’étape réelle', async ({ page }) => {
+test('J9 (actions et état) « Archiver » et la suppression sont là et la liste « Étape » montre l’étape réelle', async ({ page }) => {
   await creerAffaire('a1', { titre: 'Audit des Lilas', etape: 'proposition_envoyee' });
   await connecter(page);
   await ouvrir(page, '#/crm/affaires/a1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await expect(page.getByRole('menuitem', { name: /Archiver/ })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-action="basculer-archive"]')).toHaveText('Archiver');
+  await expect(page.locator('[data-action="supprimer-fiche"]')).toBeVisible();
   await expect(page.locator('[data-action="choisir-etape"]')).toHaveValue('proposition_envoyee');
 });
 

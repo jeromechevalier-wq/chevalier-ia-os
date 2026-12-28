@@ -652,6 +652,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignem
     }
   }
   for (const it of items) {
+    if (!it) continue; // entrée absente (« Marquer comme test » hors Mode test)
     if (it.separateur) { menu.append(h('div', { class: 'menu-pop-separateur', role: 'separator' })); continue; }
     if (it.texte !== undefined) { menu.append(h('div', { class: 'menu-pop-texte', role: 'presentation' }, it.texte)); continue; }
     if (it.noeud) { if (!it.noeud.hasAttribute('role')) it.noeud.setAttribute('role', 'menuitem'); menu.append(it.noeud); continue; }
@@ -711,6 +712,15 @@ export function annoncerMenu(bouton, entrees) {
   return bouton;
 }
 globalThis.document?.addEventListener('menus:a-rafraichir', () => document.querySelectorAll('[data-annonce-menu]').forEach((b) => b.majAnnonce?.()));
+
+/**
+ * La suppression d'une fiche (29/12/2026) : tout en bas, après un trait, jamais en haut ni dans un « … ». `raison` : la phrase montrée quand le bouton est grisé.
+ */
+export function zoneSuppression({ libelle = 'Supprimer définitivement', surClic, desactive = false, raison = null, action = 'supprimer-fiche' }) {
+  return h('div', { class: 'zone-suppression' },
+    h('button', { type: 'button', class: 'bouton bouton-danger', disabled: desactive, title: raison, dataset: { action }, onclick: surClic }, icone('trash-2', { taille: 16 }), libelle),
+    raison ? h('p', { class: 'aide', dataset: { role: 'raison-suppression' } }, raison) : null);
+}
 
 // ---------------------------------------------------------------- champ de saisie intelligent
 
