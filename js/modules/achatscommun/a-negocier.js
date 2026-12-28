@@ -27,7 +27,7 @@ export const TEXTES = Object.freeze({
   controleImpossible: 'Le contrôle du prix de référence n’a pas pu être fait : recharge la page.',
   pasBloquee: 'La facture n’est pas bloquée : tu peux la traiter ou la rejeter comme d’habitude.',
   lettreUtilisee: 'Lettre utilisée :',
-  accepterPrix: '✓ Accepter la hausse du prix',
+  accepterPrix: 'Ne pas négocier',
   aNegocier: 'À négocier',
   noterResultat: 'Noter le résultat',
   changer: 'changer',
@@ -96,9 +96,9 @@ export function noteSuiviVisible(x) {
 // ------------------------------------------------------------------ Le bandeau d'un article
 /**
  * Les bandeaux d'une facture, un par article, dans l'ordre de la facture. Chaque bandeau : { cle, genre, variante, alarme, discussion } :
- *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Accepter la hausse du prix » ET « À négocier » ;
+ *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Ne pas négocier » ET « À négocier » ;
  *  - genre 'orange' : variante 'ici' (à négocier ou en discussion, née de CETTE facture), 'ailleurs' (déjà dans la table depuis une autre facture, ou sans facture : pas de second « À négocier »),
- *    'refus' (le fournisseur a refusé : « Accepter la hausse du prix » et « À négocier » restent proposés).
+ *    'refus' (le fournisseur a refusé : « Ne pas négocier » et « À négocier » restent proposés).
  * `factureId` : la facture de la page. `discussions` : lignes de enDiscussion (peut être vide).
  */
 export function bandeauxFacture(depassements, discussions, factureId) {
@@ -228,8 +228,8 @@ export function mentionLigne(d, ligne = {}) {
   return `net ${prix(d.prix_facture)}${autreUnite} · réf. ${prix(d.prix_reference)}${autreUnite}`;
 }
 
-// ------------------------------------------------------------------ « Accepter la hausse du prix » et « À négocier » : les corps et les messages
-export const TITRE_ACCEPTER_PRIX = 'Accepter la hausse du prix';
+// ------------------------------------------------------------------ « Ne pas négocier » et « À négocier » : les corps et les messages
+export const TITRE_ACCEPTER_PRIX = 'Ne pas négocier';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
 // Clore une négociation est toujours explicite : accepter le prix se confirme en le disant. (Une négociation terminée n'est jamais remplacée : la fenêtre « Ouvrir la négociation » le dit.)
 export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';

@@ -120,7 +120,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const chez = fournisseurId ?? neg?.fournisseur_id ?? null; // le lien mène chez CE fournisseur, la ligne de l'article en évidence
     const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(chez ? adresseEnCours(chez) : LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' },
       onclick: () => { if (chez) demanderEvidence(hausse.decision_id ?? neg?.decision_id ?? null); } }, TEXTE_VOIR_NEGOCIATION) : null;
-    /** Un bouton « Accepter la hausse du prix » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
+    /** Un bouton « Ne pas négocier » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
     const boutonDecision = (b, boutons, actuelle) => h('button', {
       type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(actuelle === b.decision),
@@ -164,7 +164,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       const boutons = [];
       const [negocier, accepter] = BOUTONS_DECISION; // « À négocier » toujours à gauche (20/12/2026)
       const dejaNegocier = h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton ta-hausse-bouton-negocier', disabled: true, dataset: { action: 'decider-hausse', decision: 'a_negocier' }, 'aria-pressed': 'true' }, negocier.libelle);
-      // « Accepter la hausse du prix » n'existe que sur un prix en hausse ; sous un filtre il reste, grisé, avec sa raison.
+      // « Ne pas négocier » n'existe que sur un prix en hausse ; sous un filtre il reste, grisé, avec sa raison.
       const accept = hausse.en_hausse !== true ? null : possible ? boutonDecision(accepter, boutons, null) : h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton', disabled: true, dataset: { action: 'decider-hausse', decision: 'acceptee' } }, accepter.libelle);
       if (accept) boutons.push(accept);
       const raisons = [possible || hausse.en_hausse !== true ? null : TEXTE_RETIRE_FILTRES]
