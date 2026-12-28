@@ -114,6 +114,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   acquitter_point: 'acquitter_point_facture', annuler_acquittement: 'annuler_acquittement_point',
   // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
   valider_lien_bl: 'valider_lien_bl', refuser_lien_bl: 'refuser_lien_bl', reprendre_lien_bl: 'reprendre_lien_bl', defaire_lien_bl: 'defaire_lien_bl', corriger_numero_bl: 'corriger_numero_bl',
+  // 242 : les bons en double (porte seulement, écran seulement).
+  rejeter_bl: 'rejeter_bl', annuler_rejet_bl: 'annuler_rejet_bl',
   // 222 : le choix « BL » d'une ligne ou d'un bon entier (porte seulement ; l'écran arrive avec sa PR).
   // 225 : la mémoire de « Aucun BL » (l'étoile d'un article, « Supprimer » dans les Réglages).
   regler_mode_pas_de_bl: 'regler_mode_pas_de_bl', supprimer_lien_pas_de_bl: 'supprimer_lien_pas_de_bl',
@@ -157,6 +159,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
+  'rejeter_bl', 'annuler_rejet_bl', // 242
   'choisir_bl', 'choisir_bl_bon',
   'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl', // 225
   'changer_vendu_chantier', 'regler_mode_rentabilite',
