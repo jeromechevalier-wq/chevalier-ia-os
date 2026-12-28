@@ -211,7 +211,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // + 079 (N2)
       'reconnaitre_iban', 'retirer_iban_reconnu', // + 093 (A2-2 : les deux portes, sans bouton avant A2-3)
       'ajouter_note_article_reference', 'changer_unite_reference', // + 097 (C3-2a : notes et unité de la fiche d'un article interne)
-      'affecter_facture', // + AF3b (étape « Chantiers » de la fiche d'une facture, porte seulement)
+      'affecter_facture', 'affecter_tache', /* 245 : la tâche, porte seulement */ // + AF3b (étape « Chantiers » de la fiche d'une facture, porte seulement)
       'retirer_nom_chantier_lu', // + AF5a (136 : Réglages › Achats › « Noms de chantiers lus », porte seulement)
       'regler_mode_choix_ia', // + 177 (l'étoile d'un lien « texte lu → choix », Réglages › Achats ; porte seulement)
       'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // + 181 (les comptes d'une facture et leur carnet ; porte seulement)

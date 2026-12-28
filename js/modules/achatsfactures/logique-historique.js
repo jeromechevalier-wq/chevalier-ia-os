@@ -50,6 +50,10 @@ function suffixeAffectation(e) {
 }
 function phraseAffectation(e) {
   const fin = suffixeAffectation(e);
+  if (e.question === 'tache') { // 245 : la tâche du logiciel de chantier
+    if (e.reponse === 'tache') return `Tâche : ${e.tache ?? '–'}${fin}`;
+    return e.reponse === 'comme_au_dessus' ? `Reprend la tâche du dessus${fin}` : `Sans tâche${fin}`;
+  }
   if (e.reponse === 'comme_au_dessus') return `Reprend l’affectation du dessus${fin}`;
   if (e.reponse === 'a_choisir') return `Remise à choisir${fin}`;
   if (e.question === 'quoi') {

@@ -216,7 +216,7 @@ export function caseDeLaLigne(groupes, ligneId) {
 /** Une ligne a son propre choix (ou un partage) : posé à son niveau, autre que « Comme au-dessus », sur une ligne encore présente. */
 export const ligneDifferente = (endroitLigne) => Boolean(endroitLigne && endroitLigne.reponse !== 'comme_au_dessus' && endroitLigne.endroit_existe !== false);
 /** Combien de lignes d'un groupe ont leur propre choix ou un partage (« N lignes différentes »). `posesLignes` : endroitsOu(...).lignes ; `posesQuoi` (24/12/2026) : endroitsQuoi(...).lignes, une réponse propre à l'une OU l'autre question compte une fois. */
-export const lignesDifferentes = (groupe, posesLignes, posesQuoi = null) => (groupe?.lignes ?? []).filter((x) => x.l?.id && (ligneDifferente(posesLignes?.get(String(x.l.id))) || ligneDifferente(posesQuoi?.get(String(x.l.id))))).length;
+export const lignesDifferentes = (groupe, posesLignes, posesQuoi = null, autre = () => false) => (groupe?.lignes ?? []).filter((x) => x.l?.id && (ligneDifferente(posesLignes?.get(String(x.l.id))) || ligneDifferente(posesQuoi?.get(String(x.l.id))) || autre(String(x.l.id)))).length; // `autre` (245) : sa propre tâche
 /** La clé d'un groupe : 'bon:<numéro>', 'toutes' (sans bon lisible) ou 'autres' (lignes hors bon). */
 export const cleGroupe = (g) => (g.type === 'bon' ? `bon:${String(g.numero ?? '').trim()}` : g.type);
 /**

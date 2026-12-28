@@ -401,6 +401,8 @@ button.etape-rond { cursor: pointer; }
 /* 190 : sous la case d'une ligne, son habitude ; puis ce que l'étoile écrit (attente, question). */
 .etape-habitude, .etape-sous-etoile { display: block; overflow-wrap: anywhere; }
 .etape-case-grisee { border: 1px solid var(--bordure-forte); }
+/* 245 : la case « Tâche » sans valeur (facultative : jamais orange). */
+.etape-case-libre { border: 1px solid var(--bordure-forte); color: var(--texte2); }
 .etape-zone-grisee { cursor: not-allowed; }
 .etape-zone-grisee > .etape-case { pointer-events: none; }
 .etape-surligne-case { outline: 2px solid var(--attention); outline-offset: 2px; }

@@ -55,6 +55,7 @@ import {
 } from './achats-correction.js';
 import {
   QUESTIONS_AFFECTATION, NIVEAUX_AFFECTATION, REPONSES_AFFECTATION, DESTINATIONS_PART, PARTS_MIN, PARTS_MAX, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE,
+  REPONSES_TACHE, MESSAGES_TACHE, MESSAGE_TACHE_PAS_INSTALLEE, MESSAGE_TACHE_PAR_ECRAN,
 } from '../../partage/achats-affectation-mots.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -1023,6 +1024,14 @@ const DEFINITIONS = Object.freeze({
       p_parts: Array.isArray(d.parts) ? d.parts.map((x) => ({ ...x })) : null, p_ordre_vu: d.ordre_vu ?? null, p_chantier_id_vu: d.chantier_id_vu ?? null,
     }),
   }),
+  // 245 : la tâche d'une facture (toute la facture, un bon, une ligne). Une personne, à l'écran seulement (l'assistant viendra plus tard) ; la base contrôle que la tâche est du chantier.
+  affecter_tache: Object.freeze({
+    fonction: 'affecter_tache', personne: true, ecranSeulement: true, messageEcran: MESSAGE_TACHE_PAR_ECRAN, rendTache: true, pasInstalle: MESSAGE_TACHE_PAS_INSTALLEE,
+    repere: 'select to_regprocedure(\'public.affectation_chantier_de(uuid, text, text, uuid)\') is not null as ok',
+    cles: Object.freeze({ facture_id: 'uuid', niveau: 'niveau_affectation', bon_numero: 'court?', ligne_id: 'uuid?', ligne_position: 'entier_positif?', reponse: 'reponse_tache', tache_ref: 'court?', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_niveau: d.niveau, p_bon_numero: d.bon_numero ?? null, p_ligne_id: d.ligne_id ?? null, p_ligne_position: d.ligne_position ?? null,
+      p_reponse: d.reponse, p_tache_ref: d.tache_ref ?? null, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
   // 157 : le rapprochement des BL scannés et des bons cités. Une personne seulement (écran ou assistant), jamais n8n ; qui vient du jeton (la base lit la personne de la séance).
   // `ordre_vu` = le dernier geste lu juste avant (absent : aucun geste) ; `numero_bl_vu` = le numéro du BL affiché. `force` lève une mise en garde (fournisseur, date), jamais un
   // numéro différent. La règle est dans la base ; aucun écran ni outil d'assistant ne les appelle encore. Réponse en LISTE BLANCHE (reponseLienBl).
@@ -1227,6 +1236,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'question_affectation') return typeof v === 'string' && QUESTIONS_AFFECTATION.includes(v);
   if (sorte === 'niveau_affectation') return typeof v === 'string' && NIVEAUX_AFFECTATION.includes(v);
   if (sorte === 'reponse_affectation') return typeof v === 'string' && REPONSES_AFFECTATION.includes(v);
+  if (sorte === 'reponse_tache') return typeof v === 'string' && REPONSES_TACHE.includes(v);
   if (sorte === 'entier_positif?') return v === undefined || v === null || (Number.isSafeInteger(v) && v >= 1);
   if (sorte === 'parts?') return v === undefined || v === null || (Array.isArray(v) && v.length >= PARTS_MIN && v.length <= PARTS_MAX
     && v.every((x) => objetSimple(x) && Object.keys(x).every((k) => ['ou', 'chantier_id', 'quantite'].includes(k))
@@ -1266,6 +1276,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
+  'affecter_tache', // 245
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
   'dire_personne_lue', 'personnes_lues_facture', 'personnes_lues_retenues', // 220
@@ -1407,6 +1418,13 @@ export const REFUS_AFFECTATION = Object.freeze({
   // 145 : la règle d'ordre de la base (« d'abord les contrôles, ensuite les assignations ») ; la même phrase que pour une case (regles-ia-cases.js).
   controles_d_abord: [409, MESSAGES_CASES.controles_d_abord],
 });
+/** 245 : les refus de affecter_tache : ceux de l'affectation, plus ceux de la tâche. */
+export const REFUS_TACHE = Object.freeze({
+  ...REFUS_AFFECTATION,
+  tache_autre_chantier: [409, MESSAGES_TACHE.tache_autre_chantier],
+  tache_sans_chantier: [409, MESSAGES_TACHE.tache_sans_chantier],
+  tache_hors_mode_relie: [409, MESSAGES_TACHE.tache_hors_mode_relie],
+});
 /** 159 (AG1b) : les refus de completer_siren_fournisseur (aucun code montré). */
 export const REFUS_COMPLETER_SIREN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
@@ -1511,6 +1529,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   dire_personne_lue: REFUS_PERSONNE_LUE, // 220
   affecter_facture: REFUS_AFFECTATION,
+  affecter_tache: REFUS_TACHE, // 245
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   completer_siren_fournisseur: REFUS_COMPLETER_SIREN, // 159
   rejeter_facture: REFUS_REJET, // 113
@@ -1831,6 +1850,7 @@ function reponseDe(def, rendu) {
   if (def.rendHausses) return reponseHausses(rendu); // 118
   if (def.rendNegociation) return reponseNegociation(rendu); // 156
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
+  if (def.rendTache) return reponseAffectation(rendu, REPONSES_TACHE); // 245
   if (def.rendRejet) return reponseRejet(rendu); // 113
   if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendAgencePosee) return reponseAgencePosee(rendu); // 175
@@ -1924,13 +1944,13 @@ export function reponseNegociation(rendu) {
 }
 
 /** 100 (AF1) : la réponse d'affecter_facture (jsonb de la base) en LISTE BLANCHE : resultat (ecrit | deja_pose | comme_au_dessus), ordre (entier positif ou null), reponse. */
-export function reponseAffectation(rendu) {
+export function reponseAffectation(rendu, reponses = REPONSES_AFFECTATION) {
   const r = { ok: true };
   if (!objetSimple(rendu)) return r;
   if (['ecrit', 'deja_pose', 'comme_au_dessus'].includes(rendu.resultat)) r.resultat = rendu.resultat;
   const ordre = typeof rendu.ordre === 'string' && /^\d{1,15}$/.test(rendu.ordre) ? Number(rendu.ordre) : rendu.ordre;
   r.ordre = Number.isSafeInteger(ordre) && ordre >= 1 ? ordre : null;
-  if (typeof rendu.reponse === 'string' && REPONSES_AFFECTATION.includes(rendu.reponse)) r.reponse = rendu.reponse;
+  if (typeof rendu.reponse === 'string' && reponses.includes(rendu.reponse)) r.reponse = rendu.reponse;
   return r;
 }
 
@@ -2323,7 +2343,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendSaisieBon || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendTache || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendSaisieBon || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
         // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
         if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
           return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });

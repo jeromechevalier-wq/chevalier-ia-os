@@ -44,6 +44,7 @@ import { creerEtapeComptes } from './comptes-etape.js';
 import { MOTS_HABITUDE, categoriesParEndroit, liensDesCategories } from './categories-logique.js';
 import { MOTS_COMPTES, pourcentageComptes } from './comptes-logique.js';
 import { lusParBon, luSurLaFacture } from './affectation-donnees.js';
+import { etatTache, griseTache, rangerTaches, clesDesTaches, tachesCherchees } from './taches-logique.js';
 import { bonsDe, lectureQuiColle } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
 import { libelleChantier } from './agences.js';
@@ -130,6 +131,28 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   const mettrePersonnes = (r, options) => { personnes = personnesDeFacture(r); etoilesPers.mettre(liensPersonnes(personnes), options); };
   const unTexteLu = () => Boolean(lus.size || luFacture);
   const lirePersonnes = async (id) => (await donnees()?.lirePersonnes?.(id)) ?? null; // ne lève jamais
+  // 245 : les tâches. null : rien à montrer (mode autonome ou base sans 245) : aucune case. Lues seulement quand l'étape est ouverte, après chaque lecture de l'affectation.
+  let taches = null;
+  let tachesDemandees = null;
+  let versionTaches = 0;
+  const chantiersDesTaches = (d) => clesDesTaches([...lignes, ...endroits, valeurDeFacture(d)]);
+  async function lireLesTaches(d, chantiers = chantiersDesTaches(d)) {
+    const id = d.f.id;
+    const cle = `${id}|${versionTaches}|${chantiers.join(',')}`;
+    tachesDemandees = cle;
+    const r = await donnees()?.lireTaches?.(id, chantiers);
+    if (tachesDemandees !== cle || factureLue !== id) return false;
+    const lu = !r ? null : r.panne ? { panne: true, poses: taches?.poses ?? new Map(), parChantier: new Map(), sansLien: new Set() } : rangerTaches(r);
+    const empreinte = (x) => JSON.stringify(x, (_, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
+    const change = empreinte(lu) !== empreinte(taches);
+    taches = lu;
+    return change;
+  }
+  function demanderTaches(d) {
+    const chantiers = chantiersDesTaches(d);
+    if (tachesDemandees === `${d.f.id}|${versionTaches}|${chantiers.join(',')}`) return;
+    void lireLesTaches(d, chantiers).then((change) => { if (change) redessiner(); });
+  }
   let factureLue = null;
   let numero = 0;
   let etapeOuverte = null; // null | 'bons' | 'chantiers' | 'comptes' (l'étape qui remplace le tableau « Les lignes ») ; A4 : 'controles' (la carte « Nos contrôles », sans rien remplacer)
@@ -151,12 +174,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
   async function charger(f, { silencieux = false } = {}) {
     const n = ++numero;
-    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); montrees = new Set(); cacherBandeau(); etoiles.mettre(null, { nouvelle: true }); mettreCategories(null, { nouvelle: true }); corrige = new Set(); erreursQui = new Map(); mettrePersonnes(null, { nouvelle: true });
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); montrees = new Set(); cacherBandeau(); taches = null; tachesDemandees = null; etoiles.mettre(null, { nouvelle: true }); mettreCategories(null, { nouvelle: true }); corrige = new Set(); erreursQui = new Map(); mettrePersonnes(null, { nouvelle: true });
       const gardee = memoire?.lire?.(f.id); // undefined : jamais quittée dans cet onglet, l'arrivée ordinaire
       if (gardee !== undefined) { etapeOuverte = etapeGardee(gardee); controlesProposesPour = f.id; }
     }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
+    versionTaches += 1; // les tâches seront relues au prochain dessin de l'étape
     const dejaLu = silencieux && etat === 'ok';
     let r, relues, gens; // relues, gens : undefined = pas encore demandées
     try {
@@ -665,6 +689,71 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     return boite;
   }
 
+  // ------------------------------------------------------------ 245 : la case « Tâche »
+  const chantierDe = (valeur) => (valeur.reponse === 'chantier' ? valeur.chantier_id : null);
+  /**
+   * La tâche d'un endroit : { etat (ce que le dessous reprend), vue: { mots, laCase, dessous } ou null }. `valeur` : le « Chantier » de l'endroit ; `dessus` : l'état du bon ou de la facture.
+   * Aucune case : mode autonome, « Aucun chantier », ligne partagée. Facultative : elle ne compte nulle part et personne ne la propose (étoile grise sans menu).
+   */
+  function tacheIci(d, o, valeur, { dessus = null, aValider = false, comme = '', bloque = null } = {}) {
+    if (!taches) return { etat: null, vue: null };
+    const pose = taches.poses.get(o.cle);
+    const etat = etatTache(pose, dessus, chantierDe(valeur));
+    if (taches.panne) return { etat, vue: { mots: null, laCase: valeurManquante(MOTS_ETAPE.tachesIllisibles, MOTS_ETAPE.caseTache), dessous: null } };
+    const liste = taches.parChantier.get(etat.chantierId) ?? [];
+    const enListe = liste.find((t) => t.ref === etat.ref) ?? null;
+    const grise = griseTache(valeur, taches, { aValider, retiree: Boolean(etat.ref) && !enListe });
+    if (grise === 'sans_case') return { etat, vue: null };
+    const maCle = `tache:${o.cle}`;
+    const texte = grise || !etat.ref ? MOTS_ETAPE.sansTache : !enListe ? MOTS_ETAPE.tacheRetiree(etat.nom) : enListe.finie ? `${enListe.nom} · ${MOTS_ETAPE.tacheTerminee}` : enListe.nom;
+    const etoile = () => { if (!etoiles.present()) return null; const x = etoileIA('sans_ia', { label: MOTS_ETAPE.etoileTache }); x.title = MOTS_ETAPE.etoileTache; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-tache' } }, x); };
+    const laCase = caseChoix({ style: grise ? 'grisee' : etat.style, texte, role: 'case-tache', cle: maCle, desactive: Boolean(grise) || Boolean(bloque) || lecture() || enCours !== null, enCours: enCours === maCle,
+      surOuvrir: (zone) => ouvrirMenuTache(zone, d, o, { etat, dessus, comme, liste }), etoile: etoile() });
+    if (grise) {
+      const zone = laCase.matches('.etape-case-zone') ? laCase : laCase.querySelector('.etape-case-zone');
+      zone.classList.add('etape-zone-grisee');
+      zone.dataset.grise = grise;
+      zone.title = MOTS_ETAPE.griseTache[grise];
+      zone.querySelector('.etape-case-texte')?.removeAttribute('title');
+      zone.append(h('span', { class: 'sr-only' }, MOTS_ETAPE.griseTache[grise]));
+    }
+    const posee = !grise && etat.style === 'ici' && pose?.cree_par;
+    return { etat, vue: {
+      mots: grise ? h('small', { class: 'aide etape-proposition', dataset: { role: 'tache-grisee' } }, MOTS_ETAPE.griseTache[grise]) : null,
+      laCase, dessous: posee ? sousCase(etatDeChoix({ valeur: pose.reponse, auteur: pose.cree_par }), { auteur: pose.cree_par, moi: moi() }) : null,
+    } };
+  }
+  /** La liste : « Sans tâche » (ou « comme la facture / le bon »), puis les tâches du chantier, la recherche en haut. */
+  function ouvrirMenuTache(zone, d, o, { etat, dessus, comme, liste }) {
+    const entree = (texte, role, reponse, plus = {}) => ({ texte, role, choisir: () => poserTache(d, o, reponse, plus.ref), ...plus });
+    const herite = o.niveau !== 'facture' && dessus?.ref && dessus.chantierId === etat.chantierId;
+    const fixes = o.niveau === 'facture' ? [entree(MOTS_ETAPE.sansTache, 'entree-sans_tache', 'a_choisir', { fixe: true })]
+      : herite ? [entree(phraseComme(comme, dessus.nom), 'entree-comme_au_dessus', 'comme_au_dessus', { fixe: true }), entree(MOTS_ETAPE.sansTache, 'entree-sans_tache', 'sans_tache', { fixe: true })]
+        : [entree(MOTS_ETAPE.sansTache, 'entree-sans_tache', 'comme_au_dessus', { fixe: true })];
+    ouvrirListe(zone, { libelle: MOTS_ETAPE.caseTache, recherche: { texte: MOTS_ETAPE.chercherTache, role: 'chercher-tache' }, aucun: MOTS_ETAPE.aucuneTacheTrouvee, entrees: (saisie) => {
+      const trouvees = tachesCherchees(liste, saisie).map((t) => entree(t.nom, 'entree-tache', 'tache', { ref: t.ref, coche: etat.style === 'ici' && etat.ref === t.ref, ...(t.finie ? { marque: MOTS_ETAPE.tacheTerminee, roleMarque: 'marque-terminee' } : {}) }));
+      return saisie.trim() ? trouvees : [...fixes, trouvees.length ? { separation: true } : null, ...trouvees];
+    } });
+  }
+  /** Un geste « Tâche » : l'action `affecter_tache`, puis la relecture des tâches ; un refus s'écrit au-dessus du tableau. */
+  async function poserTache(d, o, reponse, tacheRef = null) {
+    if (enCours !== null || blocageAffectation(d.f) || lecture()) return;
+    const pose = taches?.poses.get(o.cle);
+    cacherBandeau();
+    enCours = `tache:${o.cle}`; erreurGeste = ''; erreurValidation = ''; surligne = new Set(); redessiner();
+    try {
+      await donnees().affecterTache({ facture_id: d.f.id, niveau: o.niveau, reponse, ordre_vu: pose?.ordre ? Number(pose.ordre) : null,
+        ...(o.niveau === 'bon' ? { bon_numero: o.numeroBon } : {}), ...(o.niveau === 'ligne' ? { ligne_id: o.ligneId, ligne_position: o.lignePosition } : {}), ...(tacheRef ? { tache_ref: tacheRef } : {}) });
+    } catch (e) {
+      erreurGeste = e?.message || MESSAGE_GESTE;
+      console.warn('Facture : tâche non enregistrée', e?.code ?? e?.message);
+    }
+    versionTaches += 1;
+    await lireLesTaches(d);
+    enCours = null;
+    redessiner();
+  }
+
   // ------------------------------------------------------------ l'écriture
   /**
    * Un geste « Où » sur toute la facture, un bon ou une ligne (AF3b-2 : `ligneId`, `lignePosition`, `parts` pour un partage). Le bandeau d'avant disparaît. Une ligne qui
@@ -812,12 +901,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * Un endroit (toute la facture, un bon) : { gauche, droite }. À gauche, sous le titre, ce qui a été lu (les mots de chaque case) ; à droite, les cases l'une sous l'autre (« Chantier », « Qui est-ce ? »,
    * « Catégorie »), chacune avec son nom et son état dessous.
    */
-  function contenuEndroit(cle, { ou, quoi, qui = null }) {
+  function contenuEndroit(cle, { ou, quoi, qui = null, tache = null }) {
     const mots = (question, { mots: m = null }) => { const liste = [m].flat(Infinity).filter(Boolean); return liste.length ? h('div', { class: 'etape-rangee-mots', dataset: { role: `mots-${question}` } }, liste) : null; };
     const rangee = (question, nom, { laCase, dessous = null }) => h('div', { class: `etape-rangee${surligne.has(cle) && surligneCase === question ? ' etape-surligne-case' : ''}`, dataset: { role: `rangee-${question}` } },
       h('span', { class: 'etape-rangee-nom' }, nom), h('div', { class: 'etape-rangee-case' }, laCase, dessous));
-    return { gauche: [mots('ou', ou), qui ? mots('qui', qui) : null, mots('quoi', quoi)].filter(Boolean),
-      droite: [rangee('ou', MOTS_ETAPE.caseChantier, ou), qui ? rangee('qui', MOTS_PERSONNE.quiEstCe, qui) : null, rangee('quoi', MOTS_ETAPE.caseCategorie, quoi)].filter(Boolean) };
+    return { gauche: [mots('ou', ou), qui ? mots('qui', qui) : null, mots('quoi', quoi), tache ? mots('tache', tache) : null].filter(Boolean),
+      droite: [rangee('ou', MOTS_ETAPE.caseChantier, ou), qui ? rangee('qui', MOTS_PERSONNE.quiEstCe, qui) : null, rangee('quoi', MOTS_ETAPE.caseCategorie, quoi), tache ? rangee('tache', MOTS_ETAPE.caseTache, tache) : null].filter(Boolean) };
   }
   /** La petite phrase à gauche d'une case catégorie grisée. */
   const motsGrise = (grise) => (grise ? h('small', { class: 'aide etape-proposition', dataset: { role: 'categorie-grisee' } }, PHRASES_GRISE_COURTES[grise]) : null);
@@ -829,7 +918,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * déplié (`ouvert`), quand on a cliqué sur la ligne, ou toutes seules là où la ligne diffère de son bon (chantier propre, catégorie propre ou proposée, partage, texte écrit à la main, question de
    * l'étoile). Une ligne qui suit son bon n'ajoute rien : la ligne du bon, juste au-dessus, dit déjà où elle va. `dessusOu`, `dessusQuoi` : les valeurs du bon (ou de la facture).
    */
-  function plusDeLigne(d, x, { ouvert, comme, dessusOu, dessusQuoi, bloque, stylo = null, noterQuoi = () => {}, sousEtoile = () => null }) {
+  function plusDeLigne(d, x, { ouvert, comme, dessusOu, dessusQuoi, dessusTache = null, bloque, stylo = null, noterQuoi = () => {}, sousEtoile = () => null }) {
     const l = x.l;
     const id = String(l.id);
     const parts = l.id ? partsDeLigne(lignes, l.id) : [];
@@ -857,15 +946,20 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       caseQuoi(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatQuoi, valeurDessus: dessusQuoi, comme, bloque, grise: griseQuoi, auteur: auteurDe(poseQuoi) })), sousHabitude(),
     propreQuoi ? h('small', { class: 'aide etape-propre', dataset: { role: 'categorie-propre' } }, MOTS_ETAPE.categoriePropre, ' · ', sousLaCategorie(poseQuoi, etatQuoi)) : null, sousEtoile(cle, habitude ?? etatQuoi.categorie, true)]);
     const garde = (valeur) => h('span', { class: 'etape-gris etape-garde', dataset: { role: 'garde' } }, valeur, ` (${comme})`);
+    // 245 : la tâche de la ligne (rien sans rangée, sur une ligne ignorée ou partagée).
+    const tache = l.id && !l.ligne_vide && parts.length ? tacheIci(d, { cle, niveau: 'ligne', ligneId: l.id, lignePosition: l.position ?? x.rang }, etatOu, { dessus: dessusTache, comme, bloque }) : { etat: null, vue: null };
+    const propreTache = Boolean(tache.vue && tache.etat?.propre);
+    const montreTache = () => (tache.vue ? nomme(MOTS_ETAPE.caseTache, h('span', { class: 'etape-ou-ligne' }, tache.vue.laCase), tache.vue.dessous, tache.vue.mots) : null);
     let contenu;
     if (l.ligne_vide) contenu = null; // « ligne ignorée » : le tableau le dit déjà à côté de sa désignation
     else if (!parts.length) contenu = h('span', { class: 'etape-gris', dataset: { role: 'sans-rangee' } }, valeurManquante(MOTS_ETAPE.ligneSansRangee, MOTS_ETAPE.colOu));
-    else if (tout || (propreOu && montreCat)) contenu = [montreOu(), montreQuoi()];
-    else if (propreOu) contenu = etatQuoi.sans ? [montreOu(), sansCategorie()] : [montreOu(), garde(motCategorie(etatQuoi.categorie) ?? MOTS_ETAPE.aChoisirGris)];
-    else if (montreCat) contenu = [garde(libelleDestination(etatOu.reponse, etatOu.chantier_id, nom, { minuscule: true })), montreQuoi()];
+    else if (tout || (propreOu && montreCat)) contenu = [montreOu(), montreQuoi(), montreTache()];
+    else if (propreOu) contenu = [montreOu(), etatQuoi.sans ? sansCategorie() : garde(motCategorie(etatQuoi.categorie) ?? MOTS_ETAPE.aChoisirGris), montreTache()];
+    else if (montreCat) contenu = [garde(libelleDestination(etatOu.reponse, etatOu.chantier_id, nom, { minuscule: true })), montreQuoi(), propreTache ? montreTache() : null];
+    else if (propreTache) contenu = [montreTache()];
     // La ligne suit son bon (ou la facture) : rien, sauf la question de l'étoile de son article.
     else contenu = etatQuoi.sans ? null : sousEtoile(cle, etatQuoi.categorie, false);
-    const avecCase = parts.length > 0 && !l.ligne_vide && (tout || propreOu || montreCat);
+    const avecCase = parts.length > 0 && !l.ligne_vide && (tout || propreOu || montreCat || propreTache);
     // Les parts d'une ligne partagée : quantité, montant de la part (lu dans la vue), destination.
     const lesParts = l.ligne_vide || parts.length < 2 ? [] : parts.map((pt) => h('div', { class: 'etape-part-rang', dataset: { role: 'part-ligne', ligneId: id } },
       h('span', { class: 'etape-part-titre' }, MOTS_ETAPE.unePart),
@@ -896,6 +990,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const p = poses();
     const q = posesQuoi();
     const vF = valeurDeFacture(d);
+    demanderTaches(d);
+    const tacheDeLigne = (id) => ['tache', 'sans_tache'].includes(taches?.poses.get(`ligne:${id}`)?.reponse);
     const groupes = groupesDe(d);
     const memeEndroit = phraseMemeEndroit(groupes.filter((g) => g.type === 'bon').length);
     if (memeEndroit) ext.avant.push(h('p', { class: 'aide reglage-ia-resume', dataset: { role: 'meme-endroit' } }, memeEndroit));
@@ -941,8 +1037,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     if (propositionFacture?.mode === 'a_valider') aValider.push({ niveau: 'facture', chantierId: propositionFacture.chantier.id, chantier: propositionFacture.chantier });
     const etoileF = autourDeLEtoile('facture', etatOuF, propositionFacture);
     const sansBon = groupes.find((g) => g.type === 'toutes') ?? null; // facture sans bon : « Déplier » est ici, aucune ligne de titre n'est ajoutée au tableau
-    const diffDe = (g) => { const n = lignesDifferentes(g, p.lignes, q.lignes); return n ? h('span', { class: 'etape-diff', dataset: { role: 'lignes-differentes' } }, ` · ${phraseLignesDifferentes(n)}`) : null; };
+    const diffDe = (g) => { const n = lignesDifferentes(g, p.lignes, q.lignes, tacheDeLigne); return n ? h('span', { class: 'etape-diff', dataset: { role: 'lignes-differentes' } }, ` · ${phraseLignesDifferentes(n)}`) : null; };
+    const tacheF = tacheIci(d, { cle: 'facture', niveau: 'facture' }, vF, { aValider: propositionFacture?.mode === 'a_valider', bloque });
     const endroitF = contenuEndroit('facture', {
+      tache: tacheF.vue,
       ou: { laCase: caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatOuF, bloque, proposition: propositionFacture, propose: proposeFacture, auteur: auteurDe(p.facture), etoileDe: lienF ? etoilesPers : null }),
         mots: [vueF ? [vueF.mots, mentionRappel(d, 'facture', propositionFacture, peutPoser)] : mentionFacture(d, propositionFacture, peutPoser), lienF ? null : sansRienDeLu(etoileF.aGauche, persF), mentionReprise(d, 'reprise-chantier')],
         dessous: [etatPropose(propositionFacture), sousLEndroit(p.facture, etatOuF, proposeFacture), lienF ? sousEtoilePersonne('facture', bloque) : etoileF.dessous] },
@@ -966,6 +1064,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       const tete = [diffDe(g), ' ', boutonDetail(g)];
       let dessusOu = vF;
       let dessusQuoi = etatQuoiF;
+      let dessusTache = tacheF.etat;
       let stylo = null; // T57 : les textes au stylo du BL lié à ce bon
       if (g.type === 'bon') {
         const numero = String(g.numero ?? '').trim();
@@ -991,7 +1090,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         stylo = rangerEcritures(bons?.ecrituresDuBon?.(numero), g.lignes.map((x) => x.l));
         if (proposition?.mode === 'a_valider') aValider.push({ numero, chantierId: proposition.chantier.id, chantier: proposition.chantier, ordre: p.bons.get(numero)?.ordre ?? null });
         const etoile = autourDeLEtoile(cle, etatBon, proposition);
+        const tacheBon = tacheIci(d, { cle, niveau: 'bon', numeroBon: numero }, etatBon, { dessus: tacheF.etat, aValider: proposition?.mode === 'a_valider', comme: MOTS_ETAPE.commeLaFacture, bloque });
+        dessusTache = tacheBon.etat;
         const endroit = contenuEndroit(cle, {
+          tache: tacheBon.vue,
           ou: { laCase: caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, comme: MOTS_ETAPE.commeLaFacture, bloque, proposition, propose, auteur: auteurDe(p.bons.get(numero)), jour, etoileDe: lien ? etoilesPers : null }),
             mots: [vue ? [vue.mots, mentionRappel(d, numero, proposition, peutPoser)] : [luSurLeBon(numero, proposition), mentionProposition(d, numero, proposition, peutPoser)], lien ? null : sansRienDeLu(etoile.aGauche, pers), mentionsStylo(d, stylo.bon, { etatCase: etatBon, lieu: { niveau: 'bon', numeroBon: numero }, peutPoser })],
             dessous: [pourquoi ?? etatPropose(proposition), sousLEndroit(p.bons.get(numero), etatBon, propose), lien ? sousEtoilePersonne(cle, bloque) : etoile.dessous] },
@@ -1003,7 +1105,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         plusHorsBons = { classe: 'etape-rang-bon etape-groupe', titre: tete };
       }
       for (const x of g.lignes) {
-        plusDesLignes.set(x.l, plusDeLigne(d, x, { ouvert, comme: g.type === 'bon' ? MOTS_ETAPE.commeLeBon : MOTS_ETAPE.commeLaFacture, dessusOu, dessusQuoi, bloque, stylo: stylo?.parLigne.get(String(x.l.id)), noterQuoi, sousEtoile }));
+        plusDesLignes.set(x.l, plusDeLigne(d, x, { ouvert, comme: g.type === 'bon' ? MOTS_ETAPE.commeLeBon : MOTS_ETAPE.commeLaFacture, dessusOu, dessusQuoi, dessusTache, bloque, stylo: stylo?.parLigne.get(String(x.l.id)), noterQuoi, sousEtoile }));
       }
     }
     for (const { cle, valeurId, laCase, place } of sousEtoiles) {
