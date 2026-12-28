@@ -171,6 +171,8 @@ export function rendreConformite(conteneur) {
     remplir(zone, chargement({ forme: 'page', texte: 'Chargement du tableau de conformité' }));
     D.lireConformite().then((r) => {
       if (annule) return;
+      // Le serveur répond mais n'a pas pu lire le tableau : une panne, jamais « aucun passage ».
+      if (L.conformiteIllisible(r)) { montrerPanne('Le tableau de conformité ne se lit pas pour l\'instant.'); return; }
       const lignes = L.lignesConformite(r);
       const passage = L.textePassage(r?.passage);
       if (!lignes.length && !passage) { remplir(zone, h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_CONFORMITE_VIDE)); return; }
@@ -178,11 +180,11 @@ export function rendreConformite(conteneur) {
         passage ? h('p', { dataset: { passage: '1' } }, passage) : null,
         lignes.length ? h('div', { class: 'console-conformite-cadre' }, tableau(lignes)) : h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_CONFORMITE_VIDE),
         ...(Array.isArray(r?.motifs) ? r.motifs : []).filter((m) => typeof m === 'string').slice(0, 10).map((m) => h('p', { class: 'aide', dataset: { motif: '1' } }, `Motif : ${m}.`)));
-    }).catch((e) => {
-      if (annule) return;
-      remplir(zone, h('div', { class: 'etat-vide', role: 'alert', dataset: { erreur: 'conformite' } }, h('p', {}, e.message),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-conformite' }, onclick: charger }, 'Réessayer')));
-    });
+    }).catch((e) => { if (!annule) montrerPanne(e.message); });
+  }
+  function montrerPanne(message) {
+    remplir(zone, h('div', { class: 'etat-vide', role: 'alert', dataset: { erreur: 'conformite' } }, h('p', {}, message),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-conformite' }, onclick: charger }, 'Réessayer')));
   }
   charger();
   return () => { annule = true; };

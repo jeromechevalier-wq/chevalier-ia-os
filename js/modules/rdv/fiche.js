@@ -9,7 +9,7 @@ import { planifier, badgeTest } from '../crm/composants.js';
 import * as D from './donnees.js';
 import * as R from './logique.js';
 import { bulleSms, compteurSms, infoTelephone } from './composants.js';
-import { creneauDepuisChamp, MESSAGE_ENVOI_NON_BRANCHE } from './creation.js';
+import { attendreContacts, creneauDepuisChamp, MESSAGE_ENVOI_NON_BRANCHE } from './creation.js';
 import { chargement } from '../../os/outils-ecran.js';
 
 const SYMBOLES = {
@@ -46,6 +46,8 @@ async function saisirReponse(rdv, participant) {
       avantFermeture: async () => {
         const choisis = cases.map((c) => c.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.value));
         if (!choisis.length && !aucun.querySelector('input').checked) { erreur.textContent = 'Coche au moins un créneau, ou « Aucun créneau ne convient ».'; return false; }
+        // Les cases portent les dates d'ouverture de la fenêtre : si elles ont changé (nouvelle série ailleurs), on n'écrit rien et on le dit.
+        if (String(D.rendezVous(rdv.id)?.creneaux) !== String(rdv.creneaux)) { toast('Le créneau a changé, choisis à nouveau.', { type: 'erreur' }); return true; }
         try { await D.saisirReponseParticipant(participant.id, choisis); toast('Réponse enregistrée'); return true; } catch (e) { console.warn(e); erreur.textContent = D.messageErreur(e, 'Enregistrement impossible, réessaie.'); return false; }
       },
     }],
@@ -81,7 +83,9 @@ async function fenetreSmsManuel(rdv, type, { titre, bouton2 = null } = {}) {
   const compteur = compteurSms(champ.value);
   champ.addEventListener('input', () => compteur.maj(champ.value));
   const erreur = h('p', { class: 'erreur', role: 'alert' });
-  const phrase = h('p', { class: 'aide', dataset: { role: 'envoi-non-branche' } }, MESSAGE_ENVOI_NON_BRANCHE);
+  // Archivé sans être annulé : le serveur refuse tout SMS écrit à la main (rdv-envoi.js) ; « Envoyer » reste grisé et la raison est dite avec ses mots.
+  const refus = rdv.archive && !rdv.annule ? 'Ce rendez-vous est archivé.' : '';
+  const phrase = h('p', { class: 'aide', dataset: { role: 'envoi-non-branche' } }, refus || MESSAGE_ENVOI_NON_BRANCHE);
   const boutons = [{ libelle: 'Fermer', valeur: false }];
   if (bouton2) boutons.push(bouton2);
   boutons.push({
@@ -103,7 +107,7 @@ async function fenetreSmsManuel(rdv, type, { titre, bouton2 = null } = {}) {
     boutons,
     auMontage: ({ boutons: elements }) => {
       const envoyer = elements.at(-1);
-      const maj = () => { const ok = D.envoiBranche() === true; envoyer.disabled = !ok; phrase.hidden = ok; };
+      const maj = () => { const ok = !refus && D.envoiBranche() === true; envoyer.disabled = !ok; phrase.hidden = ok; };
       arret = D.surChangement(maj);
       maj();
     },
@@ -188,6 +192,18 @@ async function modifierLeRendezVous(rdv, parts) {
         if (enCours) return false;
         enCours = true;
         if (boutonEnregistrer) boutonEnregistrer.disabled = true;
+        // Les contacts ne sont pas encore lus sur le serveur (connexion lente ou coupée) : on les attend, sinon un nom déjà connu créerait une seconde fiche.
+        if (avantEnvoi && !CRM.etat.personnesLues) {
+          erreur.textContent = '';
+          const lus = await attendreContacts();
+          const fermee = !objet.isConnected; // fenêtre fermée pendant l'attente : rien n'est écrit
+          if (fermee || !lus) {
+            if (!fermee) erreur.textContent = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.';
+            enCours = false;
+            if (boutonEnregistrer) boutonEnregistrer.disabled = false;
+            return false;
+          }
+        }
         const cible = { objet: objet.value, adresse: adresse.value };
         if (avantEnvoi) {
           cible.creneaux = champsCreneaux.map((c) => creneauDepuisChamp(c.value)).filter(Boolean);
@@ -398,7 +414,11 @@ export function rendreFiche(conteneur, id) {
       // Pas encore envoyé : le bouton jaune est « Envoyer les propositions » (grisé tant que l'envoi n'est pas branché) ; « Confirmer » n'a aucun sens avant les premières réponses.
       const branche = D.envoiBranche() === true;
       boutons.push(h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'envoyer-propositions', disabled: !branche, title: branche ? '' : MESSAGE_ENVOI_NON_BRANCHE,
-        onclick: async (e) => { e.currentTarget.disabled = true; try { await D.envoyerPropositions(r.id); toast(R.phrasePropositionsEnvoyees(R.nombreDesinscrits(D.participantsDe(r.id), D.desinscrits()), D.participantsDe(r.id).length)); } catch (err) { console.warn(err); toast(D.messageErreur(err, 'Envoi impossible'), { type: 'erreur' }); e.currentTarget.disabled = false; } } }, 'Envoyer les propositions'));
+        onclick: async (e) => {
+          const bouton = e.currentTarget; // `e.currentTarget` est vide après l'attente
+          bouton.disabled = true;
+          try { await D.envoyerPropositions(r.id); toast(R.phrasePropositionsEnvoyees(R.nombreDesinscrits(D.participantsDe(r.id), D.desinscrits()), D.participantsDe(r.id).length)); } catch (err) { console.warn(err); toast(D.messageErreur(err, 'Envoi impossible'), { type: 'erreur' }); bouton.disabled = false; }
+        } }, 'Envoyer les propositions'));
       if (!branche) boutons.push(h('span', { class: 'aide', dataset: { role: 'envoi-non-branche' } }, MESSAGE_ENVOI_NON_BRANCHE));
     }
     if (ouvert && !nonEnvoye) {
@@ -412,7 +432,7 @@ export function rendreFiche(conteneur, id) {
     // Une phrase toujours visible sous le bouton jaune : ce qui partira par SMS si on confirme (jamais de surprise).
     const phraseConfirmer = ouvert && !nonEnvoye && choix.length ? R.phraseAvantConfirmer({ rdv: r, participants: parts, parametres: D.parametres(), numeros: choix, maintenant: options.maintenant, desinscrits: D.desinscrits() }) : '';
     if (modifiable) boutons.push(h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'autres-creneaux', onclick: () => proposerAutresCreneaux(r) }, 'Proposer d’autres créneaux'));
-    if (confirme) boutons.push(h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'prevenir-pluie', onclick: () => fenetreSmsManuel(r, 'pluie', { titre: 'Prévenir de la pluie' }) }, 'Prévenir de la pluie'));
+    if (confirme && !r.archive) boutons.push(h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'prevenir-pluie', onclick: () => fenetreSmsManuel(r, 'pluie', { titre: 'Prévenir de la pluie' }) }, 'Prévenir de la pluie'));
     if (!r.annule) boutons.push(h('button', { type: 'button', class: 'bouton rdv-bouton-danger', 'data-action': 'annuler-rdv', onclick: () => annuler(r) }, 'Annuler le rendez-vous'));
 
     remplir(zone,

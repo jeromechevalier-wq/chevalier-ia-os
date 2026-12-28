@@ -132,6 +132,11 @@ for (const reserves of [['affaires'], ['visites']]) {
   });
 }
 
+test('« les derniers clients visités d’abord » : classés sur la date de leur dernière visite, pas de leur dernière demande', () => {
+  assert.equal(SQL_VISITES.lister_clients.match(/max\(v\.cree_le\) from public\.crmsql_affaires d join public\.visites v/g)?.length, 2);
+  assert.doesNotMatch(SQL_VISITES.lister_clients, /max\(d\.cree_le\)/);
+});
+
 test('répertoire réservé mais module affaires éteint : fermé quand même aux autres comptes', async () => {
   await assert.rejects(reserve(fiche(['affaires'], ['visites'])).comme(AUTRE, { action: 'lister_clients' }), code('module_eteint'));
 });

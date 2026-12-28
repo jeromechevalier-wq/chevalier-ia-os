@@ -193,7 +193,7 @@ function principal() {
 
   let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   exiger(r, 'initdb');
-  exiger(lancer('pg_ctl', ['start', '-D', D, '-w', '-t', '60', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_min_messages=warning`]), 'démarrage');
+  exiger(lancer('pg_ctl', ['start', '-D', D, '-w', '-t', '60', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c autovacuum=off -c log_min_messages=warning`]), 'démarrage');
   exiger(psqlEn('plan_admin', 'postgres', ['-c', `create role ${ADMIN} login createrole createdb nosuperuser nobypassrls noreplication`]), 'compte');
   egal(sql('postgres', 'select rolsuper::text || rolbypassrls::text from pg_roles where rolname = current_user'), 'falsefalse', 'compte ni superutilisateur ni BYPASSRLS');
 

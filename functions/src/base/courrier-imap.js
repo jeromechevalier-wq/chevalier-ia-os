@@ -36,7 +36,9 @@ export async function ouvrirBoite(reglage, { Client = ImapFlow } = {}) {
     /** Les e-mails reçus depuis `depuis` (date INTERNE du serveur) : [{ uid, date, taille }], les plus anciens d'abord. « SINCE » ne compare que des jours : tri fin ici. */
     async lister(depuis) {
       const uids = await client.search({ since: new Date(depuis.getTime() - UN_JOUR) }, { uid: true });
-      if (!uids || !uids.length) return [];
+      // La bibliothèque rend `false` (sans lever) quand le serveur refuse la recherche : sans ceci, la tournée dirait « reussie » avec aucun e-mail, et la panne resterait muette.
+      if (!Array.isArray(uids)) throw new Error('recherche_refusee');
+      if (!uids.length) return [];
       const liste = [];
       for await (const m of client.fetch(uids, { uid: true, internalDate: true, size: true }, { uid: true })) {
         const date = new Date(m.internalDate);

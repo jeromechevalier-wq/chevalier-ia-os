@@ -29,7 +29,7 @@ import { oublierSourcesJournal } from './os/sources-journal.js';
 import { demarrerJournal, arreterJournal } from './os/journal-donnees.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/crm/donnees.js';
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
-import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
+import { h, icone, lirePreference, vider, remplir, toast, fermerFenetresDeSession } from './os/ui.js';
 import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
 import { afficherBandeauServeurTest } from './os/bandeau-serveur-test.js';
 import { serveurDuNavigateur, SERVEUR_TEST, SERVEUR_PRODUCTION, modulesDuServeur, accueilDuServeurTest, compteDuServeur, besoinsDuServeur } from './os/serveur.js';
@@ -69,7 +69,7 @@ window.addEventListener('hashchange', () => { if (cleEntree() !== entree) locati
 
 if (estRouteEspace(routeDepuisHash(location.hash))) {
   afficherChargement();
-  import('./os/espace.js').then((m) => m.demarrerEspace(racine));
+  import('./os/espace.js').then((m) => m.demarrerEspace(racine), echecPageEspace);
 } else {
   demarrerCrm();
 }
@@ -80,7 +80,7 @@ async function demarrerCrm() {
   // la connexion et ne déconnecte jamais personne (la connexion est partagée entre les onglets, dont l'espace d'un client).
   // Chantier 0 (26/11/2026) : le document « public » dit si le CRM existe ; absent = message clair (jamais la page de la plateforme) ; panne = « Recharger ».
   const depart = await preparerCrm();
-  if (depart.etat === 'plateforme') { import('./os/espace.js').then((m) => m.pageSansEspace(racine)); return; }
+  if (depart.etat === 'plateforme') { import('./os/espace.js').then((m) => m.pageSansEspace(racine), echecPageEspace); return; }
   if (depart.etat !== 'crm') { afficherPanne(depart.etat === 'absent' ? MESSAGE_PUBLIC_ABSENT : MESSAGE_PANNE_REGLAGES); return; }
   surveillerCompte(async (ev) => {
     if (ev.etat === 'connecte') {
@@ -95,6 +95,12 @@ async function demarrerCrm() {
       toast(ev.message, { type: 'erreur' });
     }
   });
+}
+
+/** La page d'un espace n'a pas pu venir (réseau coupé à ce moment-là) : le message et « Réessayer » des modules, jamais un rond qui tourne sans fin. */
+function echecPageEspace(e) {
+  console.warn('Chargement de la page de l’espace impossible', e);
+  remplir(racine, blocEchecMontage());
 }
 
 /** Message de panne au démarrage (avant toute session), avec « Recharger » : jamais de déconnexion. */
@@ -231,6 +237,7 @@ function fermerSession() {
   modulesCachesSession = [];
   oublierModulesRetires();
   if (!session) return;
+  fermerFenetresDeSession(); // fiches, confirmations, menus et messages de la session : rien ne reste par-dessus la page de connexion
   arretRoute?.();
   arretRoute = null;
   arretLiens?.();
@@ -242,15 +249,19 @@ function fermerSession() {
   arreterSocle();
   arreterJournal();
   arreterObjectifs();
-  import('./modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // chargement à la demande : pas de dépendance circulaire
+  // Les fichiers d'un module ne sont demandés que si la session fermée l'avait monté (session.apis) : pas monté = aucun filtre à oublier, et la page de connexion
+  // ne télécharge pas des écrans que cette maison (ou ce compte) n'a pas. Même règle que chez un client (js/os/espace.js).
+  // L'historique des fiches sert aux Affaires (et Projets, qui en dépend) et à Devis (fiches « Clients » sans Affaires).
+  const { apis } = session;
+  if (apis.has('affaires') || apis.has('devis')) import('./modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // chargement à la demande : pas de dépendance circulaire
   oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
   import('./os/journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
   import('./os/sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
-  import('./modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
-  import('./modules/pilotage/ecran.js').then((m) => m.oublierFiltresPilotage()).catch(() => {});
-  import('./modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-  import('./modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
-  import('./modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
+  if (apis.has('veille')) import('./modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});
+  if (apis.has('pilotage')) import('./modules/pilotage/ecran.js').then((m) => m.oublierFiltresPilotage()).catch(() => {});
+  if (apis.has('reseauxsociaux')) import('./modules/reseauxsociaux/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+  if (apis.has('rdv')) import('./modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
+  if (apis.has('automatisations')) import('./modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
   session = null;
   besoinsVillage = [];
   besoinsMaison = [];

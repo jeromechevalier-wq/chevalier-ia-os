@@ -590,10 +590,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   });
   recherche.entree.dataset.role = 'recherche-globale';
   // Une réponse du serveur arrive après la frappe (recherche des achats) : la liste ouverte se redessine.
-  window.addEventListener(EVENEMENT_RECHERCHE, () => { if (document.activeElement === recherche.entree) recherche.entree.dispatchEvent(new Event('input')); });
-  // Entrée sans flèche : ouvre le premier résultat.
+  window.addEventListener(EVENEMENT_RECHERCHE, () => { if (document.activeElement === recherche.entree) recherche.redessiner(); });
+  // Entrée sans flèche : ouvre le premier résultat. Après un choix aux flèches, le champ a déjà agi (`defaultPrevented`) ; liste fermée par Échap : rien.
   recherche.entree.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || recherche.entree.getAttribute('aria-activedescendant')) return;
+    if (e.key !== 'Enter' || e.defaultPrevented || recherche.entree.getAttribute('aria-expanded') !== 'true') return;
     recherche.element.querySelector('.suggestion')?.click();
   });
   // L'aide (25/12/2026, js/aide/) : un bouton seulement si la personne a un module qui a des articles ; il ouvre la partie de l'écran où l'on est. Rien n'est chargé avant le clic.

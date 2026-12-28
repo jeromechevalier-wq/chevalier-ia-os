@@ -20,8 +20,11 @@ const TOUS_SI = new Set(['.github/workflows/base-essais.yml', 'outils/base/chois
   '.github/workflows/tests.yml', '.github/workflows/tests-nuit.yml', 'tests/niveau-de-test.js', 'scripts/preparer-fonctions.js']);
 const PARTS_MAX = 8;
 const PAR_PART = 5;
-// Ces essais rejouent toutes les migrations sur une base remplie : plus de 25 minutes sur GitHub. Chacun a sa machine et son délai.
+// Ces essais rejouent toutes les migrations sur une base remplie et ont chacun leur machine et leur délai.
 const LONGS = ANCIENNE_BASE;
+// Deux d'entre eux jouent en plus tous les fichiers de tests (45 à 50 minutes sur une machine) : cette liste est répartie sur plusieurs machines
+// (« --partie i/n », part-essai.js). Le reste de l'essai est joué par chaque part : aucun contrôle ni fichier n'est sauté.
+const DECOUPES = { 'tester-espace-partout.mjs': 4, 'tester-renommage.mjs': 4 };
 const DELAIS = { court: { delai: 600, limite: 60 }, long: { delai: 5400, limite: 100 } };   // secondes par essai ; minutes par job
 const LIT_LES_TESTS = /readdirSync\(\s*dossierTests\b|readdirSync\([^;\n]*'tests'\)/;
 
@@ -41,7 +44,7 @@ const COPIES = {
   'achats-chantiers-logique.js': 'js/modules/achatscommun/chantiers-logique.js', 'achats-favoris.js': 'js/modules/achatscommun/favoris.js',
   'achats-fiche-logique.js': 'js/modules/achatschantiers/fiche-logique.js', 'achats-lettres.js': 'js/modules/achatscommun/lettres.js',
   'achats-contact-lu.js': 'js/modules/achatsfactures/contact-lu.js', 'achats-controles.js': 'js/modules/achatsfactures/controles.js',
-  'achats-cout-hausses-mots.js': 'js/modules/achatscommun/cout-hausses-mots.js', 'achats-csv.js': 'js/modules/achatscommun/csv.js',
+  'achats-cout-hausses-mots.js': 'js/modules/achatscommun/cout-hausses-mots.js', 'achats-csv.js': 'js/os/csv.js',
   'achats-decision.js': 'js/modules/achatsfactures/decision.js', 'achats-ecarts.js': 'js/modules/achatscommun/ecarts.js',
   'achats-enjeu-mots.js': 'js/modules/achatscommun/enjeu-mots.js', 'achats-etat-adresse.js': 'js/os/etat-adresse.js', 'achats-etat-ia.js': 'js/modules/achatsfactures/etat-ia.js',
   'achats-formats-prix.js': 'js/modules/achatscommun/formats-prix.js', 'achats-historique-facture.js': 'js/modules/achatsfactures/historique-facture-logique.js',
@@ -50,7 +53,7 @@ const COPIES = {
   'achats-pastilles.js': 'js/modules/achatsfactures/pastilles.js', 'achats-rapport-logique.js': 'js/modules/tableauachats/rapport-logique.js',
   'achats-rapport-mots.js': 'js/modules/tableauachats/rapport-mots.js', 'achats-surcout-fournisseurs.js': 'js/modules/achatscommun/surcout-fournisseurs.js',
   'achats-une-page-logique.js': 'js/modules/tableauachats/une-page-logique.js', 'achats-unite-achat.js': 'js/modules/achatscommun/unite-achat.js',
-  'achats-upload.js': 'js/modules/achatsfactures/upload.js', 'chemins.js': 'js/os/chemins.js', 'connexion-moyens.js': 'js/os/connexion-moyens.js',
+  'achats-upload.js': 'js/modules/achatsfactures/upload.js', 'achats-vues-communes.js': 'js/modules/achatscommun/vues-communes.js', 'chemins.js': 'js/os/chemins.js', 'connexion-moyens.js': 'js/os/connexion-moyens.js',
   'devis-articles.js': 'js/modules/devis/articles.js', 'devis-brouillon.js': 'js/modules/devis/brouillon.js', 'devis-document.js': 'js/modules/devis/document.js',
   'devis-editeur.js': 'js/modules/devis/editeur-logique.js', 'devis-email.js': 'js/modules/devis/email-brouillon.js', 'devis-familles.js': 'js/modules/devis/familles.js',
   'devis-numeros.js': 'js/modules/devis/numeros-lignes.js', 'devis-ouvrages.js': 'js/modules/devis/ouvrages.js', 'devis-vocabulaire.js': 'js/modules/devis/vocabulaire.js',
@@ -113,7 +116,7 @@ function lectures(essai) {
     if (f !== depart) continue;
     for (const m of texte.matchAll(/['"`]((?:functions|tests|scripts|js)\/[A-Za-z0-9_./-]+\.(?:m?js|json))['"`]/g)) file.push(m[1]);
     for (const m of texte.matchAll(/([A-Za-z0-9_.-]+\.(?:sql|inc))\b/g)) {
-      for (const d of ['outils/base', 'outils/base/tests', 'outils/base/scripts', 'outils/base/migrations']) if (existe(`${d}/${m[1]}`)) file.push(`${d}/${m[1]}`);
+      for (const d of ['outils/base', 'outils/base/tests', 'outils/base/scripts', 'outils/base/migrations', 'outils/base/gabarit']) if (existe(`${d}/${m[1]}`)) file.push(`${d}/${m[1]}`);
     }
   }
   return { fichiers, texte: textes.join('\n'), inconnus };
@@ -164,12 +167,15 @@ function choisir(changements, { essais = tousLesEssais(), lire = lectures, migra
   return { essais: candidats.filter((e) => choisis.has(e)), raison: `${choisis.size} essai(s) concerné(s) sur ${candidats.length}` };
 }
 
-// Des parts de taille proche, puis une part par essai long ; chaque essai est dans UNE part exactement.
+// Des parts de taille proche, puis une part par essai long ; chaque essai est dans UNE part exactement, sauf les découpés (une part par morceau).
 function repartir(essais) {
   const courts = essais.filter((e) => !LONGS.includes(e));
   const n = Math.min(PARTS_MAX, Math.ceil(courts.length / PAR_PART));
-  const parts = Array.from({ length: n }, (_, i) => ({ essais: courts.filter((_e, j) => j % n === i).join(' '), ...DELAIS.court }));
-  for (const e of essais.filter((x) => LONGS.includes(x))) parts.push({ essais: e, ...DELAIS.long });
+  const parts = Array.from({ length: n }, (_, i) => ({ essais: courts.filter((_e, j) => j % n === i).join(' '), args: '', ...DELAIS.court }));
+  for (const e of essais.filter((x) => LONGS.includes(x))) {
+    const m = DECOUPES[e] || 1;
+    for (let i = 1; i <= m; i += 1) parts.push({ essais: e, args: m > 1 ? `--partie ${i}/${m}` : '', ...DELAIS.long });
+  }
   return parts.map((p, i) => ({ partie: `${i + 1}/${parts.length}`, ...p }));
 }
 
@@ -180,7 +186,7 @@ function changementsDepuis(depuis) {
     .split('\n').filter(Boolean).map((l) => { const [statut, fichier] = l.split('\t'); return { statut, fichier }; });
 }
 
-module.exports = { COPIES, LONGS, PAR_PART, sources, DE_NUIT, ANCIENNE_BASE, TOUS_SI, PARTS_MAX, tousLesEssais, lectures, choisir, repartir, changementsDepuis };
+module.exports = { COPIES, DECOUPES, LONGS, PAR_PART, sources, DE_NUIT, ANCIENNE_BASE, TOUS_SI, PARTS_MAX, tousLesEssais, lectures, choisir, repartir, changementsDepuis };
 
 // Sur GitHub (job « Choix des essais ») : node outils/base/choisir-essais.js [<commit de départ>]. Sans commit : tous (hors DE_NUIT).
 if (require.main === module) {

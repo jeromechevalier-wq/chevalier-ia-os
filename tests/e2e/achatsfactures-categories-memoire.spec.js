@@ -28,6 +28,7 @@ async function ouvrir(page, { id = 'af1', liens = {}, endroits = [CHANTIER()], c
 }
 const rangBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"]`);
 const rangLigne = (page, n) => etape(page).locator(`tr[data-etape-cle="ligne:af1-l${n}"]`);
+const sousLigne = (page, n) => etape(page).locator(`tr[data-role="rang-etape"][data-etape-cle="ligne:af1-l${n}"]`);
 const quoiLigne = (page, n) => rangLigne(page, n).locator('[data-role="case-quoi"]');
 const habitude = (page, n) => rangLigne(page, n).locator('[data-role="habitude"]');
 const coche = (endroit) => endroit.locator('.coche-valider');
@@ -42,12 +43,12 @@ test('MC-E1 l’habitude de l’article sous un bon d’une autre catégorie : s
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')] });
   await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
   await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'proposee');
-  await expect(rangLigne(page, 1)).toContainText('à valider');
+  await expect(sousLigne(page, 1)).toContainText('à valider');
   await expect(habitude(page, 1)).toHaveText('D’habitude : Matériaux. Sans clic, la ligne reste en Fournitures.');
   await expect(coche(rangLigne(page, 1))).toHaveCount(1);
-  await expect(rangBon(page, '8812').locator('[data-role="detailler"]')).toHaveText('…'); // le bon n'est pas détaillé
+  await expect(rangBon(page, '8812').locator('[data-role="detailler"]')).toHaveText(/^Déplier/); // le bon n'est pas déplié
   await expect(quoiLigne(page, 2)).toHaveCount(0); // les autres lignes suivent, sans case
-  await expect(rangLigne(page, 2)).toContainText('comme le bon');
+  await expect(sousLigne(page, 2)).toHaveCount(0); // 27/12/2026 : une ligne qui suit n'a rien sous elle
   expect(await gestes(page)).toEqual([]);
   await expect(etape(page).locator('.etape-case-rouge, .rouge')).toHaveCount(0);
   await capturer(page, '1-ligne-suggeree', rangBon(page, '8812'));
@@ -82,7 +83,7 @@ test('MC-E4 choisir la catégorie du bon, ou « Comme le bon » : rien d’écri
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'outils' }, 'Treillis soudé': { categorie: 'outils' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'materiaux')] });
   await choisir(page, quoiLigne(page, 1), 'Matériaux');
   await expect(quoiLigne(page, 1)).toHaveCount(0);
-  await expect(rangLigne(page, 1)).toContainText('comme le bon');
+  await expect(sousLigne(page, 1)).toHaveCount(0);
   await quoiLigne(page, 2).click();
   await menu(page).locator('[data-role="entree-comme_au_dessus"]').click();
   await expect(quoiLigne(page, 2)).toHaveCount(0);
@@ -120,12 +121,12 @@ test('MC-E6 pas de chantier : la case est grisée, sans suggestion ; le chantier
 test('MC-E7 l’étoile grise : plus de suggestion pour cet article, la ligne suit son bon ; un choix ne change pas le lien', async ({ page }) => {
   await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')] });
   await rangLigne(page, 1).locator('[data-role="etoile-ia"]').last().click();
-  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText('Pour cet article, la catégorie…');
+  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText(/^Les prochaines fois qu(e |’).+ facture «\s.+\s», pour la catégorie :$/);
   await expect(menu(page).locator('[data-mode="auto"]')).toContainText('Sera rempli sans clic quand l’automatique des catégories sera installé.');
   await capturer(page, '4-menu-de-l-etoile', rangBon(page, '8812'));
   await menu(page).locator('[data-mode="sans_ia"]').click();
   await expect(quoiLigne(page, 1)).toHaveCount(0);
-  await expect(rangLigne(page, 1)).toContainText('comme le bon');
+  await expect(sousLigne(page, 1)).toHaveCount(0);
   expect(await reglages(page)).toEqual([{ id: `cat-${MORTIER}`, mode: 'sans_ia', mode_vu: 'manuel' }]);
   await rangBon(page, '8812').locator('[data-role="detailler"]').click();
   await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'dessus');
@@ -252,7 +253,7 @@ test('MC-E13 une erreur de clic sur un bon, corrigée au même endroit : l’hab
   await expect.poll(async () => (await lien(page, MORTIER))?.categorie).toBe('outils');
   await choisir(page, quoiBon(page, '8812'), 'Matériaux');
   await expect.poll(async () => (await lien(page, MORTIER))?.categorie).toBe('materiaux');
-  await expect(rangLigne(page, 1)).toContainText('comme le bon');
+  await expect(sousLigne(page, 1)).toHaveCount(0);
 });
 
 // ------------------------------------------------------------ 197 : l'automatique des catégories
@@ -278,7 +279,7 @@ test('CA-E2 une ligne posée par le robot sous un bon d’une autre catégorie :
   await capturer(page, '5-ligne-posee-par-le-robot', rangBon(page, '8812'));
 });
 
-for (const [titre, automatique, phrase] of [['avec', true, 'Tu n’as rien à faire.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
+for (const [titre, automatique, phrase] of [['avec', true, 'est mis tout seul. Tu n’as rien à faire.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
   test(`CA-E3 le menu de l’étoile sur une base ${titre} l’automatique`, async ({ page }) => {
     await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')], categories: { automatique } });
     await rangLigne(page, 1).locator('[data-role="etoile-ia"]').last().click();
@@ -288,3 +289,50 @@ for (const [titre, automatique, phrase] of [['avec', true, 'Tu n’as rien à fa
   });
 }
 
+
+// 232 : la catégorie DÉDUITE du compte de l'article (proposée sans lien : `lien_id` vide). Même dessin qu'une habitude ; un seul mot change : « suggéré ».
+test('PC-E1 une catégorie déduite sur une ligne : proposée en pointillés, « Suggéré : … », la liste dit « (suggéré) », l’étoile est celle d’un article sans lien ; la coche l’enregistre et le lien naît', async ({ page }) => {
+  const erreurs = [];
+  page.on('pageerror', (e) => erreurs.push(String(e)));
+  await ouvrir(page, { categories: { deduites: { [MORTIER]: 'materiaux' } } });
+  await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
+  await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'proposee');
+  await expect(sousLigne(page, 1)).toContainText('à valider');
+  await expect(habitude(page, 1)).toHaveText('Suggéré : Matériaux. Sans clic, la ligne reste à choisir.');
+  await expect(rangLigne(page, 1).locator('[data-role="etoile-lien"] [data-role="etoile-ia"]')).toHaveCount(1); // l'étoile « pas encore de lien » se dessine, sans erreur
+  await expect(quoiLigne(page, 2)).toHaveCount(0);
+  await expect(valider(page)).toHaveText('✓ Valider les propositions (1)');
+  expect(await gestes(page)).toEqual([]); // rien n'est enregistré sans clic
+  await quoiLigne(page, 1).click();
+  const entrees = await menu(page).getByRole('option').allTextContents();
+  expect(entrees[0]).toBe('Matériaux (suggéré)');
+  expect(entrees.filter((e) => e.startsWith('Matériaux'))).toHaveLength(1);
+  await capturer(page, 'PC-1-categorie-deduite', rangBon(page, '8812'));
+  await page.keyboard.press('Escape');
+  await coche(rangLigne(page, 1)).click();
+  await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'ici');
+  await expect(rangLigne(page, 1).locator('[data-role="categorie-propre"]')).toContainText('validée par toi');
+  await expect(habitude(page, 1)).toHaveCount(0);
+  expect(await gestes(page)).toEqual([['ligne', 'af1-l1', 'categorie', 'materiaux']]);
+  expect(await lien(page, MORTIER)).toMatchObject({ categorie: 'materiaux', mode_ia: 'manuel' }); // le lien naît du geste de la personne
+  expect(erreurs).toEqual([]);
+});
+
+test('PC-E2 toutes les lignes d’un bon ont la même catégorie déduite : proposée UNE fois, sur le bon, « (suggéré) » ; une habitude à côté garde « d’habitude » ; « Valider les propositions » enregistre', async ({ page }) => {
+  await ouvrir(page, { liens: { 'Isolant 100 mm': { categorie: 'outils' } }, categories: { deduites: { [MORTIER]: 'materiaux', 'Treillis soudé': 'materiaux', 'Parpaing 20': 'materiaux' } } });
+  await expect(quoiBon(page, '8812')).toHaveText(/Matériaux/);
+  for (const n of [1, 2, 3]) await expect(quoiLigne(page, n)).toHaveCount(0);
+  await quoiBon(page, '8812').click();
+  expect((await menu(page).getByRole('option').allTextContents())[0]).toBe('Matériaux (suggéré)');
+  await page.keyboard.press('Escape');
+  await expect(habitude(page, 4)).toHaveText('D’habitude : Outils. Sans clic, la ligne reste à choisir.');
+  await quoiLigne(page, 4).click();
+  expect((await menu(page).getByRole('option').allTextContents())[0]).toBe('Outils (d’habitude)');
+  await page.keyboard.press('Escape');
+  await capturer(page, 'PC-2-deduite-sur-un-bon', rangBon(page, '8812'));
+  await expect(valider(page)).toHaveText('✓ Valider les propositions (2)');
+  await valider(page).click();
+  await expect(valider(page)).toHaveCount(0);
+  expect(await gestes(page)).toEqual([['bon', '8812', 'categorie', 'materiaux'], ['ligne', 'af1-l4', 'categorie', 'outils']]);
+  expect([(await lien(page, MORTIER)).categorie, (await lien(page, 'Parpaing 20')).categorie]).toEqual(['materiaux', 'materiaux']); // les articles du bon apprennent le choix
+});

@@ -33,6 +33,8 @@ import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE } from './relecture-code-lot.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
+import { creerServiceSuggestionsComptes, ACTION_SUGGESTIONS_COMPTES } from './suggestions-comptes.js';
+import { creerServiceDepotComptes, ACTION_DEPOT_COMPTES } from './suggestions-comptes-depot.js';
 import { creerLecturesArticles, lireParIds, lireTout } from './assistant-articles.js';
 import { VUE_CARNETS, VUE_CARNETS_FOURNISSEURS, VUE_CARNETS_MOIS, VUE_CARNETS_NEGOCIATIONS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, LECTURE_CARNETS_ANNUELS,
   VUE_ENJEUX, COLONNES_ENJEUX, COLONNES_ENJEU_NEGOCIATION, enjeuParArticle,
@@ -190,10 +192,18 @@ export function minuitAParis(jour, plus = 0) {
 /** 078 : la vue des contacts d'un fournisseur, ses colonnes lues par l'assistant, et la phrase du cas vide (la même que l'écran de N3). */
 export const VUE_CONTACTS_FOURNISSEUR = 'v_contacts_fournisseur';
 const COLONNES_CONTACTS_FOURNISSEUR = Object.freeze(['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le']);
+/** 234 (E5a) : la vue au nom neuf, qui rend en plus l'agence du contact (fusion suivie). Base sans 234 : la vue de 078, et la réponse ne porte pas la clé `agence`. */
+export const VUE_CONTACTS_FOURNISSEUR_AGENCE = 'v_contacts_fournisseur_agence';
+const COLONNES_AGENCE_DU_CONTACT = Object.freeze(['etablissement_id', 'agence_nom', 'agence_ville', 'agence_active']);
 const LIMITE_CONTACTS = 20;
 export const MESSAGE_AUCUN_CONTACT = 'Aucun contact saisi pour ce fournisseur.';
-export const MESSAGE_CONTACT_RIEN_A_MODIFIER = 'Dis ce qui change : le nom, le téléphone, l’e-mail ou « principal ».';
+export const MESSAGE_CONTACT_RIEN_A_MODIFIER = 'Dis ce qui change : le nom, le téléphone, l’e-mail, l’agence ou « principal ».';
 const contactRendu = (c) => ({ contactId: c.id, fournisseurId: c.fournisseur_id, nom: c.nom ?? null, telephone: c.telephone ?? null, email: c.email ?? null, principal: c.principal === true });
+/** 234 : le contact avec son agence (null : contact du fournisseur seul). `active` faux : l'agence a été désactivée depuis, le lien reste. */
+const contactRenduAvecAgence = (c) => ({
+  ...contactRendu(c),
+  agence: c.etablissement_id ? { agenceId: c.etablissement_id, nom: c.agence_nom ?? null, ville: c.agence_ville ?? null, active: c.agence_active !== false } : null,
+});
 /** 145 : la suite à donner quand des points restent (la correction ou l'acquittement, toujours avec la personne). */
 const CONSEIL_CONTROLES = 'Corrige la facture ou acquitte chaque point (avec l\'accord de la personne), puis recommence.';
 /** « D'abord les contrôles : N points à vérifier : … » ; tout est vert mais l'agence n'est pas enregistrée : la phrase le dit ; un contrôle pas fait garde sa phrase. */
@@ -256,10 +266,12 @@ export const VUE_FACTURES_TEST = 'v_factures_test';
 /** 043 (idée 13) : la vue des hausses de prix (sur la période de l'espace depuis 044, 24 mois par défaut), ses colonnes lues par l'assistant, ses filtres.
  *  Sans la vue (043 pas installée) : un message. */
 export const VUE_HAUSSES = 'v_hausses_etat';
-export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
+export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'decision_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
 // « changer_fournisseur » n'est plus proposé (retiré à la demande de Jérôme le 30/11/2026) : une ancienne décision de ce type reste visible avec « toutes ».
 /** 131 (« en hausse » sans seuil) puis 132 : le prix et la date du dernier jour d'achat dont le prix DIFFÈRE du dernier prix (prix d'avant le dernier changement de prix), pour dire d'où vient la hausse ; v_hausses_avant lit v_hausses_passage. Sans la vue (131 pas installée) : pas de prixAvant. */
+export const VUE_HAUSSES_A_VERIFIER = 'v_hausses_a_verifier'; // 229
+export const COLONNES_HAUSSES_A_VERIFIER = Object.freeze(['article_fournisseur_id', 'libelle_avant', 'libelle_dernier', 'facture_avant_id', 'facture_dernier_id']);
 export const VUE_HAUSSES_PASSAGE = 'v_hausses_passage'; // 132 : la source unique du prix d'avant (mêmes colonnes que v_hausses_avant + date_passage)
 export const COLONNES_HAUSSES_AVANT = Object.freeze(['article_fournisseur_id', 'date_avant', 'prix_avant']);
 export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']);
@@ -675,6 +687,20 @@ export function creerAssistantAchats({
   const suggestions = creerServiceSuggestions({
     lireConfiguration, ouvrirConnexion, maintenant, lirePlafond: lirePlafondSuggestions,
     lireSecret: typeof lireSecret === 'function' ? lireSecret : async () => '',
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+  });
+
+  /** La passe qui propose les COMPTES (migration 232, base/suggestions-comptes.js) : par l'assistant seulement (pas d'écran). Lancer, continuer, arrêter, mettre en service, retirer et
+   *  l'échantillon : le propriétaire, par son identité (COMPTES_BASE), contrôlée par le service à chaque appel. Sans lecteur de secret : jamais lancée (« l'IA n'est pas réglée »). */
+  const suggestionsComptesService = creerServiceSuggestionsComptes({
+    lireConfiguration, ouvrirConnexion, maintenant, lirePlafond: lirePlafondSuggestions, comptesProprietaire: COMPTES_BASE,
+    lireSecret: typeof lireSecret === 'function' ? lireSecret : async () => '',
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+  });
+
+  /** Les comptes proposés par l'assistant lui-même (base/suggestions-comptes-depot.js) : gratuit, à l'essai ; tout compte autorisé ; la mise en service reste à la passe (propriétaire). */
+  const depotComptesService = creerServiceDepotComptes({
+    lireConfiguration, ouvrirConnexion, maintenant, comptesProprietaire: COMPTES_BASE,
     journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
   });
 
@@ -1775,7 +1801,8 @@ export function creerAssistantAchats({
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
 
-    const endroitsRendus = endroits.lignes.map((x) => {
+    // 245 : la tâche n'est pas encore dite par l'assistant (prévu plus tard) : ses réponses ne sont pas rendues.
+    const endroitsRendus = endroits.lignes.filter((x) => x.question !== 'tache').map((x) => {
       const ordre = entierSur(x.ordre);
       return {
         question: x.question, niveau: x.niveau,
@@ -2193,6 +2220,7 @@ export function creerAssistantAchats({
           unite: a.unite ?? null, rapproche: h.article_reference_id !== null, coefficient: nombre(h.coefficient),
           datePremier: h.date_premier, prixPremier: nombre(h.prix_premier), dateDernier: h.date_dernier, prixDernier: nombre(h.prix_dernier), variationPct: nombre(h.variation_pct),
           ...(avants.has(h.article_fournisseur_id) ? { dateAvant: avants.get(h.article_fournisseur_id).date_avant ?? null, prixAvant: nombre(avants.get(h.article_fournisseur_id).prix_avant) } : {}),
+          ...(h.decision === 'a_negocier' && h.decision_id ? { negociationId: h.decision_id } : {}), // à renvoyer (negociationVue) si la personne accepte et clôt
           aTraiter: h.a_traiter === true, decision: h.decision ?? null, decidePar: h.decide_par ?? null, decideLe: h.decide_le ?? null,
           prixDecision: nombre(h.prix_decision), datePrixDecision: h.date_prix_decision ?? null,
           ...chiffresCarte,
@@ -2201,8 +2229,28 @@ export function creerAssistantAchats({
           ...enjeuAn(h.article_fournisseur_id),
         };
       });
-      const total = r.total ?? hausses.length;
-      return { hausses, total, incomplet: articlesCoupes || total > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.`, avertissement: AVERTISSEMENT };
+      // 229 : une hausse « à vérifier » est montrée, sans pourcentage ni euros, et n'est pas comptée. Lue en tout dernier, dans un try : sans la vue, la réponse d'avant.
+      let aVerifier = new Map();
+      if (ids.length > 0 && lire.aColonne(VUE_HAUSSES_A_VERIFIER, 'libelle_avant')) {
+        try {
+          aVerifier = new Map((await lire(VUE_HAUSSES_A_VERIFIER, { colonnes: [...COLONNES_HAUSSES_A_VERIFIER], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
+            .map((c) => [c.article_fournisseur_id, c]));
+        } catch (err) {
+          if (err instanceof ErreurAchats) throw err;
+          journal({ action: 'lister_hausses', statut: 'erreur', code: 'a_verifier_indisponible' });
+        }
+      }
+      const montrees = hausses.map((h) => {
+        const v = aVerifier.get(h.articleFournisseurId);
+        if (!v) return h;
+        const { variationPct, surcoutAn, surcoutAnMoyen, ecartUnitaire, ecartUnitaireMoyen, ecartMoinsCherPct, calculSurcout, coutHausses: cout, enjeuAn: enjeu, ...reste } = h;
+        return { ...Object.fromEntries(Object.entries(reste).filter(([k]) => !/cout|enjeu|surcout/i.test(k))), aTraiter: false,
+          variation: 'à vérifier', libelleAvant: v.libelle_avant, libelleDernier: v.libelle_dernier, factureAvantId: v.facture_avant_id, factureDernierId: v.facture_dernier_id };
+      });
+      const nbAVerifier = hausses.filter((h) => aVerifier.has(h.articleFournisseurId)).length;
+      const total = (r.total ?? hausses.length) - nbAVerifier;
+      const aPart = nbAVerifier ? ` ${nbAVerifier} à vérifier (libellés sans rapport), non comptée(s).` : '';
+      return { hausses: montrees, total, incomplet: articlesCoupes || (r.total ?? hausses.length) > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.${aPart}`, avertissement: AVERTISSEMENT };
     });
   }
 
@@ -2483,11 +2531,11 @@ export function creerAssistantAchats({
    * 043 (idée 13) : décider d'une hausse par le service des Achats (voie de l'assistant). La date et le prix VUS viennent de lister_hausses_achat : la base refuse si le prix a changé.
    * « a_negocier » : en deux temps (mettreANegocierArticle) ; « acceptee » : inchangé.
    */
-  async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, factureId, dateReference, prixReference, voie = 'assistant', reserver = async () => {} }) {
+  async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, factureId, dateReference, prixReference, negociationVue, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (decision === 'a_negocier') return mettreANegocierArticle({ e, voie, reserver, articleFournisseurId, dateDernier, prixDernier, factureId, dateReference, prixReference });
     if (factureId || dateReference || prixReference) throw new ErreurAchats('La facture, la date et le prix de référence ne servent qu\'avec a_negocier : rien n\'a été enregistré.', 'demande_incoherente');
-    const r = await geste(e, voie, reserver, { action: 'decider_hausse', article_fournisseur_id: articleFournisseurId, decision, date_prix_dernier: dateDernier, prix_dernier: prixDernier }, 'decider_hausse');
+    const r = await geste(e, voie, reserver, { action: 'decider_hausse', article_fournisseur_id: articleFournisseurId, decision, date_prix_dernier: dateDernier, prix_dernier: prixDernier, ...(negociationVue ? { negociation_vue: negociationVue } : {}) }, 'decider_hausse');
     return { ok: true, articleFournisseurId, decision, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
 
@@ -2498,7 +2546,7 @@ export function creerAssistantAchats({
    */
   async function accepterHausses({ email, hausses, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
-    const demande = { action: 'accepter_hausses', hausses: (Array.isArray(hausses) ? hausses : []).map((h) => ({ article_fournisseur_id: h?.articleFournisseurId, date_prix_dernier: h?.dateDernier, prix_dernier: h?.prixDernier })) };
+    const demande = { action: 'accepter_hausses', hausses: (Array.isArray(hausses) ? hausses : []).map((h) => ({ article_fournisseur_id: h?.articleFournisseurId, date_prix_dernier: h?.dateDernier, prix_dernier: h?.prixDernier, ...(h?.negociationVue ? { negociation_vue: h.negociationVue } : {}) })) };
     try {
       const r = await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, demande);
       journal({ action: 'accepter_hausses', statut: 'ok' });
@@ -2700,9 +2748,12 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     return transaction(e, true, 'lister_contacts_fournisseur', async (lire) => {
       if (!aVue(lire, VUE_CONTACTS_FOURNISSEUR, 'id')) return { contacts: [], message: MESSAGE_CONTACTS_PAS_INSTALLES, avertissement: AVERTISSEMENT };
-      const r = await lire(VUE_CONTACTS_FOURNISSEUR, { colonnes: [...COLONNES_CONTACTS_FOURNISSEUR], filtres: [['fournisseur_id', `eq.${fournisseurId}`]],
+      // 234 : la base connaît l'agence d'un contact (sa vue au nom neuf est dans le catalogue) : on lit cette vue, mêmes contacts, même ordre, l'agence en plus.
+      const avecAgence = aVue(lire, VUE_CONTACTS_FOURNISSEUR_AGENCE, 'etablissement_id');
+      const r = await lire(avecAgence ? VUE_CONTACTS_FOURNISSEUR_AGENCE : VUE_CONTACTS_FOURNISSEUR, {
+        colonnes: [...COLONNES_CONTACTS_FOURNISSEUR, ...(avecAgence ? COLONNES_AGENCE_DU_CONTACT : [])], filtres: [['fournisseur_id', `eq.${fournisseurId}`]],
         tri: ['principal.desc', 'nom.asc.nullslast', 'cree_le', 'id'], limite: LIMITE_CONTACTS });
-      return { contacts: r.lignes.map(contactRendu), ...(r.lignes.length ? {} : { message: MESSAGE_AUCUN_CONTACT }), avertissement: AVERTISSEMENT };
+      return { contacts: r.lignes.map(avecAgence ? contactRenduAvecAgence : contactRendu), ...(r.lignes.length ? {} : { message: MESSAGE_AUCUN_CONTACT }), avertissement: AVERTISSEMENT };
     });
   }
 
@@ -2711,14 +2762,16 @@ export function creerAssistantAchats({
     const r = await geste(e, voie, reserver, demande, demande.action);
     return { ok: true, ...(r.contact_id ? { contactId: r.contact_id } : {}) };
   }
-  const ajouterContactFournisseur = ({ fournisseurId, nom, telephone, emailContact, principal, ...qui }) => gesteContact(qui, {
+  // 234 : `agenceId` (facultatif) = l'agence du contact. À l'ajout : absent ou null = sans agence. À la modification : absent = on n'y touche pas, null = on la retire.
+  const ajouterContactFournisseur = ({ fournisseurId, nom, telephone, emailContact, principal, agenceId, ...qui }) => gesteContact(qui, {
     action: 'ajouter_contact_fournisseur', fournisseur_id: fournisseurId, ...(nom === undefined ? {} : { nom }), ...(telephone === undefined ? {} : { telephone }),
     ...(emailContact === undefined ? {} : { email: emailContact }), ...(principal === true ? { principal: true } : {}),
+    ...(agenceId === undefined || agenceId === null ? {} : { etablissement_id: agenceId }),
   });
-  async function modifierContactFournisseur({ contactId, nom, telephone, emailContact, principal, ...qui }) {
+  async function modifierContactFournisseur({ contactId, nom, telephone, emailContact, principal, agenceId, ...qui }) {
     const champs = {
       ...(nom === undefined ? {} : { nom }), ...(telephone === undefined ? {} : { telephone }), ...(emailContact === undefined ? {} : { email: emailContact }),
-      ...(principal === true ? { principal: true } : {}),
+      ...(principal === true ? { principal: true } : {}), ...(agenceId === undefined ? {} : { etablissement_id: agenceId }),
     };
     if (!Object.keys(champs).length) throw new ErreurAchats(MESSAGE_CONTACT_RIEN_A_MODIFIER, 'rien_a_modifier');
     return gesteContact(qui, { action: 'modifier_contact_fournisseur', id: contactId, champs });
@@ -2948,7 +3001,38 @@ export function creerAssistantAchats({
     }
   }
 
-  return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+  /** `lire_suggestions_comptes_achat` (compter, etat) et `piloter_suggestions_comptes_achat` (lancer, continuer, arreter, mettre_en_service, retirer) : la porte `suggestions_comptes`.
+   *  Traduit SANS JUGER : le service juge (l'identité du propriétaire d'abord). Ce que la base rend est une donnée. */
+  async function suggestionsComptes({ email, voie = 'assistant', profil, reserver, etape, passeId, echantillon, confirmation }) {
+    const e = await controler(email, etape === 'compter' || etape === 'etat' ? 'lire' : 'ecrire');
+    try {
+      const r = await suggestionsComptesService.executer({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, {
+        action: ACTION_SUGGESTIONS_COMPTES, etape, ...(passeId === undefined ? {} : { passe_id: passeId }), ...(echantillon === undefined ? {} : { echantillon }),
+        ...(confirmation === undefined ? {} : { confirmation }),
+      });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  /** `lire_comptes_a_proposer_achat` (lire) et `deposer_comptes_proposes_achat` (deposer). Traduit SANS JUGER : le service juge. */
+  async function depotComptes({ email, voie = 'assistant', profil, reserver, etape, page, passeId, reponses, terminer, confirmation }) {
+    const e = await controler(email, etape === 'lire' ? 'lire' : 'ecrire');
+    try {
+      const r = await depotComptesService.executer({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, {
+        action: ACTION_DEPOT_COMPTES, etape, ...(page === undefined ? {} : { page }), ...(passeId === undefined ? {} : { passe_id: passeId }),
+        ...(reponses === undefined ? {} : { reponses }), ...(terminer === undefined ? {} : { terminer }), ...(confirmation === undefined ? {} : { confirmation }),
+      });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  return { depotComptes, suggestionsComptes, essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
     choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)

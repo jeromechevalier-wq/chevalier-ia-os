@@ -2,6 +2,7 @@
 // Ordinateur seulement (1280 px). Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js. Le fichier de reprise est fabriqué par le VRAI moteur (functions/src/base/tresorerie-reprise.js)
 // d'après un classeur INVENTÉ. Captures dans tests/e2e/captures/tresorerie-reprise/ (jamais commitées). Aucun dessin pour cette section (écarts : sans objet).
 import { PRENOMS } from '../_prenoms-communs.js';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
@@ -175,6 +176,19 @@ test('T-PR10.E8 le serveur refuse la reprise (totaux faux) : la phrase du refus 
   await capturer(page, 'T-PR10.E8-refus-clair');
 }, ATTENDUES);
 
+test('T-PR10.E8 bis : annulation refusée par le serveur, la fenêtre reste ouverte avec la raison et la phrase', async ({ page }) => {
+  await ouvrirSection(page, { reprise: REPRISE({ reprises: [DEJA], refusEcriture: { statut: 400, code: 'reprise_totaux', message: 'Détail interne.' } }) });
+  await page.locator('[data-action="reprise-annuler"]').click();
+  const fenetre = page.locator('.dialogue');
+  await fenetre.locator('[data-role="reprise-phrase"]').fill(DEJA.phrase_annulation);
+  await fenetre.locator('[data-role="reprise-raison"]').fill('Mauvais classeur');
+  await fenetre.getByRole('button', { name: 'Annuler cette reprise' }).click();
+  await expect(fenetre.locator('[data-role="reprise-erreur"]')).toBeVisible();
+  await expect(fenetre.locator('[data-role="reprise-raison"]')).toHaveValue('Mauvais classeur');
+  await expect(fenetre.locator('[data-role="reprise-phrase"]')).toHaveValue(DEJA.phrase_annulation);
+  await expect(page.locator('body')).not.toContainText('Détail interne');
+}, ATTENDUES);
+
 test('T-PR10.E9 aucun prénom, aucun « CRM », aucun dollar ; la page tient en 1280 px ; la section ne fait que lire tant qu\'on n\'a rien confirmé', async ({ page }) => {
   const section = await ouvrirSection(page, { reprise: REPRISE({ reprises: [DEJA] }) });
   const texte = await section.innerText();
@@ -220,3 +234,39 @@ test('T-PR10.E12 un titulaire qui n\'est pas dans la liste des personnes de la b
   await expect(section.locator('[data-role="reprise-reservee"]')).toHaveCount(0);
   await expect(section.locator('[data-action="reprise-choisir"]')).toBeVisible();
 }, ATTENDUES);
+
+test('reprise : pendant la vérification, on ne peut ni changer de fichier ni relancer (le fichier vérifié est celui qui part)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let acces;   // posé par le faux réseau : la vérification ne répond qu'au signal du test
+    Object.defineProperty(window, '__accesBase', { configurable: true, get: () => acces, set: (v) => {
+      const porte = v.fetchImpl;
+      acces = { ...v, fetchImpl: async (url, init) => { if (String(url).endsWith('/tresorerie_reprise_apercu')) await new Promise((suite) => { window.__suite = suite; }); return porte(url, init); } };
+    } });
+  });
+  const section = await ouvrirSection(page);
+  await section.locator('[data-role="reprise-fichier"]').setInputFiles(FICHIER);
+  await section.locator('[data-action="reprise-verifier"]').click();
+  await expect.poll(() => page.evaluate(() => typeof window.__suite)).toBe('function');
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeDisabled();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeDisabled();
+  await page.evaluate(() => window.__suite());
+  await page.locator('.dialogue').getByRole('button', { name: 'Fermer' }).last().click();
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeEnabled();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeEnabled();
+});
+
+// Le fichier est choisi par son CHEMIN (comme dans le sélecteur du Mac) : le navigateur ne signale rien quand on rechoisit le fichier déjà retenu par le champ.
+test('T-PR10.E13 après un fichier refusé, rechoisir le même fichier corrigé le relit', async ({ page }, testInfo) => {
+  const section = await ouvrirSection(page);
+  const champ = section.locator('[data-role="reprise-fichier"]');
+  const etat = section.locator('[data-role="reprise-etat"]');
+  const chemin = testInfo.outputPath('reprise.json');
+  writeFileSync(chemin, 'pas un fichier de reprise');
+  await champ.setInputFiles(chemin);
+  await expect(section.locator('[data-role="reprise-fichier-erreur"]')).toContainText('n’est pas un fichier de reprise');
+  writeFileSync(chemin, JSON.stringify(LOT));
+  await champ.setInputFiles(chemin);
+  await expect(etat).toHaveText('Fichier choisi : 3 lignes.');
+  await expect(section.locator('[data-role="reprise-fichier-erreur"]')).toBeHidden();
+  await expect(section.locator('[data-action="reprise-verifier"]')).toBeEnabled();
+});

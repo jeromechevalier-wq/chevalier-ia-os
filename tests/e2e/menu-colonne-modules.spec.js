@@ -128,7 +128,7 @@ test('5 au clavier, menu masqué : flèche droite ouvre le menu du module, Écha
   await expect(moduleDe(page, 'achats')).toBeFocused();
 });
 
-test('6 « + Nouveau » en haut du menu : dans Achats, Facture et Bon de livraison (grisé, bientôt disponible) ; ailleurs, les mêmes choix que l’ancien « + » ; plus de « + » à droite', async ({ page }) => {
+test('6 « + Nouveau » en haut du menu : dans Achats, Facture et Bon de livraison (actif depuis la saisie à la main, 233) ; ailleurs, les mêmes choix que l’ancien « + » ; plus de « + » à droite', async ({ page }) => {
   await ouvrir(page);
   await expect(page.locator('.barre-outils .bouton-plus')).toHaveCount(0);
   const plus = page.getByRole('button', { name: 'Nouveau', exact: true });
@@ -139,8 +139,8 @@ test('6 « + Nouveau » en haut du menu : dans Achats, Facture et Bon de livrais
   await page.keyboard.press('Escape');
   await moduleDe(page, 'achats').click();
   await plus.click();
-  await expect(choix).toHaveText(['Facture', 'Bon de livraison (bientôt disponible)', 'Chantier', 'Fournisseur']);
-  await expect(choix.nth(1)).toBeDisabled();
+  await expect(choix).toHaveText(['Facture', 'Bon de livraison', 'Chantier', 'Fournisseur']);
+  await expect(choix.nth(1)).toBeEnabled();
   await capture(page, '6-nouveau-achats');
 });
 

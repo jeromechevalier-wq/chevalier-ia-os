@@ -124,6 +124,16 @@ test('K11 cas vide : « Aucun passage du robot pour l\'instant. » ; cas d\'erre
   await expect(lignes(page)).toHaveCount(5);
 });
 
+test('K11b tableau illisible côté serveur : un message d\'erreur et « Réessayer », jamais « Aucun passage »', async ({ page }) => {
+  await simulerConformite(page, { reponse: { passage: null, lignes: [], motifs: ['tableau de conformité illisible pour l\'instant'] } });
+  await connecter(page, undefined, { route: 'console/conformite' });
+  await expect(page.locator('[data-erreur="conformite"]')).toContainText('Le tableau de conformité ne se lit pas pour l\'instant.');
+  await expect(page.locator('[data-vide]')).toHaveCount(0);
+  await simulerConformite(page);
+  await page.locator('[data-action="reessayer-conformite"]').click();
+  await expect(lignes(page)).toHaveCount(5);
+});
+
 test('K12 l\'export ajoute la conformité (seulement ce que l\'écran montre) ; si consoleConformite échoue, l\'export part avec une liste vide', async ({ page }, info) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux serveur de la conformité répond en erreur (500) exprès (2e export) ; versions non simulées' });
   await simulerConformite(page, { reponse: { ...PLEIN, lignes: PLEIN.lignes.map((l) => ({ ...l, lecture_projet: 'projet-piege-1', n8n_url: 'https://piege.exemple.test' })) } });

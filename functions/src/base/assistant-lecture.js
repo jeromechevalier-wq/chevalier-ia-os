@@ -24,8 +24,8 @@ export const LECTURES_ASSISTANT_V2 = Object.freeze([
   'v_factures_comptage', 'v_factures_corrections_etat', 'v_corrections_facture', 'v_ibans_reconnus', 'v_historique_facture', 'v_historique_facture_total', 'v_lignes_prix_reference',
   'v_affectation_endroits', 'v_affectation_lignes', 'v_chantiers_lus_bons', 'v_chantiers_lus_factures', 'v_achats_supprimes',
   // hausses et négociations
-  'v_reglages_achats', 'v_hausses_etat', 'v_hausses_passage', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
-  'v_negociations', 'v_negociations_totaux', 'v_discussions', 'v_discussions_suivi', 'v_journal_negociation', 'v_contacts_fournisseur',
+  'v_reglages_achats', 'v_hausses_etat', 'v_hausses_passage', 'v_hausses_a_verifier', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
+  'v_negociations', 'v_negociations_totaux', 'v_discussions', 'v_discussions_suivi', 'v_journal_negociation', 'v_contacts_fournisseur', 'v_contacts_fournisseur_agence',
   'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_enjeux_hausses',
   // articles
   'articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'v_articles_nature', 'v_articles_rejetes_seulement', 'v_td_articles_poids', 'v_refus_rapprochements',
@@ -38,6 +38,7 @@ export const LECTURES_ASSISTANT_V2 = Object.freeze([
   'v_td_fournisseurs_fiches', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures',
   // bons de livraison
   'v_bl_facture', 'v_bl_rapprochement', 'v_bl_recus', 'v_bl_types', 'v_bl_ecritures_main',
+  'v_bl_factures_avancement', // la colonne « BL » : des sommes par facture (tableau de bord)
 ]);
 /**
  * Ce que la fiche et les listes lisent EN DEHORS de la liste ci-dessus, par les requêtes SELECT écrites dans les lectures partagées avec « /mcp » :

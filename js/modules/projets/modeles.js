@@ -1,7 +1,7 @@
 // Modèles de projet : la liste (dans les Réglages, section « Modèles de projets ») et la fiche d'un modèle (ses livrables types par phase).
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
 import { h, icone, remplir, dialogue, confirmer, demanderTexte, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+import { naviguer, routeCourante, lien } from '../../os/router.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import * as CRM from '../crm/donnees.js';
 import * as L from '../crm/logique.js';
@@ -34,12 +34,15 @@ export function rendreModeles(conteneur, { page = true } = {}) {
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
 
   async function nouveau() {
-    const nom = await demanderTexte('Ajouter un modèle', { libelle: 'Nom du modèle' });
-    if (!nom) return;
-    try {
-      const id = await D.creerModele({ nom });
-      naviguer(`projets/modeles/${id}`);
-    } catch (e) { console.warn(e); toast(messageErreur(e, 'Création impossible'), { type: 'erreur' }); }
+    await demanderTexte('Ajouter un modèle', { libelle: 'Nom du modèle', enregistrer: async (nom) => {
+      const depart = routeCourante();
+      try {
+        const id = await D.creerModele({ nom });
+        if (routeCourante() === depart) naviguer(`projets/modeles/${id}`);
+        else toast('Modèle créé', { lien: { libelle: 'Ouvrir le modèle', href: lien(`projets/modeles/${id}`) }, duree: 5000 }); // parti ailleurs pendant la création : on n'y est pas ramené
+        return true;
+      } catch (e) { console.warn(e); toast(messageErreur(e, 'Création impossible'), { type: 'erreur' }); return false; } // le nom tapé reste dans la fenêtre
+    } });
   }
 
   function rendre() {
@@ -103,6 +106,26 @@ export function rendreFicheModele(conteneur, id) {
   let majTaches = null; // redessine la liste des livrables seule, quand on tape dans le formulaire d'ajout
   conteneur.append(racine);
 
+  // Formulaire d'ajout : créé une seule fois, il est replacé tel quel quand la fiche est refaite (la saisie en cours n'est pas perdue).
+  const titre = h('input', { class: 'champ', type: 'text', 'aria-label': 'Nouveau livrable type', placeholder: 'Ajouter un livrable type…', autocomplete: 'off' });
+  const phase = h('select', { class: 'champ', 'aria-label': 'Phase du livrable type' });
+  const delai = h('input', { class: 'champ champ-court', type: 'number', min: '0', step: '1', inputmode: 'numeric', 'aria-label': 'Délai en jours (vide = sans date)', placeholder: 'Délai (jours)' });
+  const bouton = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', 'data-action': 'ajouter-tache-modele', onclick: ajouter }, icone('plus', { taille: 14 }), 'Ajouter le livrable type');
+  const majBouton = boutonSelonTexte(bouton, titre); // grisé tant que le titre est vide, jaune dès la première lettre
+  async function ajouter() {
+    if (!L.nettoyerEspaces(titre.value)) { toast('Le titre est obligatoire.', { type: 'erreur' }); titre.classList.add('invalide'); titre.focus(); return; }
+    // Le formulaire se vide tout de suite ; si l'ajout échoue, ce qui était tapé revient.
+    const saisie = { titre: titre.value, phase: phase.value, delaiJours: delai.value };
+    titre.value = '';
+    majBouton();
+    delai.value = '';
+    titre.classList.remove('invalide');
+    titre.focus();
+    const ok = await ou(() => D.ajouterTacheModele(id, saisie), 'Livrable type non ajouté : vérifie ta connexion, puis réessaie');
+    if (!ok && !titre.value) { titre.value = saisie.titre; delai.value = saisie.delaiJours; majBouton(); }
+  }
+  titre.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
+
   function introuvable() {
     remplir(racine, h('div', { class: 'page' }, lienRetour('#/reglages/crm', 'Réglages'), etatVide(D.estPret() ? 'Ce modèle n’existe plus.' : 'Chargement…')));
   }
@@ -138,7 +161,7 @@ export function rendreFicheModele(conteneur, id) {
           ...P.phasesActives(cfg()).map((ph) => ({ libelle: `Déplacer vers : ${ph.libelle}`, icone: 'arrow-right-left', desactive: ph.id === t.phase, action: () => ou(() => D.majTacheModele(m.id, t.id, { phase: ph.id }), 'Déplacement impossible') })),
           { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => retirerAvecAnnulation({
             titre: 'Supprimer ce livrable type ?', message: t.titre, libelleOk: 'Supprimer', danger: true, messageErreur: 'Suppression impossible',
-            faire: () => D.supprimerTacheModele(m.id, t.id), defaire: () => D.restaurerTachesModele(m.id, m.taches || []), messageFait: 'Livrable type supprimé' }) },
+            faire: () => D.supprimerTacheModele(m.id, t.id), defaire: () => D.restaurerTacheModele(m.id, t, (m.taches || []).findIndex((x) => x.id === t.id)), messageFait: 'Livrable type supprimé' }) },
         ]) }, icone('ellipsis', { taille: 16 }));
       return h('li', { class: 'activite tache', dataset: { tacheModele: t.id } },
         h('span', { class: 'activite-type' }, icone('circle', { taille: 14 })),
@@ -146,24 +169,9 @@ export function rendreFicheModele(conteneur, id) {
         menuTache);
     }
 
-    const titre = h('input', { class: 'champ', type: 'text', 'aria-label': 'Nouveau livrable type', placeholder: 'Ajouter un livrable type…', autocomplete: 'off' });
-    const phase = h('select', { class: 'champ', 'aria-label': 'Phase du livrable type' }, P.phasesActives(cfg()).map((ph) => h('option', { value: ph.id }, ph.libelle)));
-    const delai = h('input', { class: 'champ champ-court', type: 'number', min: '0', step: '1', inputmode: 'numeric', 'aria-label': 'Délai en jours (vide = sans date)', placeholder: 'Délai (jours)' });
-    const bouton = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', 'data-action': 'ajouter-tache-modele', onclick: ajouter }, icone('plus', { taille: 14 }), 'Ajouter le livrable type');
-    const majBouton = boutonSelonTexte(bouton, titre); // grisé tant que le titre est vide, jaune dès la première lettre
-    async function ajouter() {
-      if (!L.nettoyerEspaces(titre.value)) { toast('Le titre est obligatoire.', { type: 'erreur' }); titre.classList.add('invalide'); titre.focus(); return; }
-      // Le formulaire se vide tout de suite ; si l'ajout échoue, ce qui était tapé revient.
-      const saisie = { titre: titre.value, phase: phase.value, delaiJours: delai.value };
-      titre.value = '';
-      majBouton();
-      delai.value = '';
-      titre.classList.remove('invalide');
-      titre.focus();
-      const ok = await ou(() => D.ajouterTacheModele(m.id, saisie), 'Livrable type non ajouté : vérifie ta connexion, puis réessaie');
-      if (!ok && !titre.value) { titre.value = saisie.titre; delai.value = saisie.delaiJours; majBouton(); }
-    }
-    titre.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
+    const phaseChoisie = phase.value;
+    remplir(phase, P.phasesActives(cfg()).map((ph) => h('option', { value: ph.id }, ph.libelle)));
+    if ([...phase.options].some((o) => o.value === phaseChoisie)) phase.value = phaseChoisie;
 
     // La liste se redessine seule (sans toucher au formulaire d'ajout) : on peut taper le livrable suivant pendant que le précédent apparaît.
     const zoneGroupes = h('div', { class: 'pile zone-groupes-taches' });

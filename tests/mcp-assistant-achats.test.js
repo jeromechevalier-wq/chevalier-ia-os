@@ -26,8 +26,8 @@ const VUES = [
   'factures_meme_refus', 'v_factures_meme_confirmees', 'v_factures_a_reclamer', 'v_factures_saisie_ecarts', 'v_factures_comptage', 'v_factures_corrections_etat',
   'v_corrections_facture', 'v_ibans_reconnus', 'v_historique_facture', 'v_historique_facture_total', 'v_lignes_prix_reference', 'v_affectation_endroits',
   'v_affectation_lignes', 'v_chantiers_lus_bons', 'v_chantiers_lus_factures', 'v_achats_supprimes', 'v_reglages_achats', 'v_hausses_etat',
-  'v_hausses_passage', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois', 'v_negociations',
-  'v_negociations_totaux', 'v_discussions', 'v_discussions_suivi', 'v_journal_negociation', 'v_contacts_fournisseur', 'v_carnets_hausses',
+  'v_hausses_passage', 'v_hausses_a_verifier', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois', 'v_negociations',
+  'v_negociations_totaux', 'v_discussions', 'v_discussions_suivi', 'v_journal_negociation', 'v_contacts_fournisseur', 'v_contacts_fournisseur_agence', 'v_carnets_hausses',
   'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_enjeux_hausses', 'articles_fournisseur', 'articles_reference',
   'rapprochements_articles', 'v_articles_nature', 'v_articles_rejetes_seulement', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons',
 ];
@@ -35,6 +35,7 @@ const VUES = [
 const PORTE_PR3 = [
   'v_td_factures', 'v_td_factures_chantiers', 'v_td_chantiers', 'v_chantiers_statut', 'v_factures_avancement', 'v_factures_points_acquittes', 'v_hausses_a_traiter',
   'v_td_fournisseurs_fiches', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_bl_facture', 'v_bl_rapprochement', 'v_bl_recus', 'v_bl_types', 'v_bl_ecritures_main',
+  'v_bl_factures_avancement', // la colonne « BL » pour le tableau de bord (des sommes par facture)
 ];
 const TOUS = ['achatsfactures', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'tableauachats'];
 const IBAN = 'FR7612345678901234567890123';

@@ -186,6 +186,22 @@ test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouve
   await capturer(page, info, '3-fiche-deux-agences');
 });
 
+test('SIRET-1 une agence sans SIRET montre « – ⓘ » avec sa raison ; une agence avec SIRET garde son numéro', async ({ page }, info) => {
+  const donnees = jeu();
+  donnees.agences.push({ id: 'ag-2', fournisseur_id: 'f-quinc', siret: null, nom_agence: 'Agence Sud', ville: 'Valmoran', actif: true, fusionne_dans: null });
+  await poserBase(page, donnees);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  const sans = fiche(page).locator('[data-ligne="siret-ag-2"] dd');
+  await expect(sans.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(sans.locator('[role="tooltip"]')).toHaveText('Aucun SIRET enregistré pour cette agence.');
+  const avec = fiche(page).locator('[data-ligne="siret-ag-1"] dd');
+  await expect(avec).toContainText('90000000400011');
+  await expect(avec.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await sans.locator('button[data-role="info"]').hover();
+  await capturer(page, info, 'SIRET-1-agence-sans-siret');
+});
+
 // Relecture de la PR 911 : une bulle ne dit jamais une phrase fausse. « Lecture en erreur » n'est pas « vraiment absent ».
 test('CP-3 le code postal d’une agence : montré et modifié au crayon, saisi à l’ajout, contrôlé avant l’envoi ; illisible = « – ⓘ » et rien d’envoyé', async ({ page }, info) => {
   const donnees = jeu();
@@ -364,4 +380,26 @@ test('LF-b « Ce fournisseur vend » marche depuis la page Fournisseurs : un cli
   await fenetre(page).locator('button', { hasText: 'Confirmer' }).click(); // comptes illisibles ici (vue absente) : la fenêtre s'ouvre quand même
   await expect(fiche(page).locator('[data-action="vend-services"]')).toBeChecked();
   expect((await appelsPorte(page)).filter((a) => a.action === 'modifier_fournisseur')).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'f-quinc', champs: { vend: 'services' } } }]);
+});
+
+test('A53-6 enregistrer la fenêtre « + Ajouter » d’une agence pendant la saisie d’un champ : la fiche se redessine, le texte tapé reste dans son champ', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await cliquerStylo(fiche(page), 'nom');
+  const saisie = fiche(page).locator('[data-champ="nom"].af-champ-fiche');
+  await saisie.fill('Quincaillerie Retapée');
+  const f = fenetre(page);
+  // Pendant la saisie, les crayons des agences sont cachés ; « + Ajouter » reste cliquable.
+  await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeHidden();
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Sud');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Sud');
+  await expect(saisie).toHaveValue('Quincaillerie Retapée');
+  // Le texte gardé s'enregistre ensuite normalement, et la saisie se referme.
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(saisie).toHaveCount(0);
+  await expect(fiche(page).locator('[data-valeur="nom"]')).toHaveText('Quincaillerie Retapée');
+  expect((await appelsPorte(page)).map((a) => a.action)).toEqual(['ajouter_agence', 'modifier_fournisseur']);
 });

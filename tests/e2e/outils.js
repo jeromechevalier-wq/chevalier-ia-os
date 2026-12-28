@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { portsCourants } from '../ports.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
+import { ERREUR_SESSION_EMULATEUR } from './_erreurs-console.js';
 
 // Un projet Firebase par worker Playwright (sur le même émulateur) : deux workers ne voient jamais les données l'un de l'autre.
 // Hors Playwright (TEST_PARALLEL_INDEX absent), le projet d'avant.
@@ -431,13 +432,22 @@ export const test = base.extend({
 /** 404 d'une photo de connexion absente : « Failed to load resource … 404 … (http://hôte/maison/connexion-N.jpg) », rien d'autre. */
 export const ERREUR_PHOTO_ABSENTE = /status of 404 \(Not Found\) \(https?:\/\/[^/\s]+\/maison\/connexion-\d+\.jpg(\?[^)\s]*)?\)$/;
 
+/**
+ * Aléa de l'émulateur Firestore, surtout quand le Mac est chargé : il refuse (400) la PREMIÈRE lecture du canal d'écoute qu'il vient lui-même d'ouvrir (AID=0, CI=0) ;
+ * le SDK rouvre un canal aussitôt et la page marche. Ce motif ne vise que cette adresse ; le contrôle, lui, excepte aussi toute session perdue (ERREUR_SESSION_EMULATEUR, _erreurs-console.js).
+ * Prouvé par outils-canal-ecoute.spec.js (le refus y est provoqué exprès).
+ */
+export const ERREUR_ECOUTE_OUVERTURE = /status of 400 \(Bad Request\) \(http:\/\/127\.0\.0\.1:\d+\/google\.firestore\.v1\.Firestore\/Listen\/channel\?(?=\S*&RID=rpc&)(?=\S*&AID=0&CI=0&)\S*\)$/;
+
 /** C20 : aucune erreur dans la console du navigateur pendant le parcours. */
 test.afterEach(async ({ erreursConsole }, info) => {
   if (info.annotations.some((a) => a.type === 'erreurs-reseau-attendues')) return;
   // Une transaction Firestore refusée (409) pendant une écriture directe du test est rejouée par le SDK : le navigateur la note dans sa console,
   // mais ce n'est pas une erreur de l'appli (cause des échecs au hasard « 409 Conflict », voir docs/acceleration-tests-mesures.md). Toute autre erreur reste signalée.
   // Le 404 d'une photo de connexion absente (/maison/connexion-N.jpg, maison sans photo) est le fonctionnement normal : seule cette adresse est exceptée.
-  const reelles = erreursConsole.filter((m) => !/status of 409 \(Conflict\).*documents:commit/.test(String(m)) && !ERREUR_PHOTO_ABSENTE.test(String(m)));
+  // Le 400 « session perdue » du canal temps réel est un raté de l'émulateur sous charge (voir _erreurs-console.js).
+  // ERREUR_ECOUTE_OUVERTURE en est un cas particulier, déjà couvert : la garder n'excepte rien de plus.
+  const reelles = erreursConsole.filter((m) => !/status of 409 \(Conflict\).*documents:commit/.test(String(m)) && !ERREUR_PHOTO_ABSENTE.test(String(m)) && !ERREUR_SESSION_EMULATEUR.test(String(m)) && !ERREUR_ECOUTE_OUVERTURE.test(String(m)));
   expect(reelles, 'Erreurs dans la console du navigateur').toEqual([]);
 });
 

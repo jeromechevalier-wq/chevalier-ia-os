@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import baseJetable from '../outils/base/base-jetable.js';
+import { rejoueTout } from '../outils/base/sans-autovacuum.js';
 
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 const SANS_POSTGRES = ['initdb', 'pg_ctl'].some((n) => !fs.existsSync(path.join(BIN, n))) && `PostgreSQL absent (${BIN})`;
@@ -34,6 +35,27 @@ function lancer(mode) {
   });
   return { enfant, pret, fin };
 }
+
+// Sans PostgreSQL. Un rejeu complet en une transaction avec l'autovacuum allumé = interblocage au hasard (outils/base/sans-autovacuum.js).
+test('BJ10 un essai qui rejoue toutes les migrations le fait sans autovacuum', () => {
+  const dossier = fileURLToPath(new URL('../outils/base/', import.meta.url));
+  const essais = fs.readdirSync(dossier).filter((f) => /^tester(-.*)?\.m?js$/.test(f));
+  const lire = (nom) => fs.readFileSync(path.join(dossier, nom), 'utf8');
+  const rejouent = essais.filter((f) => lire(f).includes('scriptDuRejeu('));
+  assert.ok(rejouent.length >= 3, `rejeux reconnus : ${rejouent.join(', ')}`);
+  for (const nom of rejouent) assert.match(lire(nom), /sansAutovacuum\(sqlSuper, /, `${nom} : le rejeu complet doit passer par sansAutovacuum`);
+  // Ceux-là ne jouent aucun fichier de tests : éteint dès le démarrage.
+  for (const nom of ['tester-installer.mjs', 'tester-tresorerie-rejeu.mjs']) {
+    const texte = lire(nom);
+    assert.equal(texte.match(/-c autovacuum=off/g)?.length, texte.match(/\['start', '-D'/g)?.length, `${nom} : chaque démarrage sans autovacuum`);
+  }
+});
+
+test('BJ11 sans-autovacuum reconnaît un rejeu complet, pas un test qui rejoue une migration isolée', () => {
+  const tests = fileURLToPath(new URL('../outils/base/tests/', import.meta.url));
+  const reconnus = fs.readdirSync(tests).filter((f) => f.endsWith('.sql') && rejoueTout(path.join(tests, f)));
+  assert.deepEqual(reconnus, ['51_espace_id_partout.sql', '56_rejeu_robot_courrier.sql']);
+});
 
 describe('base jetable : rien ne reste', { skip: SANS_POSTGRES, timeout: 120000 }, () => {
   for (const [mode, nom, code] of [['fin', 'BJ1 fin normale', 0], ['exit', 'BJ2 process.exit', 3], ['erreur', 'BJ3 erreur non rattrapée', 1], ['trop-bavard', 'BJ9 sortie trop grosse d\'un programme : l\'essai continue', 0], ['enfant-tue', 'BJ8 essai synchrone : un programme tué par SIGTERM l\'interrompt', 143]]) {

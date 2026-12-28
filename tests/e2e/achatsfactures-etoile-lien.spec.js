@@ -110,17 +110,27 @@ test('EL-E10 validées sans clic : bord plein, « validée automatiquement », �
   expect(await reglages(page)).toEqual([]);
 });
 
+test('28/12 un texte lu très long est coupé à 40 caractères dans le menu de l’étoile', async ({ page }) => {
+  const long = 'Résidence Les Terrasses du Parc, bâtiment B, deuxième étage, porte gauche, livraison à l’arrière du gymnase';
+  await ouvrir(page, { liensIa: { af1: [bon('8812', long, ARTHUR())] } });
+  await ouvrirEtape(page);
+  await etoile(rang(page, '8812')).click();
+  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText('Les prochaines fois qu’une facture de Fournisseur A porte « Résidence Les Terrasses du Parc, bâtimen… », pour le chantier :');
+  await capturer(page, '28-12-texte-long', menu(page));
+});
+
 test('EL-E3 le menu : trois choix et leur phrase ; un choix s’enregistre pour ce texte, donc sur chaque bon qui le porte ; « sans IA » retire la proposition', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
   await etoile(rang(page, '8812')).click();
-  await expect(menu(page)).toContainText('Pour ce texte lu, l’IA…');
+  await expect(menu(page).locator('.menu-etoile-titre')).toHaveText('Les prochaines fois qu’une facture de Fournisseur A porte « Arthur », pour le chantier :');
+  await expect(menu(page).locator('[data-mode="manuel"] [data-role="choix-actuel"]')).toHaveText('✓ choix actuel');
   await expect(menu(page).locator('[data-role="choix-etoile"]')).toHaveCount(3);
-  await expect(menu(page).locator('[data-role="choix-etoile"] .etape-menu-libelle')).toHaveText(['Remplissage et validation automatiques', 'Remplissage automatique', 'Pas de remplissage']);
+  await expect(menu(page).locator('[data-role="choix-etoile"] .etape-menu-libelle b')).toHaveText(['Remplissage et validation automatiques', 'Remplissage automatique', 'Pas de remplissage']);
   await expect(menu(page).locator('[data-mode="auto"]')).toContainText('Tu n’as rien à faire.');
   await expect(menu(page).locator('[data-mode="manuel"]')).toHaveAttribute('aria-selected', 'true');
-  await expect(menu(page).locator('[data-mode="manuel"]')).toContainText('À toi de valider.');
-  await expect(menu(page).locator('[data-mode="sans_ia"]')).toContainText('À toi de choisir.');
+  await expect(menu(page).locator('[data-mode="manuel"]')).toContainText(/« .+ » est proposé\. Tu cliques pour valider\./);
+  await expect(menu(page).locator('[data-mode="sans_ia"]')).toContainText('Rien n’est proposé. Tu choisis le chantier.');
   // Dans le menu, rien à faire : les trois signes sont gris, même sur une case à faire.
   const gris = await variable(page, '--texte2');
   for (const mode of ['auto', 'manuel', 'sans_ia']) expect(await couleur(menu(page).locator(`[data-mode="${mode}"] [data-role="etoile-ia"]`))).toBe(gris);

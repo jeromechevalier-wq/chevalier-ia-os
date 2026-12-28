@@ -55,6 +55,7 @@ import {
 } from './achats-correction.js';
 import {
   QUESTIONS_AFFECTATION, NIVEAUX_AFFECTATION, REPONSES_AFFECTATION, DESTINATIONS_PART, PARTS_MIN, PARTS_MAX, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE,
+  REPONSES_TACHE, MESSAGES_TACHE, MESSAGE_TACHE_PAS_INSTALLEE, MESSAGE_TACHE_PAR_ECRAN,
 } from '../../partage/achats-affectation-mots.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -77,6 +78,10 @@ export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore inst
 /** 136 (AF5a) : base sans la migration des noms de chantiers lus. */
 export const MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES = 'Les noms de chantiers lus ne sont pas encore installés dans la base de cette maison.';
 export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
+/** 234 : l'agence d'un contact demandée à une base qui n'a pas encore la migration (le contact s'ajoute et se modifie toujours sans agence). */
+export const MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE = 'L’agence d’un contact n’est pas encore installée dans la base de cette maison : enregistre le contact sans agence.';
+/** 234 : la fonction qui ajoute un contact AVEC son agence ; c'est aussi le repère de la migration (présente dans le catalogue = la base connaît l'agence d'un contact). */
+export const FONCTION_CONTACT_AVEC_AGENCE = 'ajouter_contact_fournisseur_agence';
 /** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
 export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
 /** 118 (NG1) : la base de cette maison n'a pas encore « accepter plusieurs hausses d'un coup ». */
@@ -352,6 +357,32 @@ export const REFUS_SAISIE_MAIN = Object.freeze({
   chantier_ou_agence_avec_pdf: [400, 'Le chantier et l’agence ne se donnent qu’à une facture saisie sans PDF.'],
 });
 /**
+ * 233 : saisir un bon de livraison « à la main » (sans fichier). Il compte comme un bon reçu : proposé à la facture qui cite son numéro, jamais lié sans le geste d'une personne.
+ * Refus de la base en français (aucun code montré). AVERTISSEMENTS_SAISIE_BON : la liste fermée des avertissements rendus.
+ */
+export const MESSAGE_SAISIE_BON_PAS_INSTALLEE = 'La saisie d’un bon de livraison à la main n’est pas encore installée dans la base de cette maison.';
+export const AVERTISSEMENTS_SAISIE_BON = Object.freeze(['doublon_probable']);
+export const REFUS_SAISIE_BON = Object.freeze({
+  voie_refusee: [403, 'Un bon de livraison se saisit à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  bl_voie_refusee: [403, 'Un bon de livraison se saisit à la main par sa fenêtre.'],
+  fournisseur_introuvable: REFUS_SAISIE_MAIN.fournisseur_introuvable,
+  numero_invalide: [400, 'Écris le numéro du bon de livraison : au moins un chiffre, 80 caractères au plus.'],
+  date_obligatoire: [400, 'La date du bon est obligatoire.'],
+  date_invalide: REFUS_SAISIE_MAIN.date_invalide,
+  montant_invalide: REFUS_SAISIE_MAIN.montant_invalide,
+  montant_ht_invalide: REFUS_SAISIE_MAIN.montant_ht_invalide,
+  montant_ht_superieur_ttc: REFUS_SAISIE_MAIN.montant_ht_superieur_ttc,
+  chantier_introuvable: REFUS_SAISIE_MAIN.chantier_introuvable,
+  chantier_termine: REFUS_SAISIE_MAIN.chantier_termine,
+  chantier_suspendu: REFUS_SAISIE_MAIN.chantier_suspendu,
+  chantier_archive: REFUS_SAISIE_MAIN.chantier_archive,
+  agence_introuvable: REFUS_SAISIE_MAIN.agence_introuvable,
+  agence_inactive: REFUS_SAISIE_MAIN.agence_inactive,
+  agence_autre_fournisseur: REFUS_SAISIE_MAIN.agence_autre_fournisseur,
+});
+const REPERE_SAISIE_BON = 'select to_regprocedure(\'public.saisir_bon_main(uuid, text, date, uuid, uuid, numeric, numeric)\') is not null as ok';
+/**
  * 128 (A1b) : « Oui, c'est la même facture » et la comparaison de la saisie avec le PDF. Refus de la base en français (aucun code montré).
  * CHAMPS_ECART_SAISIE et CHOIX_ECART_SAISIE : les listes fermées des deux gestes du ⓘ ; REFUS_MEME_OUI : un code de la 128 (ou de 074 pour la reprise du PDF) = sa phrase.
  */
@@ -411,6 +442,58 @@ export const REFUS_LIENS_BL = Object.freeze({
   fournisseur_invalide: [400, 'Ce nom de fournisseur n’est pas valide (160 caractères au plus).'],
   rien_a_remettre: [409, 'Le numéro de ce BL n’a pas été corrigé à la main : il n’y a rien à remettre.'],
 });
+/** 246 (fiche d'un bon) : corriger ou remettre la date, le fournisseur, l'agence, le chantier ou le montant HT. Une personne ; la règle est dans la base. Une phrase par code. */
+export const MESSAGE_FICHE_BL_PAS_INSTALLEE = 'La fiche des bons de livraison n’est pas encore installée dans la base de cette maison.';
+export const REFUS_FICHE_BL = Object.freeze({
+  voie_refusee: [403, 'Un bon de livraison se corrige à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: REFUS_LIENS_BL.personne_obligatoire,
+  bl_voie_refusee: [403, 'Un bon de livraison se corrige sur sa fiche.'],
+  bl_inconnu: [404, 'Ce bon de livraison n’existe plus : recharge la page.'],
+  bl_rejete: [409, 'Ce bon est rejeté : annule d’abord son rejet.'],
+  champ_invalide: [400, 'Ce champ ne se corrige pas ici.'],
+  a_change: [409, 'Ce bon de livraison vient de changer : recharge la page.'],
+  rien_a_remettre: [409, 'Cette valeur n’a pas été corrigée à la main : il n’y a rien à remettre.'],
+  date_invalide: [400, 'Cette date ne paraît pas juste : vérifie le jour, le mois et l’année.'],
+  montant_invalide: [400, 'Écris un montant hors taxes positif, avec au plus deux décimales.'],
+  montant_ht_superieur_ttc: [400, 'Le montant hors taxes ne peut pas dépasser le montant toutes taxes comprises du bon.'],
+  fournisseur_introuvable: [409, 'Ce fournisseur n’existe plus ou est archivé : choisis-en un autre.'],
+  fournisseur_dabord: [409, 'Choisis d’abord le fournisseur du bon.'],
+  agence_introuvable: [409, 'Cette agence n’existe plus : choisis-en une autre.'],
+  agence_autre_fournisseur: [409, 'Cette agence est celle d’un autre fournisseur.'],
+  agence_inactive: [409, 'Cette agence est désactivée : choisis-en une autre.'],
+  chantier_introuvable: [409, 'Ce chantier n’existe plus : choisis-en un autre.'],
+  chantier_termine: [409, 'Ce chantier est terminé : choisis-en un autre.'],
+  chantier_suspendu: [409, 'Ce chantier est suspendu : choisis-en un autre.'],
+  chantier_archive: [409, 'Ce chantier est archivé : choisis-en un autre.'],
+});
+const REPERE_FICHE_BL = 'select to_regprocedure(\'public.corriger_bon(uuid, text, text, bigint, boolean)\') is not null as ok';
+const COMMUN_FICHE_BL = Object.freeze({ personne: true, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_FICHE_BL_PAS_INSTALLEE, repere: REPERE_FICHE_BL });
+// 246 : la porte du numéro (157) refuse en plus un bon rejeté et un autre nom de fournisseur.
+export const REFUS_NUMERO_BL = Object.freeze({
+  ...REFUS_LIENS_BL,
+  bl_rejete: REFUS_FICHE_BL.bl_rejete,
+  fournisseur_par_la_fiche: [409, 'Le fournisseur d’un bon se change sur la fiche du bon.'],
+});
+/** 242 (bons en double) : rejeter un bon (« Garder celui-ci » = rejeter l'autre) et annuler le rejet. Une personne, à l'écran seulement. */
+export const MESSAGE_REJET_BL_PAS_INSTALLE = 'Le traitement des bons en double n’est pas encore installé dans la base de cette maison.';
+export const MESSAGE_REJET_BL_PAR_ECRAN = 'Un bon de livraison se rejette à l’écran, par une personne.';
+export const REFUS_REJET_BL = Object.freeze({
+  voie_refusee: [403, MESSAGE_REJET_BL_PAR_ECRAN],
+  personne_obligatoire: REFUS_LIENS_BL.personne_obligatoire,
+  bl_voie_refusee: [403, 'Un bon de livraison se rejette avec ses boutons.'],
+  motif_invalide: [400, MESSAGE_DEMANDE_INVALIDE],
+  meme_bon: [400, 'Un bon ne peut pas être le double de lui-même.'],
+  bl_inconnu: REFUS_LIENS_BL.bl_inconnu,
+  original_inconnu: [404, 'Le bon à garder n’existe plus : recharge la page.'],
+  original_rejete: [409, 'Le bon à garder est lui-même rejeté : annule d’abord son rejet.'],
+  deja_rejete: [409, 'Ce bon est déjà rejeté : recharge la page.'],
+  a_change: [409, 'Ce bon de livraison vient de changer : recharge la page.'],
+  lien_a_defaire: [409, 'Retire d’abord son lien avec la facture.'],
+  pas_un_doublon: [409, 'Ces deux bons ne sont plus en double : recharge la page.'],
+  rien_a_annuler: [409, 'Ce bon n’est pas rejeté : recharge la page.'],
+});
+const REPERE_REJET_BL = 'select to_regprocedure(\'public.rejeter_bl(uuid, text, uuid, bigint)\') is not null as ok';
+const COMMUN_REJET_BL = Object.freeze({ personne: true, ecranSeulement: true, messageEcran: MESSAGE_REJET_BL_PAR_ECRAN, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_REJET_BL_PAS_INSTALLE, repere: REPERE_REJET_BL });
 /** 222 : le choix « BL » d'une ligne (un numéro, « Aucun BL », retour au numéro lu). Une phrase par code de la base. */
 export const MESSAGE_CHOIX_BL_PAS_INSTALLE = 'Le choix du bon de livraison par ligne n’est pas encore installé dans la base de cette maison.';
 export const REFUS_CHOIX_BL = Object.freeze({
@@ -601,6 +684,14 @@ const DEFINITIONS = Object.freeze({
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null,
       ...(d.chantier_id ? { p_chantier_id: d.chantier_id } : {}), ...(d.agence_id ? { p_etablissement_id: d.agence_id } : {}) }),
   }),
+  // 233 : un bon de livraison saisi à la main (fournisseur, numéro, date ; agence, chantier et montants facultatifs). Une personne seulement, jamais n8n ; la base lit la personne
+  // de la séance (pas de p_qui). Base sans 233 : « pas encore installé ». Réponse en liste blanche (reponseSaisieBon).
+  saisir_bon_main: Object.freeze({
+    fonction: 'saisir_bon_main', personne: true, sansQui: true, rendSaisieBon: true, pasInstalle: MESSAGE_SAISIE_BON_PAS_INSTALLEE, repere: REPERE_SAISIE_BON,
+    cles: Object.freeze({ fournisseur_id: 'uuid', numero: 'court', date_bon: 'date', agence_id: 'uuid?', chantier_id: 'uuid?', montant_ht: 'montant_main_ht?', montant_ttc: 'montant_main?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_numero: d.numero, p_date_bon: d.date_bon, p_etablissement_id: d.agence_id ?? null, p_chantier_id: d.chantier_id ?? null,
+      p_montant_ht: d.montant_ht ?? null, p_montant_ttc: d.montant_ttc ?? null }),
+  }),
   refuser_meme_facture: Object.freeze({
     fonction: 'factures_refuser_meme', personne: true, sansQui: true, rendMemeNon: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
     cles: Object.freeze({ manuelle_id: 'uuid', autre_id: 'uuid' }), args: (d) => ({ p_manuelle_id: d.manuelle_id, p_autre_id: d.autre_id }),
@@ -753,7 +844,9 @@ const DEFINITIONS = Object.freeze({
   // le prix d'aujourd'hui (prix_change) ; le prix, la date, la référence et le coefficient écrits sont lus dans la base. Une personne seulement.
   decider_hausse: Object.freeze({
     fonction: 'decider_hausse', personne: true, rend: 'decision_id',
-    cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
+    // `negociation_vue` : la négociation (identifiant de sa décision « À négocier ») que la personne avait sous les yeux ; voir negociationOuverteDepuis. Jamais passée à la base.
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix', negociation_vue: 'uuid?' }),
+    negociationVue: (d) => (d.decision === 'acceptee' ? [d] : []),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
   }),
   // 118 (NG1, spec « fiche fournisseur et négociation » §7) : accepter d'un coup 1 à 25 hausses, tout ou rien, en appelant decider_hausse(…, 'acceptee', …) pour chaque article (la règle
@@ -768,6 +861,7 @@ const DEFINITIONS = Object.freeze({
       if (new Set(d.hausses.map((x) => x.article_fournisseur_id.toLowerCase())).size !== d.hausses.length) return { statut: 400, code: 'doublon', message: MESSAGE_HAUSSES_DOUBLON };
       return null;
     },
+    negociationVue: (d) => d.hausses,
     args: (d) => ({ p_hausses: d.hausses.map((x) => ({ article_fournisseur_id: x.article_fournisseur_id, date_prix_vu: x.date_prix_dernier, prix_vu: x.prix_dernier })) }),
   }),
   // 048 (négociation des hausses) : noter le résultat d'une décision « À négocier » : obtenu (prix plus bas que le prix de la décision, date de fin
@@ -982,6 +1076,14 @@ const DEFINITIONS = Object.freeze({
       p_parts: Array.isArray(d.parts) ? d.parts.map((x) => ({ ...x })) : null, p_ordre_vu: d.ordre_vu ?? null, p_chantier_id_vu: d.chantier_id_vu ?? null,
     }),
   }),
+  // 245 : la tâche d'une facture (toute la facture, un bon, une ligne). Une personne, à l'écran seulement (l'assistant viendra plus tard) ; la base contrôle que la tâche est du chantier.
+  affecter_tache: Object.freeze({
+    fonction: 'affecter_tache', personne: true, ecranSeulement: true, messageEcran: MESSAGE_TACHE_PAR_ECRAN, rendTache: true, pasInstalle: MESSAGE_TACHE_PAS_INSTALLEE,
+    repere: 'select to_regprocedure(\'public.affectation_chantier_de(uuid, text, text, uuid)\') is not null as ok',
+    cles: Object.freeze({ facture_id: 'uuid', niveau: 'niveau_affectation', bon_numero: 'court?', ligne_id: 'uuid?', ligne_position: 'entier_positif?', reponse: 'reponse_tache', tache_ref: 'court?', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_niveau: d.niveau, p_bon_numero: d.bon_numero ?? null, p_ligne_id: d.ligne_id ?? null, p_ligne_position: d.ligne_position ?? null,
+      p_reponse: d.reponse, p_tache_ref: d.tache_ref ?? null, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
   // 157 : le rapprochement des BL scannés et des bons cités. Une personne seulement (écran ou assistant), jamais n8n ; qui vient du jeton (la base lit la personne de la séance).
   // `ordre_vu` = le dernier geste lu juste avant (absent : aucun geste) ; `numero_bl_vu` = le numéro du BL affiché. `force` lève une mise en garde (fournisseur, date), jamais un
   // numéro différent. La règle est dans la base ; aucun écran ni outil d'assistant ne les appelle encore. Réponse en LISTE BLANCHE (reponseLienBl).
@@ -998,6 +1100,21 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ bl_recu_id: 'uuid', numero: 'court?', fournisseur: 'court?', ordre_vu: 'entier_positif?', remettre: 'booleen?' }),
     args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_numero: d.numero ?? null, p_fournisseur: d.fournisseur ?? null, p_ordre_vu: d.ordre_vu ?? null, p_remettre: d.remettre === true }),
   }),
+  // 242 : les bons en double. La règle est dans la base ; réponse : resultat et ordre.
+  rejeter_bl: Object.freeze({
+    ...COMMUN_REJET_BL, fonction: 'rejeter_bl', cles: Object.freeze({ bl_recu_id: 'uuid', motif: 'court', original_id: 'uuid', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_motif: d.motif, p_original_id: d.original_id, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
+  annuler_rejet_bl: Object.freeze({
+    ...COMMUN_REJET_BL, fonction: 'annuler_rejet_bl', cles: Object.freeze({ bl_recu_id: 'uuid', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
+  // 246 : la fiche d'un bon. `remettre` rend la valeur lue (ou saisie) d'origine.
+  corriger_bon: Object.freeze({
+    ...COMMUN_FICHE_BL, fonction: 'corriger_bon',
+    cles: Object.freeze({ bl_recu_id: 'uuid', champ: 'court', valeur: 'court?', ordre_vu: 'entier_positif?', remettre: 'booleen?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_champ: d.champ, p_valeur: d.valeur ?? null, p_ordre_vu: d.ordre_vu ?? null, p_remettre: d.remettre === true }),
+  }),
   // 222 : le choix « BL » d'une ligne (ou d'un bon entier). Une personne seulement (écran ou assistant), jamais n8n. La règle est dans la base ; réponse : resultat et ordre.
   choisir_bl: Object.freeze({
     ...COMMUN_CHOIX_BL, fonction: 'choisir_bl',
@@ -1013,14 +1130,21 @@ const DEFINITIONS = Object.freeze({
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
   // La base range les valeurs, refuse les doublons et tient le principal ; chaque fonction rend l'identifiant du contact. Base sans 078 : « pas encore installés ».
+  // 234 (E5a, 27/12/2026) : `etablissement_id` (facultatif) = l'agence du contact, une agence du même fournisseur (la base contrôle, suit une fusion, refuse une agence désactivée).
+  // À l'ajout : avec une agence, la fonction au nom neuf de 234 (elle ajoute par la fonction de 078 puis pose l'agence, dans la même transaction) ; sans agence, la fonction de 078,
+  // comme avant. À la modification : une clé de plus dans `champs` (un identifiant ; null ou '' retire l'agence). Base sans 234 et agence demandée : « pas encore installée »
+  // (`agenceContact`, refus AVANT la fonction : l'agence n'est jamais ignorée en silence) ; sans agence, rien ne change sur une base sans 234.
   ajouter_contact_fournisseur: Object.freeze({
     fonction: 'ajouter_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
-    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?' }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?', etablissement_id: 'uuid?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_nom: d.nom ?? null, p_telephone: d.telephone ?? null, p_email: d.email ?? null, p_principal: d.principal === true }),
+    avecEnPlus: Object.freeze({ fonction: FONCTION_CONTACT_AVEC_AGENCE, cle: 'etablissement_id', arg: 'p_etablissement_id' }),
+    agenceContact: (d) => typeof d.etablissement_id === 'string',
   }),
   modifier_contact_fournisseur: Object.freeze({
     fonction: 'modifier_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', champs: 'champs_contact' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    agenceContact: (d) => objetSimple(d.champs) && Object.hasOwn(d.champs, 'etablissement_id'),
   }),
   retirer_contact_fournisseur: Object.freeze({
     fonction: 'retirer_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
@@ -1072,11 +1196,17 @@ export const NOTE_MAX = 20_000;
  *  211 : `sous_traitant` est un booléen aussi. La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' || k === 'sous_traitant' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
-/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 4 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null) et principal (true
- *  seulement : on désigne un autre principal, on ne retire pas le principal). La base refait le contrôle (formats, doublons). */
-const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal']);
-const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 4
-  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && (k === 'principal' ? x === true : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 5 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null), principal (true
+ *  seulement : on désigne un autre principal, on ne retire pas le principal) et, 234, etablissement_id (l'identifiant d'une agence ; null ou '' : l'agence est retirée).
+ *  La base refait le contrôle (formats, doublons, agence du même fournisseur). */
+const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal', 'etablissement_id']);
+const champContactPermis = (k, x) => {
+  if (k === 'principal') return x === true;
+  if (k === 'etablissement_id') return x === null || x === '' || (typeof x === 'string' && UUID.test(x));
+  return x === null || (typeof x === 'string' && x.length <= 300);
+};
+const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= CHAMPS_CONTACT.length
+  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && champContactPermis(k, x));
 /** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
 const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
 /** 110 (spec 13, 16/12/2026) : la demande touche-t-elle « ce que vend le fournisseur » ? Un geste de personne : refusé à n8n avant la base (le reste de modifier_fournisseur,
@@ -1125,6 +1255,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'phrase_rejet?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 1000 && !v.includes('\u0000'));
   // 121 : un montant saisi à la main : un nombre fini (jamais un texte), au plus deux décimales ; le TTC est supérieur à zéro, le HT facultatif est de zéro ou plus (la base refait tout).
   if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  if (sorte === 'montant_main?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   // 128 : les deux listes fermées du ⓘ d'écart (la base refait le contrôle).
   // 142 : les listes fermées du point acquitté ; le constat (texte reçu de 1 à 4 fois CONSTAT_MAX : il est mis au propre puis coupé), la raison (absente, null, vide, ou un texte borné), l'autre facture (uuid, vide ou null).
@@ -1172,6 +1303,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'question_affectation') return typeof v === 'string' && QUESTIONS_AFFECTATION.includes(v);
   if (sorte === 'niveau_affectation') return typeof v === 'string' && NIVEAUX_AFFECTATION.includes(v);
   if (sorte === 'reponse_affectation') return typeof v === 'string' && REPONSES_AFFECTATION.includes(v);
+  if (sorte === 'reponse_tache') return typeof v === 'string' && REPONSES_TACHE.includes(v);
   if (sorte === 'entier_positif?') return v === undefined || v === null || (Number.isSafeInteger(v) && v >= 1);
   if (sorte === 'parts?') return v === undefined || v === null || (Array.isArray(v) && v.length >= PARTS_MIN && v.length <= PARTS_MAX
     && v.every((x) => objetSimple(x) && Object.keys(x).every((k) => ['ou', 'chantier_id', 'quantite'].includes(k))
@@ -1180,7 +1312,8 @@ const valeurPermise = (sorte, v) => {
   // 118 : les hausses d'un lot : 0 à 200 objets simples exactement { article_fournisseur_id (uuid), date_prix_dernier (date qui existe), prix_dernier (prix) } : la FORME seulement ;
   // liste vide, plus de 100 et doublon ont leur propre refus (`controle`), la base refait tout.
   if (sorte === 'hausses') return Array.isArray(v) && v.length <= 200
-    && v.every((x) => objetSimple(x) && Object.keys(x).length === 3 && valeurPermise('uuid', x.article_fournisseur_id) && valeurPermise('date', x.date_prix_dernier) && valeurPermise('prix', x.prix_dernier));
+    && v.every((x) => objetSimple(x) && Object.keys(x).every((k) => ['article_fournisseur_id', 'date_prix_dernier', 'prix_dernier', 'negociation_vue'].includes(k))
+      && valeurPermise('uuid', x.article_fournisseur_id) && valeurPermise('date', x.date_prix_dernier) && valeurPermise('prix', x.prix_dernier) && valeurPermise('uuid?', x.negociation_vue));
   if (sorte === 'prix_articles?') return v === undefined || v === null || (Array.isArray(v) && v.length <= 200
     && v.every((x) => objetSimple(x) && Object.keys(x).length === 2 && valeurPermise('uuid', x.decision_id) && valeurPermise('prix', x.prix))
     && new Set(v.map((x) => x.decision_id.toLowerCase())).size === v.length);
@@ -1210,6 +1343,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
+  'affecter_tache', // 245
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
   'dire_personne_lue', 'personnes_lues_facture', 'personnes_lues_retenues', // 220
@@ -1222,10 +1356,13 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
+  'saisir_bon_main', // 233
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'defaire_meme_facture', // 198 (R9d)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL)
+  'rejeter_bl', 'annuler_rejet_bl', // 242 (bons en double)
+  'corriger_bon', // 246 (fiche d'un bon)
   'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 (machine à calculer les hausses, PR 2a)
@@ -1258,8 +1395,12 @@ export const MESSAGES_CONTACTS = Object.freeze({
   trop_de_contacts: [409, 'Ce fournisseur a déjà 10 contacts : retire-en un avant d’en ajouter un autre.'],
   contact_en_double: [409, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.'],
   contact_introuvable: [404, 'Ce contact n’existe pas (ou plus) : recharge la page.'],
-  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail et « principal » d’un contact se modifient.'],
+  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail, l’agence et « principal » d’un contact se modifient.'],
   champs_invalides: [400, 'Le nom, le téléphone et l’e-mail d’un contact sont des textes.'],
+  // 234 : l'agence d'un contact.
+  agence_introuvable: [404, 'Cette agence n’existe pas (ou plus) : recharge la page.'],
+  agence_autre_fournisseur: [409, 'Cette agence n’est pas une agence de ce fournisseur.'],
+  agence_desactivee: [409, 'Cette agence est désactivée : choisis-en une autre.'],
   contact_retire: [409, 'Ce contact a été retiré : remets-le d’abord.'],
   principal_obligatoire: [409, 'Il faut un contact principal : choisis un autre contact comme principal.'],
   contact_par_bouton: [409, 'Un contact se saisit sur la fiche du fournisseur.'],
@@ -1345,6 +1486,13 @@ export const REFUS_AFFECTATION = Object.freeze({
   repartition_non_rangee: [409, MESSAGES_AFFECTATION.repartition_non_rangee],
   // 145 : la règle d'ordre de la base (« d'abord les contrôles, ensuite les assignations ») ; la même phrase que pour une case (regles-ia-cases.js).
   controles_d_abord: [409, MESSAGES_CASES.controles_d_abord],
+});
+/** 245 : les refus de affecter_tache : ceux de l'affectation, plus ceux de la tâche. */
+export const REFUS_TACHE = Object.freeze({
+  ...REFUS_AFFECTATION,
+  tache_autre_chantier: [409, MESSAGES_TACHE.tache_autre_chantier],
+  tache_sans_chantier: [409, MESSAGES_TACHE.tache_sans_chantier],
+  tache_hors_mode_relie: [409, MESSAGES_TACHE.tache_hors_mode_relie],
 });
 /** 159 (AG1b) : les refus de completer_siren_fournisseur (aucun code montré). */
 export const REFUS_COMPLETER_SIREN = Object.freeze({
@@ -1450,6 +1598,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   dire_personne_lue: REFUS_PERSONNE_LUE, // 220
   affecter_facture: REFUS_AFFECTATION,
+  affecter_tache: REFUS_TACHE, // 245
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   completer_siren_fournisseur: REFUS_COMPLETER_SIREN, // 159
   rejeter_facture: REFUS_REJET, // 113
@@ -1458,6 +1607,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   poser_agence: REFUS_POSER_AGENCE, retirer_agence: REFUS_POSER_AGENCE, // 175
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
+  saisir_bon_main: REFUS_SAISIE_BON, // 233
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
   defaire_meme_facture: REFUS_DEFAIRE_MEME, // 198
@@ -1467,7 +1617,9 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_lien_bl: REFUS_LIENS_BL, // 157
   reprendre_lien_bl: REFUS_LIENS_BL, // 157
   defaire_lien_bl: REFUS_LIENS_BL, // 157
-  corriger_numero_bl: REFUS_LIENS_BL, // 157
+  corriger_numero_bl: REFUS_NUMERO_BL, // 157, 246
+  corriger_bon: REFUS_FICHE_BL, // 246
+  rejeter_bl: REFUS_REJET_BL, annuler_rejet_bl: REFUS_REJET_BL, // 242
   choisir_bl: REFUS_CHOIX_BL, choisir_bl_bon: REFUS_CHOIX_BL, // 222
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
@@ -1655,6 +1807,24 @@ const DETAILS_PAR_ACTION = Object.freeze({
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const MESSAGE_NEGOCIATION_OUVERTE_DEPUIS = 'Une négociation a été ouverte sur cet article depuis l’affichage : accepter la clôturerait. Rien n’a été accepté : recharge la page.';
+export const MESSAGE_NEGOCIATION_OUVERTE_LOT = 'Une négociation a été ouverte sur un des articles depuis l’affichage : accepter la clôturerait. Rien n’a été accepté : recharge la page.';
+/**
+ * « Accepter » une hausse clôt la négociation ouverte de l'article : permis seulement si la personne l'a VUE. Pour chaque article (dans l'ordre des identifiants, comme la base), on prend
+ * le verrou de decider_hausse (toute ouverture de négociation le prend aussi), puis on lit la négociation ouverte, dans la MÊME transaction que la fonction. Une négociation ouverte qui
+ * n'est pas celle envoyée par l'écran ou l'assistant : refus, rien n'est écrit.
+ */
+async function negociationOuverteDepuis(cx, articles) {
+  const tries = [...articles].map((a) => ({ id: a.article_fournisseur_id.toLowerCase(), vue: a.negociation_vue?.toLowerCase() ?? null })).sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const { id, vue } of tries) {
+    await cx.interroger("select pg_advisory_xact_lock(hashtextextended('hausse:' || public.espace_obligatoire() || ':' || $1::uuid::text, 0))", [id]);
+    const r = await cx.interroger("select id from public.decisions_hausses where article_fournisseur_id = $1::uuid and archive_le is null and decision = 'a_negocier'", [id]);
+    const ouverte = r?.rows?.[0]?.id;
+    if (ouverte && String(ouverte).toLowerCase() !== vue) return id;
+  }
+  return null;
+}
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
 export const NOMBRES_JOURNAL = Object.freeze(['points', 'avertissements', 'a_traiter', 'passent', 'agence_regle_1', 'agence_regle_2', 'agence_regle_3', 'agence_regle_4', 'agence_aucune',
@@ -1751,10 +1921,12 @@ function reponseDe(def, rendu) {
   if (def.rendHausses) return reponseHausses(rendu); // 118
   if (def.rendNegociation) return reponseNegociation(rendu); // 156
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
+  if (def.rendTache) return reponseAffectation(rendu, REPONSES_TACHE); // 245
   if (def.rendRejet) return reponseRejet(rendu); // 113
   if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendAgencePosee) return reponseAgencePosee(rendu); // 175
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
+  if (def.rendSaisieBon) return reponseSaisieBon(rendu); // 233
   if (def.rendMemeNon) return { ok: true, ...comptageSaisie(rendu) }; // 189
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
@@ -1843,13 +2015,13 @@ export function reponseNegociation(rendu) {
 }
 
 /** 100 (AF1) : la réponse d'affecter_facture (jsonb de la base) en LISTE BLANCHE : resultat (ecrit | deja_pose | comme_au_dessus), ordre (entier positif ou null), reponse. */
-export function reponseAffectation(rendu) {
+export function reponseAffectation(rendu, reponses = REPONSES_AFFECTATION) {
   const r = { ok: true };
   if (!objetSimple(rendu)) return r;
   if (['ecrit', 'deja_pose', 'comme_au_dessus'].includes(rendu.resultat)) r.resultat = rendu.resultat;
   const ordre = typeof rendu.ordre === 'string' && /^\d{1,15}$/.test(rendu.ordre) ? Number(rendu.ordre) : rendu.ordre;
   r.ordre = Number.isSafeInteger(ordre) && ordre >= 1 ? ordre : null;
-  if (typeof rendu.reponse === 'string' && REPONSES_AFFECTATION.includes(rendu.reponse)) r.reponse = rendu.reponse;
+  if (typeof rendu.reponse === 'string' && reponses.includes(rendu.reponse)) r.reponse = rendu.reponse;
   return r;
 }
 
@@ -1923,6 +2095,14 @@ export function reponsePointAcquitte(rendu) {
   if (!objetSimple(rendu)) return r;
   if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
   r.deja_acquitte = rendu.deja_acquitte === true;
+  return r;
+}
+/** 233 : la réponse de saisir_bon_main en LISTE BLANCHE : bl_recu_id (uuid) et avertissements (liste fermée AVERTISSEMENTS_SAISIE_BON, sans doublon). */
+export function reponseSaisieBon(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.bl_recu_id === 'string' && UUID.test(rendu.bl_recu_id)) r.bl_recu_id = rendu.bl_recu_id.toLowerCase();
+  r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => AVERTISSEMENTS_SAISIE_BON.includes(x)))] : [];
   return r;
 }
 /**
@@ -2216,13 +2396,25 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           if ((await cx.interroger(def.repere))?.rows?.[0]?.ok !== true) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           reperesVus.add(`${config.instance}/${config.base}/${def.fonction}`);
         }
+        // 234 : l'agence d'un contact demandée à une base qui a les contacts (078) mais pas 234 (repère : sa fonction au nom neuf, vue dans le catalogue) : « pas encore
+        // installée », avant toute écriture. Base sans 078 : la phrase des contacts, plus bas, comme avant.
+        if (def.agenceContact?.(d) && cat.fonctions.has(def.fonction) && !cat.fonctions.has(FONCTION_CONTACT_AVEC_AGENCE)) throw new RefusComptage(503, 'pas_installe', MESSAGE_AGENCE_CONTACT_PAS_INSTALLEE);
+        // « Accepter » une hausse : refusé si une négociation a été ouverte depuis l'affichage. Fonction absente (base sans 043 ou 118) : la demande échoue plus bas comme avant.
+        const aVerifier = cat.fonctions.has(def.fonction) ? def.negociationVue?.(d) ?? [] : [];
+        const negocie = aVerifier.length ? await negociationOuverteDepuis(cx, aVerifier) : null;
+        if (negocie) {
+          const lot = action === 'accepter_hausses';
+          const refus = new RefusComptage(409, 'negociation_ouverte', lot ? MESSAGE_NEGOCIATION_OUVERTE_LOT : MESSAGE_NEGOCIATION_OUVERTE_DEPUIS);
+          if (lot) refus.details = { article_fournisseur_id: negocie };
+          throw refus;
+        }
         // 149 (code postal) et 177 (agence proposée) : une version de la fonction avec un argument de plus, choisie seulement si la demande le porte ET si la base l'a (sinon l'ancienne, sans lui).
         const plus = def.avecEnPlus && typeof d[def.avecEnPlus.cle] === 'string' && d[def.avecEnPlus.cle].trim() ? d[def.avecEnPlus.cle] : null;
         const r = plus && cat.fonctions.has(def.avecEnPlus.fonction)
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendTache || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendSaisieBon || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
         // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
         if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
           return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });

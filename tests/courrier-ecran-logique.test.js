@@ -237,3 +237,8 @@ test('M.3/M.4 la phrase tapée : sauts de ligne et tabulations en espace, bords 
   assert.equal(p('a').motifPossible, false);
   assert.equal(p('a', { motif_possible: true, tri_motif: 'x' }).triMotif, 'x');
 });
+
+test('8.9 navigateur : un second « Valider » sur la même pièce (« Corriger ») ne déplace pas le navigateur', () => {
+  const apres = navigationApresTri({ ids: ['a', 'b', 'c'] }, 'b');
+  assert.deepEqual(navigationApresTri(apres, 'b'), apres);
+});

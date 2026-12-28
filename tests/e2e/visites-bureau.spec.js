@@ -538,10 +538,37 @@ test('VB-11 retrait réussi : le texte pas encore enregistré est gardé', ATTEN
   await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
 });
 
+test('VB-11 compte rendu impossible à relire après un geste : le texte pas enregistré revient avec « Réessayer »', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { corriger_texte: true, retirer_element: true } });
+  await texte(page).fill('Mon texte tapé');
+  const photo = page.locator(`.vis-photo[data-id="${uid(905)}"]`);
+  await photo.hover();
+  await photo.locator('[data-action="retirer-photo"]').click();
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
+  etat.panne.lire_visite = true; // le réseau coupe : le retrait échoue, la relecture aussi
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  etat.panne = { corriger_texte: true };
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.locator('.vis-photo img')).toHaveCount(5);
+  await expect(texte(page)).toHaveValue('Mon texte tapé');
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
+});
+
 test('VB-19 localisation illisible : la ligne sans lien ; seule, le compte rendu n’est pas dit vide', async ({ page }) => {
   await ouvrir(page, { route: `visites/visite/${uid(1)}`, elements: [{ element_id: uid(906), genre: 'localisation', texte: null, latitude: null, longitude: null, le: null, auteur: JEROME }] });
   const lieu = page.locator('[data-role="localisation"]');
   await expect(lieu).toHaveText('Localisation');
   await expect(lieu.getByRole('link')).toHaveCount(0);
   await expect(page.locator('[data-etat="vide"]')).toHaveCount(0);
+});
+
+test('VB-E5 adresse refusée après avoir quitté l’écran : le refus est dit', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { modifier_demande: true }, retard: { modifier_demande: 1500 } });
+  await page.locator('[data-action="modifier-adresse"]').click();
+  await page.getByRole('textbox', { name: 'Adresse de la visite' }).fill('Adresse jamais prise');
+  await page.getByRole('textbox', { name: 'Adresse de la visite' }).press('Enter');
+  await page.locator('[data-action="retour"]').click();
+  await expect(lignes(page)).toHaveCount(3);
+  await expect(page.locator('.toast').filter({ hasText: 'Adresse pas enregistrée.' })).toBeVisible();
 });

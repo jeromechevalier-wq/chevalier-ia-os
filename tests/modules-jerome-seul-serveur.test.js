@@ -220,10 +220,10 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     const idx = lire('functions/src/index.js');
     assert.match(idx, /const lireModulesActifsCourrier = async \(\) => \{\n  const r = await lireReglageDevisEcran\(donnees\);/);
     assert.match(idx, /lireReglage: \(\) => lireReglageDevisEcran\(donnees\)/);
-    // Cinq lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5), le service des Visites et les Visites par l'assistant (même réserve au titulaire, rejouée à chaque appel et au dépôt).
+    // Six lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5), le module témoin (gabarit 2C), le service des Visites et les Visites par l'assistant (même réserve au titulaire, rejouée à chaque appel et au dépôt).
     assert.match(idx, /repertoire: serviceCrmsqlBase, lireReglage: \(\) => lireReglageMaisonEcran\(donnees\),/);
-    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 5, 'index.js : lireReglageMaisonEcran( cinq fois (compteurs du menu, Échéances, gestes de l\'assistant, Visites et Visites par l\'assistant)');
-    for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances', 'creerGestesEcheances']) {
+    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 6, 'index.js : lireReglageMaisonEcran( six fois (compteurs du menu, Échéances, gestes de l\'assistant, module témoin, Visites et Visites par l\'assistant)');
+    for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances', 'creerGestesEcheances', 'creerServiceTemoin']) {
       const bloc = new RegExp(`= ${service}\\(\\{([\\s\\S]*?)\\n\\}\\);`).exec(idx);
       assert.ok(bloc, `${service} est branché`);
       assert.match(bloc[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/, service);
@@ -231,6 +231,9 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     // La réserve est réellement appliquée par les gestes de l'assistant, avec la liste des titulaires (comportement : tests/mcp-echeances.test.js).
     assert.match(lire('functions/src/base/echeances-assistant.js'), /achatsReserves\(reservesDeLaMaison\(r\)\) && !\(await emailDans\(comptesTitulaires, /);
     assert.match(idx, /= creerGestesEcheances\(\{[\s\S]*?comptesTitulaires: comptesJeromeSeul,\n\}\);/);
+    // Le module témoin applique la même réserve (comportement : tests/temoin-service.test.js).
+    assert.match(lire('functions/src/base/temoin-base.js'), /reservesDeLaMaison\(r, allumes\)\.includes\(MODULE_TEMOIN\) && !\(await emailDans\(comptesTitulaires, /);
+    assert.match(idx, /= creerServiceTemoin\(\{[\s\S]*?comptesTitulaires: comptesJeromeSeul,\n/);
     assert.match(idx, /moduleAllume: creerVisitesOuvertes\(\{ lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\), comptesTitulaires: comptesJeromeSeul, journal: /, 'Visites');
   });
 

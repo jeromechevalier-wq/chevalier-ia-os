@@ -238,6 +238,22 @@ async function tracerBloques(ctx, { rdv, participants, desinscrits, dus, dusSans
   }
 }
 
+/**
+ * Ajoute un numéro à la liste des désinscrits (STOP). Deux STOP peuvent arriver en même temps : l'écriture exige que la liste n'ait pas changé depuis sa lecture, sinon on relit.
+ * Jamais abandonné en silence : après 10 essais, une erreur ordinaire (l'adresse des réponses répond 500 et ClickSend renvoie le message).
+ */
+async function noterDesinscription({ base, donnees }, numero) {
+  const ch = chemin(base, T.param, 'desinscrits');
+  for (let essai = 0; essai < 10; essai += 1) {
+    const existants = await donnees.lireDoc(ch);
+    const numeros = [...new Set([...(Array.isArray(existants?.numeros) ? existants.numeros : []), numero])].slice(-2000);
+    if (!existants) { if (await donnees.creerSiAbsent(ch, { numeros })) return; continue; }
+    const r = await donnees.majDoc(ch, { numeros }, { lastUpdateTime: existants.updateTime });
+    if (!(r === false || PRECONDITION(r))) return;
+  }
+  throw new Error('Liste des désinscrits occupée');
+}
+
 export const ACTIONS_RDV = Object.freeze({
   'rdv.aEnvoyer': {
     ecrit: true,
@@ -314,6 +330,8 @@ export const ACTIONS_RDV = Object.freeze({
       if (m.etatEnvoi === 'envoye') { await appliquerSuites(ctx, m, maintenantMs); return { messageId: d.messageId, statut: 'ok', deja: true }; } // rejeu : on refait les suites (idempotentes) au cas où un plantage les aurait interrompues
       if (m.etatEnvoi === 'bloque' && d.statut !== 'ok') return { messageId: d.messageId, statut: 'echec', deja: true }; // un SMS bloqué (STOP) ne redevient jamais « echec » par un échec rejoué
       if (m.etatEnvoi === 'abandonne' && d.statut !== 'ok') return { messageId: d.messageId, statut: 'echec', deja: true };
+      // Un « echec » rejoué (réponse perdue après l'écriture) ne compte pas un essai de plus : un nouvel essai d'envoi repasse toujours par « reserve ».
+      if (m.etatEnvoi === 'echec' && d.statut !== 'ok') return { messageId: d.messageId, statut: 'echec', deja: true };
       // Un « ok » qui arrive APRÈS l'abandon (réponse lente : le SMS est bien parti) remet le SMS à « envoyé » et applique les suites.
       if (d.statut === 'ok') {
         const r = await donnees.majDoc(ch, { etatEnvoi: 'envoye', envoyeLe: new Date(maintenantMs), reserveJusqua: null, ...(d.idFournisseur ? { idFournisseur: d.idFournisseur } : {}) }, { lastUpdateTime: m.updateTime });
@@ -323,7 +341,13 @@ export const ACTIONS_RDV = Object.freeze({
       }
       const essais = (m.essais ?? 0) + 1;
       const abandon = essais >= ESSAIS_MAX;
-      await donnees.majDoc(ch, { etatEnvoi: abandon ? 'abandonne' : 'echec', essais, reserveJusqua: null, ...(abandon ? { envoyeLe: new Date(maintenantMs) } : { reessaiApres: new Date(maintenantMs + REESSAI_APRES_ECHEC_MS) }), ...(d.message ? { erreur: d.message } : {}) });
+      const r = await donnees.majDoc(ch, { etatEnvoi: abandon ? 'abandonne' : 'echec', essais, reserveJusqua: null, ...(abandon ? { envoyeLe: new Date(maintenantMs) } : { reessaiApres: new Date(maintenantMs + REESSAI_APRES_ECHEC_MS) }), ...(d.message ? { erreur: d.message } : {}) }, { lastUpdateTime: m.updateTime });
+      if (PRECONDITION(r)) { // écrit entre-temps : un « envoyé » ou un « bloque » n'est jamais écrasé
+        const etat = (await donnees.lireDoc(ch))?.etatEnvoi;
+        if (etat === 'envoye') return { messageId: d.messageId, statut: 'ok', deja: true };
+        if (['echec', 'abandonne', 'bloque'].includes(etat)) return { messageId: d.messageId, statut: 'echec', deja: true };
+        throw new ErreurAction('conflit', 'Le message a changé : réessaie.', 409);
+      }
       return { messageId: d.messageId, statut: 'echec', essais, abandonne: abandon, deja: false };
     },
   },
@@ -360,14 +384,25 @@ export const ACTIONS_RDV = Object.freeze({
       const tel = R.normaliserTelephone(d.numero);
       const numero = tel.ok ? tel.telephone : d.numero;
       const docId = docIdMessage(`in_${d.idFournisseur}`);
-      if (await donnees.lireDoc(chemin(base, T.msg, docId))) return { deja: true, messageId: docId }; // le repère « déjà vu » est TOUJOURS le message `in_<id>`, même pour un numéro ambigu
-      const recuLe = d.recuLe ?? new Date(maintenantMs);
+      const repere = await donnees.lireDoc(chemin(base, T.msg, docId)); // le repère « déjà vu » est TOUJOURS le message `in_<id>`, même pour un numéro ambigu
+      const reprise = repere?.suiteEnAttente === true; // un appel précédent a écrit le premier lot, pas la suite
+      if (repere && !reprise) return { deja: true, messageId: docId };
+      const recuLe = repere?.recuLe ?? d.recuLe ?? new Date(maintenantMs);
       const sms = R.compterSms(d.texte);
       const commun = { sens: 'entrant', numero, texte: d.texte, caracteres: sms.caracteres, segments: sms.segments, typeMessage: 'reponse', idFournisseur: d.idFournisseur, recuLe, etatEnvoi: 'recu', creeLe: new Date(maintenantMs) };
       const stop = R.estDesinscription(d.texte);
       const liste = await rendezVousAttendantUneReponse(ctx);
-      const cible = R.rattacherReponse(numero, liste);
+      let cible = R.rattacherReponse(numero, liste);
+      // Reprise : la réponse reste ambiguë (même s'il ne reste qu'un rendez-vous), on saute les PERSONNES qui ont déjà leur trace, et les rendez-vous dont les propositions sont parties après sa réception.
+      const dejaTraces = reprise ? (await donnees.listerPar(chemin(base, T.msg), 'idFournisseur', d.idFournisseur)) : [];
+      if (reprise) {
+        const faits = new Set(dejaTraces.filter((m) => m.id !== docId).map((m) => `${m.rendezVousId}/${m.participantId}`));
+        const envoi = new Map(liste.map((x) => [x.rdv.id, enMs(x.rdv.envoiDemandeLe)]));
+        const cibles = cible.type === 'ambigu' ? cible.cibles : cible.type === 'unique' ? [cible] : [];
+        cible = { type: 'ambigu', cibles: cibles.filter((c) => !faits.has(`${c.rendezVousId}/${c.participantId}`) && !(envoi.get(c.rendezVousId) > enMs(recuLe))) };
+      }
       const operations = [];
+      const groupes = []; // un groupe par personne (sa trace et sa réponse ensemble) : il n'est jamais coupé entre deux lots
       let rattache = cible.type;
       const parRdv = new Map(liste.map((x) => [x.rdv.id, x]));
       const creerMessage = (id, extra) => operations.push({ type: 'creer', chemin: chemin(base, T.msg, id), donnees: sansIndefini({ ...commun, ...extra }) });
@@ -376,23 +411,41 @@ export const ACTIONS_RDV = Object.freeze({
         const participant = participants.find((p) => p.id === participantId);
         const ligne = R.appliquerReponse({ participant, rdv, texte: d.texte, recuLe, idReponse: docId });
         // Numéro ambigu : « non comprise » pour chaque rendez-vous, SAUF pour celui où cette personne a déjà répondu (sa réponse n'est pas effacée par un message dont on ignore le destinataire).
-        const dejaRepondu = participant && (participant.etatReponse === 'comprise' || participant.etatReponse === 'saisie');
+        const dejaRepondu = participant && (participant.etatReponse === 'comprise' || participant.etatReponse === 'saisie' || (reprise && enMs(participant.reponseLe) > enMs(recuLe)));
         if (ambigu && !ligne.historiqueSeulement && !dejaRepondu) { ligne.comprise = false; ligne.patch = { reponse: d.texte, etatReponse: 'incomprise', creneauxOk: [], reponseLe: recuLe, idReponse: docId, ambigu: true }; }
         else if (ambigu && dejaRepondu) { ligne.historiqueSeulement = true; ligne.patch = null; }
         if (stop && !ligne.historiqueSeulement) ligne.patch = { ...ligne.patch, desinscrit: true };
         creerMessage(idMessage, { rendezVousId, participantId, tour: rdv.tour ?? 1, comprise: ligne.comprise === true, desinscription: stop || undefined, historique: ligne.historiqueSeulement || undefined, ambigu: ambigu || undefined });
         if (!ligne.historiqueSeulement) {
           operations.push({ type: 'maj', chemin: chemin(base, T.part, participantId), donnees: sansIndefini(ligne.patch) });
-          const apres = participants.map((p) => (p.id === participantId ? { ...p, ...ligne.patch } : p));
-          const etatCalcule = R.etatCalcule(rdv, apres);
-          if (etatCalcule !== (rdv.etat || 'en_attente')) operations.push({ type: 'maj', chemin: chemin(base, T.rdv, rendezVousId), donnees: { etat: etatCalcule } });
+          parRdv.set(rendezVousId, { rdv, participants: participants.map((p) => (p.id === participantId ? { ...p, ...ligne.patch } : p)) }); // les réponses se cumulent
         }
       };
-      if (cible.type === 'unique') appliquer(cible, { idMessage: docId });
+      // L'état du rendez-vous s'écrit UNE fois, après toutes ses personnes : avec la dernière, une coupure avant elle le fait recalculer au renvoi.
+      const majEtat = (rendezVousId) => {
+        const { rdv, participants } = parRdv.get(rendezVousId);
+        const etat = R.etatCalcule(rdv, participants);
+        if (etat !== (rdv.etat || 'en_attente')) operations.push({ type: 'maj', chemin: chemin(base, T.rdv, rendezVousId), donnees: { etat } });
+      };
+      if (cible.type === 'unique') { appliquer(cible, { idMessage: docId }); majEtat(cible.rendezVousId); }
       else if (cible.type === 'ambigu') {
         // Le repère « déjà vu » (`in_<id>`) est créé en PREMIER, puis une trace par rendez-vous : le même numéro dans plusieurs rendez-vous ouverts n'est jamais deviné.
-        creerMessage(docId, { rendezVousId: cible.cibles[0].rendezVousId, comprise: false, ambigu: true, desinscription: stop || undefined, historique: true });
-        for (const [i, c] of cible.cibles.entries()) appliquer(c, { ambigu: true, idMessage: docIdMessage(`in_${d.idFournisseur}_${i + 1}`) });
+        if (!reprise) creerMessage(docId, { rendezVousId: cible.cibles[0].rendezVousId, comprise: false, ambigu: true, desinscription: stop || undefined, historique: true });
+        const pris = new Set(dejaTraces.map((m) => m.id));
+        const parRendezVous = new Map();
+        for (const c of cible.cibles) parRendezVous.set(c.rendezVousId, [...(parRendezVous.get(c.rendezVousId) ?? []), c]);
+        let n = 0;
+        let debut = 0;
+        for (const [rendezVousId, cibles] of parRendezVous) {
+          for (const [i, c] of cibles.entries()) {
+            let idMessage;
+            do idMessage = docIdMessage(`in_${d.idFournisseur}_${++n}`); while (pris.has(idMessage));
+            appliquer(c, { ambigu: true, idMessage });
+            if (i === cibles.length - 1) majEtat(rendezVousId);
+            groupes.push(operations.slice(debut));
+            debut = operations.length;
+          }
+        }
       } else {
         // Aucun rendez-vous OUVERT n'attend ce numéro : s'il est dans UN rendez-vous confirmé (pas encore passé de plus de 2 jours), la réponse est gardée dans son historique et la
         // professionnelle est alertée (« empêchement », STOP…). Sinon : message orphelin (conservé, aucun écran ne l'affiche pour l'instant).
@@ -405,17 +458,26 @@ export const ACTIONS_RDV = Object.freeze({
           rattache = 'confirme';
         } else creerMessage(docId, { rendezVousId: '', orphelin: true, comprise: false, desinscription: stop || undefined });
       }
-      if (stop) {
-        const existants = await donnees.lireDoc(chemin(base, T.param, 'desinscrits'));
-        const numeros = [...new Set([...(Array.isArray(existants?.numeros) ? existants.numeros : []), numero])].slice(-2000);
-        if (existants) await donnees.majDoc(chemin(base, T.param, 'desinscrits'), { numeros });
-        else await donnees.creerSiAbsent(chemin(base, T.param, 'desinscrits'), { numeros });
+      if (stop) await noterDesinscription(ctx, numero);
+      // Plus de 20 opérations (un numéro chez beaucoup de personnes, dans un ou plusieurs rendez-vous) : plusieurs lots, le repère « déjà vu » partant dans le premier, marqué `suiteEnAttente` jusqu'au dernier ;
+      // un renvoi après une coupure reprend la suite. Jamais de coupure silencieuse.
+      const lots = [];
+      for (const g of groupes.length ? groupes : [operations]) {
+        if (lots.length && lots.at(-1).length + g.length <= LOT_MAX) lots.at(-1).push(...g);
+        else lots.push([...g]);
       }
-      // Plus de 20 opérations (un numéro dans beaucoup de rendez-vous) : plusieurs lots, le repère « déjà vu » partant dans le premier ; jamais de coupure silencieuse.
+      const marque = (suiteEnAttente) => ({ type: 'maj', chemin: chemin(base, T.msg, docId), donnees: { suiteEnAttente } });
+      if (reprise) { if (!lots.length) lots.push([]); lots.at(-1).push(marque(false)); }
+      else if (lots.length > 1) {
+        lots[0][0].donnees.suiteEnAttente = true; // la première écriture est le repère
+        lots.at(-1).push(marque(false));
+      }
+      let ecrits = 0;
       try {
-        for (let i = 0; i < operations.length; i += LOT_MAX) await donnees.ecrireLot(operations.slice(i, i + LOT_MAX));
+        for (const lot of lots) { await donnees.ecrireLot(lot); ecrits += 1; }
       } catch (e) {
-        if (e?.code === 6 || e?.code === 'already-exists' || e?.code === 'ALREADY_EXISTS') return { deja: true, messageId: docId }; // deux appels en même temps : un seul écrit
+        // Deux appels en même temps : un seul écrit le repère. Après le premier lot (ou en reprise), l'erreur remonte : le fournisseur renverra.
+        if (!reprise && !ecrits && (e?.code === 6 || e?.code === 'already-exists' || e?.code === 'ALREADY_EXISTS')) return { deja: true, messageId: docId };
         throw e;
       }
       return { deja: false, messageId: docId, rattache, desinscription: stop, comprise: operations.find((o) => o.type === 'creer')?.donnees?.comprise ?? false };

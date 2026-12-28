@@ -420,7 +420,7 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
     assert.ok(pg.sql.includes('begin read only'));
     assert.ok(!pg.sql.includes('begin'));
     assert.ok(pg.sql.some((s) => s === 'set local role porte'));
-    assert.equal(new Set(LECTURES_ASSISTANT_V2).size, 69); // la liste exacte est dans mcp-assistant-achats.test.js
+    assert.equal(new Set(LECTURES_ASSISTANT_V2).size, 72); // la liste exacte est dans mcp-assistant-achats.test.js ; 234 (E5a) : + v_contacts_fournisseur_agence ; 229 : + v_hausses_a_verifier ; + v_bl_factures_avancement (rond « bons »)
     assert.ok(LECTURES_ASSISTANT_V2.every((v) => LECTURES_ASSISTANT.includes(v) || LECTURES_NAVIGATEUR.includes(v)), 'PR 3 : une vue nouvelle pour l’assistant est déjà ouverte à l’écran');
   });
   test('compte non autorisé : refus avant d’ouvrir la base', async () => {

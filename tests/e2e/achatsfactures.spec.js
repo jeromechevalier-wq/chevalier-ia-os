@@ -673,7 +673,7 @@ test('A64-3 menu « … » : « Marquer comme test » ; une facture à valider s
   expect(await appelsActions(page)).toEqual([]);
 });
 
-test('M23-1 compte lecteur : le menu « … » de la liste ne propose pas « Marquer comme test », « + Nouveau » ne propose pas « Facture »', async ({ page }) => {
+test('M23-1 compte lecteur : le menu « … » de la liste ne propose pas « Marquer comme test », « + Nouveau » ne propose ni « Facture » ni « Bon de livraison » (233 : la saisie d’un bon écrit)', async ({ page }) => {
   await ouvrirA64(page);
   // La coque donne le rôle à l'écran (`ctx.compte.role`) et au module (`demarrer`) ; le menu le relit à chaque ouverture.
   await page.evaluate(async () => {
@@ -686,7 +686,8 @@ test('M23-1 compte lecteur : le menu « … » de la liste ne propose pas « Mar
   expect(entrees).not.toContain('Marquer comme test');
   await page.keyboard.press('Escape');
   await page.locator('[data-role="bouton-plus"]').click();
-  await expect(page.getByRole('menuitem', { name: /Bon de livraison/ })).toBeVisible();
+  await expect(page.locator('.menu-pop').getByRole('menuitem').first()).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Bon de livraison/ })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: 'Facture', exact: true })).toHaveCount(0);
 });
 
