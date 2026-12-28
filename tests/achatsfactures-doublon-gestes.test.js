@@ -93,7 +93,8 @@ describe('A21 : cohérence et vocabulaire', () => {
     const parcourir = (u) => { for (const e of readdirSync(u, { withFileTypes: true })) { if (e.isDirectory()) parcourir(new URL(`${e.name}/`, u)); else if (e.name.endsWith('.js')) fichiers.push(new URL(e.name, u)); } };
     parcourir(racine);
     const appellent = fichiers.filter((u) => /rangeeDoublon|creerGestesDoublon/.test(readFileSync(u, 'utf8'))).map((u) => u.pathname.replace(/^.*\/js\//, 'js/')).sort();
-    assert.deepEqual(appellent, ['js/modules/achatsfactures/corrections.js', 'js/modules/achatsfactures/doublon-gestes.js', 'js/modules/achatsfactures/examiner.js']);
+    // Lot D3 : la fiche d'un bon reprend les mêmes gestes, sous SA ligne « porte déjà ce numéro » (mots et portes du bon).
+    assert.deepEqual(appellent, ['js/modules/achatsfactures/corrections.js', 'js/modules/achatsfactures/doublon-gestes.js', 'js/modules/achatsfactures/examiner.js', 'js/modules/achatsfactures/fiche-bon.js']);
     // Le bandeau ne pose la rangée que sous la ligne « doublon_possible » qui désigne l'autre facture ; « Nos contrôles » (controlesEnPlus) ne l'appelle pas.
     const corrections = lire('js/modules/achatsfactures/corrections.js');
     assert.match(corrections, /a\.code === 'doublon_possible' && a\.autre \? page\.rangeeDoublon/);

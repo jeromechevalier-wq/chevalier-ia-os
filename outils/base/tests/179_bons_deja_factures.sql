@@ -8,6 +8,7 @@
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 \ir aides_bl.inc
+\ir ../scripts/246-revenir.sql   -- 246 lit les vues des bons : son retour arrière se joue avant (fiche d'un bon : test 246_fiche_bon.sql)
 \ir ../scripts/242-revenir.sql   -- ce test vérifie le rapprochement d'avant 242 (bons en double : test 242_bons_en_double.sql)
 create or replace function pg_temp.deja(p_f text) returns text language sql as $$
   select coalesce(string_agg(v.bon_numero || '>' || v.autre_facture_numero, ',' order by v.bon_numero), '-') from public.v_bons_deja_factures v where v.facture_id = pg_temp.id(p_f) $$;

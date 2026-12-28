@@ -211,7 +211,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // + 079 (N2)
       'reconnaitre_iban', 'retirer_iban_reconnu', // + 093 (A2-2 : les deux portes, sans bouton avant A2-3)
       'ajouter_note_article_reference', 'changer_unite_reference', // + 097 (C3-2a : notes et unité de la fiche d'un article interne)
-      'affecter_facture', // + AF3b (étape « Chantiers » de la fiche d'une facture, porte seulement)
+      'affecter_facture', 'affecter_tache', /* 245 : la tâche, porte seulement */ // + AF3b (étape « Chantiers » de la fiche d'une facture, porte seulement)
       'retirer_nom_chantier_lu', // + AF5a (136 : Réglages › Achats › « Noms de chantiers lus », porte seulement)
       'regler_mode_choix_ia', // + 177 (l'étoile d'un lien « texte lu → choix », Réglages › Achats ; porte seulement)
       'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // + 181 (les comptes d'une facture et leur carnet ; porte seulement)
@@ -220,6 +220,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'acquitter_point', 'annuler_acquittement', // + 142 (Acquitter 1 : acquitter un point des contrôles, l'annuler ; porte seulement, écran avec Acquitter 2)
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // + 157 (rapprochement des BL ; porte seulement, écran avec sa PR)
       'rejeter_bl', 'annuler_rejet_bl', // 242 : bons en double
+      'corriger_bon', // 246 : la fiche d'un bon (bl-fiche-porte.test.js)
       'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl', // + 225 (la mémoire de « Aucun BL » : étoile et « Supprimer »)
       'choisir_bl', 'choisir_bl_bon', // + 222 (le choix « BL » d'une ligne ; porte seulement, écran avec sa PR)
       'choisir_agence', 'compter_essai', // + 145 (plus de validation : choisir l'agence d'une facture, l'essai chiffré ; porte seulement, éteint)

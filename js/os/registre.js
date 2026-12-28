@@ -736,7 +736,7 @@ export const GROUPES_MENU = geler([
       ] },
       // 235 (27/12/2026) : les bons de livraison ont leur écran, sous « Factures » ; sans `prefixe` : la ligne s'allume par son chemin exact.
       { titre: 'Livraisons', entrees: [
-        { module: 'achatsfactures', chemin: 'achatsfactures/bons', libelle: 'Bons de livraison', icone: 'inbox' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/bons', libelle: 'Bons de livraison', icone: 'inbox', aussi: 'achatsfactures/bon' },   // D3 : la fiche d'un bon allume cette ligne
       ] },
       { titre: 'Prix', entrees: [
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).

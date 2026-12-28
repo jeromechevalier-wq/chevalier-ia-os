@@ -1,7 +1,13 @@
 -- 242 : RETOUR ARRIÈRE (pas une migration ; joué par le test 242). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), avec
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : achats_bl_rejets et ses lignes RESTENT (fermées). Remet v_bl_rapprochement et
 -- valider_lien_bl (179) et les phrases (139) MOT POUR MOT : les bons rejetés ou en double redeviennent proposables. bl_liste() (235) n'a pas changé ; l'écran marche sans la 242.
--- À JOUER AVANT 235-revenir.sql, 179-revenir.sql et 157-revenir.sql (et après le retour arrière de la fiche « bon » quand elle sera installée).
+-- À JOUER AVANT 235-revenir.sql, 179-revenir.sql et 157-revenir.sql.
+-- Depuis 246 (fiche d'un bon) : son retour arrière est joué D'ABORD, sinon la correction d'un bon tomberait en erreur (elle lit v_bl_rejets_courants, retirée ici).
+do $$ begin
+  if to_regclass('public.v_bl_corrections_courantes') is not null then
+    raise exception '242-revenir : la migration 246 est installée, joue d''abord scripts/246-revenir.sql';
+  end if;
+end $$;
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.achats_bl_rejets') is null or to_regclass('public.v_bl_rapprochement') is null then raise exception '242-revenir : la migration 242 n''est pas installée'; end if;

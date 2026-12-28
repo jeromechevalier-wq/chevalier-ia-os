@@ -128,7 +128,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   // 235 (bons de livraison) : la liste de l'écran « Bons de livraison », en un appel (la vue v_bl_liste, triée). Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
   'bl_liste',
   // 242 (bons en double) : ce que la liste ajoute (en double, rejeté). Lecture seule ; écran seulement.
-  'bl_liste_doublons']);
+  'bl_liste_doublons',
+  // 246 : la fiche d'un bon de livraison, en un appel. Lecture seule ; écran seulement.
+  'bl_fiche']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -249,6 +251,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // AF3b (16/12/2026, migration 100) : l'étape « Chantiers » de la fiche d'une facture lit ce qui est posé (toute la facture, chaque bon, chaque ligne) et ce que chaque ligne reçoit
   // (affectation-donnees.js). L'assistant les lit aussi depuis AF6 (18/12/2026, lire_affectation_facture_achat), jamais n8n (LECTURES_INTERDITES_N8N) ; la table affectations_achats n'est jamais ouverte ; les écritures passent par affecter_facture.
   'v_affectation_endroits', 'v_affectation_lignes',
+  // 245 : la tâche posée à chaque endroit d'une facture (fiche d'une facture, écran seulement ; l'écriture passe par l'action affecter_tache).
+  'v_affectation_taches',
   // Liste des factures (20/12/2026, migration 135) : l'avancement de chaque facture (sommes par facture de v_affectation_lignes), lu par la liste et par le chiffre
   // « Factures en cours » du menu (compteurs_menu). Lecture seule ; pas ouverte à l'assistant ; jamais n8n (LECTURES_INTERDITES_N8N). Sans la vue : l'écran se replie seul.
   'v_factures_avancement',
@@ -429,6 +433,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
+  'affecter_tache', // 245 : la tâche d'une facture, à l'écran ; la base la refuse aussi à n8n
   'dire_personne_lue', 'personne_compter', 'personnes_lues_de_facture', 'personne_chantiers_du_jour', // 220 : les personnes des heures, jamais n8n (la base le refuse aussi)
   'regler_mode_choix_ia', 'poser_agence_facture_proposee', 'retenir_choix_ia', 'noter_verdict_choix', // 177 : la mémoire des propositions, gestes d'une personne ; fermées aussi à n8n par la base
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_retenir', 'carnet_noter_verdict', 'carnet_noter_facture', // 181 et 186 : les comptes, gestes d'une personne ou passe du serveur ; fermées aussi à n8n par la base
@@ -457,6 +462,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'rentabilite_parts_chantier', // 210 : les parts de factures, lecture de l'écran
   'bl_liste', // 235 : la liste des bons de livraison, lecture de l'écran
   'bl_liste_doublons', // 242 : les bons en double ou rejetés, lecture de l'écran
+  'bl_fiche', 'corriger_bon', // 246 : la fiche d'un bon ; la correction est le geste d'une personne, fermée aussi par la base (revoke, voie, garde)
   'rejeter_bl', 'annuler_rejet_bl', // 242 : gestes d'une personne à l'écran ; fermés aussi par la base (revoke, voie, garde)
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
@@ -479,7 +485,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_affectation_taches' /* 245 */, 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_personnes_lues_bons', 'v_personnes_lues_factures', 'v_personnes_heures', 'v_personnes_lues_retenues', // 220 : les personnes des heures : ni n8n, ni navigateur, ni assistant en direct
@@ -502,6 +508,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_bl_auto', // 227
   'v_bl_liste', // 235 : lue par la fonction bl_liste() seulement ; ni le navigateur, ni n8n
   'achats_bl_rejets', 'v_bl_rejets_courants', 'v_bl_doublons', 'v_bl_liste_doublons', // 242 : la porte et la fonction bl_liste_doublons() seulement ; ni le navigateur, ni n8n
+  'achats_bl_corrections', 'v_bl_corrections_courantes', 'v_bl_valeurs', // 246 : la porte et bl_fiche() seulement
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).

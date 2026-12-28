@@ -1794,7 +1794,8 @@ export function creerAssistantAchats({
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
 
-    const endroitsRendus = endroits.lignes.map((x) => {
+    // 245 : la tâche n'est pas encore dite par l'assistant (prévu plus tard) : ses réponses ne sont pas rendues.
+    const endroitsRendus = endroits.lignes.filter((x) => x.question !== 'tache').map((x) => {
       const ordre = entierSur(x.ordre);
       return {
         question: x.question, niveau: x.niveau,

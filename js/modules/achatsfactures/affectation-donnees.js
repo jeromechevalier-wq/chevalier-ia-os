@@ -48,6 +48,13 @@ export async function lireLiensFacture(client, factureId, caseCode) {
   }
 }
 
+// 245 : la tâche d'une facture (case « Tâche », seulement avec un logiciel de chantier relié).
+export const VUE_TACHES_POSEES = 'v_affectation_taches';
+export const COLONNES_TACHES_POSEES = ['facture_id', 'niveau', 'bon_numero', 'ligne_id', 'ordre', 'reponse', 'tache_ref', 'tache_nom', 'tache_chantier_id', 'cree_par'];
+export const VUE_TACHES = 'v_taches_tiers';
+export const COLONNES_TACHES = ['chantier_id', 'tache_ref', 'nom', 'statut_origine'];
+export const VUE_PAS_RELIES = 'v_chantiers_a_relier';
+
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /**
@@ -101,6 +108,30 @@ export function creerDonneesAffectation({ client, actions }) {
       throw err;
     }
   }
+  /**
+   * 245 : les tâches posées sur la facture, celles des chantiers donnés et les chantiers pas reliés. null : AUCUNE trace à l'écran (mode autonome, ou base sans 245) ;
+   * { panne: true } : la lecture a échoué. Ne lève jamais.
+   */
+  async function lireTaches(factureId, chantiers) {
+    const c = valeur(client);
+    let mode;
+    try { mode = await c.appeler('rentabilite_mode', {}); } catch (err) { console.warn('Facture : mode illisible', err?.code ?? err?.message); return null; }
+    if (mode !== 'relie') return null;
+    try {
+      const [p, t, s] = await Promise.all([
+        c.lire(VUE_TACHES_POSEES, { colonnes: COLONNES_TACHES_POSEES, filtres: [['facture_id', 'eq', factureId]], tri: ['niveau', 'bon_numero', 'ligne_id'] }),
+        chantiers.length ? c.lire(VUE_TACHES, { colonnes: COLONNES_TACHES, filtres: [['chantier_id', 'in', chantiers]], tri: ['chantier_id', 'tache_ref'] }) : { lignes: [] },
+        c.lire(VUE_PAS_RELIES, { colonnes: ['cote', 'chantier_id'], filtres: [['cote', 'eq', 'ici']], tri: ['chantier_id'] }),
+      ]);
+      if (p.tronque || t.tronque || s.tronque) return { panne: true };
+      return { poses: p.lignes ?? [], taches: t.lignes ?? [], sansLien: s.lignes ?? [] };
+    } catch (err) {
+      if (vueAbsente(err)) return null;
+      console.warn('Facture : tâches illisibles', err?.code ?? err?.message);
+      return { panne: true };
+    }
+  }
+  const affecterTache = (corps) => valeur(actions).appelerActionMetier('affecter_tache', corps);
   /** Un geste « Où » (toute la facture ou un bon) : l'action existante de la porte. Lève ErreurAction (code, phrase de la porte) si la base refuse. */
   const affecter = (corps) => valeur(actions).appelerActionMetier('affecter_facture', corps);
   /**
@@ -149,5 +180,5 @@ export function creerDonneesAffectation({ client, actions }) {
     return a.lirePersonnesLues('personnes_lues_retenues', {});
   }
   const direPersonne = (corps) => valeur(actions).appelerActionMetier('dire_personne_lue', corps);
-  return { lirePersonnes, lirePersonnesRetenues, direPersonne, lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 181 */, categories: creerDonneesCategories({ client, actions }) /* 190 */ };
+  return { lirePersonnes, lirePersonnesRetenues, direPersonne, lireAffectation, lireTaches, affecterTache, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 181 */, categories: creerDonneesCategories({ client, actions }) /* 190 */ };
 }
