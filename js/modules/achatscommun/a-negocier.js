@@ -28,7 +28,7 @@ export const TEXTES = Object.freeze({
   pasBloquee: 'La facture n’est pas bloquée : tu peux la traiter ou la rejeter comme d’habitude.',
   lettreUtilisee: 'Lettre utilisée :',
   accepterPrix: 'Ne pas négocier',
-  aNegocier: 'À négocier',
+  aNegocier: 'Négocier',
   noterResultat: 'Noter le résultat',
   changer: 'changer',
   ficheFournisseur: 'Fiche du fournisseur',
@@ -51,7 +51,7 @@ export const TEXTES = Object.freeze({
 
 /** Pourquoi l'état de la négociation d'un article ne peut pas être montré (« – » suivi d'un ⓘ) : une phrase vraie pour chaque cas, jamais une autre. */
 export const RAISONS_ETAT = Object.freeze({
-  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison. Tu peux quand même accepter le nouveau prix.',
+  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison. Tu peux quand même choisir « Ne pas négocier ».',
   panne: 'Pas disponible pour l’instant : l’état de la négociation n’a pas pu être lu. Recharge la page pour réessayer.',
 });
 /** La ligne d'état sous le titre du bandeau : { type: 'rien' | 'chargement' | 'manque', texte } selon la lecture de v_discussions ('ok' | 'chargement' | 'absente' | 'panne'). */

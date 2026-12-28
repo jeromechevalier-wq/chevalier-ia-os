@@ -277,9 +277,9 @@ describe('AB-2 « l\'alerte revient » : l\'empreinte suit la valeur en cause, c
     verifier('destinataire adresse sans nom', dest({ adresse: BONNE }), dest({ adresse: BONNE }), dest({ adresse: '2 rue des Essais 00000 Autreville' }));
   });
   test('Destinataire « adresse, autre nom » (phrase fixe) : un autre nom lu rallume le point, et la phrase affichée dit les nouveaux montants', () => {
-    const a = dest({ nom: 'Société Exemple', adresse: BONNE });
+    const a = dest({ nom: 'Exemple Bâtiment', adresse: BONNE });
     const b = dest({ nom: 'Société Autre', adresse: BONNE });
-    verifier('destinataire autre nom', a, dest({ nom: 'Société Exemple', adresse: BONNE }), b);
+    verifier('destinataire autre nom', a, dest({ nom: 'Exemple Bâtiment', adresse: BONNE }), b);
     assert.equal(a.phrase, b.phrase);
   });
   test('Destinataire « Adressée à … » et « Autre numéro » : la valeur est déjà dans la phrase', () => {

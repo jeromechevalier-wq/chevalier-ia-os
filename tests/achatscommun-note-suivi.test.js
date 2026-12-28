@@ -133,14 +133,14 @@ test('NS6 lectures : les trois lectures de v_discussions lisent aussi v_discussi
   assert.deepEqual((await lireToutesDiscussions(faux())).lignes[1], { decision_id: 'd2' });
 });
 
-test('NS7 base sans 053 : la porte répond « pas installé » ; la note seule dit SA phrase (jamais « Tu peux quand même accepter le nouveau prix ») ; les autres refus passent tels quels', async () => {
+test('NS7 base sans 053 : la porte répond « pas installé » ; la note seule dit SA phrase (jamais « Tu peux quand même choisir « Ne pas négocier » ») ; les autres refus passent tels quels', async () => {
   const actions = (e) => ({ appelerActionMetier: async (nom, corps) => { assert.equal(nom, 'noter_suivi_decision'); assert.deepEqual(Object.keys(corps), ['decision_id', 'note']); throw e; } });
   for (const e of [Object.assign(new Error('x'), { codeServeur: 'pas_installe' }), Object.assign(new Error('x'), { code: 'pas_installe' })]) {
     await assert.rejects(noterSuivi({ decision_id: 'd1', note: 'x' }, actions(e)), (r) => r.code === 'pas_installe' && r.message === MESSAGE_SUIVI_PAS_INSTALLE);
   }
   assert.equal(MESSAGE_SUIVI_PAS_INSTALLE, 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : réessaie plus tard, ou clos la négociation avec un prix.');
-  assert.ok(!MESSAGE_SUIVI_PAS_INSTALLE.includes('accepter'), 'la phrase de `geste` parle d’accepter le nouveau prix : fausse ici');
-  assert.ok(MESSAGE_PAS_INSTALLE.includes('accepter le nouveau prix'), 'l’autre phrase reste celle des autres gestes');
+  assert.ok(!MESSAGE_SUIVI_PAS_INSTALLE.includes('accepter') && !MESSAGE_SUIVI_PAS_INSTALLE.includes('Ne pas négocier'), 'la phrase de `geste` parle d’accepter le nouveau prix : fausse ici');
+  assert.ok(MESSAGE_PAS_INSTALLE.includes('Ne pas négocier'), 'l’autre phrase reste celle des autres gestes');
   const refus = Object.assign(new Error('La ligne a changé'), { code: 'decision_changee' });
   await assert.rejects(noterSuivi({ decision_id: 'd1', note: 'x' }, actions(refus)), (r) => r === refus);
   assert.deepEqual(await noterSuivi({ decision_id: 'd1', note: 'x' }, { appelerActionMetier: async () => ({ ok: true, decision_id: 'd1' }) }), { ok: true, decision_id: 'd1' });
