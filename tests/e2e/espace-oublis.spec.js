@@ -104,3 +104,28 @@ for (const [client, cas] of Object.entries(CLIENTS)) {
     expect(enTrop(), 'fichiers d’un module que ce client n’a pas').toEqual([]);
   });
 }
+
+// Les valeurs de départ d'un espace neuf s'écrivent une à une, en arrière-plan : on retient la première lecture, on se déconnecte, puis on la laisse passer.
+// La suite ne doit ni viser la racine (le chemin de base est vidé à la déconnexion : « 403 » dans la console), ni écrire quoi que ce soit.
+test('déconnexion pendant la pose des valeurs de départ : plus aucune lecture ni écriture, rien à la racine', async ({ page }) => {
+  let liberer;
+  const porte = new Promise((r) => { liberer = r; });
+  let retenue = null;
+  const apres = [];
+  let deconnecte = false;
+  page.on('request', (r) => { if (deconnecte && /documents:(batchGet|commit)/.test(r.url())) apres.push(r.postData()); });
+  await page.route(/documents:batchGet/, async (route) => {
+    if (!retenue && route.request().postData()?.includes('/crm_parametres/')) { retenue = route.request(); await porte; }
+    await route.continue();
+  });
+  const { bouton } = await ouvrirAvecAlice(page, 'complet', CLIENTS.complet);
+  await expect.poll(() => !!retenue).toBe(true);
+  await choisirDansMenuUtilisateur(page, 'Se déconnecter');
+  await expect(bouton).toBeVisible();
+  deconnecte = true;
+  const reponse = page.waitForResponse((r) => r.request() === retenue);
+  liberer();
+  await reponse;
+  await page.waitForTimeout(1500); // laisser à la boucle le temps de continuer si elle n'était pas arrêtée
+  expect(apres, 'lectures ou écritures après la déconnexion').toEqual([]);
+});

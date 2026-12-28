@@ -134,7 +134,11 @@ export function rendreEnvoyer(conteneur, { chantierId = null } = {}) {
       title: !lu.branche ? TEXTES.pasBranche : trop ? `${lu.limites.factures} factures au plus par envoi` : null,
       onclick: () => envoyer({ parts: b.cochees.map((p) => ({ objet_id: p.objet_id, cle: p.cle })) }) }, `Envoyer les achats cochés · ${pluriel(b.nbLignes, 'ligne')}`);
     const champ = h('input', { class: 'champ envoi-recherche', type: 'search', value: recherche, placeholder: 'Chercher une facture, un fournisseur, un chantier', 'aria-label': 'Chercher une facture, un fournisseur, un chantier',
-      oninput: (e) => { recherche = e.target.value; dessiner(); const c = zone.querySelector('.envoi-recherche'); c.focus(); c.setSelectionRange(c.value.length, c.value.length); } });
+      oninput: (e) => {
+        const { value, selectionStart, selectionEnd } = e.target;
+        recherche = value; dessiner(); // le champ est refait : le curseur reste là où il était
+        const c = zone.querySelector('.envoi-recherche'); c.focus(); c.setSelectionRange(selectionStart, selectionEnd);
+      } });
     remplir(zone,
       h('p', { class: 'aide' }, TEXTES.intro),
       h('p', { class: 'envoi-depart', dataset: { role: 'depart' } }, lu.depart ? `Date de départ : ${dateFr(lu.depart)}` : lu.peut_regler ? 'Choisis la date de départ : sans elle, rien n’est proposé.' : 'L’administrateur de l’appli doit choisir la date de départ : sans elle, rien n’est proposé.',

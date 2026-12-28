@@ -780,7 +780,7 @@ export const basePorte = onRequest(
   {
     region: 'europe-west9',
     maxInstances: 3,
-    memory: '512MiB',
+    memory: '1GiB',   // la porte envoie aussi les e-mails : plusieurs envois avec 10 Mo de pièces peuvent arriver en même temps
     timeoutSeconds: 120,
     invoker: 'public',
     cors: false, // CORS géré par la porte elle-même : seulement les origines du secret, jamais « * »

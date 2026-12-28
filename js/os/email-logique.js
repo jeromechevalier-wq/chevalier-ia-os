@@ -220,6 +220,9 @@ const REFUS = new Map([
 ]);
 export const CODES_DE_REFUS = Object.freeze([...REFUS.keys()]);
 
+/** Réponse perdue (coupure, délai dépassé) : on ne sait pas. « Deux fois » : le numéro de demande est gardé, le serveur ne l'envoie qu'une fois. */
+const SANS_REPONSE = 'On ne sait pas si l’e-mail est parti. Réessaie sans fermer cette fenêtre : il ne partira pas deux fois.';
+
 /**
  * Ce que l'écran fait d'un refus. `code` : le code fermé du serveur, ou rien (coupure du réseau, délai dépassé : on ne sait pas si la demande est arrivée).
  * `certain` : le serveur a dit lui-même que rien n'est parti ; alors seulement le numéro de demande change. Un code inconnu ou absent garde le numéro :
@@ -228,7 +231,7 @@ export const CODES_DE_REFUS = Object.freeze([...REFUS.keys()]);
 export function lireRefus(code) {
   const connu = REFUS.get(String(code ?? ''));
   if (connu) return { code: String(code), certain: true, repli: false, champ: null, ...connu };
-  return { code: 'autre', certain: false, repli: false, champ: null, ...REFUS.get('autre') };
+  return { code: 'sans_reponse', certain: false, repli: false, champ: null, ton: 'attention', texte: SANS_REPONSE };
 }
 
 /**

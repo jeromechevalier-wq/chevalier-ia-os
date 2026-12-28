@@ -274,6 +274,23 @@ describe('Restauration d’une opération', () => {
     await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: r.operationId, apercu: false }), (e) => e.code === 'restauration_refusee');
   });
 
+  test('une modification faite entre la décision et l’écriture de la restauration n’est pas écrasée', async () => {
+    const { collections, donnees } = nouveau();
+    const r = await faire(donnees, [{ type: 'modifier', collection: 'crm_personnes', id: 'p2', patch: { ville: 'Brest' } }]);
+    // `reserver` (plafonds du jeton) est attendu juste avant d'écrire : quelqu'un enregistre la fiche à ce moment-là.
+    const reserver = () => donnees.appliquer([{ type: 'update', collection: 'crm_personnes', id: 'p2', donnees: { ville: 'Rennes' } }]);
+    await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: r.operationId, apercu: false, reserver }), (e) => e.code === 'conflit');
+    assert.equal(doc(collections, 'crm_personnes', 'p2').ville, 'Rennes');
+  });
+
+  test('un devis finalisé entre la décision et l’écriture n’est pas supprimé, même avec forcer', async () => {
+    const { collections, donnees } = nouveau();
+    const r = await faire(donnees, [{ type: 'creer', collection: 'devis_devis', id: 'dx', donnees: { statut: 'brouillon', racineId: 'dx', version: 1 } }]);
+    const reserver = () => donnees.appliquer([{ type: 'update', collection: 'devis_devis', id: 'dx', donnees: { statut: 'en_attente_envoi', numero: 'DEV-2026-10-07-001' } }]);
+    await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: r.operationId, apercu: false, forcer: true, reserver }), (e) => e.code === 'conflit');
+    assert.equal(doc(collections, 'devis_devis', 'dx')?.numero, 'DEV-2026-10-07-001');
+  });
+
   test('test 8 : copie « avant » manquante : message clair, rien n’est touché', async () => {
     const { collections, donnees } = nouveau();
     const r = await faire(donnees, [{ type: 'supprimer', collection: 'crm_notes', id: 'n2' }]);

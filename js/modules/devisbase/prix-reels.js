@@ -55,6 +55,8 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
   let file = Promise.resolve();
   let enRoute = 0; // gestes dans la file (envoyés ou en attente)
   let choixEnCours = false; // un seul « Lier » à la fois (double clic)
+  let champs = new Map(); // referenceId → { l, champ, erreur, mort } des lignes affichées
+  const enEnvoi = new Map(); // referenceId → quantité tapée partie et sans réponse (Entrée puis la perte du focus : un seul appel)
   let deplie = null; // le bloc s'ouvre tout seul la première fois s'il y a des liens ; ensuite, la personne décide
 
   const zoneResume = h('div', { class: 'devisbase-prix-resume', dataset: { zone: 'resume-prix' } });
@@ -108,14 +110,20 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
     const erreur = h('p', { class: 'erreur erreur-champ', role: 'alert', dataset: { erreur: 'quantite' } });
     const uniteRef = l.uniteReference ? libelleUnite(l.uniteReference) : 'unité';
     const uniteV = uniteVente ? libelleUnite(uniteVente) : 'unités';
-    let envoi = false; // Entrée puis la perte du focus : un seul appel
+    const suivi = { l, champ, erreur, mort: false }; // `mort` : ligne redessinée (Chrome envoie « blur » au champ retiré : rien ne doit partir de là)
+    champs.set(l.referenceId, suivi);
     const enregistrer = async () => {
-      if (envoi || memeQuantite(champ.value, l.quantite)) return;
-      envoi = true;
+      const saisie = champ.value;
+      const partie = enEnvoi.get(l.referenceId); // « 25 » parti, puis « 25,000 » avant la réponse : c'est la même, rien ne repart
+      if (suivi.mort || partie === saisie || (partie !== undefined && memeQuantite(saisie, partie)) || memeQuantite(saisie, l.quantite)) return;
+      enEnvoi.set(l.referenceId, saisie);
       try {
-        const r = await geste((attendu) => D.modifierLien(articleId, l.referenceId, champ.value, attendu));
-        if (r && r.ok !== true && r.erreurs?.quantite) { erreur.textContent = r.erreurs.quantite; champ.classList.add('invalide'); }
-      } finally { envoi = false; }
+        const r = await geste((attendu) => D.modifierLien(articleId, l.referenceId, saisie, attendu));
+        if (r && r.ok !== true && r.erreurs?.quantite) {
+          const actuel = champs.get(l.referenceId); // la ligne a pu être redessinée pendant l'attente
+          if (actuel) { actuel.erreur.textContent = r.erreurs.quantite; actuel.champ.classList.add('invalide'); }
+        }
+      } finally { if (enEnvoi.get(l.referenceId) === saisie) enEnvoi.delete(l.referenceId); }
     };
     champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); enregistrer(); } }); // Entrée n'enregistre pas la fiche
     champ.addEventListener('blur', () => { enregistrer(); });
@@ -142,9 +150,37 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
         h('span', { class: 'montant devisbase-ligne-vente' }, parUnite(nombreOuNull(x.prixUniteVente), uniteVente)))))));
   }
 
-  function dessiner() {
-    dessinerResume();
+  /**
+   * Les lignes des liens. `garder` : une quantité tapée et pas encore partie survit au redessin (texte, curseur, focus, refus), quand la réponse du geste
+   * d'une autre ligne arrive pendant la frappe ; « Recharger la fiche » ne garde rien.
+   */
+  function dessinerLiens(garder) {
+    const actif = document.activeElement;
+    const tapees = new Map();
+    for (const [id, x] of champs) {
+      x.mort = true;
+      if (!garder || memeQuantite(x.champ.value, x.l.quantite)) continue;
+      tapees.set(id, { valeur: x.champ.value, focus: x.champ === actif, debut: x.champ.selectionStart, fin: x.champ.selectionEnd, erreur: x.erreur.textContent });
+    }
+    const focusSeul = [...champs].find(([, x]) => x.champ === actif)?.[0];
+    champs = new Map();
     zoneLiens.replaceChildren(...liens.map(ligneLien));
+    for (const [id, t] of tapees) {
+      const x = champs.get(id);
+      if (!x || memeQuantite(t.valeur, x.l.quantite)) continue;
+      x.champ.value = t.valeur;
+      if (t.erreur) { x.erreur.textContent = t.erreur; x.champ.classList.add('invalide'); }
+    }
+    const x = champs.get(focusSeul);
+    if (!x) return;
+    x.champ.focus();
+    const t = tapees.get(focusSeul);
+    if (t && t.debut !== null) x.champ.setSelectionRange(t.debut, t.fin);
+  }
+
+  function dessiner({ garder = true } = {}) {
+    dessinerResume();
+    dessinerLiens(garder);
     zoneLiens.hidden = !liens.length;
     dessinerDetail();
     if (deplie === null && charge) deplie = liens.length > 0;
@@ -154,13 +190,13 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
   }
 
   /** Réponse du service (forme de lire_prix_reel) → état du bloc. */
-  function poser(r) {
+  function poser(r, options) {
     liens = Array.isArray(r?.liens) ? r.liens.filter((l) => l && typeof l === 'object' && typeof l.referenceId === 'string') : [];
     liens = liens.map((l) => ({ ...l, quantite: nombreOuNull(l.quantite), nom: typeof l.nom === 'string' ? l.nom : '' }));
     resume = preparerPrixReel(r?.resume);
     lignes = Array.isArray(r?.lignes) ? r.lignes.filter((x) => x && typeof x === 'object') : [];
     charge = true;
-    dessiner();
+    dessiner(options);
   }
 
   // ———————————————————— lecture (à l'ouverture et par « Recharger la fiche ») : ne touche jamais à l'« attendu »
@@ -169,7 +205,7 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
     zoneResume.replaceChildren(h('p', { class: 'aide' }, 'Chargement des prix réels…'));
     try {
       const r = await D.lirePrixReel(articleId);
-      if (r?.ok === true) { introuvable = false; desactiverGestes(false); poser(r); return; }
+      if (r?.ok === true) { introuvable = false; desactiverGestes(false); poser(r, { garder: false }); return; }
       if (r?.code === 'introuvable') { introuvable = true; desactiverGestes(true); }
       zoneResume.replaceChildren();
       dire(MESSAGE_LECTURE_PRIX_REELS);

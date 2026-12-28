@@ -305,7 +305,9 @@ export function comparerPrix(xs, saisies, derniersNets = null) {
   if (prix.length < 2) return null
   const min = Math.min(...prix.map((a) => a.p))
   const max = Math.max(...prix.map((a) => a.p))
-  const pourcent = ((max - min) / min) * 100
+  // Millionièmes d'euro entiers, multiplier avant de diviser : un demi exact (31,25 %) doit s'écrire « 31,3 % ».
+  const base = Math.round(min * 1e6)
+  const pourcent = ((Math.round(max * 1e6) - base) * 100) / base
   const egal = pourcent < SEUIL_EGALITE_POURCENT
   const moinsChers = prix.filter((a) => egal || ((a.p - min) / min) * 100 < SEUIL_EGALITE_POURCENT).map((a) => a.id)
   // C9 : l'article le moins cher et le plus cher comparés (le premier dans l'ordre de la liste à prix égal), et tous les articles comparés : pour choisir le surcoût de la base.

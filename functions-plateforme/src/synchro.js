@@ -129,17 +129,39 @@ async function copier({ db, n8n, client, base, workflows, curseurs, maintenant, 
   // Nouvelles exécutions de chaque workflow du client.
   const aEcrire = new Map(); // numéro -> exécution résumée
   let tronque = false;
+  // Sûreté : on ne copie que des exécutions bien rattachées à un workflow de CE client et à un numéro sain.
+  const retenir = (e, idWorkflow) => { if (e.id && MOTIF_ID_N8N.test(e.id) && e.workflowId === idWorkflow) aEcrire.set(e.id, e); };
+  const depart = { ...curseurs }; // les repères d'avant ce passage
+  const lire = async (w) => {
+    const apresId = depart[w.id] ?? null;
+    const r = await n8n.executionsDuWorkflow(w.id, { apresId, max: apresId === null ? PREMIERE_COPIE_MAX : COPIE_MAX });
+    r.executions.forEach((e) => retenir(e, w.id));
+    return r;
+  };
+  const avances = []; // workflows dont le repère a avancé
   for (const w of sures) {
-    const apresId = curseurs[w.id] ?? null;
-    const { executions, tronque: coupe } = await n8n.executionsDuWorkflow(w.id, { apresId, max: apresId === null ? PREMIERE_COPIE_MAX : COPIE_MAX });
+    const apresId = depart[w.id] ?? null;
+    const { executions, tronque: coupe } = await lire(w);
     tronque ||= coupe;
-    for (const e of executions) {
-      // Sûreté : on ne copie que des exécutions bien rattachées au workflow demandé et à un numéro sain.
-      if (e.id && MOTIF_ID_N8N.test(e.id) && e.workflowId === w.id) aEcrire.set(e.id, e);
-    }
     const plusGrand = Math.max(numero(apresId ?? 0), ...executions.map((e) => numero(e.id)).filter(Number.isFinite));
     if (Number.isFinite(plusGrand) && plusGrand > 0) curseurs[w.id] = String(plusGrand);
+    if (plusGrand > numero(apresId ?? 0)) avances.push(w);
   }
+
+  // n8n cache de ses listes les exécutions « en cours » : une longue, dépassée par une plus récente, passait sous le repère et n'était
+  // jamais copiée (même en erreur). Dans cet ordre, rien n'échappe : 1. les listes (les repères viennent d'elles seules) ; 2. les
+  // « en cours » ; 3. de nouveau la liste des workflows dont le repère a avancé, pour celles qui ont fini entre 1 et 2.
+  // Un n8n qui refuse la demande 2 n'arrête pas la copie.
+  if (sures.length) {
+    try {
+      const siens = new Set(sures.map((w) => w.id));
+      for (const e of await n8n.executionsEnCours()) if (siens.has(e.workflowId)) retenir(e, e.workflowId);
+    } catch (err) {
+      if (!(err instanceof ErreurN8n)) throw err;
+      logger.warn('Journal : exécutions en cours illisibles', { client, genre: err.genre });
+    }
+  }
+  for (const w of avances) await lire(w);
 
   // Exécutions encore ouvertes dans Firestore (en cours, en attente) : on redemande leur état à n8n.
   const ouvertes = await db.collection(sous(racine, 'executions')).where('status', 'in', ETATS_OUVERTS).get();

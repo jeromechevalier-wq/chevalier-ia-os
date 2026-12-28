@@ -604,6 +604,7 @@ describe('B11 Objectifs', () => {
   });
   test('B11 progression et objectifs franchis', () => {
     assert.equal(L.progression(5, 10), 50);
+    assert.equal(L.progression(23, 40), 58); // 57,5 % : l'arrondi se fait sur le vrai nombre, pas sur 57,499999…
     assert.equal(L.progression(12, 10), 120);
     const o = [{ id: 'a', cible: 10 }, { id: 'b', cible: 10 }];
     assert.deepEqual(L.objectifsFranchis({ a: 9, b: 12 }, { a: 10, b: 13 }, o).map((x) => x.id), ['a']);
@@ -641,6 +642,16 @@ describe('B12 Graphique du chiffre d’affaires depuis le début d’activité',
     const r = L.caParMois(affaires, ['2026-10', '2026-11']);
     assert.deepEqual(r.map((x) => x.montant), [0, 400]);
     assert.equal(r[0].libelle, 'oct.');
+  });
+  test('B12 « Affaires par étape » : les archivées ne comptent plus, les perdues comptent toujours', () => {
+    const affaires = [
+      affaire({ id: '1', etape: 'rdv_fixe' }),
+      affaire({ id: '2', etape: 'rdv_fixe', archive: true }),
+      affaire({ id: '3', etape: 'rdv_fixe', statut: 'perdue' }),
+      affaire({ id: '4', etape: 'gagne', statut: 'gagnee', archive: true }),
+    ];
+    const n = Object.fromEntries(L.compterParEtape(affaires, L.CONFIG_JEROME).map((e) => [e.id, e.nombre]));
+    assert.deepEqual([n.rdv_fixe, n.gagne], [2, 0]);
   });
   test('B12 totaux de colonne et comptage par étape (la colonne « Facture payée » n’existe plus)', () => {
     const affaires = [

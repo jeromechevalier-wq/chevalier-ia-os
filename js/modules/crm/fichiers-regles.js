@@ -59,7 +59,7 @@ export function encodageTexte(octets) {
 /** Types annoncés qui ne disent rien (certains navigateurs n'en donnent pas pour .md ou .heic) : l'extension et les premiers octets décident alors. */
 const TYPES_NEUTRES = ['', 'application/octet-stream', 'binary/octet-stream'];
 
-/** Extensions qui ne doivent apparaître NULLE PART dans le nom (« facture.exe.pdf » est refusé aussi). */
+/** Extensions qui ne doivent apparaître NULLE PART dans le nom (« facture.exe.pdf » est refusé aussi) ; seule exception : « com » au milieu (voir `controlerFichier`). */
 const DANGEREUSES = new Set([
   'exe', 'com', 'bat', 'cmd', 'scr', 'msi', 'dll', 'lnk', 'pif', 'jar', 'apk', 'app', 'dmg', 'deb', 'rpm', 'bin', 'cpl', 'gadget', 'hta', 'reg', 'inf', 'msp', 'sys',
   'js', 'mjs', 'cjs', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1', 'sh', 'bash', 'zsh', 'csh', 'py', 'pl', 'rb', 'php', 'phtml', 'asp', 'aspx', 'jsp', 'cgi', 'swf',
@@ -79,6 +79,9 @@ export function extensionDe(nom) {
   return m ? m[1].toLowerCase() : '';
 }
 
+/** Les `n` premiers caractères, sans couper un emoji en deux (un demi-caractère donne un nom illisible). */
+const couper = (texte, n) => texte.slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+
 /**
  * Nom propre : sans chemin (« ../x.pdf » -> « x.pdf »), sans caractères de contrôle ni caractères interdits, espaces réduits, pas de point en tête, 120 caractères au plus
  * (l'extension est gardée), accents conservés. Rend { ok: true, nom } ou { ok: false, erreur }. Refuse « . », « .. », un nom vide après nettoyage et un nom sans extension.
@@ -92,7 +95,7 @@ export function nettoyerNomFichier(brut) {
   if (!n || n === '.' || n === '..') return { ok: false, erreur: 'Le nom du fichier est vide ou invalide.' };
   if (n.length > TAILLE_NOM_MAX) {
     const ext = /\.[A-Za-z0-9]{1,10}$/.exec(n)?.[0] ?? '';
-    n = `${n.slice(0, TAILLE_NOM_MAX - ext.length).trim()}${ext}`;
+    n = `${couper(n, TAILLE_NOM_MAX - ext.length).replace(/[ .]+$/, '')}${ext}`; // ni « .. » ni espace avant l'extension
   }
   if (!extensionDe(n)) return { ok: false, erreur: 'Le fichier n\'a pas d\'extension (par exemple .pdf) : impossible de savoir de quel type il est.' };
   return { ok: true, nom: n };
@@ -146,8 +149,9 @@ export function controlerFichier({ nom, typeMime, taille }, reglage) {
   if (!propre.ok) return { ok: false, code: 'nom_invalide', erreur: propre.erreur };
   const segments = propre.nom.toLowerCase().split('.');
   const extension = segments[segments.length - 1];
-  // Toute extension dangereuse après le premier morceau est refusée, y compris au milieu (« facture.exe.pdf »).
-  const interdite = segments.slice(1).find((e) => DANGEREUSES.has(e)) ?? null;
+  // Toute extension dangereuse après le premier morceau est refusée, y compris au milieu (« facture.exe.pdf »). Sauf « .com » au milieu : c'est la fin d'une adresse de site
+  // (« Facture exemple.com.pdf »). À la toute fin, « .com » est un programme : refusé.
+  const interdite = segments.slice(1).find((e, i, reste) => DANGEREUSES.has(e) && !(e === 'com' && i < reste.length - 1)) ?? null;
   if (interdite) return { ok: false, code: 'type_refuse', erreur: `Les fichiers « .${interdite} » ne sont pas acceptés (programmes, scripts, pages web et SVG sont refusés).` };
   const regle = TYPES[extension];
   if (!regle) return { ok: false, code: 'type_refuse', erreur: `Ce type de fichier (.${extension}) n'est pas accepté. Types acceptés : ${TYPES_ACCEPTES_TEXTE}.` };
@@ -203,7 +207,7 @@ export function nomSansDoublon(nom, pris) {
   const base = ext ? nom.slice(0, -ext.length) : nom;
   for (let i = 2; i < 1000; i += 1) {
     const suffixe = ` (${i})${ext}`;
-    const candidat = `${base.slice(0, Math.max(1, TAILLE_NOM_MAX - suffixe.length)).trim()}${suffixe}`;
+    const candidat = `${couper(base, Math.max(1, TAILLE_NOM_MAX - suffixe.length)).trim()}${suffixe}`;
     if (!utilises.has(candidat.toLowerCase())) return candidat;
   }
   return nom;

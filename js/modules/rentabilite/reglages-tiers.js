@@ -91,6 +91,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
   let numeroRelier = 0;
   let refusRelier = '';
   let recherche = '';
+  const choix = new Map(); // ref de là-bas → chantier d'ici choisi, pas encore relié : gardé quand la carte se redessine
   async function chargerRelier(silencieux = false) {
     const numero = ++numeroRelier;
     const perimee = () => !vivant || numero !== numeroRelier;
@@ -122,11 +123,14 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
     const relies = tous.filter((l) => l.chantier_id);
     const nomIci = (l) => [l.code, l.nom].filter(Boolean).join(' · ');
     const rangeeLabas = (l) => {
-      let choisi = null;
-      const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, 'aria-label': `${T.relier} : ${l.nom || l.chantier_ref}`, dataset: { action: 'relier' }, onclick: () => geste(() => donnees.relierChantier(l.chantier_ref, choisi.id), T.relieFait) }, T.relier);
-      const champ = champIntelligent({ etiquette: `${T.choisir} : ${l.nom}`, placeholder: T.choisir, ouvrirAuFocus: true,
+      const garde = choix.get(l.chantier_ref);
+      const encore = garde && ici.find((c) => c.chantier_id === garde.id); // pris entre-temps par une autre ligne : le choix tombe
+      let choisi = encore ? { id: encore.chantier_id, libelle: nomIci(encore) } : null;
+      if (!choisi) choix.delete(l.chantier_ref);
+      const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: !choisi, 'aria-label': `${T.relier} : ${l.nom || l.chantier_ref}`, dataset: { action: 'relier' }, onclick: () => geste(() => donnees.relierChantier(l.chantier_ref, choisi.id), T.relieFait) }, T.relier);
+      const champ = champIntelligent({ etiquette: `${T.choisir} : ${l.nom}`, placeholder: T.choisir, ouvrirAuFocus: true, valeur: choisi,
         fournir: (saisie) => ({ resultats: ici.filter((c) => chantierCorrespond(saisie, c)).map((c) => ({ id: c.chantier_id, libelle: nomIci(c), sousTitre: c.client || undefined })) }),
-        surChoix: (c) => { choisi = c; bouton.disabled = !c; } });
+        surChoix: (c) => { choisi = c; bouton.disabled = !c; if (c) choix.set(l.chantier_ref, c); else choix.delete(l.chantier_ref); } });
       return suivie(h('tr', { dataset: { ref: l.chantier_ref } },
         h('td', {}, h('strong', { class: 'rentabilite-nom' }, l.nom || l.chantier_ref), l.client ? h('span', { class: 'rentabilite-numero' }, l.client) : null),
         statut(l),

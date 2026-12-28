@@ -154,6 +154,7 @@
 .nf-encart-coches { list-style: none; padding-left: 0; }
 /* NGmsg.13 : « Commencer ↓ », « Contacter » et « Noter sa réponse ↓ » posent leur cible SOUS le bandeau fixe (onglets de la page), jamais dessous : un seul réglage pour les trois gestes (comme les autres écrans : css/pilotage.css). */
 .nf-message-detail { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-message [data-role="copier-message"] { display: flex; align-items: center; gap: var(--esp-2); }
 /* NGmsg : le tableau du message est aligné par des espaces : la zone du message à envoyer s'écrit en police à chasse fixe, pour que les colonnes se lisent à l'écran comme dans le texte copié. */
 .nf-message textarea[data-role="texte-contact"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-petit); line-height: 1.45; }
 /* E5 (27/12/2026) : la brique e-mail posée dans la fenêtre « Contacter » : le message garde la police à chasse fixe du message à copier (les calculs restent alignés). */
@@ -505,3 +506,8 @@ a.ct-lien { display: inline; }
 .nf-repli { min-width: 0; border: 1px solid var(--bordure); border-radius: var(--rayon); padding: var(--esp-3) var(--esp-4); }
 .nf-repli > summary { cursor: pointer; color: var(--texte2); font-size: var(--fs-petit); }
 .nf-repli[open] > summary { margin-bottom: var(--esp-3); }
+
+/* Migration 229 : une hausse « à vérifier » (libellés sans rapport) : pastille orange, jamais un pourcentage. */
+.av-pastille { display: inline-block; padding: var(--esp-1) var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap; }
+.av-detail { display: flex; flex-direction: column; gap: var(--esp-1); margin-block-start: var(--esp-2); font-size: var(--fs-petit); color: var(--texte2); white-space: normal; text-align: start; }
+.av-lien { color: inherit; text-decoration: underline; }

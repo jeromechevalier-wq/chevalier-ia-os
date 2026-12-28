@@ -441,3 +441,31 @@ test('EN-16 compte lecteur : les cases sont visibles mais éteintes, aucun appel
   expect(await lire(role(page, 'pour-toi-avoir'))).toContain('500,00 €');
   await capturer(page, 'EN-16-lecteur');
 });
+
+test('EN-7b « Annuler » juste après la saisie d’un prix, sans quitter la case avant : le clic est pris, rien n’est enregistré', async ({ page }) => {
+  await ouvrir(page);
+  const annuler = cadre(page).locator('[data-action="annuler-reference"]');
+  const revenu = async () => {
+    await expect(champ(page, 'enduit', 'date')).toHaveValue('12/06/26');
+    await expect(champ(page, 'enduit', 'prix')).toHaveValue('100,00');
+    await expect(annuler).toHaveCount(0);
+    expect(await ecrits(page)).toEqual([]);
+  };
+  // Une date en attente, puis un prix tapé et « Annuler » tout de suite.
+  await champ(page, 'enduit', 'date').fill('01/11/26');
+  await champ(page, 'enduit', 'date').press('Tab');
+  await expect(cadre(page).locator('[data-action="confirmer-reference"]')).toBeEnabled();
+  await champ(page, 'enduit', 'prix').fill('98');
+  await annuler.click();
+  await revenu();
+  // Après un prix refusé : le prix corrigé puis « Annuler » n'enregistre pas.
+  await champ(page, 'enduit', 'prix').fill('abc');
+  await champ(page, 'enduit', 'prix').press('Tab');
+  await expect(annuler).toBeVisible();
+  await champ(page, 'enduit', 'prix').fill('98');
+  await annuler.click();
+  await revenu();
+  // La case quittée ensuite ne fait rien partir.
+  await champ(page, 'enduit', 'prix').press('Tab');
+  await revenu();
+});

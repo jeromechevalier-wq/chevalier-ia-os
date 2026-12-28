@@ -17,7 +17,7 @@ import { sectionTaches } from './taches.js';
 import { sectionFactures } from './factures.js';
 import { cheminModele } from './modeles.js';
 import { anneauProgression } from './composants.js';
-import { pastilleStatutProjet, pastilleImpaye, terminerProjet, changerPhaseProjet, rouvrir, demanderSuppressionProjet } from './projets.js';
+import { pastilleStatutProjet, pastilleImpaye, terminerProjet, changerPhaseProjet, rouvrir, basculerArchiveProjet, demanderSuppressionProjet } from './projets.js';
 const cfg = () => CRM.etat.config;
 const EXPLICATION_STATUT_PROJET = {
   actif: 'Le projet est en cours : il avance de phase en phase.',
@@ -34,6 +34,8 @@ export function rendreFicheProjet(conteneur, id) {
   const fichiers = creerOngletFichiers({ cibleType: 'projet', cibleId: id, surChangement: () => panneau?.majOngletsExternes() });
   let barrePhases = null; // la bande des phases sous le titre : redessinée seule quand la fiche n'est pas refaite (la liste « Phase » a le focus)
   let majTaches = null; // redessine la liste des livrables seule, quand on est en train de taper ailleurs dans la fiche
+  // Ce qui est tapé dans « nouveau livrable » et « nouvelle facture » sans être encore enregistré : la fiche refaite (un livrable coché, un paiement…) le reprend.
+  const brouillon = {};
   const racine = h('div', { class: 'fiche-conteneur' });
   conteneur.append(racine);
 
@@ -62,7 +64,7 @@ export function rendreFicheProjet(conteneur, id) {
       onclick: (e) => ouvrirMenu(e.currentTarget, [
         ...(termine ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrir(p) }] : []),
         entreeMarquerTest(p, (patch) => D.majProjet(p.id, patch)),
-        { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => D.archiver(p.id, !p.archive) },
+        { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveProjet(p) },
         { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionProjet(p) },
       ]) }, icone('ellipsis', { taille: 20 }));
     const actions = termine
@@ -82,16 +84,28 @@ export function rendreFicheProjet(conteneur, id) {
 
     // ---- Résumé
     // Retirer (croix) écrit null ; taper dans la cellule ne retire rien (surChoix(null) sans `effacement`).
+    /** Un refus de la base se voit : un message, et les deux cellules reviennent à ce qui est enregistré. */
+    const ecrireClient = async (patch) => {
+      const c = D.projet(p.id) || p; // lu AVANT l'écriture : au moment du refus, la base locale peut encore montrer la valeur refusée
+      try { await D.majProjet(p.id, patch); } catch (e) {
+        console.warn(e);
+        toast('Modification impossible', { type: 'erreur' });
+        const org = c.organisationId ? CRM.organisation(c.organisationId) : null;
+        const pers = c.personneId ? CRM.personne(c.personneId) : null;
+        selPersonne.afficher(pers ? { id: pers.id, libelle: pers.nom } : null);
+        selOrg.afficher(org ? { id: org.id, libelle: org.nom } : null);
+      }
+    };
     const selPersonne = selecteurPersonne({ valeurId: p.personneId, surChoix: async (el, info) => {
-      if (!el) { if (info?.effacement && D.projet(p.id)?.personneId) await D.majProjet(p.id, { personneId: null }); return; }
+      if (!el) { if (info?.effacement && D.projet(p.id)?.personneId) await ecrireClient({ personneId: null }); return; }
       const courant = D.projet(p.id) || p;
       if (el.id === courant.personneId) return;
       const nouveau = CRM.personne(el.id);
-      await D.majProjet(p.id, { personneId: el.id, ...(nouveau?.organisationId && !courant.organisationId ? { organisationId: nouveau.organisationId } : {}) });
+      await ecrireClient({ personneId: el.id, ...(nouveau?.organisationId && !courant.organisationId ? { organisationId: nouveau.organisationId } : {}) });
     } });
     const selOrg = selecteurOrganisation({ valeurId: p.organisationId, surChoix: async (el, info) => {
-      if (!el) { if (info?.effacement && D.projet(p.id)?.organisationId) await D.majProjet(p.id, { organisationId: null }); return; }
-      if (el.id !== (D.projet(p.id) || p).organisationId) await D.majProjet(p.id, { organisationId: el.id });
+      if (!el) { if (info?.effacement && D.projet(p.id)?.organisationId) await ecrireClient({ organisationId: null }); return; }
+      if (el.id !== (D.projet(p.id) || p).organisationId) await ecrireClient({ organisationId: el.id });
     } });
     majSelecteurs = () => {
       const c = D.projet(p.id) || p;
@@ -101,7 +115,8 @@ export function rendreFicheProjet(conteneur, id) {
     const offres = CRM.etat.offres.filter((x) => x.actif !== false || x.id === p.offreId);
     /** Une date facultative : vide = effacer ; la fin ne précède pas le début (règle de logique.js, le message est celui de la règle). */
     const enregistrerDate = (champ) => async (v) => {
-      const erreurs = P.validerProjet({ titre: p.titre, dateDebut: p.dateDebut, dateFin: p.dateFin, [champ]: v || null });
+      const c = D.projet(p.id) || p; // la fiche n'est pas refaite pendant une saisie : on compare aux dates d'aujourd'hui
+      const erreurs = P.validerProjet({ titre: c.titre, dateDebut: c.dateDebut, dateFin: c.dateFin, [champ]: v || null });
       if (erreurs[champ]) throw Object.assign(new Error(erreurs[champ]), { saisie: true });
       await D.majProjet(p.id, { [champ]: v || null });
     };
@@ -147,11 +162,11 @@ export function rendreFicheProjet(conteneur, id) {
     });
 
     // ---- Livrables
-    const taches = sectionTaches(p);
+    const taches = sectionTaches(p, brouillon);
     majTaches = () => { taches.majListe(); rendreAvancement(); };
 
     // ---- Factures (un chantier interne n'en a en général pas, mais la section reste là : on peut en ajouter)
-    const factures = P.suiviPaiementsActif(cfg()) ? sectionFactures(p) : null; // option « Suivi des paiements » éteinte : pas de section Factures
+    const factures = P.suiviPaiementsActif(cfg()) ? sectionFactures(p, brouillon) : null; // option « Suivi des paiements » éteinte : pas de section Factures
     majFactures = () => factures?.majListe();
 
     // ---- Documents de l'affaire : montrés ici, pas déplacés (ils restent sur l'affaire)

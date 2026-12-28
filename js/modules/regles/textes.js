@@ -123,11 +123,52 @@ export const TEXTES_LIEN_IA = Object.freeze({
 });
 
 /**
+ * 28/12/2026 : TOUS les menus de l'étoile en phrases claires, selon ce que l'appli retient. En tête : fournisseur et article, « Les prochaines fois que <fournisseur> facture « <désignation> » » ;
+ * fournisseur et texte lu (chantier, agence, personne), « Les prochaines fois qu'une facture de <fournisseur> porte « <texte> » » ; fournisseur seul (compte de toute la facture), « Pour les
+ * prochaines factures de <fournisseur> ». Puis « , pour <la case> : ». Sous chaque choix, ce qui arrivera avec la valeur retenue ; « ✓ choix actuel » sur le réglage en cours.
+ */
+export const DESIGNATION_MAX = 40;
+export const CHOIX_ACTUEL_MENU = '✓ choix actuel';
+/** 40 caractères au plus, puis « … » si la désignation est coupée. */
+export function designationCourte(designation) {
+  const c = [...String(designation ?? '').trim().replace(/\s+/g, ' ')];
+  return c.length > DESIGNATION_MAX ? `${c.slice(0, DESIGNATION_MAX).join('').trimEnd()}…` : c.join('');
+}
+const que = (nom) => (de(nom).startsWith('d’') ? `qu’${nom}` : `que ${nom}`);
+const enTete = (fournisseur, designation, pour) => `Les prochaines fois ${que(fournisseur)} facture ${designation ? `«\u00a0${designationCourte(designation)}\u00a0»` : 'cet article'}, pour ${pour} :`;
+const sousChoix = (valeur, sansIa, autoAttend = null) => {
+  const v = valeur ? `« ${valeur} »` : 'Ton choix';
+  return { auto: autoAttend ?? `${v} est mis tout seul. Tu n’as rien à faire.`, manuel: `${v} est proposé. Tu cliques pour valider.`, sans_ia: sansIa };
+};
+const SANS_BL = 'La case reste vide. Tu choisis le bon de livraison.';
+const SANS_CATEGORIE = 'Rien n’est proposé. Tu choisis la catégorie.';
+const SANS_COMPTE = 'Rien n’est proposé. Tu choisis le compte.';
+/** La désignation d'un lien d'article (`article`), jamais le texte de remplacement « ligne sans désignation ». */
+const articleDe = (lien) => (lien.article === undefined ? lien.texte_lu : lien.article);
+
+const texteLu = (pour, sansIa) => Object.freeze({
+  clair: (lien, fournisseur) => ({ menuTitre: `Les prochaines fois qu’une facture ${de(fournisseur)} porte «\u00a0${designationCourte(lien.texte_lu)}\u00a0», pour ${pour} :`,
+    choix: sousChoix(lien.valeur, sansIa, lien.sansAuto ? lien.mots?.choix?.auto : null) }),
+});
+/** Les liens « texte lu → choix », par case (`case_code`). */
+export const MOTS_LIEN_TEXTE_LU = Object.freeze({
+  chantier: texteLu('le chantier', 'Rien n’est proposé. Tu choisis le chantier.'),
+  agence: texteLu('l’agence du fournisseur', 'Rien n’est proposé. Tu choisis l’agence.'),
+  personne: texteLu('la personne', 'Rien n’est proposé. Tu choisis la personne.'),
+});
+
+/** Le compte d'un article (étape « Comptes » et carnet des comptes). */
+export const MOTS_LIEN_COMPTE_ARTICLE = Object.freeze({
+  clair: (lien, fournisseur) => ({ menuTitre: enTete(fournisseur, articleDe(lien), 'le compte'), choix: sousChoix(lien.valeur, SANS_COMPTE) }),
+});
+
+/**
  * Le lien « ce fournisseur → ce compte pour toute la facture » (24/12/2026, écran validé) : ses phrases à lui, à la place de celles de TEXTES_LIEN_IA, qui parlent d'un texte lu (option `mots` d'un
  * lien, etoile-lien.js). Le nombre de la question est celui des validations de suite.
  */
 export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
   menuTitre: 'Pour ce fournisseur, le compte de la facture…',
+  clair: (lien, fournisseur) => ({ menuTitre: `Pour les prochaines factures ${de(fournisseur)}, le compte de la facture :`, choix: sousChoix(lien.valeur, SANS_COMPTE) }),
   question: (_texte, suite) => `Validé ${suite} fois de suite pour ce fournisseur. Toujours automatiquement ?`,
   attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans remplissage pour ce fournisseur.' }),
   nonRetenable: 'Le compte de la facture ne peut pas encore être retenu pour ce fournisseur.',
@@ -141,6 +182,7 @@ export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
  */
 export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
   menuTitre: 'Pour cet article, la catégorie…',
+  clair: (lien, fournisseur) => ({ menuTitre: enTete(fournisseur, articleDe(lien), 'la catégorie'), choix: sousChoix(lien.valeur, SANS_CATEGORIE, MOTS_LIEN_CATEGORIE_ARTICLE.choix.auto) }),
   choix: Object.freeze({ ...TEXTES_LIEN_IA.choix, auto: 'Sera rempli sans clic quand l’automatique des catégories sera installé.' }),
   question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
   attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans remplissage pour cet article.' }),
@@ -148,7 +190,8 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
   autreNom: () => 'Une autre catégorie est déjà retenue pour cet article : ton choix vaut pour cette facture seulement.',
   aria: (texte, mode) => `Catégorie de « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
-export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CATEGORIE_ARTICLE, choix: TEXTES_LIEN_IA.choix });
+export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CATEGORIE_ARTICLE, choix: TEXTES_LIEN_IA.choix,
+  clair: (lien, fournisseur) => ({ menuTitre: enTete(fournisseur, articleDe(lien), 'la catégorie'), choix: sousChoix(lien.valeur, SANS_CATEGORIE) }) });
 
 /**
  * Le lien « cet article → Aucun BL » (26/12/2026, migration 225). Sur une base sans la pose sans clic (227), « Valider automatiquement » se range seulement, la phrase le dit.
@@ -156,6 +199,7 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CAT
  */
 export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
   menuTitre: 'Pour cet article, « Aucun BL »…',
+  clair: (lien, fournisseur) => ({ menuTitre: enTete(fournisseur, articleDe(lien), 'le bon de livraison'), choix: sousChoix('Aucun BL', SANS_BL, MOTS_LIEN_PAS_DE_BL.choix.auto) }),
   pasEncore: 'Automatique pas encore actif : tu valides encore toi-même.',
   choix: Object.freeze({ auto: 'Sera rempli sans clic quand l’automatique des bons sera installé.', manuel: 'L’IA propose, tu valides avec la coche.', sans_ia: 'Rien n’est proposé, tu choisis toi-même.' }),
   question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
@@ -164,7 +208,8 @@ export const MOTS_LIEN_PAS_DE_BL = Object.freeze({
   autreNom: () => 'Un autre choix est déjà retenu pour cet article : le tien vaut pour cette facture seulement.',
   aria: (texte, mode) => `« Aucun BL » pour « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
-export const MOTS_LIEN_PAS_DE_BL_AUTO = Object.freeze({ ...MOTS_LIEN_PAS_DE_BL, choix: TEXTES_LIEN_IA.choix });
+export const MOTS_LIEN_PAS_DE_BL_AUTO = Object.freeze({ ...MOTS_LIEN_PAS_DE_BL, choix: TEXTES_LIEN_IA.choix,
+  clair: (lien, fournisseur) => ({ menuTitre: enTete(fournisseur, articleDe(lien), 'le bon de livraison'), choix: sousChoix('Aucun BL', SANS_BL) }) });
 
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({

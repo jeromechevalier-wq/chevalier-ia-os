@@ -92,7 +92,7 @@ export const OUTILS_VISITES = Object.freeze([
     { visite_id: uuid }, (c) => lire(c, c.args.visite_id)),
   outil('obtenir_photo_visite', 'Un lien de 10 minutes vers UNE photo d\'une visite (element_id donné par lire_visite). Quiconque a le lien voit la photo pendant ces 10 minutes. Lecture seule.',
     { element_id: uuid }, (c) => appeler(c, { action: 'lire_photo', element_id: c.args.element_id })),
-  outil('lister_clients_visites', `Les fiches « client » (particuliers et entreprises), les derniers visités d'abord. Lecture seule. ${DONNEES}`,
+  outil('lister_clients_visites', `Les fiches « client » (particuliers et entreprises), les derniers visités d'abord ; limite (20, max 200). tronque = vrai : il y en a d'autres, précise texte ou augmente la limite. Lecture seule. ${DONNEES}`,
     { texte: z.string().max(100).optional(), limite: z.number().int().min(1).max(200).optional() }, (c) => appeler(c, { ...c.args, action: 'lister_clients' })),
   outil('lister_demandes_visites', `Les demandes en cours d'un client (celles qui ont déjà une visite). Une demande « acceptée » ou « sans suite » n'y est plus : pour la rouvrir, modifier_demande_visite depuis l'une de ses visites (lister_visites). Lecture seule. ${DONNEES}`,
     { client_genre: genre, client_id: uuid }, (c) => appeler(c, { ...c.args, action: 'lister_demandes' })),

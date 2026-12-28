@@ -460,7 +460,12 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       if (r.resultat?.codePostalNonEnregistre) toast('Agence ajoutée, mais son code postal n’a pas été enregistré. Ouvre son crayon pour le remettre.', { type: 'erreur' });
       else toast(nouvelle ? 'Agence ajoutée' : 'Agence enregistrée', { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
-      if (vivant()) { dessiner(); surEcriture(); }
+      if (!vivant()) return;
+      // La fiche est redessinée à neuf : un champ resté en saisie (stylo) garde le texte tapé.
+      const saisie = ficheMontree?.saisieEnCours();
+      dessiner();
+      ficheMontree?.reprendreSaisie(saisie);
+      surEcriture();
     } finally { fenetreAgenceOuverte = false; }
   }
   const libelleAgenceCourt = (a) => [a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'sans nom';

@@ -143,10 +143,11 @@ export function rendreContenus(conteneur) {
     boutonF.majCompte(L.nombreFiltres(filtres));
     boutonF.element.disabled = !D.etat.contenus.length; // rien à filtrer (aucun contenu, ou lecture impossible) : le bouton est grisé
     const visibles = L.filtrer(D.etat.contenus, filtres);
-    const sig = JSON.stringify([filtres, D.etat.sources.map((s) => s.nom), visibles.map((x) => [x.id, x.etat, x.titre]), D.etat.resumes.map((r) => [r.id, r.contenuId, r.pageDisponible === true])]);
+    const c = L.compteurs(D.etat.contenus);
+    // La signature couvre tout ce qui s'affiche : les compteurs (contenus cachés par un filtre compris), chaque ligne visible et chaque résumé en entier.
+    const sig = JSON.stringify([filtres, c, D.etat.sources.map((s) => s.nom), visibles, D.etat.resumes]);
     if (sig === signature) return;
     signature = sig;
-    const c = L.compteurs(D.etat.contenus);
     remplir(resume,
       h('span', { class: 'veille-puce nv' }, h('b', {}, String(c.nouveau)), c.nouveau > 1 ? ' nouveaux' : ' nouveau'),
       h('span', { class: 'veille-puce run' }, h('b', {}, String(c.en_cours)), ' en cours'),

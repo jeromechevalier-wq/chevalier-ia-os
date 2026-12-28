@@ -339,9 +339,11 @@ export function entreesAllumees(route, entrees, sousEntree = []) {
   // Les pages d'un module qui n'ont pas (ou plus) d'entrée de menu allument l'entrée de leur écran principal : archives et modèles -> Projets.
   const chemin = sousEntree.find(([prefixe]) => estSousRoute(route, prefixe))?.[1];
   // `aussi` (L6) : un second début d'adresse qu'une entrée couvre (deux vues d'une même liste sous une seule ligne de menu). Une entrée exacte l'emporte toujours.
+  // Une entrée qui couvre la page par son `aussi` (plus précis) l'emporte sur le préfixe du module : la fiche d'un bon allume « Bons de livraison », pas « Toutes ».
+  const couverte = entrees.some((e) => e.aussi && estSousRoute(route, e.aussi));
   return entrees.map((e) => (direct(e) && e.chemin.length === plusLongue)
     || (!exacte && chemin === e.chemin)
-    || Boolean(!exacte && ((e.prefixe && route.startsWith(`${e.prefixe}/`)) || (e.aussi && estSousRoute(route, e.aussi)))));
+    || Boolean(!exacte && ((!couverte && e.prefixe && route.startsWith(`${e.prefixe}/`)) || (e.aussi && estSousRoute(route, e.aussi)))));
 }
 
 const majuscule = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);

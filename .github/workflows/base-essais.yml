@@ -55,7 +55,7 @@ jobs:
     needs: choix
     if: needs.choix.outputs.matrice != '[]'
     runs-on: ubuntu-24.04
-    # Les délais viennent de choisir-essais.js : parts courtes (5 essais de 10 minutes au plus) ou un essai long seul.
+    # Les délais viennent de choisir-essais.js : parts courtes (5 essais de 10 minutes au plus) ou un essai long seul (parfois un morceau : --partie).
     timeout-minutes: ${{ matrix.limite }}
     strategy:
       fail-fast: false
@@ -95,19 +95,21 @@ jobs:
         env:
           ESSAIS: ${{ matrix.essais }}
           DELAI: ${{ matrix.delai }}
+          # « --partie i/n » pour un essai découpé (une part = un seul essai) ; vide sinon.
+          ARGS: ${{ matrix.args }}
         run: |
           rouges=""
           for e in $ESSAIS; do
             echo "::group::$e"
             debut=$SECONDS
             code=0
-            timeout "$DELAI" node "outils/base/$e" || code=$?
+            timeout "$DELAI" node "outils/base/$e" $ARGS || code=$?
             echo "::endgroup::"
             if [ "$code" = "0" ]; then
-              echo "- vert : $e ($((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"
+              echo "- vert : $e $ARGS ($((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "::error title=Essai de la base rouge::$e (code $code)"
-              echo "- ROUGE : $e (code $code, $((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"
+              echo "- ROUGE : $e $ARGS (code $code, $((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"
               rouges="$rouges $e"
             fi
           done

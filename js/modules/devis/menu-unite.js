@@ -21,6 +21,9 @@ export function menuUnite({ valeur = '', id = null, libelle = 'Unité', champ = 
   // Verrouillé : l'unité vient de l'article du Bordereau (c'est à la création de l'article qu'on la choisit), on la montre sans pouvoir la changer.
   if (verrouille) { liste.disabled = true; liste.title = 'L’unité vient du catalogue : elle se choisit quand on crée l’article.'; liste.querySelector(`option[value="${AUTRE}"]`)?.remove(); }
   const element = h('div', { class: 'menu-unite' }, liste, libre);
+  let gardee = actuelle; // la dernière unité choisie dans la liste : c'est elle que « Autre… » sans texte conserve
+  // « input » passe avant l'écoute posée par l'écran sur `element` : la valeur lue y est déjà à jour.
+  liste.addEventListener('input', () => { if (liste.value !== AUTRE) gardee = liste.value; });
   liste.addEventListener('change', () => {
     const autre = liste.value === AUTRE;
     libre.hidden = !autre;
@@ -29,10 +32,10 @@ export function menuUnite({ valeur = '', id = null, libelle = 'Unité', champ = 
   });
   Object.defineProperty(element, 'value', {
     // « Autre… » sans rien d'écrit ne change rien : on garde l'unité d'avant.
-    get: () => (liste.value === AUTRE ? (libre.value.trim() || actuelle) : liste.value),
+    get: () => (liste.value === AUTRE ? (libre.value.trim() || gardee) : liste.value),
     set: (v) => {
       const texte = String(v ?? '');
-      if ([...liste.options].some((o) => o.value === texte)) { liste.value = texte; libre.hidden = true; } else { liste.value = AUTRE; libre.hidden = false; libre.value = texte; }
+      if ([...liste.options].some((o) => o.value === texte)) { liste.value = texte; gardee = texte; libre.hidden = true; } else { liste.value = AUTRE; libre.hidden = false; libre.value = texte; }
     },
   });
   element.focus = () => (libre.hidden ? liste : libre).focus();

@@ -7,7 +7,10 @@ import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { TEXTES_HEURES } from './heures-logique.js';
-import { ID_TAUX, TEXTES_TAUX as T, creerSalarie, estDoublon, lireTaux, rangeeTaux } from './taux-logique.js';
+import { creerCaseFiche } from '../../os/case-fiche/case-fiche.js';
+import { creationComplete } from '../../os/case-fiche/logique.js';
+import { classerEchecFiche } from '../achatscommun/chantier-client-logique.js';
+import { ID_TAUX, TEXTES_TAUX as T, ajouterFicheChoisie, creerSalarie, donneesSalaries, estDoublon, lireTaux, rangeeTaux, salarieDeCeNom } from './taux-logique.js';
 
 export function carteTaux(page, { compte = null, lecture = false } = {}) {
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
@@ -81,25 +84,63 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
     await charger(true);
   }
 
+  // La case commune « fiche » : on choisit une personne déjà en fiche ; un nom absent de la liste se crée. Une fiche d'un autre type n'est jamais changée : elle est doublée (la fenêtre le dit avant).
   async function ajouter() {
     let confirmer = false;
-    const champ = h('input', { class: 'champ', type: 'text', autocomplete: 'off', maxLength: 200, dataset: { champ: 'nom' } });
+    let majBouton = () => {};
+    const repertoire = donneesSalaries();
+    const effet = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'effet' } });
+    let rien = false; // la fiche choisie n'a rien à ajouter (déjà salariée, ou sa fiche « salarié » existe)
+    let verification = 0;
+    let enAttente = false;
+    let choisie = null;
+    const dire = (texte) => { effet.textContent = texte; effet.hidden = !texte; };
+    async function verifier(choix) {
+      const numero = ++verification;
+      const salarie = choix?.type?.code === 'salarie';
+      rien = salarie;
+      enAttente = Boolean(choix?.type) && !salarie;
+      dire(salarie ? T.dejaSalarie : '');
+      majBouton();
+      if (!enAttente) return;
+      let existe = false;
+      try { existe = await salarieDeCeNom(choix.nom); } catch { /* relu au moment d'écrire */ }
+      if (numero !== verification) return;
+      enAttente = false;
+      rien = existe;
+      dire(existe ? T.jumelle : T.doublee(choix.type.nom));
+      majBouton();
+    }
+    const c = creerCaseFiche({
+      libelle: T.personne, donnees: repertoire, avecFournisseurs: false, types: ['salarie'], annulerCreation: false, textes: { listeVide: T.listeVide },
+      surChange: () => {
+        confirmer = false;
+        if (c.etat.choix !== choisie) { choisie = c.etat.choix; void verifier(choisie); }
+        majBouton();
+      },
+    });
     const fait = await fenetreAction({
       titre: T.ajouterTitre,
       classe: 'dialogue-formulaire rentabilite-fenetre-mode',
       libelle: T.creer,
-      pret: () => champ.value.trim() !== '',
-      contenu: (majBouton, dire) => {
-        champ.addEventListener('input', () => { confirmer = false; dire(null); majBouton(); });
-        champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); champ.closest('.dialogue')?.querySelector('.bouton-principal:not(:disabled)')?.click(); } });
-        return [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, T.nom), champ)];
+      pret: () => (c.etat.choix ? !rien && !enAttente : creationComplete(c.etat.creation)),
+      contenu: (maj) => {
+        majBouton = maj;
+        return [h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, T.personne), c.element), effet];
       },
-      messageErreur: (e) => (!estDoublon(e) ? null : [e.message, ' ', h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'creer-quand-meme' },
-        onclick: () => { confirmer = true; champ.closest('.dialogue')?.querySelector('.bouton-principal')?.click(); } }, T.creerQuandMeme)]),
-      executer: () => creerSalarie(champ.value, { confirmer }),
+      messageErreur: (e) => (e?.doublonMontre ? '' : null),
+      executer: async () => {
+        if (c.etat.choix) return ajouterFicheChoisie(c.etat.choix.id, repertoire.etiquetteSalarie());
+        try { return await creerSalarie(c.etat.creation.nom, { confirmer }); } catch (e) {
+          if (!estDoublon(e)) throw e;
+          const k = classerEchecFiche(e);
+          c.montrerDoublon({ ficheExistante: k.ficheExistante ?? null, creerQuandMeme: () => { confirmer = true; c.element.closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click(); } });
+          throw Object.assign(new Error('doublon'), { doublonMontre: true });
+        }
+      },
     });
     if (!fait || !vivant) return;
-    toast(T.ajoutee, { duree: DUREE_MESSAGE });
+    toast(fait.resultat === 'deja' ? T.dejaSalarie : T.ajoutee, { duree: DUREE_MESSAGE });
     await charger(true);
   }
 

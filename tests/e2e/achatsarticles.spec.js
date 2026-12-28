@@ -1383,6 +1383,48 @@ test('A75-4.3 A75-4.4 UN article libre coché : « Sans équivalent » → un ap
   await capturer(page, info, 'A75-4.4-annule');
 });
 
+test('A75-4.7 « Annuler » cliqué pendant qu’une autre écriture part : c’est dit et « Annuler » est reproposé ; l’annulation n’est pas perdue', async ({ page }) => {
+  await ouvrirEcran(page);
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="sans-equivalent"]').click();
+  await expect(page.locator('#toasts')).toContainText('Marqué sans équivalent.');
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('Sans équivalent');
+  await deplierTout(page);
+  // « Accepter » puis « Annuler » dans la même image : la validation n'a pas encore répondu quand « Annuler » arrive.
+  await page.evaluate(() => {
+    document.querySelector('tr[data-article="a5"] [data-action="accepter-suggestion"]').click();
+    [...document.querySelectorAll('#toasts [data-action="toast-action"]')].find((b) => b.textContent === 'Annuler').click();
+  });
+  await expect(page.locator('#toasts')).toContainText('Un instant : l’action précédente se termine.');
+  await expect(page.locator('#toasts')).toContainText('Suggestion acceptée.');
+  expect(await appels(page)).toEqual(['marquer_sans_equivalent', 'valider_rapprochement']);
+  await page.locator('#toasts .toast:not(.sortie) [data-action="toast-action"]', { hasText: 'Annuler' }).click();
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
+  expect(await appels(page)).toEqual(['marquer_sans_equivalent', 'valider_rapprochement', 'dissocier_rapprochement']);
+});
+
+test('A75-4.8 « Annuler » d’une sortie cliqué pendant qu’une autre écriture part : c’est dit, « Annuler » est reproposé et remet ensuite les deux liens', async ({ page }) => {
+  await ouvrirEcran(page);
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+  await fenetre(page).locator('tr[data-article="a2"] input[type=checkbox]').uncheck();
+  await enregistrer(page).click();
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await page.locator('[data-filtre="valide"]').click();
+  await deplierTout(page);
+  await page.evaluate(() => {
+    document.querySelector('tr[data-article="a5"] [data-action="accepter-suggestion"]').click();
+    [...document.querySelectorAll('#toasts [data-action="toast-action"]')].find((b) => b.textContent === 'Annuler').click();
+  });
+  await expect(page.locator('#toasts')).toContainText('Un instant : l’action précédente se termine.');
+  await expect(page.locator('#toasts')).toContainText('Suggestion acceptée.');
+  await page.locator('#toasts .toast:not(.sortie) [data-action="toast-action"]', { hasText: 'Annuler' }).click();
+  await expect(interne(page, 'Planche sapin 27').locator('.pastille-rapprochement')).toHaveText('Article interne · 2');
+  expect(await appels(page)).toEqual(['defaire_groupe', 'valider_rapprochement', 'valider_rapprochement', 'valider_rapprochement']);
+});
+
 test('A75-4.6 cas d’erreur : le serveur refuse (deja_rapproche) : son message, la liste relue, rien d’autre n’est envoyé ; base Supabase : bouton grisé avec sa raison, aucun appel', async ({ page }, info) => {
   await ouvrirEcran(page);
   await ligne(page, 'a3').locator('input[type=checkbox]').check();

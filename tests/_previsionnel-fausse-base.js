@@ -48,6 +48,7 @@ export function fausseBase({ installe = true, panne = null, migration086 = true,
   const H = {
     installe: () => [{ installe }],
     annee_courante: () => lecture([{ annee: etat.fichiers.length ? Math.max(...etat.fichiers.map((f) => f.annee)) : null }]),
+    annees_fichiers: () => lecture([...new Set(etat.fichiers.map((f) => f.annee))].sort((x, y) => y - x).map((annee) => ({ annee }))),
     fichiers_annee: ([a]) => lecture(etat.fichiers.filter((f) => f.annee === Number(a)).sort((x, y) => (y.cree_le < x.cree_le ? -1 : 1)).map((f) => ({ ...f, taille: String(f.taille), cases_changees: f.cases_changees_client }))),
     rubriques: ([a]) => lecture(etat.rubriques.filter((r) => r.annee === Number(a) && !r.archive_le).sort((x, y) => x.ordre - y.ordre || (x.cle < y.cle ? -1 : 1))),
     lignes: ([a]) => lecture(etat.lignes.filter((l) => l.annee === Number(a) && !l.archive_le).sort((x, y) => x.ordre - y.ordre || (x.cle < y.cle ? -1 : 1))),
