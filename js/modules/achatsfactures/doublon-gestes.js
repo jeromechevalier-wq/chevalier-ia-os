@@ -31,6 +31,20 @@ function installerEcoute() {
 /** Le résumé d'une facture en morceaux d'écran : « N° 0001 du 12/12/2026, 100,00 € HT » ; une donnée manquante devient « – ⓘ » (jamais une case vide). */
 export const morceauxResume = (f) => resumeFacture(f).map((m) => [m.avant, m.valeur ?? valeurManquante(m.bulle, m.nom)]);
 
+/**
+ * Ce qui est propre à la sorte de pièce. Par défaut : la facture. La fiche d'un bon de livraison (lot D3) donne la sienne (`page.genre`) : mots, résumé, phrases de confirmation et
+ * corps envoyés à SES portes ; `comparer: false` retire le bouton « Comparer » (la coque des onglets ne sait pas encore ouvrir deux bons). L'état grisé et le déroulé sont communs.
+ */
+const GENRE_FACTURE = Object.freeze({
+  textes: TEXTES_DOUBLON,
+  comparer: true,
+  resume: morceauxResume,
+  phraseRejeter: (x) => ['Rejeter la facture ', ...morceauxResume(x).flat(), ' comme doublon de l’autre facture ? '],
+  phraseGarder: (x, autre) => ['Garder la facture ', ...morceauxResume(x).flat(), ' et rejeter l’autre (', ...morceauxResume(autre).flat(), ') comme doublon ? '],
+  corpsRejeter: corpsRejeterCelleCi,
+  corpsGarder,
+});
+
 /** Ouvre l'adresse `a`, attend que la coque l'ait appliquée (un « hashchange » puis un tour), puis rend la main. Sans changement d'adresse : rend la main tout de suite. */
 function ouvrirPuisAttendre(a) {
   return new Promise((fini) => {
@@ -52,6 +66,8 @@ function ouvrirPuisAttendre(a) {
  */
 export function creerGestesDoublon(page) {
   installerEcoute();
+  const G = page.genre ?? GENRE_FACTURE;
+  const T = G.textes;
   const lues = new Map(); // autreId → facture lue au clic (null : introuvable)
   let erreur = '';
   const f = () => page.d()?.f ?? null;
@@ -70,7 +86,7 @@ export function creerGestesDoublon(page) {
     erreur = '';
     try { await action(); } catch (e) {
       console.warn('Doublon : geste refusé', e?.code ?? e?.message);
-      erreur = e instanceof Error && e.message ? e.message : TEXTES_DOUBLON.erreurGeste;
+      erreur = e instanceof Error && e.message ? e.message : T.erreurGeste;
       if (page.vivant()) page.redessiner();
     }
   }
@@ -81,7 +97,7 @@ export function creerGestesDoublon(page) {
     page.poserOccupe(true); page.redessiner();
     try { autre = await lireAutre(autreId); } catch (e) {
       console.warn('Doublon : autre facture illisible', e?.code ?? e?.message);
-      throw new Error(TEXTES_DOUBLON.lectureImpossible);
+      throw new Error(T.lectureImpossible);
     } finally { page.poserOccupe(false); if (page.vivant()) page.redessiner(); }
     return etatAutre(autre) === 'ok' ? autre : null;
   }
@@ -104,12 +120,12 @@ export function creerGestesDoublon(page) {
   const rejeterCelleCi = (autreId) => geste(async () => {
     const celleCi = f();
     if (!celleCi) return;
-    const ok = await confirmer(TEXTES_DOUBLON.titreRejeter, [h('span', {}, 'Rejeter la facture ', ...morceauxResume(celleCi).flat(), ' comme doublon de l’autre facture ? '), TEXTES_DOUBLON.annulable],
-      { libelleOk: TEXTES_DOUBLON.okRejeter, danger: true });
+    const ok = await confirmer(T.titreRejeter, [h('span', {}, ...G.phraseRejeter(celleCi)), T.annulable],
+      { libelleOk: T.okRejeter, danger: true });
     if (!ok || !page.vivant() || page.occupe()) return;
     page.poserOccupe(true); page.redessiner();
-    try { await page.ecrireRejet(corpsRejeterCelleCi(celleCi, autreId)); } catch (e) {
-      throw new Error(messageErreurRejet(e, TEXTES_DOUBLON.erreurGeste));
+    try { await page.ecrireRejet(G.corpsRejeter(celleCi, autreId)); } catch (e) {
+      throw new Error(messageErreurRejet(e, T.erreurGeste));
     } finally { page.poserOccupe(false); }
     await page.suiteDuRejet(celleCi, 'doublon', null); // facture suivante, compteur du menu, vignette « Annuler » de 8 s : le même chemin que la fenêtre « Rejeter la facture »
   });
@@ -119,13 +135,13 @@ export function creerGestesDoublon(page) {
     if (!celleCi) return;
     const autre = await autreUtilisable(autreId);
     if (!autre || !page.vivant()) return;
-    const ok = await confirmer(TEXTES_DOUBLON.titreGarder, [
-      h('span', {}, 'Garder la facture ', ...morceauxResume(celleCi).flat(), ' et rejeter l’autre (', ...morceauxResume(autre).flat(), ') comme doublon ? '), TEXTES_DOUBLON.annulable],
-    { libelleOk: TEXTES_DOUBLON.okGarder });
+    const ok = await confirmer(T.titreGarder, [
+      h('span', {}, ...G.phraseGarder(celleCi, autre)), T.annulable],
+    { libelleOk: T.okGarder });
     if (!ok || !page.vivant() || page.occupe()) return;
     page.poserOccupe(true); page.redessiner();
-    try { await page.ecrireRejet(corpsGarder(autre, celleCi.id)); } catch (e) {
-      throw new Error(messageErreurRejet(e, TEXTES_DOUBLON.erreurGeste));
+    try { await page.ecrireRejet(G.corpsGarder(autre, celleCi.id)); } catch (e) {
+      throw new Error(messageErreurRejet(e, T.erreurGeste));
     } finally { page.poserOccupe(false); }
     lues.set(String(autreId), { ...autre, statut: 'refusee' });
     page.apresGarder(celleCi, autre); // compteur du menu, vignette « Facture … rejetée · Annuler » de 8 s (l'annulation remet l'autre et rallume les boutons)
@@ -145,15 +161,15 @@ export function creerGestesDoublon(page) {
     if (!celleCi || !autreId || ouverteParComparer(celleCi.id)) return null;
     const lue = lues.get(String(autreId));
     const autre = etatAutre(lue);
-    const g = boutonsGrises({ statutCelleCi: celleCi.statut, autre, lecteur: page.lecteur?.() === true });
-    const message = autre === 'disparue' ? TEXTES_DOUBLON.autreDisparue : autre === 'rejetee' ? TEXTES_DOUBLON.autreRejetee : null;
+    const g = boutonsGrises({ statutCelleCi: celleCi.statut, autre, lecteur: page.lecteur?.() === true, textes: T });
+    const message = autre === 'disparue' ? T.autreDisparue : autre === 'rejetee' ? T.autreRejetee : null;
     return h('div', { class: 'corr-doublon-gestes', dataset: { role: 'gestes-doublon' } },
       message ? h('p', { class: 'corr-doublon-etat', dataset: { role: 'etat-autre' } }, message) : null,
       erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'doublon' } }, erreur) : null,
       h('div', { class: 'corr-doublon-boutons' },
-        bouton('comparer', TEXTES_DOUBLON.comparer, 'bouton-principal', () => comparer(autreId), g.comparer, icone('arrow-right-left', { taille: 14 })),
-        bouton('garder', TEXTES_DOUBLON.garder, 'bouton-secondaire corr-doublon-garder', () => garder(autreId), g.garder),
-        bouton('rejeter', TEXTES_DOUBLON.rejeter, 'bouton-secondaire corr-doublon-rejeter', () => rejeterCelleCi(autreId), g.rejeter)));
+        G.comparer ? bouton('comparer', T.comparer, 'bouton-principal', () => comparer(autreId), g.comparer, icone('arrow-right-left', { taille: 14 })) : null,
+        bouton('garder', T.garder, 'bouton-secondaire corr-doublon-garder', () => garder(autreId), g.garder),
+        bouton('rejeter', T.rejeter, 'bouton-secondaire corr-doublon-rejeter', () => rejeterCelleCi(autreId), g.rejeter)));
   }
 
   /** À l'arrêt de la fiche : si son sous-onglet vient d'être FERMÉ (pas un simple passage à un autre onglet), la mémoire « ouverte par Comparer » est vidée (brief A21). */
@@ -164,5 +180,6 @@ export function creerGestesDoublon(page) {
     setTimeout(() => { try { if (!page.sousOuvert()) oublierComparaison(id); } catch { /* rien : la mémoire se vide aussi au retour par la liste */ } }, 0);
   }
 
-  return { rangee, arreter };
+  /** « Rejeter » en tête de la fiche d'un bon : le même geste, la même confirmation. */
+  return { rangee, arreter, rejeter: rejeterCelleCi, erreur: () => erreur };
 }

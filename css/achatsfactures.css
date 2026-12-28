@@ -594,3 +594,10 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .tableau-bons tr.ligne-liste:not(.ligne-ouvrable):hover { background: transparent; }
 .tableau-bons tr.ligne-ouvrable { cursor: pointer; }
 .tableau-bons tr.ligne-ouvrable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* La fiche d'un bon de livraison (lot D3) : la disposition de la fiche facture ; le trait du milieu n'est pas une poignée ici. */
+.page-bon .examiner-separateur.separateur-fixe { cursor: default; }
+.page-bon .examiner-separateur.separateur-fixe:hover::after { background: var(--bordure-forte); }
+.bon-sans-scan { padding: var(--esp-5); }
+.bon-sans-scan p { margin: 0 0 var(--esp-2); }
+.page-bon .examiner-bloc[data-bloc='facture'] p { margin: 0 0 var(--esp-2); }

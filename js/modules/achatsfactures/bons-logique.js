@@ -55,7 +55,7 @@ export const TEXTES_BONS = Object.freeze({
   saisiSansAgence: 'Aucune agence choisie à la saisie de ce bon.',
   saisiSansChantier: 'Aucun chantier choisi à la saisie de ce bon.',
   saisiSansMontant: 'Aucun montant saisi sur ce bon.',
-  ouvrirFacture: (r) => `Ouvrir la facture ${r.factureNumero || ''} du bon ${r.numero || 'sans numéro'}`.replace(/\s+/g, ' '),
+  ouvrirBon: (r) => `Ouvrir le bon ${r.numero || 'sans numéro'}`,
   plus: (n) => `Afficher ${n} bon${n > 1 ? 's' : ''} de plus`,
 });
 

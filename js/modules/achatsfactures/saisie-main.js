@@ -28,7 +28,7 @@ export async function saisiePossible(client) {
   } catch (e) { return !absent(e); }
 }
 
-async function lireListes(client) {
+export async function lireListes(client) {
   const [fo, ag, ch, noms] = await Promise.all([
     client.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, filtres: [['archive_le', 'is', null]], tri: ['id'] }),
     client.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES_EXAMINER, tri: ['id'] }),
@@ -43,12 +43,12 @@ async function lireListes(client) {
 }
 
 const segments = (libelle, saisie) => decouperSurligne(libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve }));
-function resultats(options, saisie) {
+export function resultats(options, saisie) {
   const r = filtrerOptions(options, saisie);
   return { resultats: r.options.map((o) => ({ ...o, segments: segments(o.libelle, saisie) })), tronque: r.tronque };
 }
 /** Les chantiers ouverts, favoris en haut (comme la fenêtre « Relier à un chantier »). */
-function chantiersProposes(chantiers, saisie) {
+export function chantiersProposes(chantiers, saisie) {
   const options = favorisEnTete(optionsChantiers(chantiers), (o) => estFavori(GENRE_CHANTIER, o.cleFavori));
   const r = filtrerOptions(options, saisie);
   return { resultats: favorisEnTete(r.options, (o) => o.favori === true).map((o) => ({ id: o.id, libelle: o.libelle, favori: o.favori, finFavoris: o.finFavoris, sousTitre: o.detail, segments: segments(o.libelle, saisie) })), tronque: r.tronque };

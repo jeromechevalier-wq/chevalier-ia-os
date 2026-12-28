@@ -272,6 +272,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'regler_mode_choix_ia' /* 177 : achatsfactures-liste-de-choix.test.js */, 'dire_personne_lue', 'personnes_lues_facture', 'personnes_lues_retenues' /* 220 : achats-personne-lue-porte.test.js */, 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte' /* 181 : achatsfactures-comptes.test.js */, 'regler_mode_categorie', 'supprimer_lien_categorie' /* 190 : achatsfactures-categories-memoire.test.js */, 'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl' /* 225 : bl-pas-de-bl.test.js */, 'affecter_facture', 'affecter_tache' /* 245 : achats-affectation-tache-porte.test.js */,
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 : bl-liens-porte.test.js
       'rejeter_bl', 'annuler_rejet_bl', // 242 : bons en double
+      'corriger_bon', // 246 : la fiche d'un bon (bl-fiche-porte.test.js)
       'choisir_bl', 'choisir_bl_bon', // 222 : bl-liens-porte.test.js
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
       'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',

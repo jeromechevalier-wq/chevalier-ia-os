@@ -556,6 +556,14 @@ begin
   perform set_config('app.par_ou', '', true);
   perform set_config('app.bl_rejet_par_fonction', '', true);
 end $$;
+-- 246 : une correction posée sur la fiche d'un bon (donnée inventée), avec la marque que posent ses fonctions. Une remise : le bon garde ses valeurs.
+do $$
+begin
+  perform set_config('app.bl_correction_par_fonction', 'oui', true);
+  insert into public.achats_bl_corrections (bl_recu_id, champ, geste)
+    select b.id, 'montant_ht', 'remis' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
+  perform set_config('app.bl_correction_par_fonction', '', true);
+end $$;
 -- 206 : la trace d'une suppression (donnée inventée), avec la marque que posent ses fonctions. Un « remettre » : la pièce reste visible pour la suite du test.
 do $$
 begin
