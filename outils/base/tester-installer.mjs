@@ -52,11 +52,11 @@ function verifier(nom, fn) {
 try {
   let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   if (r.status) throw new Error(r.stderr);
-  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_connections=on`]);
+  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c autovacuum=off -c log_connections=on`]);
   if (r.status) throw new Error(r.stderr);
   r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   if (r.status) throw new Error(r.stderr);
-  r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off`]);
+  r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off -c autovacuum=off`]);
   if (r.status) throw new Error(r.stderr);
   const psqlSur = (ou, p) => (qui, base, args) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', ou, '-p', String(p), '-U', qui, '-d', base, ...args]);
   const psqlEn = psqlSur(racine, port);

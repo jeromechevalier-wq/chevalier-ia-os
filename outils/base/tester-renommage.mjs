@@ -35,6 +35,7 @@ import { scriptDuRejeu } from './liste-migrations.js';
 import { sansCorpsPropre, ecartsDeCorps } from './corps-propre.js';
 import baseJetable from './base-jetable.js';
 import partEssai from './part-essai.js';
+import { sansAutovacuum } from './sans-autovacuum.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -74,7 +75,9 @@ const git = (args) => {
 };
 const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, '-v', `toutes_migrations=${REJEU}`, ...args],
   { PGOPTIONS: '-c client_min_messages=warning', ...plus });
-const psql = (base, args, plus) => psqlEn(ADMIN, base, args, plus);
+const sqlSuper = (texte) => exiger(psqlEn('plan_admin', 'postgres', ['-At', '-c', texte]), texte);
+// Autovacuum éteint quand le fichier joué rejoue toutes les migrations en une transaction (sans-autovacuum.js).
+const psql = (base, args, plus) => sansAutovacuum(sqlSuper, args.includes('-f') ? args[args.indexOf('-f') + 1] : null, () => psqlEn(ADMIN, base, args, plus));
 const exiger = (r, quoi) => { if (r.status !== 0) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
 const sql = (base, texte) => exiger(psql(base, ['-At', '-c', texte]), texte.slice(0, 80)).trim();
 const jouer = (base, fichier) => exiger(psql(base, ['-f', fichier]), `${base} ${path.basename(fichier)}`);
