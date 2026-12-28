@@ -30,7 +30,7 @@ export const ETAPES_AVEC_OUI = Object.freeze(['lancer', 'mettre_en_service', 're
 export const ETAPES = Object.freeze([...ETAPES_LECTURE, ...ETAPES_ECRITURE]);
 export const VOIES_PERMISES = Object.freeze(['assistant_claude', 'assistant_chatgpt']);
 /** Le modèle d'un dépôt fait par l'assistant lui-même (suggestions-comptes-depot.js) : jamais continué par le modèle payant. */
-export const MODELE_ASSISTANT = 'claude-code';
+export const MODELE_ASSISTANT = 'claude-code-assistant';
 export const BAIL_S = 150;
 export const VAGUE_MS = 25_000;
 export const TOUR_FIN_ATTENDUE_S = 30;

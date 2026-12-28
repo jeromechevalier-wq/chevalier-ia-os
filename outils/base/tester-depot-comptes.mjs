@@ -101,7 +101,7 @@ end $f$;
     depotId = d.passe_id;
     assert.deepEqual(d.lot, { recues: 4, rangees: 2, inattendues: 0, inconnues: 1, doubles: 1, articles_ranges: 1 });
     assert.equal(d.passe.etat, 'essai');
-    assert.equal(d.passe.modele, 'claude-code');
+    assert.equal(d.passe.modele, 'claude-code-assistant');
     assert.equal(Number(d.passe.cout_eur), 0);
     assert.equal(Number(d.passe.engage_eur), 0);
     assert.equal(suggerees(), 0);
