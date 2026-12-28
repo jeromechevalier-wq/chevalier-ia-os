@@ -316,6 +316,7 @@ test('PC-E3 une ligne dont le compte vient de la suggestion : proposée, « sugg
   await expect(laCase(ligne(page, 2))).toContainText('606300 · Petit équipement');
   await expect(ligne(page, 2)).toContainText('suggéré');
   await expect(ligne(page, 5)).toContainText('suggéré');
+  await deplier(page);
   await expect(ligne(page, 1)).not.toContainText('suggéré');
   await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
   expect(await envois(page)).toEqual([]);
@@ -344,6 +345,7 @@ test('PC-E4 « Valider les propositions » avec une suggestion sur une ligne : l
     { facture_id: 'af1', niveau: 'facture', ligne_id: null, reponse: 'compte', compte_id: MATIERES, ordre_vu: null },
     { facture_id: 'af1', niveau: 'ligne', ligne_id: 'af1-l8', reponse: 'compte', compte_id: LOCATIONS, ordre_vu: null }]);
   await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'valide');
+  await deplier(page);
   await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
   await expect(rond(page)).toContainText('100 % ✓');
 });
