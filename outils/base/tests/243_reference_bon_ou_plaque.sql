@@ -303,9 +303,10 @@ begin
   values ('lecture:courrier', pg_temp.id('a-depot:scan') || '/1', v_f, (select fichier_path from public.factures_scans where id = pg_temp.id('a-depot:scan')), 'depot-243.pdf', 'Fournisseur', 'a-depot', current_date - 2, 100, 20, 120, 'facture',
           jsonb_build_object('numero', 'a-depot', 'fournisseur', jsonb_build_object('siren', pg_temp.siren('2431001')), 'bons', pg_temp.bons('700120')));
   perform public.remplacer_lignes_facture(v_f, jsonb_build_array(pg_temp.lg('700120', 'Béton C25')), 'robot:lecture');
-  perform pg_temp.egal(pg_temp.nb_cites('700120'), 1, 'A14 : le robot de lecture note les bons');
 end $$;
 reset role;
+select pg_temp.devant('espace-a');
+do $$ begin perform pg_temp.egal(pg_temp.nb_cites('700120'), 1, 'A14 : le robot de lecture note les bons (sans lire la table)'); end $$;
 set role porte;
 select pg_temp.devant('espace-a');
 select pg_temp.passe();
