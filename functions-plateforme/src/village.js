@@ -4,6 +4,7 @@
 // Pas de base des achats sur la plateforme : la source « facture validée » répond « indisponible » (.github/A-FAIRE.md). Aucun module exigé : le jeu est à part.
 import { creerVillageOr } from '../serveur/src/coeur/village-or.js';
 import { Refus } from './appels.js';
+import { clientActif } from './client-actif.js';
 import { MOTIF_IDENTIFIANT_CLIENT } from './etiquettes.js';
 import { emailDe } from './devis.js';
 
@@ -20,6 +21,7 @@ export async function villageOrClient({ db, auth, donnees, horodatage, maintenan
   const membre = await db.doc(`clients/${client}/membres/${email}`).get();
   const role = membre.exists ? membre.get('role') : null;
   if (!ROLES.includes(role)) throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   if (!['gain', 'acheter', 'ramasser'].includes(d.action)) throw new Refus('invalid-argument', 'Demande invalide.');
   const service = creerVillageOr({ db, racine: `clients/${client}/`, horodatage, maintenant });
   if (d.action === 'acheter') {

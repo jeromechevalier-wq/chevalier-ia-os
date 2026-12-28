@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_hausses_achat, decider_hausse_achat, accepter_hausses_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES, COLONNES_HAUSSES_CARTES, COLONNES_HAUSSES_AVANT } from '../functions/src/base/assistant-achats.js';
+import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES, COLONNES_HAUSSES_CARTES, COLONNES_HAUSSES_AVANT, COLONNES_HAUSSES_A_VERIFIER } from '../functions/src/base/assistant-achats.js';
 import { COLONNES_CALCUL_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, FO1 } from './_achats-essai.js';
 
@@ -234,4 +234,20 @@ describe('043 : les hausses de prix par l’assistant', () => {
     }
     assert.ok(!base.tablesLues().includes('v_hausses_calcul_surcout'));
   });
+});
+
+// Migration 229 : une hausse « à vérifier » (libellés sans rapport) : « à vérifier » à la place du pourcentage, aucun euro, pas comptée.
+test('229-8 lister : « à vérifier » avec les deux libellés au lieu du pourcentage et des euros ; le total ne la compte pas', async () => {
+  const d = donneesDeBase();
+  d.v_hausses_etat = [ligne(A1, { variation_pct: 3979.7 }), ligne(A2, {})];
+  d.articles_fournisseur = [{ id: A1, designation: 'Camion', reference: 'C1', unite: 'u', fournisseur_id: FO1 }, { id: A2, designation: 'Vis', reference: 'V5', unite: 'boîte', fournisseur_id: FO1 }];
+  d.v_hausses_a_verifier = [{ article_fournisseur_id: A1, libelle_avant: 'Camion benne diesel', libelle_dernier: 'Remise en état après casse', facture_avant_id: id(801), facture_dernier_id: id(802) }];
+  const base = fausseBase({ donnees: d, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'], v_hausses_a_verifier: [...COLONNES_HAUSSES_A_VERIFIER] } });
+  const { s } = service({ base });
+  const r = await lister_hausses_achat.executer(contexte(s, {}));
+  const h = r.hausses.find((x) => x.articleFournisseurId === A1);
+  assert.deepEqual([h.variation, h.libelleAvant, h.libelleDernier, h.aTraiter], ['à vérifier', 'Camion benne diesel', 'Remise en état après casse', false]);
+  assert.ok(Object.keys(h).every((k) => !/variationPct|surcout|cout|enjeu|ecart/i.test(k)), Object.keys(h).join());
+  assert.equal(r.total, 1);
+  assert.match(r.message, /^1 article\(s\) en hausse .* 1 à vérifier/);
 });

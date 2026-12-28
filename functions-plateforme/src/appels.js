@@ -8,6 +8,7 @@ import { classer, etiquetteDuClient, moduleActif, MODULE_AUTOMATISATIONS, ANCIEN
 import { synchroniserClient, marquerInjoignable } from './synchro.js';
 import { LONGUEUR_MAX_LIBELLE, controlerRenommage, champLibelle } from './libelle.js';
 import { ErreurN8n } from './n8n.js';
+import { clientActif } from './client-actif.js';
 
 export { MODULE_AUTOMATISATIONS, ANCIEN_MODULE_JOURNAL, moduleActif };
 // Les messages des journaux Cloud gardent le préfixe « Journal : » : l'alerte e-mail de Google Cloud (créée à la main dans la console) le cherche.
@@ -53,19 +54,23 @@ export async function copieHoraire({ db, n8n, maintenant: figee, horloge = Date.
   const maintenant = heure();
   const { connus, actifs } = await lireClients(db);
   if (!actifs.size) return { clients: {} };
+  // Les clients désactivés ne sont plus copiés (leurs workflows restent rangés comme avant : aucun signalement de plus).
+  const servis = [];
+  for (const client of actifs) if (await clientActif(db, client)) servis.push(client);
+  if (!servis.length) return { clients: {} };
   let workflows;
   try {
     workflows = await n8n.workflows();
   } catch (e) {
     if (!(e instanceof ErreurN8n)) throw e;
     logger.error('Journal : liste des workflows illisible', { genre: e.genre, detail: e.message });
-    await marquerInjoignable(db, [...actifs], { maintenant, message: e.message });
-    return { clients: Object.fromEntries([...actifs].map((c) => [c, { resultat: 'n8n-injoignable' }])) };
+    await marquerInjoignable(db, servis, { maintenant, message: e.message });
+    return { clients: Object.fromEntries(servis.map((c) => [c, { resultat: 'n8n-injoignable' }])) };
   }
   const { parClient, signalements } = classer(workflows, { connus, actifs });
   await ecrireSignalements(db, signalements, maintenant);
   const clients = {};
-  for (const client of actifs) { // l'un après l'autre : on ménage n8n
+  for (const client of servis) { // l'un après l'autre : on ménage n8n
     try {
       clients[client] = await synchroniserClient({
         db, n8n, client, maintenant: heure(), raison: 'horaire', obtenirWorkflows: async () => parClient.get(client) ?? [],
@@ -101,7 +106,7 @@ export async function rafraichir({ db, n8n, auth, maintenant = Date.now() }) {
   const email = emailDe(auth);
   const { connus, actifs } = await lireClients(db);
   const siens = [];
-  for (const client of actifs) if (await roleDe(db, client, email)) siens.push(client);
+  for (const client of actifs) if (await roleDe(db, client, email) && await clientActif(db, client)) siens.push(client);
   if (!siens.length) throw REFUS_NEUTRE();
   const resultats = [];
   for (const client of siens) {
@@ -135,6 +140,7 @@ export async function renommer({ db, auth, donnees }) {
   const { workflowId, libelle: propre } = controle;
   // Mêmes refus, mêmes mots : on ne dit pas si le client existe, si on en est membre ou si le module est actif.
   if ((await roleDe(db, client, email)) !== 'editeur') throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   const fiche = await db.doc(`clients/${client}`).get();
   if (!fiche.exists || !moduleActif(fiche.get('modules'))) throw REFUS_NEUTRE();
   const ref = db.doc(`clients/${client}/workflows/${workflowId}`);

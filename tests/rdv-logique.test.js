@@ -1617,3 +1617,22 @@ describe('L plage d’envoi : un SMS en retard ne part pas la nuit', () => {
     assert.deepEqual(dus(t(15, 10, 30), { parametres: { ...params, plage } }), [], 'plus d’un passage de retard : demain');
   });
 });
+
+describe('25 réglages : une heure de rappel en dehors de la plage d’envoi est refusée avec la raison', () => {
+  const p = (heure, plage = { debut: '08:00', fin: '20:30' }, actif = true) => ({ rappel: { actif, heure }, plage });
+  test('25 dans la plage, bornes comprises : rien à redire', () => {
+    for (const heure of ['08:00', '19:00', '20:30']) assert.equal(L.raisonRappelHorsPlage(p(heure)), '', heure);
+    assert.equal(L.raisonRappelHorsPlage({}), '', 'les réglages par défaut');
+  });
+  test('25 avant l’ouverture ou après la fermeture : la raison dit l’heure et la plage', () => {
+    for (const heure of ['07:59', '20:31', '23:00']) {
+      const r = L.raisonRappelHorsPlage(p(heure));
+      assert.match(r, /en dehors de la plage d’envoi/, heure);
+      assert.match(r, /8h00 à 20h30/, heure);
+    }
+    assert.match(L.raisonRappelHorsPlage(p('21:00')), /21h00/);
+  });
+  test('25 rappel éteint : l’heure ne part jamais, pas de refus', () => {
+    assert.equal(L.raisonRappelHorsPlage(p('23:00', undefined, false)), '');
+  });
+});

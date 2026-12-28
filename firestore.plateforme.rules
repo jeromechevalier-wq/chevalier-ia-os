@@ -13,8 +13,15 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email != null;
     }
 
+    // Client désactivé (fiche de marque absente, ou `actif` différent de true) : plus aucun rôle, donc plus aucun accès. Rien n'est effacé, réactiver rend tout.
+    // Le serveur fait le même contrôle dans chaque fonction (functions-plateforme/src/client-actif.js).
+    function clientActif(client) {
+      return exists(/databases/$(database)/documents/marques/$(client))
+        && get(/databases/$(database)/documents/marques/$(client)).data.get('actif', false) == true;
+    }
+
     function roleDe(client) {
-      return connecte()
+      return connecte() && clientActif(client)
         && exists(/databases/$(database)/documents/clients/$(client)/membres/$(request.auth.token.email.lower()))
         ? get(/databases/$(database)/documents/clients/$(client)/membres/$(request.auth.token.email.lower())).data.get('role', '')
         : '';
