@@ -1190,6 +1190,7 @@ export const PRECHARGEMENT = {
   ], ecrans: [
     'js/modules/achatscommun/telecharger-csv.js',
     'js/modules/visites/adresse.js',
+    'js/modules/visites/ajout.js',
     'js/modules/visites/commun.js',
     'js/modules/visites/donnees.js',
     'js/modules/visites/ecran-liste.js',

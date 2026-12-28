@@ -19,6 +19,7 @@ const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Pa
 export function rendreSaisie(segs, { compte }) {
   if (!routeSaisie(segs)) return null;
   chargerFeuille('visites-saisie');
+  chargerFeuille('visites-ajout'); // cartes et lignes d'envoi, partagées avec l'ordinateur
   const email = String(compte?.email ?? '').toLowerCase();
   const { page, sortir } = entrerPageEtroite();
   let tour = 0;
