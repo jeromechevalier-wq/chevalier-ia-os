@@ -1,6 +1,6 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : la zone de décision d'une carte.
 // SEUL fichier du module qui écrit : une décision passe par la porte (actionsBase().appelerActionMetier('decider_hausse', …)), jamais d'écriture directe.
-// « À négocier » (étape 3, 22/12/2026) ouvre la fenêtre commune « Ouvrir la négociation » et ses gestes communs ; decider_hausse reste pour « Accepter » et pour une base pas encore à jour.
+// « Négocier » (étape 3, 22/12/2026) ouvre la fenêtre commune « Ouvrir la négociation » et ses gestes communs ; decider_hausse reste pour « Accepter » et pour une base pas encore à jour.
 // La personne qui décide vient du jeton vérifié par la porte, jamais du corps. Ce que la zone montre est décidé par hausses-logique.js (testé par node).
 // Après une réussite, seule la zone de la carte est redessinée (la liste et la courbe ne bougent pas) ; une erreur s'affiche en bandeau et les boutons reviennent ;
 // un refus « prix_change » ou « pas_en_hausse » relit aussi les prix de l'onglet, pour que la carte soit à jour.
@@ -120,7 +120,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const chez = fournisseurId ?? neg?.fournisseur_id ?? null; // le lien mène chez CE fournisseur, la ligne de l'article en évidence
     const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(chez ? adresseEnCours(chez) : LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' },
       onclick: () => { if (chez) demanderEvidence(hausse.decision_id ?? neg?.decision_id ?? null); } }, TEXTE_VOIR_NEGOCIATION) : null;
-    /** Un bouton « Ne pas négocier » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
+    /** Un bouton « Ne pas négocier » ou « Négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
     const boutonDecision = (b, boutons, actuelle) => h('button', {
       type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(actuelle === b.decision),

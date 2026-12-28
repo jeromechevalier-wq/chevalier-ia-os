@@ -16,7 +16,7 @@ import { prixParUnite } from '../achatscommun/unite-achat.js';
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
 // C13 (Jérôme, 01/12/2026) : le bouton dit l'ACTION, la pastille dit l'ÉTAT. 20/12/2026 : « À négocier » TOUJOURS à gauche (tous les « À négocier » alignés dans la fiche), puis « Ne pas négocier » (hausse seulement) ; l'état accepté se lit « Hausse acceptée ».
 export const BOUTONS_DECISION = Object.freeze([
-  Object.freeze({ decision: 'a_negocier', libelle: 'À négocier' }),
+  Object.freeze({ decision: 'a_negocier', libelle: 'Négocier' }),
   Object.freeze({ decision: 'acceptee', libelle: 'Ne pas négocier' }),
 ]);
 /** Libellés d'ÉTAT (pastille après décision) : les décisions proposées ET l'ancienne « changer_fournisseur » (jamais un trou si la base en a une). */
