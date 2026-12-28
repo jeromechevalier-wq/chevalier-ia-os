@@ -213,6 +213,7 @@ const PORTE = 'la traduction de l’opérateur, pas une recherche';
 const MOTIF = 'le motif d’avant, passé à filtreTexte (base/filtre-texte.js)';
 const RANG = 'classement des résultats, sur les mêmes formesDeSaisie et sansPoints';
 const PERMIS = [
+  ['js/os/dictee.js', 'morceau.toLowerCase().startsWith(t.toLowerCase())', 'dictée : un morceau qui répète le précédent le remplace, pas une recherche'],
   ['js/modules/achatscommun/chantiers-logique.js', "includes(norm(ville))", VILLE],
   ['js/modules/achatscommun/chantiers-logique.js', "normaliser(x.code ?? '').includes(code)", NUMERO],
   ['js/modules/achatsfactures/agences.js', "includes(norm(ville))", VILLE],
@@ -317,6 +318,7 @@ const CHAMPS = {
   'js/modules/veille/ecran.js': 'Veille',
   'js/modules/visites/ecran-liste.js': 'Visites',
   'js/modules/visites/gestes.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // « Changer de client »
+  'js/modules/visites/saisie.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // saisie sur téléphone : « Chez quel client ? »
   'js/os/feuille-excel.js': '=correspondSaisie dans le fichier',
   'js/os/historique-gabarit.js': 'Historiques',
   'js/os/journal.js': 'Journal',

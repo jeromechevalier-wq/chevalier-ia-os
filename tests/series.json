@@ -44,6 +44,7 @@
   "fonctions": [
     "visites-bureau.test.js",
     "visites-pdf.test.js",
+    "visites-saisie.test.js",
     "pdf-trop-gros.test.js",
     "recherche-commune.test.js",
     "achatsfactures-bl-lignes.test.js",

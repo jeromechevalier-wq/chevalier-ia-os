@@ -9,6 +9,7 @@ import { logger } from 'firebase-functions';
 import { creerAccesFirestore, avecBase } from '../serveur/src/coeur/donnees.js';
 import { operationDeposer, operationLien, operationRenommer, operationSupprimer, versErreurAppel } from '../serveur/src/coeur/documents.js';
 import { Refus } from './appels.js';
+import { clientActif } from './client-actif.js';
 import { MOTIF_IDENTIFIANT_CLIENT } from './etiquettes.js';
 import { emailDe } from './devis.js';
 
@@ -24,6 +25,7 @@ export async function controlerMembreDocuments({ db, auth, client, roles }) {
   if (client === 'interne') throw REFUS_NEUTRE();
   const membre = await db.doc(`clients/${client}/membres/${email}`).get();
   if (!membre.exists || !roles.includes(membre.get('role'))) throw REFUS_NEUTRE();
+  if (!(await clientActif(db, client))) throw REFUS_NEUTRE();
   const fiche = await db.doc(`clients/${client}`).get();
   const modules = fiche.exists ? fiche.get('modules') : null;
   if (!fiche.exists || !(modules?.affaires === true || modules?.projets === true)) throw REFUS_NEUTRE();

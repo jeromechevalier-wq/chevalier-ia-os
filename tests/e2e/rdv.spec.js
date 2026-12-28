@@ -73,6 +73,22 @@ test('1 vues Kanban | Liste | Archives ; menu « ⋯ » de la carte : Archiver, 
   await expect(page.locator('.carte-rdv')).toHaveCount(1);
 });
 
+test('1b rendez-vous annulé : « Désarchiver » n’est pas proposé (il resterait dans les Archives)', async ({ page }) => {
+  await semer('r1', { annule: true, etat: 'annule', archive: true }, [{ nom: 'M. Durand', role: 'Client' }]);
+  await semer('r2', { client: 'Mme Petit', annule: true, etat: 'annule' }, [{ nom: 'Mme Petit', role: 'Client' }]);
+  await connecter(page);
+  await ouvrirListe(page);
+  await page.locator('.bascule-vue[data-vue="archives"]').click();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await attendreCalme(page);
+  await page.getByRole('button', { name: 'Actions : M. Durand' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir']);
+  await capture(page, '1b-annule-archive');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Actions : Mme Petit' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Ouvrir', 'Archiver']);
+});
+
 test('2 le Kanban (4 colonnes, carte : client, commune, ligne d’état) et le tableau (Client, Commune, Créneau, Réponses, État)', async ({ page }) => {
   await semer('r1', {}, [{ nom: 'M. Durand', role: 'Client', etatReponse: 'comprise', creneauxOk: [1] }, { nom: 'Terrassier', role: 'Terrassier' }]);
   await semer('r2', { client: 'Mme Petit', commune: 'Annecy', etat: 'a_valider' }, [{ nom: 'Mme Petit', role: 'Client', etatReponse: 'comprise', creneauxOk: [2] }]);

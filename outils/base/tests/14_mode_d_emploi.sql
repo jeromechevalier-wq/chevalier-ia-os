@@ -499,6 +499,9 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 243 : un numéro de bon cité (donnée inventée).
+insert into public.achats_bons_cites (facture_id, numero, cle)
+  values ((select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'BL-MODE-1', 'BLMODE1') on conflict do nothing;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');

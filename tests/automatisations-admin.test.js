@@ -239,6 +239,7 @@ describe('I. Copie de tes workflows vers Chevalier IA OS', () => {
       { id: '13', workflowId: 'wfAud', status: 'success', startedAt: il_y_a(30 * MIN), stoppedAt: il_y_a(30 * MIN - 800) },
       { id: '14', workflowId: 'wfLibre', status: 'success', startedAt: il_y_a(30 * MIN), stoppedAt: il_y_a(30 * MIN - 800) },
     ];
+    await dbApp.doc('marques/alma').set({ actif: true });
     await dbApp.doc('clients/alma').set({ modules: { automatisations: true } });
   });
 

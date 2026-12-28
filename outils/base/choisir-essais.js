@@ -53,7 +53,7 @@ const COPIES = {
   'achats-pastilles.js': 'js/modules/achatsfactures/pastilles.js', 'achats-rapport-logique.js': 'js/modules/tableauachats/rapport-logique.js',
   'achats-rapport-mots.js': 'js/modules/tableauachats/rapport-mots.js', 'achats-surcout-fournisseurs.js': 'js/modules/achatscommun/surcout-fournisseurs.js',
   'achats-une-page-logique.js': 'js/modules/tableauachats/une-page-logique.js', 'achats-unite-achat.js': 'js/modules/achatscommun/unite-achat.js',
-  'achats-upload.js': 'js/modules/achatsfactures/upload.js', 'chemins.js': 'js/os/chemins.js', 'connexion-moyens.js': 'js/os/connexion-moyens.js',
+  'achats-upload.js': 'js/modules/achatsfactures/upload.js', 'achats-vues-communes.js': 'js/modules/achatscommun/vues-communes.js', 'chemins.js': 'js/os/chemins.js', 'connexion-moyens.js': 'js/os/connexion-moyens.js',
   'devis-articles.js': 'js/modules/devis/articles.js', 'devis-brouillon.js': 'js/modules/devis/brouillon.js', 'devis-document.js': 'js/modules/devis/document.js',
   'devis-editeur.js': 'js/modules/devis/editeur-logique.js', 'devis-email.js': 'js/modules/devis/email-brouillon.js', 'devis-familles.js': 'js/modules/devis/familles.js',
   'devis-numeros.js': 'js/modules/devis/numeros-lignes.js', 'devis-ouvrages.js': 'js/modules/devis/ouvrages.js', 'devis-vocabulaire.js': 'js/modules/devis/vocabulaire.js',

@@ -71,6 +71,7 @@ export function fausseBase({ erreur = () => null, ordre = [], avec224 = false, p
         for (const x of l) { if (JSON.stringify(b.achats.get(x.ref)) !== JSON.stringify(x)) ajoutes += 1; b.achats.set(x.ref, x); }
         return { rows: [{ tiers_ranger_achats: { lus: l.length, ajoutes, retires } }] };
       }
+      if (sql.includes('taches_finies_reprise')) return { rows: [{ ref: b.echanges.findLast((x) => x.detail?.taches_finies_reprise)?.detail.taches_finies_reprise ?? null }] };
       if (sql.includes('historique_complet')) { const complets = b.echanges.filter((x) => x.detail?.historique_complet === true); return { rows: [{ fait: complets.length > 0, a_jour: complets.some((x) => !x.vieux) }] }; }
       if (sql.includes('min(jour)')) return { rows: [{ jour: [...b.jours.keys()].sort()[0] ?? null }] };
       if (sql.includes("genre = 'connexion'")) return { rows: [{ recent: false }] };

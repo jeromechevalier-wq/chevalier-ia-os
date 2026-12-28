@@ -397,6 +397,24 @@ try {
     await assert.rejects(agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' }), (e) => e.code === 'deja_rangee_bl');
     await propre();
   });
+  await verifier("C4.2 bis le MÊME fichier dans deux e-mails, rangé comme BL au même instant (deux connexions réelles) : une seule ligne dans achats_bl_recus, l'autre répond « Déjà dans les bons »", async () => {
+    const stockageMeme = { ...stockage4, async memeContenu(bucket, prefixe, contenu) {
+      return [...fichiersCourrier].filter(([k, v]) => k.startsWith(`${bucket}/${prefixe}`) && v.equals(contenu)).map(([k]) => k.slice(bucket.length + 1));
+    } };
+    const actionsMeme = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3, stockage: stockageMeme });
+    const contenu = Buffer.from('%PDF-1.7 bon C4 meme fichier (inventé)');   // à part : les autres pièces d'essai ont toutes le même contenu
+    const pieces = [];
+    for (const n of [1, 2]) {
+      await courrier3.deposer('1', courrierEmail({ messageId: `<c4-meme-${n}@exemple.test>`, objet: `C4 meme ${n}`, pieces: [{ nom: 'bon.pdf', type: 'application/pdf', contenu, taille: contenu.length }] }));
+      pieces.push(pieceDe(`C4 meme ${n}`));
+    }
+    const avant = adminCourrier('select count(*) from public.achats_bl_recus');
+    const rs = await Promise.all(pieces.map((piece_id) => actionsMeme.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'courrier_trier', piece_id, etiquette: 'bl' })));
+    assert.deepEqual(rs.map((r) => r.rangement.texte).sort(), ['Déjà dans les bons : rien n’a été créé en double', 'Rangé comme BL']);
+    assert.equal(rs[0].rangement.id, rs[1].rangement.id);
+    assert.equal(Number(adminCourrier('select count(*) from public.achats_bl_recus')), Number(avant) + 1);
+    await propre();
+  });
   await verifier("C4.3 Achats échoue (fichier introuvable) : le tri est gardé, le rangement porte l'erreur (v_courrier : à valider) ; « Réessayer » au même instant qu'un nouveau tri (deux connexions) : UN seul gagne, jamais de scan sans rangement", async () => {
     const piece = await deposer4('C4 reessai', 3);
     ac.panne = true;

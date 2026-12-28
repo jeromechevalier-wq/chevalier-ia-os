@@ -36,10 +36,10 @@ describe('L3-B2 une copie réussie avec un connecteur factice', () => {
     assert.equal(t.base.echanges.length, 1);
     const e = fin(t.base);
     assert.deepEqual([e.systeme, e.genre, e.lance_par, e.qui, e.resultat, e.raison], ['factice', 'copie_nuit', 'nuit', null, 'reussi', null]);
-    assert.equal(e.nombres.nb_lus, 2 + 1 + 2);
+    assert.equal(e.nombres.nb_lus, 2 + 2 + 2);
     assert.equal(e.nombres.nb_ignores, 1);
-    assert.equal(e.nombres.nb_ajoutes, 2 + 1 + 1);
-    assert.deepEqual(t.base.objets.map((o) => [o.quoi, o.portee]), [['chantiers', null], ['taches', 'c1']]);
+    assert.equal(e.nombres.nb_ajoutes, 2 + 2 + 1);
+    assert.deepEqual(t.base.objets.map((o) => [o.quoi, o.portee]), [['chantiers', null], ['taches', 'c1'], ['taches', 'c2']]);
     assert.ok(t.base.roles.every((x) => x === 'robot_tiers'));
     const entrees = t.base.journal.filter((j) => j.sql.includes('tiers_entrer_copie')).length;
     assert.equal(entrees, t.base.roles.length);

@@ -386,6 +386,8 @@ describe('3 ce que chaque voie peut faire', () => {
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */,
       // 207 (L3-B) : ouvertes avant l'écran (PR L3-C), qui vide cette liste d'attente.
       'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+      // 207 : les tâches d'un chantier, ouvertes avant la case de la facture, qui videra cette ligne.
+      'v_taches_tiers',
       // 208 : ouvertes avant l'écran (L2-B)
       'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes',
       // 222 : ouvertes avant l'écran (rapprochement des BL, PR 2), qui vide cette liste d'attente.

@@ -13,6 +13,7 @@ import { LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-ar
 import { demanderContacter, demanderEvidence } from '../achatscommun/negociation-evidence.js';
 import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { naviguer } from '../../os/router.js';
+import { TEXTES_A_VERIFIER, detailAVerifier } from '../achatscommun/a-verifier.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { TEXTES as TEXTES_NEGOCIER, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -110,6 +111,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     poserPied(ouverte, neg);
     // Négociation déjà lancée (état lu dans la base, ou décision « À négocier » en cours) : un seul lien mène à l'écran Négociations, où l'on contacte et note le résultat.
     const aNegocier = Boolean(hausse) && (Boolean(neg) || (hausse.decision === 'a_negocier' && !hausse.a_traiter));
+    // 229 : hausse à vérifier sans négociation : les deux libellés (la pastille est à la place du pourcentage), les deux factures, pas de surcoût ; aucune décision proposée.
+    if (hausse?.a_verifier && !neg && !hausse.decision) {
+      racine.hidden = false;
+      remplir(racine, detailAVerifier(hausse.a_verifier), h('p', { class: 'ta-hausse-phrase' }, TEXTES_A_VERIFIER.surcout));
+      return;
+    }
     const chez = fournisseurId ?? neg?.fournisseur_id ?? null; // le lien mène chez CE fournisseur, la ligne de l'article en évidence
     const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(chez ? adresseEnCours(chez) : LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' },
       onclick: () => { if (chez) demanderEvidence(hausse.decision_id ?? neg?.decision_id ?? null); } }, TEXTE_VOIR_NEGOCIATION) : null;

@@ -252,6 +252,7 @@ describe('E2 la fonction appelable chez Jérôme : qui peut appeler', () => {
 
 describe('E3 la plateforme clients : un éditeur du client, module « devis » actif, workflow et secret DU CLIENT', () => {
   const FICHES = {
+    'marques/a': { actif: true }, 'marques/b': { actif: true }, 'marques/c': { actif: true },
     'clients/a': { modules: { devis: true } }, 'clients/b': { modules: { devis: true } }, 'clients/c': { modules: {} },
     'clients/a/membres/alice@exemple.test': { role: 'editeur' }, 'clients/a/membres/lea@exemple.test': { role: 'lecteur' },
     'clients/b/membres/bob@exemple.test': { role: 'editeur' }, 'clients/c/membres/zoe@exemple.test': { role: 'editeur' },

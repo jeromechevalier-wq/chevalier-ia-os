@@ -643,6 +643,16 @@ describe('B12 Graphique du chiffre d’affaires depuis le début d’activité',
     assert.deepEqual(r.map((x) => x.montant), [0, 400]);
     assert.equal(r[0].libelle, 'oct.');
   });
+  test('B12 « Affaires par étape » : les archivées ne comptent plus, les perdues comptent toujours', () => {
+    const affaires = [
+      affaire({ id: '1', etape: 'rdv_fixe' }),
+      affaire({ id: '2', etape: 'rdv_fixe', archive: true }),
+      affaire({ id: '3', etape: 'rdv_fixe', statut: 'perdue' }),
+      affaire({ id: '4', etape: 'gagne', statut: 'gagnee', archive: true }),
+    ];
+    const n = Object.fromEntries(L.compterParEtape(affaires, L.CONFIG_JEROME).map((e) => [e.id, e.nombre]));
+    assert.deepEqual([n.rdv_fixe, n.gagne], [2, 0]);
+  });
   test('B12 totaux de colonne et comptage par étape (la colonne « Facture payée » n’existe plus)', () => {
     const affaires = [
       affaire({ id: '1', etape: 'gagne', statut: 'gagnee', montant: 100 }),
