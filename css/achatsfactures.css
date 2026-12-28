@@ -461,9 +461,11 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 /* Étape « Comptes » dans le gabarit : le compte de la facture au-dessus du tableau, celui d'une ligne sous elle ; à gauche ce qui se lit (catégorie, état), à droite la case. */
 .etape-comptes .compte-carte { padding-inline: var(--esp-2); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-3); }
 .etape-comptes .compte-carte.compte-carte-ligne { width: 100%; padding: 0; border: 0; }
-.etape-comptes .compte-gauche { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.etape-comptes .compte-gauche { flex: 1 1 0; min-width: 9em; display: flex; flex-direction: column; gap: var(--esp-1); }
 .etape-comptes .compte-carte-ligne .compte-gauche { align-items: flex-end; text-align: end; }
-.etape-comptes .compte-droite { flex: none; width: 240px; display: flex; flex-direction: column; }
+/* 28/12/2026 : liste des comptes à 360 px, ici seulement ; dans une zone étroite elle rétrécit, sans barre de défilement. La liste ouverte suit la même largeur. */
+.etape-comptes .compte-droite { flex: 0 1 360px; min-width: 0; display: flex; flex-direction: column; }
+.etape-comptes .compte-droite .etape-menu { width: 360px; }
 .etape-comptes .compte-droite .compte-choix { margin-top: 0; }
 .etape-comptes .compte-tete { align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: var(--esp-1) var(--esp-3); }
 .etape-comptes .compte-carte-ligne .compte-tete { justify-content: flex-end; min-height: var(--h-ctrl); }
