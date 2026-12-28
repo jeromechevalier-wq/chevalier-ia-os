@@ -1,6 +1,6 @@
 // Module « Visites » : les gestes faits depuis le compte rendu (PR A2) : retirer une photo ou un bloc, « Changer de client » et « Changer de demande », ligne de localisation.
 // Tout texte reçu est posé en TEXTE (h()), jamais en HTML. Rien n'est effacé : retirer cache l'élément dans la base.
-import { h, icone, remplir, toast, dialogue, confirmer, ouvrirMenu } from '../../os/ui.js';
+import { h, icone, remplir, toast, dialogue, confirmer } from '../../os/ui.js';
 import { donnees, messageRefus } from './donnees.js';
 import { heureFr, lienCarte, libelleDemande, libelleBloc } from './logique.js';
 
@@ -17,18 +17,15 @@ async function retirer(elements, { titre, message }, apres) {
   await apres();
 }
 
-/** La petite croix d'une photo (visible au survol et au clavier). */
-export const croixPhoto = (element, apres) => h('button', { type: 'button', class: 'bouton-icone vis-croix', title: 'Retirer la photo', 'aria-label': 'Retirer la photo', dataset: { action: 'retirer-photo' },
-  onclick: () => { void retirer([element], { titre: 'Retirer cette photo ?', message: 'Elle ne sera plus dans le compte rendu. Elle reste gardée dans la base.' }, apres); } }, icone('x', { taille: 16 }));
+/** La poubelle d'une photo ou d'un bloc : montrée au survol ou quand on est dedans (css), toujours dans la page avec son nom pour un robot. */
+const poubelle = (action, classe, titre, nom, surClic) => h('button', { type: 'button', class: `bouton-icone vis-poubelle ${classe}`, title: titre, 'aria-label': nom, dataset: { action }, onclick: surClic }, icone('trash-2', { taille: 16 }));
 
-/** Le « … » d'un bloc. Les photos partent avant le texte : un échec au milieu ne fait pas passer les photos restantes dans le bloc suivant. */
-export function menuBloc(bloc, apres) {
-  const bouton = h('button', { type: 'button', class: 'bouton-icone vis-bloc-plus', 'aria-label': 'Actions sur ce bloc', 'aria-haspopup': 'menu', dataset: { action: 'plus-bloc' },
-    onclick: () => ouvrirMenu(bouton, [{ libelle: 'Retirer le bloc', icone: 'x', danger: true, action: () => {
-      void retirer([...bloc.photos, ...(bloc.texte ? [bloc.texte] : [])], { titre: 'Retirer ce bloc ?', message: `${libelleBloc(bloc)} du compte rendu. Rien n’est effacé de la base.` }, apres);
-    } }]) }, icone('ellipsis', { taille: 16 }));
-  return bouton;
-}
+export const poubellePhoto = (element, rang, rangBloc, apres) => poubelle('retirer-photo', 'vis-poubelle-photo', 'Retirer la photo', `Retirer la photo ${rang} du bloc ${rangBloc}`,
+  () => { void retirer([element], { titre: 'Retirer cette photo ?', message: 'Elle ne sera plus dans le compte rendu. Elle reste gardée dans la base.' }, apres); });
+
+/** Les photos partent avant le texte : un échec au milieu ne fait pas passer les photos restantes dans le bloc suivant. */
+export const poubelleBloc = (bloc, rang, apres) => poubelle('retirer-bloc', 'vis-poubelle-bloc', 'Retirer le bloc', `Retirer le bloc ${rang}`,
+  () => { void retirer([...bloc.photos, ...(bloc.texte ? [bloc.texte] : [])], { titre: 'Retirer ce bloc ?', message: `${libelleBloc(bloc)} du compte rendu. Rien n’est effacé de la base.` }, apres); });
 
 // ———————————————————— localisations (sous les blocs, jamais dans le PDF)
 

@@ -14,7 +14,7 @@ const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description:
 
 const VISITES = () => [
   visite(1, { client_nom: 'Société Exemple', adresse: '12 rue des Lilas, Paris', numero: 2, nb_photos: 5 }),
-  visite(2, { client_nom: 'Copropriété Les Tilleuls', etat: 'relue', nb_photos: 8 }),
+  visite(2, { client_nom: 'Copropriété Les Tilleuls', nb_photos: 8 }),
   visite(3, { client_nom: 'Garage Exemple', adresse: null, faite_par: 'autre@exemple.test', nb_photos: 0, nb_textes: 2 }),
 ];
 
@@ -59,11 +59,11 @@ for (const reserve of ['visites', 'affaires']) {
   });
 }
 
-test('VB-4 VB-2 VB-6 la liste, dessin 4 : menu, colonnes, compte, pied, état, adresse manquante', async ({ page }) => {
+test('VB-4 VB-2 VB-6 la liste, dessin 4 : menu, colonnes, compte, pied, adresse manquante', async ({ page }) => {
   await ouvrir(page, { modules: ['visites', 'devis'] });
   await expect(page.locator('.menu .menu-entree[data-chemin^="devis/"], .menu .menu-entree[data-chemin="visites/liste"], .menu .menu-entree[data-chemin="crm/personnes"]')).toContainText(['Devis', 'Clients', 'Visites', 'Relances', 'Statistiques']);
   await expect(page.getByRole('heading', { name: 'Visites', level: 1 })).toBeVisible();
-  await expect(page.locator('.tableau-visites thead button.tri')).toHaveText(['Date', 'Client', 'Adresse', 'Visite', 'Faite par', 'Contenu', 'État']);
+  await expect(page.locator('.tableau-visites thead button.tri')).toHaveText(['Date', 'Client', 'Adresse', 'Visite', 'Faite par', 'Contenu']);
   await expect(page.locator('[data-role="nombre-visites"]')).toHaveText('3 visites');
   await expect(page.locator('[data-role="pied-liste"]')).toHaveText('1 à 3 sur 3 éléments');
   await expect(page.getByLabel('Période', { exact: true })).toHaveValue('mois');
@@ -85,13 +85,14 @@ test('VB-5 recherche, filtres, tri, période', async ({ page }) => {
   await expect(lignes(page)).toHaveCount(1);
   await expect(page).toHaveURL(/q=lilas/);
   await page.getByPlaceholder('Client ou adresse').fill('');
-  for (const colonne of ['jour', 'client', 'adresse', 'numero', 'faite_par', 'contenu', 'etat']) {
+  for (const colonne of ['jour', 'client', 'adresse', 'numero', 'faite_par', 'contenu']) {
     const th = page.locator(`.tableau-visites th[data-colonne="${colonne}"]`);
     await th.locator('button.tri').click();
     await expect(th).toHaveAttribute('aria-sort', /ascending|descending/);
   }
-  await page.locator('.tableau-visites th[data-colonne="etat"] [data-action="filtrer-colonne"]').click();
-  await page.getByRole('dialog').getByRole('checkbox', { name: 'Relue' }).check();
+  await page.locator('.tableau-visites th[data-colonne="contenu"] [data-action="filtrer-colonne"]').click();
+  await expect(page.getByRole('dialog').locator('[data-groupe="etat"]')).toHaveCount(0);
+  await page.getByRole('dialog').locator('[data-groupe="contenu"]').getByText('Sans photo').click();
   await capturer(page, 'VB-5-filtres');
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(1);
@@ -131,13 +132,14 @@ test('VB-7 Retour : mêmes filtres, même tri, même hauteur', async ({ page }) 
 test('VB-8 VB-9 le compte rendu, dessin 5 : page de garde et blocs', async ({ page }) => {
   await ouvrir(page, { route: `visites/visite/${uid(1)}` });
   await expect(page.locator('.page-visite h1')).toHaveText('Société Exemple · visite n° 2');
-  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('À relire');
+  await expect(page.locator('.page-visite [data-role="etat"]')).toHaveCount(0);
+  await expect(page.locator('.page-visite [aria-haspopup="menu"]')).toHaveCount(0); // plus aucun « … »
   const garde = page.locator('[data-role="page-de-garde"]');
   await expect(garde.locator('h2')).toHaveText('Compte rendu de visite n° 2');
   await expect(garde.locator('[data-ligne="client"] dd')).toHaveText('Société Exemple');
   await expect(garde.locator('[data-ligne="faite-par"] dd')).toHaveText('Jérôme');
   await expect(garde.locator('[data-ligne="adresse"] dd')).toContainText('12 rue des Lilas');
-  await expect(garde.getByLabel('Demande')).toHaveValue('en_cours');
+  await expect(garde.getByLabel('État de la demande')).toHaveValue('en_cours');
   const blocs = page.locator('[data-role="bloc"]');
   await expect(blocs).toHaveCount(2);
   await expect(blocs.nth(0).locator('img')).toHaveCount(3);
@@ -170,9 +172,27 @@ test('VB-10 corriger un texte : envoyé en quittant le champ ; vide refusé ; in
   await expect.poll(() => corrections(appels).map((a) => a.texte)).toContain('Parti en quittant la page');
 });
 
+test('VB-10b un crayon sur chaque texte : curseur dans le texte, enregistré en quittant le champ', async ({ page }) => {
+  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  const crayon = page.getByRole('button', { name: 'Modifier : texte du bloc 2', exact: true });
+  await expect(page.getByRole('button', { name: /^Modifier : texte du bloc/ })).toHaveCount(2);
+  await expect(crayon).toBeVisible();
+  await capturer(page, 'VB-10b-crayons');
+  await crayon.click();
+  await expect(texte(page, 1)).toBeFocused();
+  await page.keyboard.type(' Ajout.');
+  await crayon.click(); // déjà dans le texte : rien n'est envoyé
+  await expect(texte(page, 1)).toBeFocused();
+  expect(corrections(appels)).toEqual([]);
+  await page.locator('.page-visite h1').click();
+  await expect.poll(() => corrections(appels).map((a) => a.texte)).toEqual([`${ELEMENTS()[7].texte} Ajout.`]);
+  await theme(page, 'clair');
+  await capturer(page, 'VB-10b-crayons-clair');
+});
+
 test('VB-12 demande et adresse', async ({ page }) => {
   const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
-  await page.getByLabel('Demande').selectOption('acceptee');
+  await page.getByLabel('État de la demande').selectOption('acceptee');
   await expect.poll(() => appels.filter((a) => a.action === 'modifier_demande')).toEqual([{ action: 'modifier_demande', demande_id: uid(501), etat: 'acceptee' }]);
   await page.locator('[data-action="modifier-adresse"]').click();
   await page.getByRole('textbox', { name: 'Adresse de la visite' }).fill('3 place du Test');
@@ -182,16 +202,15 @@ test('VB-12 demande et adresse', async ({ page }) => {
   expect(appels.at(-1)).toEqual({ action: 'modifier_demande', demande_id: uid(501), adresse: '3 place du Test' });
 });
 
-test('VB-13a « … » : Marquer comme relue', async ({ page }) => {
-  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
-  await page.locator('[data-action="plus"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Marquer comme relue', 'Changer de client', 'Changer de demande']);
-  await capturer(page, 'VB-13a-menu');
-  await page.getByRole('menuitem', { name: 'Marquer comme relue' }).click();
-  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('Relue');
-  expect(appels.at(-1)).toEqual({ action: 'marquer_relue', visite_id: uid(1) });
-  await page.locator('[data-action="plus"]').click();
-  await expect(page.getByRole('menuitem', { name: 'Marquer comme relue' })).toBeDisabled();
+test('VB-13a aucun menu : crayons et poubelles sont des boutons nommés', async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}` });
+  for (const nom of ['Changer de client', 'Changer de demande (rattacher la visite à une autre demande)', 'Retirer le bloc 1', 'Retirer le bloc 2', 'Retirer la photo 1 du bloc 1', 'Retirer la photo 2 du bloc 2']) {
+    await expect(page.getByRole('button', { name: nom, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Changer de client' })).toHaveAttribute('title', 'Changer de client');
+  await expect(page.locator('[data-action="changer-demande"]')).toHaveAttribute('title', 'Changer de demande');
+  await expect(page.locator('.page-visite [aria-haspopup="menu"]')).toHaveCount(0);
+  await capturer(page, 'VB-13a-boutons');
 });
 
 test('VB-V1 aucune visite du tout', async ({ page }) => {
@@ -269,35 +288,24 @@ test('VB-10 texte changé ailleurs : message, le texte tapé reste', ATTENDUES, 
   await expect(texte(page)).toHaveValue('Mon texte');
 });
 
-test('VB-14 « Télécharger le PDF » : fichier au bon nom, puis « Relue »', async ({ page }) => {
+test('VB-14 « Télécharger le PDF » : fichier au bon nom, sans marquage', async ({ page }) => {
   const { appels, etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
   await texte(page).fill('Parti juste avant le PDF');
   const attendu = page.waitForEvent('download');
   await page.locator('[data-action="pdf"]').click();
   expect((await attendu).suggestedFilename()).toBe(NOM_PDF);
-  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('Relue');
+  await expect(page.locator('[data-action="pdf"]')).toBeEnabled();
   expect(etat.pdf).toEqual([{ visite_id: uid(1) }]);
-  expect(appels.filter((a) => ['corriger_texte', 'marquer_relue'].includes(a.action)).map((a) => a.action)).toEqual(['corriger_texte', 'marquer_relue']);
+  expect(appels.filter((a) => ['corriger_texte', 'marquer_relue'].includes(a.action)).map((a) => a.action)).toEqual(['corriger_texte']);
   await capturer(page, 'VB-14-pdf-telecharge');
 });
 
-test('VB-E5 PDF en échec : message, bouton réactivé, la visite reste « À relire »', ATTENDUES, async ({ page }) => {
-  const { appels, etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { pdf: { code: 'pdf_trop_lourd', message: 'Ce compte rendu a trop de photos pour un PDF.' } } });
+test('VB-E5 PDF en échec : message, bouton réactivé', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { pdf: { code: 'pdf_trop_lourd', message: 'Ce compte rendu a trop de photos pour un PDF.' } } });
   await page.locator('[data-action="pdf"]').click();
   await expect(page.locator('.toast').filter({ hasText: 'trop de photos' })).toBeVisible();
   await expect(page.locator('[data-action="pdf"]')).toBeEnabled();
-  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('À relire');
-  expect(appels.filter((a) => a.action === 'marquer_relue')).toEqual([]);
   etat.panne = {};
-});
-
-test('VB-E5 PDF reçu mais marquage refusé : le fichier reste, message clair, « À relire »', ATTENDUES, async ({ page }) => {
-  await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { marquer_relue: true } });
-  const attendu = page.waitForEvent('download');
-  await page.locator('[data-action="pdf"]').click();
-  await attendu;
-  await expect(page.locator('.toast').filter({ hasText: 'reste « À relire »' })).toBeVisible();
-  await expect(page.locator('.page-visite .page-tete [data-role="etat"]')).toHaveText('À relire');
 });
 
 test('VB-17 « Voir le texte d’origine », dessin 7 : seulement sous un texte corrigé, déplié puis masqué, en lecture seule', async ({ page }) => {
@@ -362,16 +370,30 @@ const DEMANDES = () => ({
   [uid(701)]: [{ demande_id: uid(501), adresse: '12 rue des Lilas, Paris', etat: 'en_cours', nb_visites: 2 }, { demande_id: uid(602), adresse: null, etat: 'en_cours', nb_visites: 1 }],
 });
 
-test('VB-11 retirer une photo puis un bloc : confirmation, appel, visite relue, numéro inchangé', async ({ page }) => {
+test('VB-11 retirer une photo puis un bloc : confirmation, appel, visite rechargée, numéro inchangé', async ({ page }) => {
   const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}` });
   const blocs = page.locator('[data-role="bloc"]');
   await expect(page.locator('.vis-photo img')).toHaveCount(5);
   const photo = page.locator(`.vis-photo[data-id="${uid(902)}"]`);
   const croix = photo.locator('[data-action="retirer-photo"]');
+  const poubelle = blocs.nth(0).locator('[data-action="retirer-bloc"]');
+  await expect(croix).toHaveAccessibleName('Retirer la photo 2 du bloc 1');
   await expect(croix).toHaveCSS('opacity', '0');
+  await expect(poubelle).toHaveCSS('opacity', '0');
   await photo.hover();
   await expect(croix).toHaveCSS('opacity', '1');
-  await capturer(page, 'VB-11-croix-au-survol');
+  await expect(poubelle).toHaveCSS('opacity', '1');
+  await capturer(page, 'VB-11-poubelles-au-survol');
+  await page.locator('.page-visite h1').hover();
+  await expect(poubelle).toHaveCSS('opacity', '0');
+  await texte(page).focus(); // on est dans le bloc : sa poubelle se montre, pas celle de l'autre
+  await expect(poubelle).toHaveCSS('opacity', '1');
+  await expect(blocs.nth(1).locator('[data-action="retirer-bloc"]')).toHaveCSS('opacity', '0');
+  await capturer(page, 'VB-11-poubelle-dans-le-bloc');
+  await croix.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(croix).toHaveCSS('opacity', '1');
   await croix.click();
   await capturer(page, 'VB-11-confirmation-photo');
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
@@ -385,9 +407,7 @@ test('VB-11 retirer une photo puis un bloc : confirmation, appel, visite relue, 
   expect(appelsDe(appels, 'lire_visite')).toHaveLength(2);
   expect(appelsDe(appels, 'lire_photo')).toHaveLength(5); // les photos restantes ne sont pas relues
 
-  await blocs.nth(1).locator('[data-action="plus-bloc"]').click();
-  await capturer(page, 'VB-11-menu-du-bloc');
-  await page.getByRole('menuitem', { name: 'Retirer le bloc' }).click();
+  await page.getByRole('button', { name: 'Retirer le bloc 2' }).click();
   await expect(page.getByRole('dialog')).toContainText('Son texte et ses 2 photos seront retirés');
   await capturer(page, 'VB-11-confirmation-bloc');
   await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
@@ -411,8 +431,7 @@ test('VB-11 retrait refusé : message, l’élément reste, le texte pas enregis
 
 test('VB-13b changer de client : client connu puis demande, visite relue avec le numéro de la base', async ({ page }) => {
   const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, clients: CLIENTS(), demandes: DEMANDES() });
-  await page.locator('[data-action="plus"]').click();
-  await page.getByRole('menuitem', { name: 'Changer de client' }).click();
+  await page.locator('[data-action="changer-client"]').click();
   const fenetre = page.getByRole('dialog');
   const changer = fenetre.getByRole('button', { name: 'Changer', exact: true });
   await expect(fenetre.locator('[data-role="clients"] label')).toHaveText(['Client A', 'Client B']);
@@ -433,8 +452,7 @@ test('VB-13b changer de client : client connu puis demande, visite relue avec le
 
 test('VB-13b changer de demande : la sienne n’est pas proposée ; nouvelle demande ; refus dit dans la fenêtre', ATTENDUES, async ({ page }) => {
   const { appels, etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, clients: CLIENTS(), demandes: DEMANDES(), visites: [visite(1, { client_nom: 'Société Exemple', client_id: uid(701), numero: 2 })], panne: { changer_demande: { code: 'demande_close', message: 'Cette demande n’est plus en cours.' } } });
-  await page.locator('[data-action="plus"]').click();
-  await page.getByRole('menuitem', { name: 'Changer de demande' }).click();
+  await page.locator('[data-action="changer-demande"]').click();
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.locator('[data-role="demandes"] label')).toHaveText(['Demande sans adresse · 1 visite', 'Nouvelle demande']);
   await expect(fenetre.getByRole('searchbox')).toHaveCount(0);
@@ -469,8 +487,7 @@ test('VB-19 localisation : « Localisation, à … » avec « Ouvrir sur la cart
 });
 
 const ouvrirFenetre = async (page, nom) => {
-  await page.locator('[data-action="plus"]').click();
-  await page.getByRole('menuitem', { name: nom }).click();
+  await page.getByRole('button', { name: nom }).click();
   return page.getByRole('dialog');
 };
 
@@ -515,8 +532,7 @@ test('VB-13b clients puis demandes illisibles : message et « Réessayer » ; au
 test('VB-11 échec au milieu du retrait d’un bloc : l’écran montre ce qui reste, le texte reste dans son bloc', ATTENDUES, async ({ page }) => {
   const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, retraitEnPanne: new Set([uid(907)]) });
   const blocs = page.locator('[data-role="bloc"]');
-  await blocs.nth(1).locator('[data-action="plus-bloc"]').click();
-  await page.getByRole('menuitem', { name: 'Retirer le bloc' }).click();
+  await blocs.nth(1).getByRole('button', { name: 'Retirer le bloc 2' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
   await expect(page.getByText('Pas retiré.')).toBeVisible();
   await expect(blocs).toHaveCount(2);
