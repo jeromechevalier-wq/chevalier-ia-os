@@ -25,7 +25,7 @@ describe('Règle 2 : le nom de l’entreprise écrit autrement', () => {
     assert.equal(ctl({ nom: 'Exemple à l’attention de Mme Martin' }).phrase, 'Nom et adresse concordants (nom lu : « Exemple à l’attention de Mme Martin »)');
     for (const nom of ['Exemple A/A M. Martin', 'Exemple att. Martin', 'Exemple Monsieur Jean Martin', 'Exemple Madame Martin - Compta']) vert(nom);
   });
-  test('R2-2 « Société Exemple - Manosque » (ici la ville de la fiche) : vert ; code postal, service, agence et chantier aussi', () => {
+  test('R2-2 « Société Exemple - Villetest » (la ville de la fiche) : vert ; code postal, service, agence et chantier aussi', () => {
     vert('Société Exemple - Villetest', SAS);
     for (const nom of ['Sté Exemple Villetest', 'La Exemple 00000 Villetest', 'S.A.S. Exemple - Comptabilité', 'EXEMPLE (direction)', 'Exemple, siège', 'Exemple - Service compta', 'Exemple - Agence Nord', 'Exemple - Dépôt 2', 'Exemple - Chantier Les Pins', 'SAS Exemple - 00000']) vert(nom, SAS);
   });
