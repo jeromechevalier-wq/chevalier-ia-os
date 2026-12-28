@@ -10,6 +10,7 @@ export const COLONNES_GARDEES = Object.freeze([
   'achats_bl_lectures.cle',
   'achats_bl_liens.cle_bl_vue',
   'achats_bl_liens.cle_facture_vue',
+  'achats_bons_cites.cle', // un numéro de bon normalisé
   'carnet_categories.cle',
   'carnet_comptes.cle',
   'carnet_pas_de_bl.cle',
@@ -35,6 +36,7 @@ export const COLONNES_GARDEES = Object.freeze([
   'registre_tables.cle_metier',
   'registre_tables.raison_sans_cle_metier',
   'reglages_ia.cible_cle',
+  'suggestions_comptes_reponses.cle', // la clé d'un article ou d'une désignation
   'tresorerie_lignes.cle_reprise',
 ]);
 // Noms de champs (réglages Firestore, contenu des colonnes JSON) qui ressemblent à un secret mais n'en sont pas.
