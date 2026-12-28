@@ -297,7 +297,7 @@ test('PC-E1 une catégorie déduite sur une ligne : proposée en pointillés, «
   await ouvrir(page, { categories: { deduites: { [MORTIER]: 'materiaux' } } });
   await expect(quoiLigne(page, 1)).toHaveText(/Matériaux/);
   await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'proposee');
-  await expect(rangLigne(page, 1)).toContainText('à valider');
+  await expect(sousLigne(page, 1)).toContainText('à valider');
   await expect(habitude(page, 1)).toHaveText('Suggéré : Matériaux. Sans clic, la ligne reste à choisir.');
   await expect(rangLigne(page, 1).locator('[data-role="etoile-lien"] [data-role="etoile-ia"]')).toHaveCount(1); // l'étoile « pas encore de lien » se dessine, sans erreur
   await expect(quoiLigne(page, 2)).toHaveCount(0);
