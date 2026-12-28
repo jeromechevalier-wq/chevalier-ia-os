@@ -64,6 +64,9 @@ img { max-width: 100%; }
 .bouton-danger { background: transparent; border-color: var(--retard); color: var(--retard); }
 .bouton-danger:hover:not(:disabled) { background: var(--retard-fond); }
 .bouton-petit { min-height: var(--h-ctrl-petit); padding: 4px var(--esp-5); font-size: var(--fs-menu); }
+/* « Déplier ▾ / Replier ▴ » (js/os/bouton-deplier.js) : même largeur ouvert ou fermé, rien ne glisse. */
+.bouton.bouton-deplier { flex: none; width: 84px; padding-inline: 0; justify-content: center; white-space: nowrap; }
+.bouton-deplier-fleche { font-size: var(--fs-micro); }
 .bouton-icone {
   display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none;
   border: 0; border-radius: var(--rayon-petit); background: transparent; color: var(--texte2); cursor: pointer;
