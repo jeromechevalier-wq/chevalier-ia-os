@@ -17,7 +17,7 @@ async function retirer(elements, { titre, message }, apres) {
   await apres();
 }
 
-/** La poubelle d'une photo ou d'un bloc : montrée au survol ou quand on est dedans (css), toujours dans la page avec son nom pour un robot. */
+/** La poubelle d'une photo ou d'un bloc : toujours visible, avec son nom pour un robot. */
 const poubelle = (action, classe, titre, nom, surClic) => h('button', { type: 'button', class: `bouton-icone vis-poubelle ${classe}`, title: titre, 'aria-label': nom, dataset: { action }, onclick: surClic }, icone('trash-2', { taille: 16 }));
 
 export const poubellePhoto = (element, rang, rangBloc, apres) => poubelle('retirer-photo', 'vis-poubelle-photo', 'Retirer la photo', `Retirer la photo ${rang} du bloc ${rangBloc}`,

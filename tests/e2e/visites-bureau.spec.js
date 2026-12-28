@@ -378,27 +378,18 @@ test('VB-11 retirer une photo puis un bloc : confirmation, appel, visite recharg
   const croix = photo.locator('[data-action="retirer-photo"]');
   const poubelle = blocs.nth(0).locator('[data-action="retirer-bloc"]');
   await expect(croix).toHaveAccessibleName('Retirer la photo 2 du bloc 1');
-  await expect(croix).toHaveCSS('opacity', '0');
-  await expect(poubelle).toHaveCSS('opacity', '0');
-  await photo.hover();
-  await expect(croix).toHaveCSS('opacity', '1');
-  await expect(poubelle).toHaveCSS('opacity', '1');
-  await capturer(page, 'VB-11-poubelles-au-survol');
-  await page.locator('.page-visite h1').hover();
-  await expect(poubelle).toHaveCSS('opacity', '0');
-  await texte(page).focus(); // on est dans le bloc : sa poubelle se montre, pas celle de l'autre
-  await expect(poubelle).toHaveCSS('opacity', '1');
-  await expect(blocs.nth(1).locator('[data-action="retirer-bloc"]')).toHaveCSS('opacity', '0');
-  await capturer(page, 'VB-11-poubelle-dans-le-bloc');
-  await croix.focus();
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Tab');
-  await expect(croix).toHaveCSS('opacity', '1');
+  // Toujours visibles : sans survol ni curseur dans le bloc.
+  for (const bouton of await page.locator('.vis-poubelle').all()) await expect(bouton).toHaveCSS('opacity', '1');
+  await expect(page.locator('.vis-poubelle')).toHaveCount(7); // 5 photos, 2 blocs
+  await expect(poubelle).toBeVisible();
+  await capturer(page, 'VB-11-poubelles-toujours-visibles');
+  await theme(page, 'clair');
+  await capturer(page, 'VB-11-poubelles-toujours-visibles-clair');
+  await theme(page, 'sombre');
   await croix.click();
   await capturer(page, 'VB-11-confirmation-photo');
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
   expect(appelsDe(appels, 'retirer_element')).toEqual([]);
-  await photo.hover();
   await croix.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
   await expect(page.locator('.vis-photo img')).toHaveCount(4);
