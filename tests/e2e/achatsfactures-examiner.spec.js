@@ -2304,3 +2304,21 @@ test('DEP-10 cas vide et serveur injoignable : rien de perdu, la ligne dit pourq
   await fenetre.getByRole('button', { name: 'Réessayer 1 fichier' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée' })).toBeVisible();
 });
+
+// Règle 1 des contrôles verts, cas B (28/12/2026) : SIRET lu faux à la fin, SIREN déjà connu d'une facture comptée du même fournisseur. Données inventées.
+for (const [titre, remplacements, etat, texte, capture] of [
+  ['IBAN connu : ligne verte', { a1: { iban_normalise: IBAN_D }, h9: { iban_normalise: IBAN_D } }, 'ok', 'SIREN 500000005 (connu) ; SIRET lu 50000000500009 : faux à la fin, non retenu', 'R1-B1-vert'],
+  ['autre IBAN : ligne rouge « non repris »', { a1: { iban_normalise: IBAN_E }, h9: { iban_normalise: IBAN_D } }, 'anomalie', 'SIRET 50000000500009 invalide ; SIREN connu non repris : IBAN différent', 'R1-B3-rouge'],
+]) {
+  test(`R1-11 écran, SIRET faux à la fin, ${titre}`, async ({ page }, info) => {
+    const lue = listeComplete().find((f) => f.id === 'a1').extraction;
+    const extraction = { ...lue, iban: remplacements.a1.iban_normalise, fournisseur: { ...lue.fournisseur, siret: '50000000500009' } };
+    await ouvrirExaminer(page, 'a1', { remplacements: { ...remplacements, a1: { ...remplacements.a1, extraction } } });
+    await versVerifications(page);
+    const ligne = bloc(page, 'controles').locator('li.controle', { hasText: 'SIRET du fournisseur' }).first();
+    await expect(ligne).toHaveAttribute('data-etat', etat);
+    await expect(ligne).toContainText(texte);
+    await ligne.scrollIntoViewIfNeeded();
+    await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
+  });
+}
