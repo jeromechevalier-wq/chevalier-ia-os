@@ -260,6 +260,8 @@ create temp table lignes_apres as select * from public.v_lignes_prix_reference;
 \ir ../migrations/155_rejetee_hors_prix_reference.sql
 -- 229 redéfinit v_lignes_prix_reference (une ligne écartée ne donne plus de prix) : après un rejeu de 155, 229 est rejouée.
 \ir ../migrations/229_prix_vrais_achats.sql
+-- 247 ajoute la règle de fiche à la même vue : après un rejeu de 155 et 229, 247 est rejouée.
+\ir ../migrations/247_regle_fiche_fournisseur.sql
 \ir aides.inc
 select pg_temp.devant('espace-a');
 select pg_temp.egal(pg_temp.etat_155(), (select etat from t155 where etape = '155'), 'R2-8 : 155 rejouée : identique');
@@ -293,6 +295,7 @@ select pg_temp.devant('espace-a');
 select pg_temp.egal(pg_temp.etat_155(), (select etat from t155 where etape = 'revenu'), 'R2-8 : 155-revenir = l''état d''un rejeu de 051, 052 puis 073 (vue, trois gestes, droits)');
 \ir ../migrations/155_rejetee_hors_prix_reference.sql
 \ir ../migrations/229_prix_vrais_achats.sql
+\ir ../migrations/247_regle_fiche_fournisseur.sql
 \ir ../scripts/155-comptage.sql
 select pg_temp.devant('espace-a');
 select pg_temp.egal(pg_temp.etat_155(), (select etat from t155 where etape = '155'), 'R2-8 : 155 réinstallée : tout revient');

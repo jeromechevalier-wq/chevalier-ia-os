@@ -511,6 +511,15 @@ begin
     values (gen_random_uuid(), 'reference', (select a.id from public.articles_fournisseur a where a.espace_id = current_setting('app.espace_id') order by a.cree_le, a.id limit 1), 'ESSAI-1');
   execute format('set role %I', v_role);
 end $$;
+-- 247 : une règle de fiche (donnée inventée), écrite par le compte propriétaire (la porte ne fait que la lire).
+do $$
+declare v_role text := current_user;
+begin
+  reset role;
+  insert into public.achats_regles_fiche (fournisseur_id, contient, unites, designation_fiche, unite_fiche)
+    values ((select f.id from public.fournisseurs f where f.espace_id = current_setting('app.espace_id') order by f.cree_le, f.id limit 1), 'essai', array['u'], 'Article essai', 'u');
+  execute format('set role %I', v_role);
+end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
