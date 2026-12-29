@@ -407,10 +407,10 @@ describe('T1.S la fonction de nuit et le dépôt dans Drive', () => {
     assert.doesNotMatch(code, /drive\/v3\/files'?\s*[,)`]/, 'aucune création (POST sur la liste des fichiers)');
     assert.equal((code.match(/method:/g) ?? []).length, 1);
     assert.match(code, /method: 'PATCH'/);
-    // Le SEUL fichier du serveur qui contient l'adresse de dépôt de Drive, et le seul qui fabrique un jeton Drive.
+    // Les deux seuls fichiers du serveur qui contiennent l'adresse de dépôt de Drive : la copie de la Trésorerie, et la sauvegarde du client (C2, droit drive.file, ses essais : C2-*).
     const fichiers = lister(join(RACINE, 'functions/src'));
-    assert.deepEqual(fichiers.filter((f) => readFileSync(f, 'utf8').includes('googleapis.com/upload/drive')).map((f) => f.slice(RACINE.length)), ['functions/src/base/tresorerie-sauvegarde-drive.js']);
-    assert.deepEqual(fichiers.filter((f) => readFileSync(f, 'utf8').includes('auth/drive')).map((f) => f.slice(RACINE.length)), ['functions/src/base/tresorerie-sauvegarde-drive.js']);
+    assert.deepEqual(fichiers.filter((f) => readFileSync(f, 'utf8').includes('googleapis.com/upload/drive')).map((f) => f.slice(RACINE.length)), ['functions/src/base/tresorerie-sauvegarde-drive.js', 'functions/src/sauvegarde-client/drive.js']);
+    assert.deepEqual(fichiers.filter((f) => readFileSync(f, 'utf8').includes('auth/drive')).map((f) => f.slice(RACINE.length)), ['functions/src/base/tresorerie-sauvegarde-drive.js', 'functions/src/sauvegarde-client/drive.js']);
     assert.equal(PORTEE_DRIVE, 'https://www.googleapis.com/auth/drive');
     assert.equal((drive.match(/new GoogleAuth\(/g) ?? []).length, 1);
     assert.match(drive, /await import\('google-auth-library'\)/, 'chargée à l\'exécution');

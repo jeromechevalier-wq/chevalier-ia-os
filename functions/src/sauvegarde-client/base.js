@@ -16,6 +16,12 @@ export const SQL_COLONNES = `
 const NOMBRES = new Set(['smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision']);
 const ident = (n) => `"${String(n).replace(/"/g, '""')}"`;
 
+// Les règles restrictives d'accès (« for all », tous rôles) qui n'ont pas reçu « ou robot_sauvegarde » : leurs tables sortiraient VIDES, sans erreur (240 à rejouer).
+export const SQL_REGLES_OUBLIEES = `
+  select count(*)::int as n from pg_policy p join pg_class c on c.oid = p.polrelid
+   where c.relnamespace = 'public'::regnamespace and not p.polpermissive and p.polcmd = '*' and p.polroles = '{0}'::oid[]
+     and p.polqual is not null and position('robot_sauvegarde' in pg_get_expr(p.polqual, p.polrelid)) = 0`;
+
 export const SQL_FACTURES = `
   select id::text, fournisseur, numero, date_facture::text as date_facture, type_document, montant_ht::text as montant_ht,
          montant_tva::text as montant_tva, montant_ttc::text as montant_ttc, chantier, statut
@@ -37,6 +43,7 @@ export async function lireBase(interroger, espace) {
   await interroger('begin isolation level repeatable read read only');
   try {
     await interroger('set local role robot_sauvegarde');
+    if ((await interroger(SQL_REGLES_OUBLIEES)).rows[0]?.n !== 0) throw Object.assign(new Error('Sauvegarde : règles d’accès à mettre à jour (rejouer la migration 240).'), { code: 'regles_a_rejouer' });
     await interroger('select set_config(\'app.espace_id\', $1, true), set_config(\'app.utilisateur\', \'\', true)', [espace]);
     const parTable = new Map();
     const ecartees = [];

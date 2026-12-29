@@ -16,7 +16,7 @@ import { OUTILS_ECHEANCES } from './mcp/outils/echeances.js';
 import { OUTILS_TEMOIN } from './mcp/outils/temoin.js';
 // gabarit:import-outils
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
-import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
+import { adresseFonction, adresseSite, compteDeService, projetCourant, reserveParDefaut } from './securite/maison.js';
 import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, comptesPrevisionnel, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
@@ -81,6 +81,9 @@ import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } 
 import { deposer as deposerDrive, obtenirJetonDrive } from './base/tresorerie-sauvegarde-drive.js';
 import { PLANNING_SAUVEGARDE } from './base/tresorerie-sauvegarde-rotation.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
+import { creerServiceSauvegardeClient, DELAI_FONCTION_SECONDES as DELAI_SAUVEGARDE_CLIENT } from './sauvegarde-client/depot.js';
+import { creerServiceAccord } from './sauvegarde-client/accord.js';
+import { maisonPreparee } from './sauvegarde-client/maisons-preparees.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
 import { getAuth } from 'firebase-admin/auth';
@@ -673,6 +676,51 @@ export const tresorerieSauvegardeDrive = onSchedule(
     }
   },
 );
+// Sauvegarde mensuelle du client dans SON Google Drive (spec « sauvegardes et restauration », C2) : UNE FOIS PAR JOUR, la nuit ; ne fait rien tant que le mois est fait. ÉTEINTE tant que
+// les trois secrets ne sont pas là (BASE_SAUVEGARDE, `<ESPACE>_SAUVEGARDE_CLIENT`, et l'accord `…_ACCORD` donné par le client) : voir sauvegarde-client/branchement.js.
+// Un envoi long se fait par paquets : `sauvegardeClientSuite`, toutes les 10 minutes, reprend un envoi ouvert (sinon une seule lecture) et porte la coupure des 12 heures ; un verrou interdit deux passages à la fois. Réservées à la maison qui a la base
+// (RESERVEES_JEROME, .github/A-FAIRE.md). Compte de service réservé à la sauvegarde : `sauvegarde-client`.
+// DÉCLARÉES SEULEMENT dans une maison préparée (sauvegarde-client/maisons-preparees.js) : ailleurs, rien n'est publié et ce compte n'est pas exigé (absent, il ferait échouer la publication).
+const SAUVEGARDE_CLIENT_EN_SERVICE = maisonPreparee();
+async function passerSauvegardeClient(quoi) {
+  const { getStorage } = await import('firebase-admin/storage');
+  if (!getApps().length) initializeApp();
+  await creerServiceSauvegardeClient({
+    projet: projetCourant(),
+    lireSecret: lecteurSecretsPorte,
+    ouvrirConnexion: creerOuvreurCloudSql(),   // son propre pool : un autre compte de connexion que la porte
+    firestore: getFirestore(),
+    storage: getStorage(),
+    coffreParDefaut: () => reserveParDefaut(),
+    journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+    envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),   // l'e-mail mensuel au client, par la boîte d'envoi de l'espace
+  }).passage(quoi);
+}
+export const sauvegardeClientMensuelle = SAUVEGARDE_CLIENT_EN_SERVICE ? onSchedule(
+  { region: 'europe-west9', schedule: '23 2 * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('sauvegarde-client') },
+  () => passerSauvegardeClient(),
+) : undefined;
+export const sauvegardeClientSuite = SAUVEGARDE_CLIENT_EN_SERVICE ? onSchedule(
+  { region: 'europe-west9', schedule: '*/10 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('sauvegarde-client') },
+  () => passerSauvegardeClient({ suite: true }),
+) : undefined;
+// L'accord « Autoriser » de cette sauvegarde : un lien signé mène à la page de Google, le retour range l'accord dans Secret Manager. Publique (Google y renvoie la
+// personne) : la porte est le lien signé ET le compte écrit dans le réglage. Sans réglage : 404.
+export const sauvegardeClientAccord = SAUVEGARDE_CLIENT_EN_SERVICE ? onRequest(
+  { region: 'europe-west9', invoker: 'public', memory: '256MiB', maxInstances: 2, serviceAccount: compteDeService('sauvegarde-client') },
+  async (req, res) => {
+    const r = await creerServiceAccord({
+      projet: projetCourant(),
+      lireSecret: lecteurSecretsPorte,
+      ecrireSecret: creerEcrivainSecrets(),
+      retour: () => adresseFonction('sauvegardeClientAccord'),
+      journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+    })({ methode: req.method, query: req.query });
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
+    if (r.adresse) res.redirect(r.statut, r.adresse);
+    else res.status(r.statut).type('text/plain; charset=utf-8').send(r.texte);
+  },
+) : undefined;
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
 // messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
 // Sans base, sans les tables ou sans boîte : elle finit sans erreur. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
