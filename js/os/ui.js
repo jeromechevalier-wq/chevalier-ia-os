@@ -678,6 +678,40 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignem
   return fermer;
 }
 
+// ---------------------------------------------------------------- le « … » annonce son contenu (28/12/2026)
+
+const GLYPHE_COCHE = /^✓\s*/;
+
+/** « Autres actions : Modifier, Archiver (grisé), Supprimer » : le nom d'un bouton à menu, à partir des entrées données à ouvrirMenu. Séparateurs et lignes d'information ignorés ; une entrée grisée est dite. */
+export function libelleDuMenu(base, items) {
+  const noms = (items ?? []).filter((it) => it && !it.separateur && it.texte === undefined).map((it) => {
+    const nom = String((it.noeud ? it.noeud.textContent : it.libelle) ?? '').trim().replace(GLYPHE_COCHE, '');
+    return nom && it.desactive ? `${nom} (grisé)` : nom;
+  }).filter(Boolean);
+  if (!noms.length) return base;
+  return `${base}${base.includes(' : ') ? ' — ' : ' : '}${noms.join(', ')}`;
+}
+
+/**
+ * Tout bouton « … » passe par ici : son nom accessible et sa bulle annoncent le contenu du menu, pour qu'on (un assistant qui pilote l'écran compris) le sache sans l'ouvrir.
+ * `entrees` : la MÊME fonction que celle qui ouvre le menu (jamais une liste recopiée). Le nom commence par l'`aria-label` posé sur le bouton.
+ * Le nom est recalculé au survol, au focus, et quand l'écran le demande (`bouton.majAnnonce()`, ou l'évènement `menus:a-rafraichir` sur le document). Aucun changement visuel.
+ */
+export function annoncerMenu(bouton, entrees) {
+  const base = bouton.getAttribute('aria-label') || 'Autres actions';
+  bouton.majAnnonce = () => {
+    const nom = libelleDuMenu(base, entrees());
+    bouton.setAttribute('aria-label', nom);
+    bouton.title = nom;
+  };
+  bouton.dataset.annonceMenu = '';
+  bouton.addEventListener('pointerenter', bouton.majAnnonce);
+  bouton.addEventListener('focus', bouton.majAnnonce);
+  bouton.majAnnonce();
+  return bouton;
+}
+globalThis.document?.addEventListener?.('menus:a-rafraichir', () => document.querySelectorAll('[data-annonce-menu]').forEach((b) => b.majAnnonce?.()));
+
 // ---------------------------------------------------------------- champ de saisie intelligent
 
 /**
