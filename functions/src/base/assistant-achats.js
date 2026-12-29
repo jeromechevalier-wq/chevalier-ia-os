@@ -1648,7 +1648,7 @@ export function creerAssistantAchats({
     return { ok: true, factureSaisieId, factureRecueId, ...comptageRendu(r), ...(dire.length ? { aDire: dire.join(' ') } : {}) };
   }
   /**
-   * 128 (A1b) : « Oui, c'est la même facture » : la facture reçue est rejetée comme doublon (annulable par annuler_rejet_facture) et son PDF est joint à la facture saisie à la main
+   * 128 (A1b) : « Oui, c'est la même facture » : la facture reçue est rejetée comme doublon (250 : ce rejet ne s’annule pas tant que la saisie compte) et son PDF est joint à la facture saisie à la main
    * (relu ensuite par la routine). L'assistant ne l'appelle qu'après que la personne a confirmé le couple.
    */
   async function confirmerMemeFacture({ email, factureSaisieId, factureRecueId, voie = 'assistant', reserver = async () => {} }) {

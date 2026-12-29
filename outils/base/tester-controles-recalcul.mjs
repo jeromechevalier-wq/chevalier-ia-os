@@ -176,10 +176,11 @@ try {
   await unGeste('retirer_iban_reconnu', ['facture:iban_reconnu:F1'], () => agir('retirer_iban_reconnu', { id: iban }));
   await unGeste('marquer_test', ['facture:facture:F1'], () => agir('marquer_test_facture', { facture_id: f1 }));
   await unGeste('demarquer_test', ['facture:facture:F1'], () => agir('demarquer_test_facture', { facture_id: f1 }));
-  await unGeste('refuser_facture', ['facture:decision:F2'], () => agir('refuser_facture', { facture_id: f2, motif: 'motif d essai' }));
+  // 250 : un rejet libère le numéro (et l'annulation le reprend) : la fiche change, d'où la demande « facture:facture » en plus de « decision ».
+  await unGeste('refuser_facture', ['facture:decision:F2', 'facture:facture:F2'], () => agir('refuser_facture', { facture_id: f2, motif: 'motif d essai' }));
   await refuse('rouvrir_facture (retiré)', 'reouverture_retiree', () => agir('rouvrir_facture', { facture_id: f2, motif: 'motif d essai' }));
-  await unGeste('rejeter_facture', ['facture:decision:F3'], () => agir('rejeter_facture', { facture_id: f3, motif_type: 'erreur', phrase: 'essai de rejet', ancien_statut_vu: 'a_valider' }));
-  await unGeste('annuler_rejet', ['facture:decision:F3'], () => agir('annuler_rejet_facture', { facture_id: f3, phrase: 'essai annulation' }));
+  await unGeste('rejeter_facture', ['facture:decision:F3', 'facture:facture:F3'], () => agir('rejeter_facture', { facture_id: f3, motif_type: 'erreur', phrase: 'essai de rejet', ancien_statut_vu: 'a_valider' }));
+  await unGeste('annuler_rejet', ['facture:decision:F3', 'facture:facture:F3'], () => agir('annuler_rejet_facture', { facture_id: f3, phrase: 'essai annulation' }));
   await unGeste('compter (ex accepter)', ['facture:decision:F1', 'facture:facture:F1'], () => sql('select public.factures_compter($1, $2, $3)', [f1, ag2, 'personne@exemple.test']));
   let ch1, ch2;
   await unGeste('creer_chantier', [], async () => { ch1 = (await agir('creer_chantier', { nom: 'Chantier A' })).chantier_id; ch2 = (await agir('creer_chantier', { nom: 'Chantier B' })).chantier_id; });
@@ -193,9 +194,10 @@ try {
   await unGeste('refuser_meme', ['facture:meme_facture:M', 'facture:meme_facture:R1'], () => agir('refuser_meme_facture', { manuelle_id: m, autre_id: r1 }));
   let m2; const s = await agir('saisir_facture_main', { fournisseur_id: four, montant_ttc: 700, date_facture: '2026-06-01' }); m2 = s.facture_id; noms.set(m2, 'M2');
   const r2 = await facturee('R2', 'G-10', { ttc: 700, date: '2026-06-03' });
+  // 250 : la saisie prend le numéro de la facture reçue : les deux fiches changent.
   // Le PDF reçu vient de Courrier : posé par l'administrateur (déclencheurs coupés), ce que la porte fait à l'arrivée d'une pièce jointe.
   admin(`set session_replication_role = replica; update public.factures_scans set source_nom = 'courriel:courrier', piece_jointe = 'essai-r2' where facture_id = '${r2}'`);
-  await unGeste('confirmer_meme', ['facture:correction:M2', 'facture:decision:R2', 'facture:meme_facture:M2', 'facture:meme_facture:R2', 'facture:scan:M2'], () => agir('confirmer_meme_facture', { manuelle_id: m2, autre_id: r2 }));
+  await unGeste('confirmer_meme', ['facture:correction:M2', 'facture:decision:R2', 'facture:facture:M2', 'facture:facture:R2', 'facture:meme_facture:M2', 'facture:meme_facture:R2', 'facture:scan:M2'], () => agir('confirmer_meme_facture', { manuelle_id: m2, autre_id: r2 }));
   // La lecture du PDF trouve une autre date que la saisie : un écart à trancher (ce que fait le robot de lecture).
   admin(`set session_replication_role = replica; insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ttc, type_document, extraction) select 'lecture:courrier', id || '/1', facture_id, fichier_path, piece_jointe, 'Fournisseur lu', 'G-10', date '2026-06-09', 700, 'facture', '{"numero":"G-10"}'::jsonb from public.factures_scans where facture_id = '${m2}' limit 1`);
   await unGeste('trancher', ['facture:correction:M2', 'facture:facture:M2'], () => agir('trancher_ecart_saisie_facture', { facture_id: m2, champ: 'date_facture', choix: 'pdf' }));

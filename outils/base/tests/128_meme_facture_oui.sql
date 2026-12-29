@@ -205,7 +205,8 @@ begin
   perform pg_temp.egal(v_changes, 'factures_controles_a_refaire,factures_corrections,factures_decisions,factures_meme_confirmes,factures_scans,journal_modifications', 'A1b-2 : seules ces tables changent (trace, scan, rejet, correction de type, journal ; 138 : file des re-contrôles)');
   perform pg_temp.egal((select count(*)::int from jsonb_object_keys(v_ap) k where k like 'tresorerie\_%' and v_av -> k is distinct from v_ap -> k), 0, 'A1b-2 : aucune table de la Trésorerie n''est écrite');
   perform pg_temp.egal((v_ap ->> 'factures_identite')::int, (v_av ->> 'factures_identite')::int, 'A1b-2 : aucune identité de facture écrite ou créée');
-  perform pg_temp.egal((select i.fournisseur_siren is null and i.numero_normalise is null from public.factures_identite i where i.id = v_m), true, 'A1b-2 : l''identité de M n''a pas changé (aucune clé)');
+  -- 250 (décision du 29/12/2026) : la saisie prend tout de suite les clés de la facture reçue, qui les perd.
+  perform pg_temp.egal((select i.fournisseur_siren is not null and i.numero_normalise is not null from public.factures_identite i where i.id = v_m), true, 'A1b-2 : M a pris le numéro du PDF (250)');
 end $$;
 
 -- ------------------------------------------------------------------ A1b-3 : les refus (cas 5, 25, 27, 32), chacun avec son code ; aucune ligne écrite après un refus

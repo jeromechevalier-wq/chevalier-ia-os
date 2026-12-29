@@ -273,9 +273,11 @@ reset role;
 -- ------------------------------------------------------------------ R9d-B11 : A déjà « à traiter » (rejet annulé à la main)
 set role porte;
 do $$
-declare v_four uuid := (select fournisseur_id from ids_a); v_siren text := pg_temp.siren('7121001'); v_m uuid; v_a uuid; v_r jsonb;
+-- 250 : après un « Oui », le rejet de la reçue ne s'annule à la main que si la saisie ne compte pas : fournisseur à deux agences (celui de R9d-B4), agence à choisir.
+declare v_four uuid; v_siren text := pg_temp.siren('7121003'); v_m uuid; v_a uuid; v_r jsonb;
 begin
   perform pg_temp.devant('espace-a');
+  select e.fournisseur_id into v_four from public.etablissements_fournisseur e join public.fournisseurs f on f.id = e.fournisseur_id where f.siren = v_siren limit 1;
   v_m := (pg_temp.saisir(v_four, 480, 400) ->> 'facture_id')::uuid;
   v_a := pg_temp.arrivee(v_siren, 480, 400, 'FA-480');
   perform pg_temp.oui(v_m, v_a);
@@ -310,8 +312,12 @@ begin
   perform pg_temp.devant('espace-a');
   -- 600 : la saisie rejetée ; 720 : la facture reçue rejetée pour un autre motif ; 840 : une ligne corrigée à la main ; 960 : archivée
   perform pg_temp.porte(format('select public.rejeter_facture(%L, %L, %L, null, %L, %L, null)', pg_temp.lu('M600'), 'erreur', 'Essai inventé', 'acceptee', 'alice-marqa@exemple.test'));
+  -- 250 : tant que la saisie compte, le rejet de la reçue ne s'annule pas : la saisie est rejetée le temps de changer le motif, puis elle revient.
+  perform pg_temp.egal(pg_temp.refus('porte', format('select public.annuler_rejet_facture(%L, %L, %L)', pg_temp.lu('A720'), 'Essai', 'alice-marqa@exemple.test')), 'rejet_annule_doublon', 'R9d-B10 : 250 : le rejet reste');
+  perform pg_temp.porte(format('select public.rejeter_facture(%L, %L, %L, null, %L, %L, null)', pg_temp.lu('M720'), 'erreur', 'Essai inventé', 'acceptee', 'alice-marqa@exemple.test'));
   perform pg_temp.porte(format('select public.annuler_rejet_facture(%L, %L, %L)', pg_temp.lu('A720'), 'Essai', 'alice-marqa@exemple.test'));
   perform pg_temp.porte(format('select public.rejeter_facture(%L, %L, %L, null, %L, %L, null)', pg_temp.lu('A720'), 'erreur', 'Essai inventé', 'a_valider', 'alice-marqa@exemple.test'));
+  perform pg_temp.porte(format('select public.annuler_rejet_facture(%L, %L, %L)', pg_temp.lu('M720'), 'Essai', 'alice-marqa@exemple.test'));
   perform pg_temp.porte(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lu('L840'), 'ligne_designation', 'Désignation reprise (inventée)'));
   reset role;
   -- L'archivage des factures n'existe plus (117) : on le pose à la main pour prouver le refus.

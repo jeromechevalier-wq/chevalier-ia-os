@@ -288,13 +288,20 @@ begin
     end if;
     perform public.factures_confirmer_meme(m, a);
     perform pg_temp.lire(pg_temp.scan_du_oui(m), s, c.num, c.ttc_recu, c.ht);   -- le PDF est lu : la saisie porte le numéro de l'autre
-    -- on veut la faire compter : le rejet s'annule, et c'est là que la phrase s'affiche
-    r := public.annuler_rejet_facture(a, 'Ce sont deux factures différentes', q, null);
-    perform pg_temp.egal(r ->> 'retour', 'a_traiter', d || 'elle revient à traiter');
-    perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', d || 'la phrase s''affiche');
+    -- 250 (décision du 29/12/2026) : la saisie compte : annuler le rejet de la reçue referait un doublon, c'est refusé tant que la saisie n'est pas rejetée.
+    if c.statut_saisie = 'acceptee' then
+      perform pg_temp.egal(pg_temp.detail_de(format('select public.annuler_rejet_facture(%L, %L, %L, null)', a, 'Ce sont deux factures différentes', q)), 'rejet_annule_doublon', d || 'le rejet reste');
+    else   -- la saisie ne compte pas encore : le rejet s'annule, et c'est là que la phrase s'affiche
+      r := public.annuler_rejet_facture(a, 'Ce sont deux factures différentes', q, null);
+      perform pg_temp.egal(r ->> 'retour', 'a_traiter', d || 'elle revient à traiter');
+      perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', d || 'la phrase s''affiche');
+    end if;
     -- geste 1 : rejeter la saisie
     perform pg_temp.egal(pg_temp.statut(m), c.statut_saisie, d || 'la saisie après le « Oui » (196 : celle qui ne comptait pas reste à traiter)');
     perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, c.statut_saisie, q, null);
+    if c.statut_saisie = 'acceptee' then
+      perform pg_temp.egal(public.annuler_rejet_facture(a, 'Ce sont deux factures différentes', q, null) ->> 'retour', 'a_traiter', d || 'la saisie rejetée : la reçue revient à traiter');
+    end if;
     -- geste 2 : faire compter celle-ci
     r := public.factures_compter(a, pg_temp.id('AG1'), q);
     perform pg_temp.egal(coalesce(r ->> 'raison', 'compte'), 'compte', d || 'la reçue compte');

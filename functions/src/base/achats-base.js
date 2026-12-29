@@ -292,6 +292,7 @@ export const REFUS_REJET = Object.freeze({
   a_change: [409, 'Cette facture vient de changer : recharge la page.'],
   original_invalide: [409, 'La facture d’origine choisie ne convient pas : choisis une autre facture de cet espace, qui n’est pas rejetée.'],
   facture_non_rejetee: [409, 'Cette facture n’est pas rejetée : il n’y a rien à annuler.'],
+  rejet_annule_doublon: [409, 'Une autre facture de ce fournisseur, avec le même numéro, compte déjà : ce rejet reste. Si son numéro est mal lu, corrige-le, puis recommence.'], // 250
   decideur_manquant: [403, 'Ce geste demande une personne connue de cet espace.'],
   qui_obligatoire: [403, 'Ce geste demande une personne.'],
 });

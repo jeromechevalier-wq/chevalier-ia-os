@@ -129,7 +129,7 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   }
   // Le MÊME FICHIER est déjà dans Achats (ajout direct, autre courrier…) : aucune seconde fiche, on désigne celle qui existe. La pièce déjà rangée par ce courrier garde sa fiche.
   const deja = (await cx.interroger(SQL_SCAN_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
-    ? null : await factureDuMemeFichier(cx, { stockage, bucket, contenu: source.contenu });
+    ? null : await factureDuMemeFichier(cx, { stockage, bucket, contenu: source.contenu, sansRejetees: true });   // 250 : renvoyé après un rejet, il fait une facture neuve
   if (deja?.supprimee === true) {   // 206 : jamais de lien vers une fiche cachée
     return { id: deja.id, fiche_id: deja.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_supprimee, texte_court: MESSAGES_ACHATS_COURRIER.facture_supprimee, lien_libelle: null, lien_cible: null, action_suivante: null };
   }
