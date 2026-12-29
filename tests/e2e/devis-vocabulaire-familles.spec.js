@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import {
   test, expect, connecter, attendreCalme, ecrireDocument, lireDocument,
+  exporterDepuisReglages,
 } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-vocabulaire-familles/', import.meta.url));
@@ -199,8 +200,8 @@ test('C6b.7 l’export CSV a la colonne « Famille » (le chemin) à côté de �
   await motFamille('prise', ['f-prises']);
   await mot('interrupteur', { articleId: 'i1', articleLibelle: 'Interrupteur étanche' });
   await ouvrir(page);
-  await page.locator('[data-action="menu-vocabulaire"]').click();
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), entreeMenu(page, 'Exporter le vocabulaire (CSV)').click()]);
+  await expect(page.locator('[data-action="menu-vocabulaire"]')).toHaveCount(0); // lot C : l'export est dans les Réglages
+  const telechargement = await exporterDepuisReglages(page, 'Devis', 'exporter-vocabulaire');
   const lignes = (await readFile(await telechargement.path())).toString('utf8').replace('﻿', '').trim().split('\r\n');
   expect(lignes[0]).toBe('Expression,Article,Famille,Statut,Origine,Confirmations,Dernière utilisation');
   expect(lignes[1]).toContain('interrupteur,Interrupteur étanche,,Actif,Ajouté ici');

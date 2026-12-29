@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Le socle : les fichiers transversaux (leur nom COMMENCE par l'un de ces préfixes).
-const SOCLE = ['01_', '02_', '11_', '13_', '14_', '51_', '56_', '60_', 'AF3a_', '113_', '128_', '74_', '75_', '73_', '53_', '62_', '65_', 'E_liens'];
+const SOCLE = ['01_', '02_', '11_', '13_', '14_', '51_', '56_', '60_', 'AF3a_', '113_', '128_', '74_', '75_', '73_', '53_', '62_', '65_', 'E_liens', '240_'];
 const duSocle = (nom) => SOCLE.some((p) => nom.startsWith(p));
 const PART_MAX = 0.6;
 

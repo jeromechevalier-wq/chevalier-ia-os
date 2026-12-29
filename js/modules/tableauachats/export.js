@@ -1,18 +1,36 @@
 // Module Achats « Tableau de bord 2 » : téléchargement du CSV (les fichiers se fabriquent dans csv.js) et section « Sauvegarde » des Réglages.
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier } from './filtrage.js';
-import { csvDe, fichierFactures, fichierDecisionsHausses, fichierResultatsDecisions, fichierContestations, fichierResultatsContestations, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES, lireResultatsNegociations, MESSAGE_RESULTATS_ABSENTS, lireContestationsSauvegarde, lireResultatsContestationsSauvegarde, MESSAGE_CONTESTATIONS_ABSENTES } from './donnees.js';
+import { evolutionArticles, filtrerLignesPrix, trierArticles, TRI_DEFAUT } from './prix.js';
+import { csvDe, fichierFactures, fichierDecisionsHausses, fichierResultatsDecisions, fichierContestations, fichierResultatsContestations, fichierArticles, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES, lireResultatsNegociations, MESSAGE_RESULTATS_ABSENTS, lireContestationsSauvegarde, lireResultatsContestationsSauvegarde, MESSAGE_CONTESTATIONS_ABSENTES, lirePrix } from './donnees.js';
 import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 
 // C12 (01/12/2026) : déplacé dans achatscommun/telecharger-csv.js (export du détail du calcul du surcoût), réexporté ici.
 export { telechargerCsv };
 
-/** Exporte le tableau affiché : `fichier` = { nom, entetes, lignes }. Renvoie true si le fichier est parti. */
-export function exporterFichier(fichier) {
-  if (!fichier || !fichier.lignes.length) return false;
-  telechargerCsv(nomFichier(fichier.nom, dateJourFichier()), csvDe(fichier));
-  return true;
+/**
+ * Le tableau des prix de « Prix en hausse », SANS filtre : un article par ligne, plus grosse dépense d'abord. Sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
+ */
+export async function fichierSauvegardePrix({ lire = lirePrix } = {}) {
+  const { lignes, attributs, tronque, message } = await lire();
+  const fichier = fichierArticles(trierArticles(evolutionArticles(filtrerLignesPrix(lignes, {}), attributs), TRI_DEFAUT));
+  return { nom: nomFichier(fichier.nom, dateJourFichier()), contenu: csvDe(fichier), message: tronque ? (message || 'La liste des prix est peut-être incomplète.') : '', nombre: fichier.lignes.length };
+}
+
+/** Réglages > Achats > « Prix en hausse » : télécharge le tableau des prix. */
+export async function exporterPrix({ lire = lirePrix } = {}) {
+  try {
+    const { nom, contenu, message, nombre } = await fichierSauvegardePrix({ lire });
+    if (!nombre) { toast(message || TEXTE_RIEN_A_EXPORTER); return false; }
+    telechargerCsv(nom, contenu);
+    toast(message ? `Fichier téléchargé. ${message}` : 'Fichier téléchargé', { type: message ? 'erreur' : 'info' });
+    return true;
+  } catch (e) {
+    console.warn('Export des prix impossible', e?.code ?? e?.message);
+    toast('Export impossible : vérifie ta connexion à la base, puis réessaie.', { type: 'erreur' });
+    return false;
+  }
 }
 
 /** Lit toutes les factures du tableau de bord et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
@@ -124,6 +142,11 @@ export function reglagesExportTableauAchats(page) {
     h('p', { class: 'aide' }, 'Télécharge la liste de toutes les factures lues par le tableau de bord dans un fichier pour Excel (date, fournisseur, numéro, chantier, statut, montant, alertes). Les coordonnées bancaires n’y figurent jamais.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-tableauachats' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'))),
+    h('section', { class: 'carte-section', id: 'reglages-export-prix-hausse' },
+      h('h2', {}, icone('download', { taille: 18 }), 'Prix en hausse'),
+      h('p', { class: 'aide' }, 'Télécharge le tableau des prix de tous les articles (dépense, premier prix, dernier prix, variation, nombre d’achats) dans un fichier pour Excel.'),
+      h('div', { class: 'ligne-boutons' },
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-prix-hausse', lecteurPermis: '' }, onclick: () => exporterPrix() }, icone('download', { taille: 16 }), 'Exporter les prix'))),
     // 043 (idée 13) : les décisions sur les hausses (Hausse acceptée, À négocier ; et les anciennes « Changer de fournisseur », plus proposée depuis le 30/11/2026), tout l'historique.
     h('section', { class: 'carte-section', id: 'reglages-export-decisions-hausses' },
       h('h2', {}, icone('download', { taille: 18 }), 'Décisions sur les hausses'),

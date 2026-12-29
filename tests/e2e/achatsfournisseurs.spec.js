@@ -6,7 +6,7 @@
 // La connexion est celle d'une base « porte » (Cloud SQL) : la création d'un fournisseur part vers /action/creer_fournisseur de la base, avec le badge.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, ouvrirSectionReglages, cocherFiltre, creer } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, ouvrirSectionReglages, cocherFiltre, creer, exporterDepuisReglages } from './outils.js';
 import { jeuDemo } from '../fixtures/achats/fournisseurs.js';
 import { AN, AVANT, colonneCout, libelleCout } from './_couts-hausses.js';
 
@@ -214,11 +214,12 @@ test('F3b un sigle se trouve avec ou sans ses points : « xyz » trouve « X.Y.Z
   await expect(page.locator('tr.ligne-liste')).toHaveCount(0);
 });
 
-test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par IBAN, colonne « État » vide, jamais d\'IBAN dans le fichier', async ({ page }) => {
+test('I18 la sauvegarde des fournisseurs (Réglages) donne un CSV : une ligne par IBAN, colonne « État » vide, jamais d\'IBAN dans le fichier', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('i');
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-fournisseurs"]').click()]);
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0);
+  const telechargement = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs');
   expect(telechargement.suggestedFilename()).toMatch(/^fournisseurs-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
   // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une

@@ -608,14 +608,14 @@ test('MU1b les Réglages : mêmes sections, et les deux noms dans « Modules act
 });
 
 for (const [jeu, modules, route] of [['les deux', LES_DEUX, 'achatschantiers/liste'], ['Chantiers seuls', CHANTIERS_SEULS, 'achatschantiers/liste'], ['Rentabilité seule', RENTA_SEULE, 'rentabilite/liste']]) {
-  test(`B-G1 ${jeu} : plus de bouton « + Chantier » en haut ; « Exporter » quitte « Suivi » (tout à droite sur « Rentabilité »)`, async ({ page }) => {
+  test(`B-G1 ${jeu} : plus de bouton « + Chantier » ni « Exporter » en haut (« Suivi » et « Rentabilité » : les exports sont dans les Réglages)`, async ({ page }) => {
     await ouvrir(page, { modules, route });
     const verifier = async (liste) => {
-      if (liste.startsWith('rentabilite')) await expect(visible(page, '.page-actions button').last()).toContainText('Exporter');
-      else {
-        await expect(visible(page, `[data-chantier="${ID}"]`).first()).toBeVisible();
-        await expect(visible(page, '.page-actions [data-action="exporter-chantiers"]')).toHaveCount(0);
-      }
+      // L'écran est monté avant de constater une absence.
+      if (liste.startsWith('rentabilite')) await expect(page.locator('[data-role="chantiers"]').first()).toBeVisible();
+      else await expect(visible(page, `[data-chantier="${ID}"]`).first()).toBeVisible();
+      await expect(visible(page, '.page-actions button').filter({ hasText: 'Exporter' })).toHaveCount(0);
+      await expect(page.locator('[data-action="exporter-chantiers"]:visible')).toHaveCount(0);
       await expect(visible(page, '.page-actions [data-action="nouveau-chantier"]')).toHaveCount(0);
     };
     await verifier(route);

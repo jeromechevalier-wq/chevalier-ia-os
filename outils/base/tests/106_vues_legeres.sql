@@ -305,7 +305,10 @@ select stmt from (
 do $$
 declare v_qui text := 'achats-marqc@exemple.test'; r record; i int := 0; v_d uuid;
 begin
-  for r in select e.article_fournisseur_id as id, e.en_hausse from public.v_hausses_etat e order by e.article_fournisseur_id limit 60 loop
+  -- Ordre FIXE (fournisseur, référence, désignation) : par identifiant (tiré au hasard), les 60 changeaient à chaque passage et « remplacée sans résultat » pouvait manquer.
+  for r in select e.article_fournisseur_id as id, e.en_hausse from public.v_hausses_etat e
+             join public.articles_fournisseur a on a.id = e.article_fournisseur_id join public.fournisseurs f on f.id = a.fournisseur_id
+            order by f.nom, a.reference nulls last, a.designation limit 60 loop
     i := i + 1;
     v_d := pg_temp.decider_art(r.id, 'a_negocier');
     if i % 5 = 1 then perform public.noter_contact_decision(v_d, v_qui); end if;

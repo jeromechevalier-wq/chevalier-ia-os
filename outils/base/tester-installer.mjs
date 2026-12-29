@@ -94,7 +94,7 @@ try {
     }
     assert.equal(sqlT('postgres', "select count(*) from pg_tables where schemaname = 'public'"), '0', 'postgres (voisine) : aucune table');
     assert.equal(sqlT('postgres', "select count(*) from pg_database where datname ~ 'essai_db$'"), '0', 'aucune base d\'essai créée dans l\'instance voisine');
-    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage')"), '0', 'aucun rôle créé dans l\'instance voisine');
+    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage', 'robot_sauvegarde')"), '0', 'aucun rôle créé dans l\'instance voisine');
     assert.equal(sqlT('postgres', `select count(*) from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = '${COMPTE}'`), '0', 'le compte n\'est membre de rien dans l\'instance voisine');
   };
   const ENV_VOISINE = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racineT, INSTALLER_PORT: String(portT), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
@@ -180,7 +180,7 @@ try {
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.match(x.stdout, /Répétition à blanc réussie : RIEN n'a été écrit/);
     assert.equal(nbTables(BASE), '0');
-    for (const role of ['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage']) assert.equal(roleExiste(role), false, `rôle ${role} resté`);
+    for (const role of ['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'robot_comptage', 'robot_sauvegarde']) assert.equal(roleExiste(role), false, `rôle ${role} resté`);
   });
 
   verifier('I-6 répétition qui échoue (compte de connexion inconnu) + --pour-de-bon : rien n\'est installé', () => {

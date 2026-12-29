@@ -87,3 +87,22 @@ test('aide : Fournisseurs, Articles et Tableau de bord ont leurs articles et leu
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
   await page.screenshot({ path: `${DOSSIER}article-rapprocher.png`, fullPage: true, animations: 'disabled' });
 });
+
+test('aide : « Envoyer un e-mail au fournisseur » et « Brancher la boîte d’envoi » ont leurs étapes et leurs images', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
+  await semerModules(['achatsfournisseurs']);
+  await connecter(page, JEROME, { route: 'aide/achats' });
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
+  for (const [titre, nombre, nom] of [['Envoyer un e-mail au fournisseur sur une hausse', 5, 'article-envoyer-email'], ['Brancher la boîte d’envoi des e-mails', 2, 'article-brancher-boite']]) {
+    await page.evaluate(() => { location.hash = '#/aide/achats'; });
+    await aide(page).getByRole('link', { name: titre }).click();
+    await expect(aide(page).getByRole('heading', { level: 1 })).toHaveText(titre);
+    const images = aide(page).locator('img');
+    await expect(images).toHaveCount(nombre);
+    for (let i = 0; i < nombre; i += 1) {
+      await images.nth(i).scrollIntoViewIfNeeded();
+      await expect.poll(() => images.nth(i).evaluate((im) => im.complete && im.naturalWidth > 0)).toBe(true);
+    }
+    await page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: true, animations: 'disabled' });
+  }
+});

@@ -4,6 +4,7 @@ import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, construireCsv, coutsPourCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { lireFournisseurs, lireFacturesDepense, lireNegociationsFournisseurs, lireDetailNegociations } from './donnees.js';
 import { fichierNegociationsDetail } from '../achatscommun/negociations-lignes.js';
+import { vueAbsente } from '../achatscommun/negociations-donnees.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
 import { lireCoutsFournisseurs } from '../achatscommun/cout-hausses-liste-donnees.js';
 import { TEXTES_AVOIR, lireAvoirsListe, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
@@ -20,23 +21,40 @@ export function telechargerCsv(nom, contenu) {
   setTimeout(() => URL.revokeObjectURL(adresse), 1000);
 }
 
-/** Exporte les lignes données (la liste affichée) : renvoie true si le fichier est parti. `couts` : { annees, coutDe } (coutsPourCsv). */
-export function exporterLignes(lignes, couts = null, totaux = null, negociations = null) {
-  if (!lignes.length) return false;
-  telechargerCsv(nomFichierFournisseurs(dateJourFichier()), fournisseursCsv(lignes, couts, totaux, negociations));
-  return true;
-}
+/** L'inactivité (« Sans nouvelles depuis ») d'une ligne du détail, d'après les statuts par fournisseur (le même calcul que la vue « Négociations »). */
+const joursDepuisStatuts = (statuts) => (l) => {
+  const s = statuts instanceof Map ? statuts.get(String(l.fournisseur_id)) : null;
+  return s ? [...s.statuts.a_negocier, ...s.statuts.en_negociation].find((a) => a.id === String(l.article_fournisseur_id))?.inactivite ?? null : null;
+};
 
 /**
- * N4 (D2) : « Exporter le détail par article » : une ligne par article en négociation, TOUTES les colonnes de l'ancien export + « Sans nouvelles depuis (jours) ». `joursDe(ligne)` : l'inactivité
- * de l'écran pour cette ligne (ou null). Renvoie true si le fichier est parti ; ne lève jamais (un échec de lecture est dit dans un message).
+ * N4 (D2) : le détail des négociations : une ligne par article en négociation, TOUTES les colonnes de l'ancien export + « Sans nouvelles depuis (jours) ». Sans le télécharger :
+ * { nom, contenu, message, nombre }. Sert au bouton de Réglages ET à la sauvegarde complète des achats (.zip). Base sans les négociations : en-têtes seuls et un message.
  */
-export async function exporterDetailNegociations({ lire = lireDetailNegociations, joursDe = () => null } = {}) {
+export async function fichierDetailNegociations({ lire = lireDetailNegociations, joursDe = null, lireStatuts = () => lireNegociationsFournisseurs(null, { frais: true }) } = {}) {
+  let detail, message = '';
+  try { detail = await lire(); } catch (e) {
+    if (!vueAbsente(e)) throw e;
+    detail = { negociations: [], lettres: new Map() };
+    message = 'Les négociations ne sont pas encore installées dans ta base : le fichier est vide.';
+  }
+  let jours = joursDe;
+  if (!jours) {
+    let statuts = null;
+    try { statuts = detail.negociations.length ? await lireStatuts() : null; } catch (e) { console.warn('Détail des négociations : « Sans nouvelles depuis » illisible', e?.code ?? e?.message); }
+    jours = joursDepuisStatuts(statuts);
+  }
+  const fichier = fichierNegociationsDetail(detail.negociations, detail.lettres, dateJourFichier(), jours);
+  return { nom: `fournisseurs-${fichier.nom}-${dateJourFichier()}.csv`, contenu: construireCsv(fichier.entetes, fichier.lignes), message, nombre: detail.negociations.length };
+}
+
+/** Réglages > Achats > « Détail des négociations par article » : télécharge le fichier. Renvoie true s'il est parti ; ne lève jamais (un échec de lecture est dit dans un message). */
+export async function exporterDetailNegociations(options = {}) {
   try {
-    const { negociations, lettres } = await lire();
-    if (!negociations.length) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
-    const fichier = fichierNegociationsDetail(negociations, lettres, dateJourFichier(), joursDe);
-    telechargerCsv(`fournisseurs-${fichier.nom}-${dateJourFichier()}.csv`, construireCsv(fichier.entetes, fichier.lignes));
+    const { nom, contenu, message, nombre } = await fichierDetailNegociations(options);
+    if (!nombre) { toast(message || TEXTE_RIEN_A_EXPORTER); return false; }
+    telechargerCsv(nom, contenu);
+    toast('Détail téléchargé');
     return true;
   } catch (e) {
     console.warn('Export du détail des négociations impossible', e?.code ?? e?.message);
@@ -97,5 +115,10 @@ export function reglagesExportFournisseurs(page) {
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des fournisseurs'),
     h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel, une ligne par IBAN (nom, SIREN, nombre de factures, dernière facture) et une ligne pour chaque fournisseur sans IBAN. Les coordonnées bancaires n’y figurent jamais.'),
     h('div', { class: 'ligne-boutons' },
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsfournisseurs' }, onclick: () => exporterFournisseurs() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsfournisseurs', lecteurPermis: '' }, onclick: () => exporterFournisseurs() }, icone('download', { taille: 16 }), 'Exporter mes données'))),
+    h('section', { class: 'carte-section', id: 'reglages-export-negociations-detail' },
+      h('h2', {}, icone('download', { taille: 18 }), 'Détail des négociations par article'),
+      h('p', { class: 'aide' }, 'Télécharge un fichier pour Excel avec une ligne par article en négociation : article, fournisseur, prix, montant en jeu et « sans nouvelles depuis ».'),
+      h('div', { class: 'ligne-boutons' },
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-negociations-detail', lecteurPermis: '' }, onclick: () => exporterDetailNegociations() }, icone('download', { taille: 16 }), 'Exporter le détail'))));
 }
