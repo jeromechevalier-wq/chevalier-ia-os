@@ -1,6 +1,6 @@
 // Modèles de projet : la liste (dans les Réglages, section « Modèles de projets ») et la fiche d'un modèle (ses livrables types par phase).
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
-import { h, icone, remplir, dialogue, confirmer, demanderTexte, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, confirmer, demanderTexte, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
 import { naviguer, routeCourante, lien } from '../../os/router.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import * as CRM from '../crm/donnees.js';
@@ -133,8 +133,9 @@ export function rendreFicheModele(conteneur, id) {
   function construire(m) {
     const actif = m.actif !== false;
 
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => supprimer(m) }]) }, icone('ellipsis', { taille: 20 }));
+    const entreesMenu = () => [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => supprimer(m) }];
+    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
+      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/reglages/crm', 'Réglages'),
       h('div', { class: 'fiche-tete-ligne' },
@@ -153,8 +154,7 @@ export function rendreFicheModele(conteneur, id) {
     });
 
     function ligne(t, g, i) {
-      const menuTache = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${t.titre}`, dataset: { action: 'menu-tache-modele' },
-        onclick: (e) => ouvrirMenu(e.currentTarget, [
+      const entreesTache = () => [
           { libelle: 'Modifier…', icone: 'pencil', action: () => dialogueTacheModele(m, t) },
           { libelle: 'Monter', icone: 'arrow-up', desactive: i === 0, action: () => ou(() => D.deplacerTacheModele(m.id, t.id, -1), 'Déplacement impossible') },
           { libelle: 'Descendre', icone: 'arrow-down', desactive: i === g.taches.length - 1, action: () => ou(() => D.deplacerTacheModele(m.id, t.id, 1), 'Déplacement impossible') },
@@ -162,7 +162,9 @@ export function rendreFicheModele(conteneur, id) {
           { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => retirerAvecAnnulation({
             titre: 'Supprimer ce livrable type ?', message: t.titre, libelleOk: 'Supprimer', danger: true, messageErreur: 'Suppression impossible',
             faire: () => D.supprimerTacheModele(m.id, t.id), defaire: () => D.restaurerTacheModele(m.id, t, (m.taches || []).findIndex((x) => x.id === t.id)), messageFait: 'Livrable type supprimé' }) },
-        ]) }, icone('ellipsis', { taille: 16 }));
+        ];
+      const menuTache = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${t.titre}`, dataset: { action: 'menu-tache-modele' },
+        onclick: (e) => ouvrirMenu(e.currentTarget, entreesTache()) }, icone('ellipsis', { taille: 16 })), entreesTache);
       return h('li', { class: 'activite tache', dataset: { tacheModele: t.id } },
         h('span', { class: 'activite-type' }, icone('circle', { taille: 14 })),
         h('div', { class: 'activite-texte' }, h('strong', { class: 'tache-titre' }, t.titre), h('span', { class: 'activite-meta' }, libelleDelai(t))),

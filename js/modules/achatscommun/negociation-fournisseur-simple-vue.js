@@ -1,6 +1,8 @@
 // Code partagé des modules Achats (N2, 24/12/2026, spec « liste à onglets » validée) : l'AFFICHAGE du corps du cadre « Négociations chez ce fournisseur » : la ligne du haut (compteur, « Contacter le
 // fournisseur »), quatre onglets (À décider, En cours, Terminées, Historique) avec un tableau chacun, la fiche d'un article en volet, et les fenêtres « Contacter » (« À : »,
 // message à copier, factures, puis « Pour toi seulement » et les contacts repliés) et « Noter un appel » (une note, un prix par article). Plus de ronds, de bandeau ni de tiroirs. « Avoir demandé » et « Enjeu par an (estimation) » viennent des carnets de la base
+// E5 (27/12/2026) : quand la boîte d'envoi de l'espace est branchée, la brique e-mail du socle (js/os/email-brique.js, chargée à la demande) est posée DANS la fenêtre « Contacter », sous les cases :
+// « Envoyer » part de la boîte de l'entreprise et note le contact ; pas branchée ou en panne : la fenêtre d'avant, avec « Copier », et un « Envoyer » qui dit pourquoi l'e-mail ne peut pas partir. Les mots et les règles pures : negociation-envoi-email.js.
 // (negociation-carnets-ecran.js), la date et le prix de référence se règlent sous chaque article du message (reglage-reference.js). Aucun calcul : la date de relance vient de la porte (`a_relancer_le`),
 // les chiffres de la base, les mots de negociation-fournisseur-simple.js ; la partie pure des onglets est dans negociation-onglets.js, le volet dans negociation-volet.js.
 // L'état (brouillon de la note et des prix, panneau ouvert, bandeau « C'est noté ») vit ici, par fournisseur : le cadre peut se redessiner sans rien perdre ; un brouillon n'est effacé
@@ -32,6 +34,12 @@ import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { messageCarnets, quantiteDite } from './negociation-message-carnets.js';
 import { reglageReference } from './reglage-reference.js';
 import { compteLecteur } from './compte-lecteur.js';
+import * as compteCourant from './compte-lecteur.js'; // E5 : `emailCompte` lu par l'espace de noms, pour qu'un module de rôle plus ancien (sans cette fonction) ne casse pas l'écran
+import { estCompteTitulaire } from '../../os/comptes-maison.js';
+import {
+  USAGE_HAUSSE, TEXTES_ENVOI, MAX_ARTICLES_ENVOI, objetHausse, nomAgence, agenceCommune, ordonnerContacts, destinataireDeDepart, suggestionsAdresses, adresseConnue, corpsGarderContact, cibleEnvoi,
+  piecesDesFactures, envoiDe,
+} from './negociation-envoi-email.js';
 import { jourCourt } from './jour-court.js';
 import { MOTS_COUT_HAUSSES } from './cout-hausses-mots.js';
 import {
@@ -82,6 +90,9 @@ export function creerCorpsSimple(ctx) {
     message: null, // { cle, phase: 'preparation' | 'pret', texte, articles }
     copie: null, // { appelId, ids } : le bandeau « C'est noté » (avec « Annuler » seulement s'il y a un appelId)
     copieImpossible: false, resume: null, erreurAppel: '',
+    boite: null, // E5 : la boîte d'envoi, lue à chaque ouverture de « Contacter » : { sorte: 'lecture' | 'branchee' | 'pas_branchee' | 'indisponible' | 'absente', … }
+    envoye: null, // E5 : l'e-mail parti de cette fenêtre : { ids, a, partiLe, metier, remis }
+    agencesFournisseur: null, // E5 : les agences du fournisseur, pour lier un contact à l'une d'elles (lues à l'ouverture ; null : pas lues)
     envoi: { appel: false, copie: false, annul: false, contact: false, hausse: new Set() },
     reglageEteint: null, // la base n'a pas la porte du réglage (156) : la phrase à dire, toutes les cases éteintes
     perime: null, // une référence enregistrée mais l'écran pas relu : la lecture affichée n'est plus bonne à copier
@@ -184,6 +195,132 @@ export function creerCorpsSimple(ctx) {
     }
   }
 
+  // ---------------------------------------------------------------- E5 : l'e-mail envoyé depuis la fenêtre « Contacter »
+  /** La boîte d'envoi de l'espace, lue à chaque ouverture de la fenêtre (une lecture, rien n'est écrit). Serveur sans cette porte : `absente`, la fenêtre d'avant sans un mot de plus. */
+  async function lireBoite() {
+    const jeton = { sorte: 'lecture' };
+    ui.boite = jeton;
+    let suite = { sorte: 'absente' };
+    if (typeof gestes?.courrielEtat === 'function') {
+      const [logique, brique, lu] = await Promise.allSettled([import('../../os/email-logique.js'), import('../../os/email-brique.js'), gestes.courrielEtat()]);
+      const L = logique.status === 'fulfilled' ? logique.value : null;
+      if (L && brique.status === 'fulfilled') {
+        const pasBranchee = { sorte: 'pas_branchee', phrase: L.T.pasBranche, brancher: L.T.brancher };
+        if (lu.status === 'fulfilled') {
+          const e = L.lireEtat(lu.value);
+          suite = !e.branche ? pasBranchee : e.restant !== null && e.restant <= 0 ? { sorte: 'pas_branchee', phrase: L.lireRefus('plafond').texte }
+            : { sorte: 'branchee', reponse: lu.value, creer: brique.value.creerBriqueEmail };
+        } else {
+          const e = lu.reason;
+          suite = e?.codeServeur === 'pas_branche' ? pasBranchee : e?.statut === 404 || e?.codeServeur === 'action_inconnue' ? { sorte: 'absente' } : { sorte: 'indisponible', phrase: TEXTES_ENVOI.indisponible };
+        }
+      }
+    }
+    if (ui.boite !== jeton) return;
+    ui.boite = suite;
+    if (vivant()) repeindre();
+  }
+  /** Les agences du fournisseur (pour le choix « Agence » d'un contact) : lues une fois par ouverture ; illisibles : pas de choix, rien d'autre ne change. */
+  async function lireAgencesDuFournisseur() {
+    if (typeof gestes?.lireAgencesFournisseur !== 'function' || rendu?.r?.contacts?.avecAgence !== true) return;
+    try { ui.agencesFournisseur = await gestes.lireAgencesFournisseur(fournisseurId); } catch (e) { console.warn('Négociations : agences du fournisseur illisibles', e?.code ?? e?.message); ui.agencesFournisseur = []; }
+    if (vivant()) repeindre();
+  }
+  /** L'agence de chaque facture citée par le message (une lecture pour tous les articles) : `o.agences` (Map), ou null si illisible : l'ordre des contacts d'avant. */
+  async function lireAgences(o) {
+    if (typeof gestes?.lireAgencesFactures !== 'function' || rendu?.r?.contacts?.avecAgence !== true) return;
+    const ids = [...facturesDesArticles(o.articles), ...facturesDAvant(o.articles.filter((a) => !aUnCarnet(rendu?.r?.carnets, a.id)))].map((f) => f.factureId).filter((id, i, t) => id && t.indexOf(id) === i);
+    if (!ids.length) return;
+    try { o.agences = await gestes.lireAgencesFactures(ids); } catch (e) { console.warn('Négociations : agences des factures illisibles', e?.code ?? e?.message); o.agences = null; }
+    if (vivant() && ui.message === o) repeindre();
+  }
+  /** L'agence commune des factures citées par les articles cochés (null : inconnue, ou plusieurs agences). */
+  const agenceDesCoches = () => { const o = ui.message; return o?.phase === 'pret' && o.agences ? agenceCommune(facturesDesArticles(cochesDe(o)), o.agences) : null; };
+  /** Les contacts dans l'ordre de la fenêtre : ceux de l'agence des factures citées, puis ceux du fournisseur sans agence, puis les autres agences ; agence inconnue : l'ordre d'avant. */
+  const contactsOrdonnes = (contacts) => ordonnerContacts(contacts, agenceDesCoches()?.id ?? null);
+  /** Un compte qui écrit (jamais un compte lecteur, jamais un cadre en lecture seule) : lui seul voit la brique, et lui seul fait lire la boîte d'envoi. */
+  const peutEnvoyer = () => Boolean(vue?.ecriture) && !compteLecteur();
+  /** Vrai quand la brique e-mail remplace « À : », la zone de texte, « Copier » et la liste des factures. */
+  const avecBrique = () => peutEnvoyer() && ui.boite?.sorte === 'branchee' && ui.message?.phase === 'pret';
+  /** Ce qui empêche « Envoyer » (dit sous le bouton) : aucune case, trop d'articles, le contact qui ne peut pas être noté, une référence en cours de saisie. */
+  function empechementEnvoi(o) {
+    const n = cochesDe(o).length;
+    return n === 0 ? TEXTES_ENVOI.cocher : n > MAX_ARTICLES_ENVOI ? TEXTES_ENVOI.tropDArticles : rendu?.r?.journal?.appelDisponible !== true ? TEXTES_SIMPLE.pasDisponible : raisonCopierEteint(o, rendu?.r);
+  }
+  /** L'envoi de la brique est-il en cours ? Tant qu'il l'est, rien ne ferme la fenêtre « Contacter ». */
+  const envoiEnCours = () => Boolean(ui.message?.brique?.brique.occupe());
+  /** Les cases des articles ne bougent ni pendant une copie ou un envoi, ni après un e-mail parti. */
+  const casesFigees = (o) => ui.envoi.copie || Boolean(ui.envoye) || Boolean(o.brique?.brique.occupe() || o.brique?.brique.resultat());
+  /** Appelé par la brique dès le clic sur « Envoyer », puis à la fin : les cases, la croix et « Fermer » suivent sans redessiner la fenêtre. */
+  function figerPendantEnvoi(o) {
+    const f = ui.fenetres.contacter;
+    if (!f || ui.message !== o) return;
+    for (const c of f.zone.querySelectorAll('[data-role="case-article"]')) c.disabled = casesFigees(o);
+    for (const b of f.boutonsFermer) b.disabled = envoiEnCours();
+  }
+  /** La brique e-mail de CETTE ouverture de la fenêtre : créée une fois, puis reposée à chaque dessin (ses champs gardent ce que la personne a tapé). */
+  function creerBrique(o) {
+    const contacts = () => contactsOrdonnes(modeleContacts(rendu?.r?.contacts).contacts);
+    const options = {
+      usage: USAGE_HAUSSE,
+      aideAdresse: TEXTES_ENVOI.aideAdresse,
+      surOccupe: () => figerPendantEnvoi(o),
+      get cible() { return cibleEnvoi(fournisseurId, cochesDe(o).map((a) => a.id)); }, // lue au moment de l'envoi : les cases cochées à cet instant
+      depart: () => { const m = messageDesCoches(o); return { a: destinataireDeDepart(contacts()), objet: objetHausse(m.total), message: o.retouche ? o.texte : m.texte }; },
+      suggestions: () => suggestionsAdresses(contacts()),
+      piecesProposees: () => (o.fichiers ? piecesDesFactures(facturesDesArticles(cochesDe(o)), {
+        chemins: (id) => { const connue = cheminConnu(id); if (connue) return connue.chemin ?? null; if (o.fichiers.etat === 'lecture') return undefined; return o.fichiers.chemins.get(id) ?? null; },
+        nom: (f) => libelleFacture(f), voir: (f, chemin) => voirFacture(chemin), telecharger: (f, chemin) => telechargerFacture(o, f, chemin),
+      }) : []),
+      empechement: () => empechementEnvoi(o),
+      copier: async (valeurs) => {
+        const raison = empechementEnvoi(o);
+        if (raison) { toast(raison, { type: 'erreur' }); return; }
+        o.texte = valeurs.message;
+        await copierMessage();
+      },
+      proposerContact: (adresse) => {
+        const r = rendu?.r;
+        if (!r || adresseConnue(adresse, modeleContacts(r.contacts).contacts)) return null;
+        const agence = r.contacts?.avecAgence === true ? agenceDesCoches() : null;
+        return { nom: vue?.nom || nomDonne || null, agence: agence ? (agence.ville || agence.nom || null) : null, garder: async () => {
+          // Base sans le lien contact → agence : le contact est gardé pour le fournisseur seul, sans erreur à l'écran.
+          try { await gestes.ajouterContact(corpsGarderContact(fournisseurId, adresse, agence)); } catch (e) { if (!agence || e?.code !== 'pas_installe') throw e; await gestes.ajouterContact(corpsGarderContact(fournisseurId, adresse, null)); }
+          void apres(null);
+        } };
+      },
+      apresEnvoi: (resultat) => {
+        ui.envoye = { ids: cochesDe(o).map((a) => a.id), a: resultat.a ?? [], partiLe: resultat.parti_le ?? null, metier: resultat.metier ?? 'aucun', remis: false };
+        ui.copie = null; ui.copieImpossible = false; ui.resume = null;
+        void apres(null); // la ligne passe à « Réponse attendue » : la liste est relue, la fenêtre reste ouverte
+      },
+      donnees: { etat: async () => ui.boite?.reponse, envoyer: (demande) => gestes.courrielEnvoyer(demande) },
+      fermer: () => ui.fenetres.contacter?.fermer(),
+    };
+    const element = ui.boite.creer(options);
+    element.querySelector('[data-champ="message-email"]')?.addEventListener('input', (ev) => { o.texte = ev.target.value; o.retouche = true; if (o.noteRetouche) o.noteRetouche.hidden = false; });
+    return element;
+  }
+  /** La référence (`appel_id`) du contact noté par l'e-mail de cette fenêtre, retrouvée dans le journal relu ; introuvable : null (le dernier contact du jour est alors annulé). */
+  function referenceEnvoi(e) {
+    const r = rendu?.r;
+    const trouve = (r?.journal?.evenements ?? []).find((ev) => ev?.type === 'contact' && e.ids.includes(ev.decision_id) && e.partiLe && envoiDe(r.envois, ev)?.partiLe === e.partiLe);
+    return trouve?.appel_id ?? null;
+  }
+  /** « Remettre à "À contacter" » après un e-mail parti : une confirmation (l'e-mail ne se rattrape pas), puis le contact est annulé par la porte d'avant. */
+  async function remettreAContacter() {
+    const e = ui.envoye;
+    if (!e || e.remis || ui.envoi.annul) return;
+    if (!(await confirmer(TEXTES_ENVOI.remettreTitre, TEXTES_ENVOI.remettreTexte, { libelleOk: TEXTES_ENVOI.remettreOk }))) return;
+    const reference = referenceEnvoi(e);
+    const rep = await ecrire('annul', async () => {
+      try { return await gestes.annulerContactsGroupes({ decision_ids: e.ids, ...(reference ? { appel_id: reference } : {}) }); } catch (err) { toast(err?.message || 'La ligne n’a pas pu être remise à « À contacter ».', { type: 'erreur' }); return null; }
+    });
+    if (rep === null || !vivant()) return;
+    e.remis = true;
+    await apres(null);
+  }
+
   // ---------------------------------------------------------------- les contacts
   async function ecrireContact(faire, message) {
     if (ui.envoi.contact) return false;
@@ -205,8 +342,14 @@ export function creerCorpsSimple(ctx) {
     const nom = ligne('nom', 'Nom'), tel = ligne('telephone', 'Téléphone', 'tel'), mail = ligne('email', 'E-mail', 'email');
     const principal = avecPrincipal ? h('input', { type: 'checkbox', dataset: { champ: 'contact-principal' } }) : null;
     if (principal) { principal.checked = etat.principal === true; principal.addEventListener('change', () => { etat.principal = principal.checked; }); }
-    const formulaire = h('form', { class: 'nf-contact-form', dataset: { role: 'contact-formulaire' }, onsubmit: (ev) => { ev.preventDefault(); void surEnregistrer({ nom: nom.value, telephone: tel.value, email: mail.value, principal: principal?.checked === true }); } },
-      nom, tel, mail, principal ? h('label', { class: 'nf-sous' }, principal, ' ', TEXTES_SIMPLE.principal) : null,
+    // E5 : l'agence du contact (base avec le lien contact → agence, et au moins une agence connue) ; « Aucune agence » : un contact du fournisseur entier.
+    const choix = rendu?.r?.contacts?.avecAgence === true ? [...(ui.agencesFournisseur ?? [])] : [];
+    if (etat.etablissement_id && !choix.some((a) => a.id === etat.etablissement_id)) choix.push({ id: etat.etablissement_id, nom: etat.agenceNom ?? null, ville: etat.agenceVille ?? null }); // une agence qui n'est plus proposée reste lisible
+    const agence = choix.length ? h('select', { class: 'champ', 'aria-label': TEXTES_ENVOI.agence, dataset: { champ: 'contact-agence' } },
+      h('option', { value: '' }, TEXTES_ENVOI.sansAgence), choix.map((a) => h('option', { value: a.id }, nomAgence(a) || TEXTES_ENVOI.agence))) : null;
+    if (agence) { agence.value = etat.etablissement_id ?? ''; agence.addEventListener('change', () => { etat.etablissement_id = agence.value; }); }
+    const formulaire = h('form', { class: 'nf-contact-form', dataset: { role: 'contact-formulaire' }, onsubmit: (ev) => { ev.preventDefault(); void surEnregistrer({ nom: nom.value, telephone: tel.value, email: mail.value, principal: principal?.checked === true, ...(agence ? { etablissement_id: agence.value } : {}) }); } },
+      nom, tel, mail, agence, principal ? h('label', { class: 'nf-sous' }, principal, ' ', TEXTES_SIMPLE.principal) : null,
       h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'contact-annuler', TEXTES_SIMPLE.annuler, surAnnuler, { disabled: ui.envoi.contact }),
         h('button', { type: 'submit', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'contact-enregistrer' }, disabled: ui.envoi.contact }, 'Enregistrer')));
     formulaire.noValidate = true; // C6 : la porte contrôle l'adresse et dit pourquoi, pas une bulle du navigateur
@@ -214,7 +357,8 @@ export function creerCorpsSimple(ctx) {
   }
   /** « À : » en tête de la fenêtre « Contacter » : le contact principal, sinon le premier de la liste (parcours hausse → message, 27/12/2026). Tous les gestes restent dans « Tous les contacts ». */
   function ligneDestinataire(m) {
-    const c = m.lu ? m.contacts.find((x) => x.principal) ?? m.contacts[0] : null;
+    const agence = agenceDesCoches();
+    const c = !m.lu ? null : agence ? contactsOrdonnes(m.contacts)[0] ?? null : m.contacts.find((x) => x.principal) ?? m.contacts[0];
     const morceaux = [];
     if (c) {
       if (c.principal) morceaux.push(h('span', { class: 'ct-pastille ct-pastille-acceptee' }, `★ ${TEXTES_SIMPLE.principal}`));
@@ -237,9 +381,12 @@ export function creerCorpsSimple(ctx) {
     const m = modeleContacts(r.contacts);
     const illisible = r.contacts?.lecture === 'absente' ? TEXTES_SIMPLE.pasDisponible : TEXTES_SIMPLE.contactsIllisibles;
     const vide = m.lu && !m.contacts.length;
+    const message = blocMessage(r, articlesDuMessage(enCours), nom); // d'abord : c'est lui qui prépare le message, donc qui sait si la brique e-mail est posée
+    // E5 : avec la brique, « À » est dans la brique (adresses modifiables) ; les contacts et tous leurs gestes restent dans « Tous les contacts », même vide (pour en ajouter un).
+    if (avecBrique()) return [message, repli('pour-toi', TEXTES_SIMPLE.pourToi, blocPourToi(r, modele, enCours, { sansTitre: true })), repli('contacts', 'Tous les contacts', blocContacts(r, { sansTitre: true }))];
     return [
       vide ? blocContacts(r) : ligneDestinataire({ ...m, raison: illisible }),
-      blocMessage(r, articlesDuMessage(enCours), nom),
+      message,
       repli('pour-toi', TEXTES_SIMPLE.pourToi, blocPourToi(r, modele, enCours, { sansTitre: true })),
       vide || !m.lu ? null : repli('contacts', 'Tous les contacts', blocContacts(r, { sansTitre: true })),
     ];
@@ -265,10 +412,12 @@ export function creerCorpsSimple(ctx) {
       const mail = c.email ? (lienMail(c.email) ? h('a', { class: 'ct-lien', href: lienMail(c.email), dataset: { role: 'contact-email' } }, c.email) : h('span', { dataset: { role: 'contact-email' } }, c.email)) : null;
       return h('li', { class: 'nf-contact-ligne', dataset: { role: 'contact', contact: c.id } },
         c.principal ? h('span', { class: 'ct-pastille ct-pastille-acceptee', dataset: { role: 'contact-principal' } }, `★ ${TEXTES_SIMPLE.principal}`) : null,
-        h('b', {}, c.nom ?? 'Sans nom'), tel ? [' · ', tel] : null, mail ? [' · ', mail] : null,
+        h('b', {}, c.nom ?? 'Sans nom'),
+        c.etablissement_id && nomAgence({ nom: c.agenceNom, ville: c.agenceVille }) ? h('span', { class: 'nf-sous', dataset: { role: 'contact-agence' } }, nomAgence({ nom: c.agenceNom, ville: c.agenceVille })) : null,
+        tel ? [' · ', tel] : null, mail ? [' · ', mail] : null,
         mail ? [' ', h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-copier-email' }, onclick: async () => { try { await navigator.clipboard.writeText(c.email); toast('Adresse copiée.'); } catch { toast(TEXTES_SIMPLE.copieImpossible, { type: 'erreur' }); } } }, TEXTES_SIMPLE.copierEmail)] : null,
         gestes && !compteLecteur() ? h('span', { class: 'nf-contact-actions' },
-          h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-modifier' }, onclick: () => { ui.edition = c.id; ui.saisieEdition = { nom: c.nom ?? '', telephone: c.telephone ?? '', email: c.email ?? '' }; ui.ajout = false; ui.erreurContact = ''; repeindre(); } }, 'Modifier'),
+          h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-modifier' }, onclick: () => { ui.edition = c.id; ui.saisieEdition = { nom: c.nom ?? '', telephone: c.telephone ?? '', email: c.email ?? '', ...('etablissement_id' in c ? { etablissement_id: c.etablissement_id ?? '', agenceNom: c.agenceNom, agenceVille: c.agenceVille } : {}) }; ui.ajout = false; ui.erreurContact = ''; repeindre(); } }, 'Modifier'),
           !c.principal ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-rendre-principal' }, disabled: ui.envoi.contact, onclick: () => ecrireContact(() => gestes.modifierContact({ id: c.id, champs: { principal: true } }), 'Contact principal changé.') }, TEXTES_SIMPLE.rendrePrincipal) : null,
           h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-retirer' }, disabled: ui.envoi.contact, onclick: async () => {
             if (!(await confirmer('Retirer ce contact ?', `${c.nom ?? 'Ce contact'} ne sera plus proposé pour ce fournisseur. Tu confirmes ?`, { libelleOk: 'Retirer', danger: true }))) return;
@@ -277,12 +426,13 @@ export function creerCorpsSimple(ctx) {
           } }, 'Retirer')) : null);
     };
     return h('div', { class: 'nf-contacts', dataset: { role: 'contacts' } }, titre,
-      m.contacts.length ? h('ul', { class: 'nf-contacts-liste' }, m.contacts.map(carte)) : h('p', { dataset: { role: 'contacts-vide' } }, TEXTES_SIMPLE.aucunContact),
+      m.contacts.length ? h('ul', { class: 'nf-contacts-liste' }, contactsOrdonnes(m.contacts).map(carte)) : h('p', { dataset: { role: 'contacts-vide' } }, TEXTES_SIMPLE.aucunContact),
       ui.erreurContact ? h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'contact-erreur' } }, ui.erreurContact) : null,
       gestes && !compteLecteur() ? (ui.ajout
         ? formulaireContact({ etat: ui.saisie, avecPrincipal: m.contacts.length > 0, surAnnuler: () => { ui.ajout = false; ui.erreurContact = ''; repeindre(); },
           surEnregistrer: async (s) => {
             const corps = corpsAjoutContact(fournisseurId, s);
+            if (corps && s.etablissement_id) corps.etablissement_id = s.etablissement_id; // E5 : le contact d'une agence
             if (!corps) { ui.erreurContact = 'Donne au moins un nom, un téléphone ou un e-mail.'; repeindre(); return; }
             if (await ecrireContact(() => gestes.ajouterContact(corps), 'Contact ajouté.')) { ui.ajout = false; ui.saisie = { nom: '', telephone: '', email: '', principal: false }; repeindre(); }
           } })
@@ -333,17 +483,17 @@ export function creerCorpsSimple(ctx) {
   const texteDeArticles = (choisis, entreprise) => texteContactGroupe(choisis.map((a) => ({ id: a.id, ligne: ligneContact(a.ligne, a.d), hausse: a.hausse, factures: a.factures })), { entreprise, avoirs: modeleAvoirsDe(choisis) });
   const cochesDe = (o) => o.articles.filter((a) => o.coches.has(a.id));
   /**
-   * Le message des articles cochés : { texte, notes }. Dès qu'un article a un carnet : le nouveau message (`messageCarnets`), et `notes` dit ce qui est à vérifier avant « Copier ». Aucun carnet
+   * Le message des articles cochés : { texte, notes, total } (`total` : la somme des avoirs demandés quand elle est connue, pour l'objet de l'e-mail ; sinon null). Dès qu'un article a un carnet : le nouveau message (`messageCarnets`), et `notes` dit ce qui est à vérifier avant « Copier ». Aucun carnet
    * (négociations d'avant le nouveau calcul, base pas à jour, lecture en panne) : le message d'avant, jamais une zone vide.
    */
   function messageDesCoches(o) {
     const choisis = cochesDe(o), carnets = rendu?.r?.carnets;
-    if (!choisis.length) return { texte: '', notes: [] };
-    if (!choisis.some((a) => aUnCarnet(carnets, a.id))) return { texte: texteDeArticles(choisis, o.entreprise), notes: carnets?.lecture === 'ok' ? choisis.map((a) => ({ id: a.id, texte: `${a.nom} : ${TEXTES_CARNETS_ECRAN.ancienCalcul}` })) : [] };
+    if (!choisis.length) return { texte: '', notes: [], total: null };
+    if (!choisis.some((a) => aUnCarnet(carnets, a.id))) return { texte: texteDeArticles(choisis, o.entreprise), total: null, notes: carnets?.lecture === 'ok' ? choisis.map((a) => ({ id: a.id, texte: `${a.nom} : ${TEXTES_CARNETS_ECRAN.ancienCalcul}` })) : [] };
     const m = messageCarnets(choisis.map((a) => { const carnet = carnets.parDecision.get(String(a.id)) ?? null; return { id: a.id, ligne: ligneContact(a.ligne, a.d), carnet, lignes: carnets.lignes.get(String(carnet?.carnet_id)) ?? [] }; }),
       { entreprise: o.entreprise, numeros: new Map([...carnets.factures].map(([id, f]) => [id, f.numero])) });
     const nomDe = new Map(choisis.map((a) => [a.id, a.nom]));
-    return { texte: m.texte, notes: m.aVerifier.map((v) => ({ id: v.id, texte: `${nomDe.get(v.id)} : ${v.raison === 'sans_montant' ? TEXTES_CARNETS_ECRAN.montantInconnu : TEXTES_CARNETS_ECRAN.detailIncomplet}` })) };
+    return { texte: m.texte, total: m.total, notes: m.aVerifier.map((v) => ({ id: v.id, texte: `${nomDe.get(v.id)} : ${v.raison === 'sans_montant' ? TEXTES_CARNETS_ECRAN.montantInconnu : TEXTES_CARNETS_ECRAN.detailIncomplet}` })) };
   }
   /** Le texte suit les cases, les dates et les prix de référence, sauf s'il a été retouché à la main. */
   const suivreTexte = (o) => { if (!o.retouche) o.texte = messageDesCoches(o).texte; };
@@ -395,6 +545,7 @@ export function creerCorpsSimple(ctx) {
     // La base a-t-elle la porte du réglage (156) ? Une lecture seule, une fois : sinon les cases s'éteignent (`guetter`) avant que la personne y tape.
     if (!ui.reglageEteint && !ui.porteVue && rendu?.r?.carnets?.lecture === 'ok' && !compteLecteur()) { ui.porteVue = true; void guetter((c) => gestes.suggerer(c))({ article_fournisseur_id: lus[0].articleId }).catch(() => {}); }
     void lireFichiers(ui.message); // la liste des factures se remplit toute seule : le message et « Copier » n'attendent pas
+    void lireAgences(ui.message); // E5 : l'agence des factures citées range les contacts ; illisible : l'ordre d'avant
     repeindre();
   }
 
@@ -437,6 +588,14 @@ export function creerCorpsSimple(ctx) {
     try { const blob = await gestes.lireFichierFacture(chemin); telechargerBlob(nomFichier(f, { chemin, type: blob?.type }), blob); } catch (e) { toast(e?.message || TEXTES_FACTURES_CITEES.echec, { type: 'erreur' }); }
     o.telechargements.delete(f.factureId);
     if (vivant() && ui.message === o) majFactures();
+  }
+  /** « voir » : le PDF s'ouvre dans un nouvel onglet, comme une pièce du Courrier. L'onglet est ouvert AU CLIC, puis rempli : sinon le navigateur le bloque. */
+  async function voirFacture(chemin) {
+    const onglet = window.open('', '_blank');
+    try {
+      const adresse = await gestes.lienFichierFacture(chemin);
+      if (onglet) { onglet.opener = null; onglet.location.href = adresse; } else window.open(adresse, '_blank', 'noopener');
+    } catch (e) { onglet?.close(); toast(e?.message || TEXTES_FACTURES_CITEES.echecOuverture, { type: 'erreur' }); }
   }
   const cheminConnu = (id) => rendu?.r?.carnets?.factures?.get(String(id));
   /** Ce qui est à droite d'une facture : « ↓ télécharger », ou « – ⓘ » et sa raison. */
@@ -485,6 +644,8 @@ export function creerCorpsSimple(ctx) {
     const o = ui.message;
     if (o.phase === 'echec') return h('div', { class: 'nf-message', dataset: { role: 'message' } }, titreMessage, h('p', { dataset: { role: 'message-indisponible' } }, valeurManquante('Pas disponible pour l’instant : le message n’a pas pu être préparé.', 'Message')));
     if (o.phase === 'preparation') return h('div', { class: 'nf-message', dataset: { role: 'message' } }, h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.messageTitre), h('p', { class: 'nf-lecture', role: 'status' }, 'Préparation du message…'));
+    // E5 : la boîte d'envoi se lit en même temps que le message se prépare ; on n'affiche la fenêtre qu'une fois qu'on sait laquelle (brique ou « Copier »), pour qu'elle ne change pas sous la souris.
+    if (ui.boite?.sorte === 'lecture') return h('div', { class: 'nf-message', dataset: { role: 'message' } }, h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.messageTitre), h('p', { class: 'nf-lecture', role: 'status' }, 'Préparation du message…'));
     suivreTexte(o);
     const zone = h('textarea', { class: 'champ ct-texte-suggere', rows: Math.min(18, Math.max(6, o.texte.split('\n').length + 1)), 'aria-label': TEXTES_SIMPLE.messageTitre, dataset: { role: 'texte-contact' } });
     zone.value = o.texte;
@@ -500,7 +661,7 @@ export function creerCorpsSimple(ctx) {
     const { notes } = messageDesCoches(o);
     const avoirsEcran = modeleAvoirsDe(o.articles);
     const cases = h('ul', { class: 'nf-encart-articles nf-encart-coches', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => {
-      const c = h('input', { type: 'checkbox', disabled: ui.envoi.copie, dataset: { role: 'case-article' } });
+      const c = h('input', { type: 'checkbox', disabled: casesFigees(o), dataset: { role: 'case-article' } }); // après un e-mail parti, la fenêtre montre ce qui est parti : les cases ne bougent plus
       c.checked = o.coches.has(a.id);
       c.addEventListener('change', () => {
         if (c.checked) o.coches.add(a.id); else o.coches.delete(a.id);
@@ -518,18 +679,47 @@ export function creerCorpsSimple(ctx) {
           d.factureManque && !aUnCarnet(r.carnets, a.id) ? [' · ', valeurManquante(d.factureManque, 'Facture'), ' Facture non retrouvée'] : null),
         c.checked ? reglageDe(a, r) : null);
     }));
+    const brique = avecBrique();
+    if (brique) {
+      // E5 : la brique e-mail remplace la zone de texte, « Copier » et la liste des factures ; elle relit son départ (objet, message, pièces, « À ») à chaque dessin, sans écraser un champ retouché.
+      o.brique ??= creerBrique(o);
+      majCopier = () => o.brique.brique.rafraichir();
+      majFactures = () => o.brique.brique.rafraichir();
+    }
     majCopier();
     const noteContact = ui.copie ? h('p', { class: 'nf-bilan', role: 'status', dataset: { role: 'copie-notee' } }, TEXTES_SIMPLE.contacteNote, ' ',
       ui.copie.appelId ? bouton('bouton-secondaire', 'annuler-copie', TEXTES_SIMPLE.annuler, () => { void annulerCopie(); }, { disabled: ui.envoi.annul }) : null) : null;
+    const aVerifier = notes.length ? h('div', { class: 'nf-a-verifier', role: 'note', dataset: { role: 'message-a-verifier' } }, notes.map((n) => h('p', { dataset: { decision: n.id } }, '⚠ ', n.texte))) : null;
+    const copieImpossible = () => (ui.copieImpossible ? h('div', { dataset: { role: 'copie-impossible-bloc' } }, h('p', { class: 'cs-note', role: 'status', dataset: { role: 'copie-impossible' } }, TEXTES_SIMPLE.copieImpossible),
+      bouton('bouton-principal', 'copie-faite', TEXTES_SIMPLE.jaiCopie, () => { void noterCopie(o.articles.filter((a) => o.coches.has(a.id)).map((a) => a.id)); }, { disabled: ui.envoi.copie || nbCoches === 0 })) : null);
+    if (brique) {
+      // « Refaire le texte » : la note apparaît dès la première frappe dans le message (sans redessiner : la frappe continue), et disparaît quand le texte est refait.
+      o.noteRetouche = h('p', { class: 'cs-note', hidden: !o.retouche || Boolean(ui.envoye), dataset: { role: 'texte-retouche' } }, 'Tu as retouché le texte : il ne suit plus les cases cochées, ni les dates et les prix de référence. ',
+        bouton('bouton-secondaire', 'recalculer-texte', 'Refaire le texte', () => { o.retouche = false; o.brique.brique.rafraichir({ refaire: true }); repeindre(); }));
+      const e = ui.envoye;
+      const suite = !e ? null : e.remis ? h('p', { class: 'nf-sous', role: 'status', dataset: { role: 'remis-a-contacter' } }, TEXTES_ENVOI.remis)
+        : e.metier === 'refuse' ? h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'contact-non-note' } }, TEXTES_ENVOI.contactRefuse)
+        : e.metier === 'fait' ? h('p', { class: 'nf-sous', dataset: { role: 'apres-envoi' } }, h('button', { type: 'button', class: 'ct-lien', disabled: ui.envoi.annul, dataset: { action: 'remettre-a-contacter' }, onclick: () => remettreAContacter() }, TEXTES_ENVOI.remettre)) : null;
+      return h('div', { class: 'nf-message nf-message-email', dataset: { role: 'message', envoi: 'brique' } },
+        titreMessage, cases, e ? null : aVerifier, o.brique, o.noteRetouche, e ? null : copieImpossible(), e ? null : noteContact, suite);
+    }
+    // E5 : la boîte d'envoi n'est pas branchée (ou son état ne se lit pas) : tout le parcours d'avant, « Copier » en jaune, et une phrase qui le dit ; un titulaire a le lien vers le réglage.
+    const b = peutEnvoyer() ? ui.boite : null;
+    const phraseBoite = b?.phrase ? h('p', { class: 'aide', dataset: { role: 'envoi-indisponible', sorte: b.sorte } }, b.phrase,
+      b.brancher && estCompteTitulaire(compteCourant.emailCompte?.() ?? '') ? [' ', h('a', { class: 'ct-lien', href: lien('reglages/espace/reglages-boite-envoi'), dataset: { action: 'brancher-boite-email' } }, b.brancher)] : null) : null;
+    // « Envoyer » reste là même quand l'envoi ne peut pas marcher (décision du 28/12) : le clic dit en rouge que rien n'est parti, et pourquoi. Aucun appel au serveur.
+    const essayerEnvoi = b?.phrase ? bouton('bouton-secondaire', 'envoyer-email', TEXTES_ENVOI.envoyer, () => { o.envoiRefuse = true; repeindre(); }) : null;
+    const refusEnvoi = essayerEnvoi && o.envoiRefuse ? h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'envoi-refuse' } },
+      [TEXTES_ENVOI.pasParti, b.phrase, b.sorte === 'pas_branchee' && b.brancher ? TEXTES_ENVOI.aLaMain : null].filter(Boolean).join(' ')) : null;
     return h('div', { class: 'nf-message', dataset: { role: 'message' } },
       titreMessage, cases, zone,
       o.retouche ? h('p', { class: 'cs-note', dataset: { role: 'texte-retouche' } }, 'Tu as retouché le texte : il ne suit plus les cases cochées, ni les dates et les prix de référence. ',
         bouton('bouton-secondaire', 'recalculer-texte', 'Refaire le texte', () => { o.retouche = false; repeindre(); })) : null,
       notes.length ? h('div', { class: 'nf-a-verifier', role: 'note', dataset: { role: 'message-a-verifier' } }, notes.map((n) => h('p', { dataset: { decision: n.id } }, '⚠ ', n.texte))) : null,
-      h('div', { dataset: { role: 'copier-message' } }, copier),
+      h('div', { dataset: { role: 'copier-message' } }, essayerEnvoi, copier), refusEnvoi,
       ui.copieImpossible ? h('div', { dataset: { role: 'copie-impossible-bloc' } }, h('p', { class: 'cs-note', role: 'status', dataset: { role: 'copie-impossible' } }, TEXTES_SIMPLE.copieImpossible),
         bouton('bouton-principal', 'copie-faite', TEXTES_SIMPLE.jaiCopie, () => { void noterCopie(o.articles.filter((a) => o.coches.has(a.id)).map((a) => a.id)); }, { disabled: ui.envoi.copie || nbCoches === 0 })) : null,
-      noteContact, blocFactures(o));
+      noteContact, blocFactures(o), phraseBoite);
   }
 
   // ---------------------------------------------------------------- les lignes
@@ -777,7 +967,7 @@ export function creerCorpsSimple(ctx) {
       const etat = etatDe.get(x.id), evenements = evenementsDeDecision(r.journal?.evenements, x.id);
       const facture = x.d?.facture_origine_id ? { id: x.d.facture_origine_id, numero: numeroFacture(x.d.facture_origine_numero) } : null;
       const avoir = avoirDe(r.carnets, x.id), enjeu = enjeuDe(r.carnets, x.id);
-      const fil = filArticle({ a: etat, decideLe: x.d?.decide_le ?? x.r.depuisLe, facture, evenements: r.journal?.lu === true && r.journal.tronque !== true ? evenements : null, prixTape: lirePrixSaisi(brouillon.prix.get(x.id) ?? '').prix !== undefined, maintenant: vue.maintenant });
+      const fil = filArticle({ a: etat, decideLe: x.d?.decide_le ?? x.r.depuisLe, facture, evenements: r.journal?.lu === true && r.journal.tronque !== true ? evenements : null, prixTape: lirePrixSaisi(brouillon.prix.get(x.id) ?? '').prix !== undefined, maintenant: vue.maintenant, envois: r.envois ?? null });
       return { titre: x.nom, enfants: [
         h('p', {}, flechePrix({ ancien: x.ancien, nouveau: x.nouveau, unite: x.unite }), ' · ', cellulePourcent(x.ancien, x.nouveau)),
         h('div', { class: 'nf-volet-chiffres' }, chiffreVolet(TEXTES_CARNETS_ECRAN.avoir, [montant(avoir, TEXTES_CARNETS_ECRAN.avoir), bulleMontant(avoir, TEXTES_CARNETS_ECRAN.avoir)], 'volet-avoir'),
@@ -799,7 +989,7 @@ export function creerCorpsSimple(ctx) {
     const t = terminees.find((a) => a.id === cle.id);
     if (!t) return null;
     const c = chiffresTerminee(t);
-    const passe = historiqueParAppel(evenementsDeDecision(r.journal?.evenements, t.id), r.lignes);
+    const passe = historiqueParAppel(evenementsDeDecision(r.journal?.evenements, t.id), r.lignes, r.envois ?? null);
     return { titre: t.nom, enfants: [
       h('p', {}, h('span', { class: 'ct-pastille ct-pastille-acceptee' }, NEGOCIATION_TERMINEE)),
       h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null),
@@ -827,10 +1017,13 @@ export function creerCorpsSimple(ctx) {
     if (ui.fenetres[cle]) return;
     ui.volet?.v.fermer({ rendreFocus: false });
     const zone = h('div', { class: 'nf-fenetre' });
-    const f = { zone, fermer: () => {}, rafraichir: () => { const garde = retenirFocus(zone); zone.replaceChildren(...[contenu()].flat().filter(Boolean)); garde(); } };
+    const retenue = () => cle === 'contacter' && envoiEnCours(); // pendant l'envoi : ni « Fermer », ni la croix, ni Échap, ni un clic à côté
+    const f = { zone, boutonsFermer: [], fermer: () => {}, rafraichir: () => { const garde = retenirFocus(zone); zone.replaceChildren(...[contenu()].flat().filter(Boolean)); garde(); } };
     ui.fenetres[cle] = f;
-    void dialogue({ titre, classe: 'nf-dialogue', contenu: zone, boutons: [{ libelle: 'Fermer', valeur: null, style: 'secondaire' }],
-      auMontage: ({ fermer }) => { f.fermer = () => fermer(null); f.rafraichir(); } }).then(() => { if (ui.fenetres[cle] === f) delete ui.fenetres[cle]; });
+    void dialogue({ titre, classe: 'nf-dialogue', contenu: zone, boutons: [{ libelle: 'Fermer', valeur: null, style: 'secondaire', avantFermeture: () => !retenue() }],
+      peutFermer: () => !retenue(),
+      // `f.fermer` (écran quitté, « Fermer » de la brique) ferme toujours : seuls les gestes sur la fenêtre sont retenus
+      auMontage: ({ boite, boutons, fermer }) => { f.boutonsFermer = [boite.querySelector('.dialogue-tete .bouton-icone'), ...boutons]; f.fermer = () => fermer(null, true); f.rafraichir(); } }).then(() => { if (ui.fenetres[cle] === f) delete ui.fenetres[cle]; });
   }
   /** `ids` : les décisions cochées à l'ouverture (null : tous les articles en cours). */
   function ouvrirContacter(ids = null) {
@@ -842,6 +1035,10 @@ export function creerCorpsSimple(ctx) {
     }
     ui.ajout = false; ui.edition = null; ui.saisieEdition = null; ui.erreurContact = '';
     ui.replis.clear();
+    // E5 : chaque ouverture relit la boîte d'envoi et repart d'une brique neuve (un e-mail parti de la fenêtre d'avant n'y reste pas).
+    ui.envoye = null; ui.boite = null; ui.agencesFournisseur = null;
+    if (ui.message) { ui.message.brique = null; ui.message.noteRetouche = null; }
+    if (peutEnvoyer() && !vue.rien) { void lireBoite(); void lireAgencesDuFournisseur(); }
     const m = modeleContacts(vue.r.contacts);
     if (m.lu && !m.contacts.length && !vue.rien) ui.ajout = true; // personne à qui écrire : le formulaire est déjà ouvert, en haut
     ouvrirFenetre('contacter', `${TEXTES_ONGLETS.contacter} ${vue.nom || nomDonne || 'le fournisseur'}`.trim(), () => {
@@ -935,7 +1132,7 @@ export function creerCorpsSimple(ctx) {
       ecriture: Boolean(gestes) && !compteLecteur(),
       premiereHausse: hausses.find((x) => x.etat)?.articleId ?? null,
       etatDe: new Map(enCours.map((x, i) => [x.id, etats[i]])),
-      historique: r.journal?.lu ? historiqueParAppel(r.journal.evenements, r.lignes) : [],
+      historique: r.journal?.lu ? historiqueParAppel(r.journal.evenements, r.lignes, r.envois ?? null) : [],
     };
     ui.defaut ??= ongletAgir;
     // Une ancienne adresse d'une négociation : son onglet s'ouvre, puis la ligne est mise en évidence.

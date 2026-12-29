@@ -88,8 +88,13 @@ export function refusAdresse(cle, adresse, courante = [], autre = []) {
 }
 
 // ---------------------------------------------------------------- objet, message
-/** L'objet tient sur une ligne : un retour à la ligne collé devient un espace, les caractères de contrôle sont retirés. */
-export const objetSurUneLigne = (texte) => String(texte ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '');
+/**
+ * Ce qu'un objet ne contient jamais : un caractère de contrôle (retour à la ligne, tabulation…) ni un séparateur de ligne Unicode. LA règle, écrite une seule fois :
+ * l'écran retire ces caractères, le serveur refuse l'objet qui en garde un (ce fichier est copié dans functions/partage/ par scripts/preparer-fonctions.js).
+ */
+export const CONTROLE_OBJET = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+/** L'objet tient sur une ligne : un retour à la ligne collé devient un espace, les autres caractères refusés sont retirés. */
+export const objetSurUneLigne = (texte) => String(texte ?? '').replace(/[\r\n\t\u2028\u2029]+/g, ' ').replace(new RegExp(CONTROLE_OBJET, 'g'), '');
 const vide = (t) => !/\S/.test(String(t ?? ''));
 
 // ---------------------------------------------------------------- pièces
@@ -220,6 +225,9 @@ const REFUS = new Map([
 ]);
 export const CODES_DE_REFUS = Object.freeze([...REFUS.keys()]);
 
+/** Réponse perdue (coupure, délai dépassé) : on ne sait pas. « Deux fois » : le numéro de demande est gardé, le serveur ne l'envoie qu'une fois. */
+const SANS_REPONSE = 'On ne sait pas si l’e-mail est parti. Réessaie sans fermer cette fenêtre : il ne partira pas deux fois.';
+
 /**
  * Ce que l'écran fait d'un refus. `code` : le code fermé du serveur, ou rien (coupure du réseau, délai dépassé : on ne sait pas si la demande est arrivée).
  * `certain` : le serveur a dit lui-même que rien n'est parti ; alors seulement le numéro de demande change. Un code inconnu ou absent garde le numéro :
@@ -228,7 +236,7 @@ export const CODES_DE_REFUS = Object.freeze([...REFUS.keys()]);
 export function lireRefus(code) {
   const connu = REFUS.get(String(code ?? ''));
   if (connu) return { code: String(code), certain: true, repli: false, champ: null, ...connu };
-  return { code: 'autre', certain: false, repli: false, champ: null, ...REFUS.get('autre') };
+  return { code: 'sans_reponse', certain: false, repli: false, champ: null, ton: 'attention', texte: SANS_REPONSE };
 }
 
 /**

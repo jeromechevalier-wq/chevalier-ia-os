@@ -1,5 +1,5 @@
 // Liste des organisations et fenêtre "Ajouter une organisation".
-import { h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
@@ -99,8 +99,8 @@ export function rendreOrganisations(conteneur) {
     const corps = lignes.map((o) => h('tr', { class: 'ligne-liste', dataset: { id: o.id },
       onclick: (e) => { if (!e.target.closest('a, button')) naviguer(`crm/organisations/${o.id}`); } },
     visibles.map((c) => h('td', { dataset: { colonne: c.id, libelle: c.libelle } }, cellule(c.id, o))),
-    h('td', { class: 'col-actions' }, h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${o.nom}`,
-      onclick: (e) => ouvrirMenu(e.currentTarget, menuOrganisation(o)) }, icone('ellipsis', { taille: 18 })))));
+    h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${o.nom}`,
+      onclick: (e) => ouvrirMenu(e.currentTarget, menuOrganisation(o)) }, icone('ellipsis', { taille: 18 })), () => menuOrganisation(o)))));
     remplir(zoneTableau, h('table', { class: 'tableau tableau-organisations' }, h('thead', {}, entete), h('tbody', {}, corps)));
   }
 

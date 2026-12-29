@@ -170,8 +170,12 @@ test('3 le « … » de l’éditeur et celui de la visualisation proposent les 
     const box = await page.locator('[data-action="plus-actions"]').boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(43.5);
     expect(box.height).toBeGreaterThanOrEqual(43.5);
-    await expect(page.locator('[data-action="plus-actions"]')).toHaveAttribute('aria-label', 'Autres actions');
+    await expect(page.locator('[data-action="plus-actions"]')).toHaveAttribute('aria-label', /^Autres actions( : |$)/);
     await menuEcran(page);
+    // le « … » annonce exactement ce que son menu contient, grisées comprises
+    const annonce = await page.locator('.menu-pop [role="menuitem"]').evaluateAll((l) => l.map((b) => `${b.textContent.trim()}${b.disabled ? ' (grisé)' : ''}`));
+    await expect(page.locator('[data-action="plus-actions"]')).toHaveAttribute('aria-label', `Autres actions : ${annonce.join(', ')}`);
+    await expect(page.locator('[data-action="plus-actions"]')).toHaveAttribute('title', `Autres actions : ${annonce.join(', ')}`);
     expect(await libellesMenu(page), `visualisation ${id}`).toEqual([...groupe(id), ...sansEnvoyer(liste).filter(sansOnglets)]); // « Voir » et « Éditer » : les onglets de l'écran le font déjà
     if (id === 'dSigne') await capturer(page, info, '3-visualisation-menu');
     await page.keyboard.press('Escape');

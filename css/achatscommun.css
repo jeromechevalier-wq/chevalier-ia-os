@@ -154,8 +154,11 @@
 .nf-encart-coches { list-style: none; padding-left: 0; }
 /* NGmsg.13 : « Commencer ↓ », « Contacter » et « Noter sa réponse ↓ » posent leur cible SOUS le bandeau fixe (onglets de la page), jamais dessous : un seul réglage pour les trois gestes (comme les autres écrans : css/pilotage.css). */
 .nf-message-detail { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-message [data-role="copier-message"] { display: flex; align-items: center; gap: var(--esp-2); }
 /* NGmsg : le tableau du message est aligné par des espaces : la zone du message à envoyer s'écrit en police à chasse fixe, pour que les colonnes se lisent à l'écran comme dans le texte copié. */
 .nf-message textarea[data-role="texte-contact"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-petit); line-height: 1.45; }
+/* E5 (27/12/2026) : la brique e-mail posée dans la fenêtre « Contacter » : le message garde la police à chasse fixe du message à copier (les calculs restent alignés). */
+.nf-message-email .email-message { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-petit); line-height: 1.45; }
 /* 22/12/2026 : « Factures citées dans ce message » : le numéro à gauche, « ↓ télécharger » (ou « – ⓘ ») à droite. */
 .nf-factures[hidden] { display: none; }
 .nf-factures { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
