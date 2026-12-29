@@ -32,7 +32,7 @@ export function creerServiceAccord({ projet, lireSecret, ecrireSecret, retour, f
     if (methode !== 'GET') return dire(405, 'Méthode refusée.', 'methode');
     const depart = typeof query.lien === 'string';
     const jeton = depart ? query.lien : query.state;
-    const refus = () => dire(403, 'Ce lien n’est plus valable. Demandez-en un nouveau.', 'lien_refuse');
+    const refus = () => dire(403, 'Ce lien n’est plus valable. Demandes-en un nouveau.', 'lien_refuse');
     const espace = JETON.exec(String(jeton ?? ''))?.[1];
     if (!espace) return refus();
     let reglage;
@@ -41,22 +41,22 @@ export function creerServiceAccord({ projet, lireSecret, ecrireSecret, retour, f
     const maintenantS = Math.floor(maintenant() / 1000);
     if (!jetonValide(reglage.clientSecret, jeton, maintenantS, { projet, espace })) return refus();
     if (depart) return { statut: 302, texte: '', adresse: adresseAccord({ clientId: reglage.clientId, retour: retour(), etat: jeton, compte: reglage.compte }) };
-    if (typeof query.code !== 'string' || !query.code) return dire(200, 'Rien n’a été autorisé. Vous pouvez rouvrir le lien.', 'refuse_par_la_personne');
+    if (typeof query.code !== 'string' || !query.code) return dire(200, 'Rien n’a été autorisé. Tu peux rouvrir le lien.', 'refuse_par_la_personne');
     try {
       const r = await echangerCode({ fetch, clientId: reglage.clientId, clientSecret: reglage.clientSecret, code: query.code, retour: retour() });
-      if (!String(r.scope ?? '').split(' ').includes(PORTEE) || typeof r.refresh_token !== 'string') return dire(200, 'L’accord est incomplet. Rouvrez le lien et cochez l’accès demandé.', 'incomplet');
+      if (!String(r.scope ?? '').split(' ').includes(PORTEE) || typeof r.refresh_token !== 'string') return dire(200, 'L’accord est incomplet. Rouvre le lien et coche l’accès demandé.', 'incomplet');
       const { email } = await creerDrive({ fetch, jeton: r.access_token }).compte();
-      if (email.toLowerCase() !== reglage.compte) return dire(403, 'Ce n’est pas le compte Google prévu pour la sauvegarde. Rouvrez le lien avec le bon compte.', 'autre_compte');
+      if (email.toLowerCase() !== reglage.compte) return dire(403, 'Ce n’est pas le compte Google prévu pour la sauvegarde. Rouvre le lien avec le bon compte.', 'autre_compte');
       await ecrireSecret(nomSecretAccord(espace), JSON.stringify({ refresh_token: r.refresh_token, compte: reglage.compte, le: new Date(maintenant()).toISOString() }));
-      return dire(200, 'C’est autorisé. La sauvegarde partira toute seule. Vous pouvez fermer cette page.', 'accorde');
+      return dire(200, 'C’est autorisé. La sauvegarde partira toute seule. Tu peux fermer cette page.', 'accorde');
     } catch (e) {
       // Page rechargée : Google refuse un code déjà utilisé. Si l'accord a bien été rangé depuis ce lien, le dire.
       if (e instanceof ErreurDrive && e.code === 'accord_retire') {
         const deja = await lireSecret(nomSecretAccord(espace)).then(lireAccord, () => null);
         const depuis = (Number(jeton.split('.')[1]) - DUREE_LIEN_S) * 1000;
-        if (deja?.compte === reglage.compte && Date.parse(deja.le) >= depuis) return dire(200, 'C’est déjà autorisé. Vous pouvez fermer cette page.', 'deja_accorde');
+        if (deja?.compte === reglage.compte && Date.parse(deja.le) >= depuis) return dire(200, 'C’est déjà autorisé. Tu peux fermer cette page.', 'deja_accorde');
       }
-      return dire(500, 'L’accord n’a pas pu être enregistré. Réessayez avec le même lien.', 'echec');
+      return dire(500, 'L’accord n’a pas pu être enregistré. Réessaie avec le même lien.', 'echec');
     }
   };
 }

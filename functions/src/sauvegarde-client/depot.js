@@ -172,10 +172,13 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
       return { motif, ...plus };
     };
 
+    // Firestore ne répond pas : seul le passage de nuit porte le texte d'alerte (le rapproché le répéterait toutes les 10 minutes).
+    const panne = () => dire('panne', suite ? 'WARNING' : 'ERROR', {}, suite ? undefined : MESSAGE_ALERTE_ECHEC, { categorie: 'firestore' });
+
     // Le passage rapproché : une seule lecture, rien d'autre et aucune ligne de journal s'il n'y a pas d'envoi ouvert.
     let aSuivre = null;
     if (suite) {
-      try { aSuivre = (await firestore.doc(DOCUMENT_ETAT).get()).data()?.envoi ?? null; } catch { return dire('panne', 'ERROR', {}, MESSAGE_ALERTE_ECHEC, { categorie: 'firestore' }); }
+      try { aSuivre = (await firestore.doc(DOCUMENT_ETAT).get()).data()?.envoi ?? null; } catch { return panne(); }
       if (!aSuivre?.debut) return { motif: 'rien_a_suivre' };
     }
     // Pas branchée en cours de route : le passage rapproché ne crie pas toutes les 10 minutes. Au bout de 12 heures, l'envoi est fermé et dit une fois.
@@ -417,7 +420,7 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
         return dire('echec', 'ERROR', { code, envoyes }, MESSAGE_ALERTE_ECHEC, { categorie: ou });
       }
     } catch {
-      return dire('panne', 'ERROR', {}, MESSAGE_ALERTE_ECHEC, { categorie: 'firestore' });
+      return panne();
     } finally {
       try { await verrou?.set({ verrou_jusqua: null }, { merge: true }); } catch { /* le verrou expire tout seul */ }
     }

@@ -4,6 +4,7 @@
 // Aucun essai répété ici : un échec arrête le passage, le suivant relit ce qui est déjà dans le Drive et reprend (jamais de doublon né d'un « réessayer »).
 // Les erreurs sont des codes d'une liste fermée : jamais le texte de Google (il peut citer un nom ou une adresse).
 import { createHash } from 'node:crypto';
+import { RAISONS_ACCES } from './refus-acces.js';
 
 export const PORTEE = 'https://www.googleapis.com/auth/drive.file';
 export const ADRESSE_ACCORD = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -32,7 +33,7 @@ async function codeDe(reponse) {
   const raisons = (Array.isArray(e?.errors) ? e.errors : []).map((x) => x?.reason);
   if (raisons.some((x) => x === 'storageQuotaExceeded')) return 'drive_plein';
   if (raisons.some((x) => RAISONS_DEBIT.has(x))) return 'connexion';
-  return 'acces_refuse';
+  return raisons.some((x) => RAISONS_ACCES.has(x)) ? 'acces_refuse' : 'autre';
 }
 
 async function appel(fetch, adresse, options, delai = DELAI_MS) {

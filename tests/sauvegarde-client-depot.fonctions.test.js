@@ -757,3 +757,37 @@ test('C2-54 fichiers trop gros : l’e-mail dit « faite, mais pas complète »'
   assert.match(b.partis[0].objet, /faite, mais pas complète/);
   assert.match(b.partis[0].texte, /mais pas complète/);
 });
+
+test('C2-55 un 403 ne vaut « accès refusé » que pour une raison d’accès ; API pas activée ou quota du projet : rien au client', async () => {
+  for (const [raison, code] of [['insufficientPermissions', 'acces_refuse'], ['insufficientFilePermissions', 'acces_refuse'], ['appNotAuthorizedToFile', 'acces_refuse'],
+    ['accessNotConfigured', 'autre'], ['dailyLimitExceeded', 'autre'], ['domainPolicy', 'autre'], [undefined, 'autre'], ['rateLimitExceeded', 'connexion'], ['storageQuotaExceeded', 'drive_plein']]) {
+    const b = fausseBoite();
+    const m = monter({ envoyer: b.envoyer });
+    m.drive.panne = (url) => (url.pathname === '/drive/v3/about' ? reponse(403, { error: { errors: raison ? [{ reason: raison }] : [] } }) : null);
+    const r = await m.passage();
+    assert.equal(r.code, code, String(raison));
+    assert.equal(b.partis.length, code === 'acces_refuse' || code === 'drive_plein' ? 1 : 0, String(raison));
+  }
+});
+
+test('C2-56 Firestore ne répond pas : le passage rapproché n’écrit pas le texte d’alerte, le passage de nuit si', async () => {
+  const casser = async () => { throw new Error('panne'); };
+  for (const [firestore, nom] of [
+    [{ doc: () => ({ get: casser }) }, 'première lecture'],
+    [{ runTransaction: casser, doc: () => ({ get: async () => ({ data: () => ({ envoi: { debut: '2027-01-01T03:00:00Z' } }) }) }), listCollections: async () => [] }, 'verrou'],
+  ]) {
+    for (const [suite, attendues] of [[true, []], [false, [MESSAGE_ALERTE_ECHEC]]]) {
+      const b = monter();
+      const service = creerServiceSauvegardeClient({ projet: 'projet-essai', lireSecret: b.lireSecret, firestore: { listCollections: async () => [], runTransaction: casser, ...firestore }, journal: (e) => b.journal.push(e) });
+      assert.equal((await service.passage({ suite })).motif, 'panne', nom);
+      assert.deepEqual(b.journal.filter((e) => e.message === MESSAGE_ALERTE_ECHEC).map((e) => e.message), attendues, nom);
+      assert.deepEqual(b.alertes(), attendues, nom);
+    }
+  }
+});
+
+test('C2-57 la page d’accord tutoie', () => {
+  const source = readFileSync(new URL('../functions/src/sauvegarde-client/accord.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\bvous\b|ouvrez|ayez|cochez|mandez/i);
+  assert.match(source, /Tu peux fermer cette page/);
+});
