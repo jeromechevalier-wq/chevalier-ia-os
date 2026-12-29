@@ -781,6 +781,11 @@ export const COLONNES_POINTS_ACQUITTES = ['id', 'facture_id', 'controle', 'etat_
 /** 179 : les bons liés dont le BL est aussi sur une autre facture (contrôle « Bons de livraison »). */
 /** 121 : les factures saisies à la main et leur `a_reclamer` (encore sans PDF) : LA seule définition d'une « saisie sans PDF » (A4). */
 export const VUE_A_RECLAMER = 'v_factures_a_reclamer';
+
+/** 206 : la trace des pièces supprimées (vue, colonnes, tri) : lues par l'écran et par le plan de lectures de la page d'une facture. */
+export const VUE_SUPPRIMES = 'v_achats_supprimes';
+export const COLONNES_SUPPRIMES = Object.freeze(['objet_type', 'objet_id', 'supprime_le', 'supprime_par', 'raison', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier', 'type_document']);
+export const TRI_SUPPRIMES = Object.freeze([Object.freeze({ col: 'supprime_le', asc: false }), 'objet_id']);
 /** 121 : les couples « Non, ce sont deux factures ». */
 export const TABLE_MEME_REFUS = 'factures_meme_refus';
 export const VUE_BONS_DEJA = 'v_bons_deja_factures';

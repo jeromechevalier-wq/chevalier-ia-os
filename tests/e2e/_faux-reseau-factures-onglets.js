@@ -179,6 +179,8 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
       if (u.pathname === '/rest/v1/ibans_saisis') return liste(faux.ibansSaisis); // A48 (028)
       // A71 (033) : l'état des IBAN saisis écrit par la base (`etatsSaisis`) ; sans lui, la vue n'existe pas (404) et l'écran garde son calcul.
+      // 206 : les pièces supprimées. `faux.supprimes` absent (par défaut) : base sans 206 (404).
+      if (u.pathname === '/rest/v1/v_achats_supprimes') return faux.supprimes ? liste(faux.supprimes) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/rest/v1/v_ibans_saisis_etat') return faux.etatsSaisis ? liste(faux.etatsSaisis) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       // Mode d'emploi de la base (PR 2b) : absent par défaut (ancienne base : relation inconnue), 'refusee' (porte pas republiée : 403), ou { objets, champs }.

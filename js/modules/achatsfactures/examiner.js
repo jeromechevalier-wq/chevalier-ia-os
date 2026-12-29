@@ -2102,7 +2102,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function lireSuppression() {
     if (suppression !== null || etatAcces !== 'connecte' || lecture !== 'ok') return;
     suppression = false;
-    creerDonnees({ client: clientBase, actions: actionsBase }).chargerSupprimes()
+    creerDonnees({ client: rapide.client(clientBase()), actions: actionsBase }).chargerSupprimes() // rendue par l'appel unique `page_facture` (lectures-page.js)
       .then((lues) => { suppression = lues !== null; if (vivant) majPied(); })
       .catch((e) => { suppression = null; console.warn('Facture : suppression non proposée', e?.code ?? e?.message); });
   }

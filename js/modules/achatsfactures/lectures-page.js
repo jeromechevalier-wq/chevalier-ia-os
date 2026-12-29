@@ -12,6 +12,7 @@ import {
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, COLONNES_COMPTAGE,
   VUE_AGENCE_LUE, COLONNES_AGENCE_LUE, VUE_A_RECLAMER, TABLE_MEME_REFUS,
+  VUE_SUPPRIMES, COLONNES_SUPPRIMES, TRI_SUPPRIMES,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
 import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero } from './controles.js';
@@ -203,6 +204,8 @@ export function etapeSuivante(factureId, resultats) {
   }
   if (f.statut === 'a_valider' && peutAvoirRefusMeme(f)) for (const colonne of ['manuelle_id', 'autre_id']) ajouter(`refus_${colonne}`, TABLE_MEME_REFUS, { colonnes: ['manuelle_id', 'autre_id'], filtres: [[colonne, 'eq', fid]], tri: ['manuelle_id', 'autre_id'] });
   lecturesMemeNumero(f, fid).forEach(({ table, ...l }, i) => ajouter(`meme_numero_${i}`, table, l)); // FOU1 : « Doublon » d'une facture sans SIREN
+  // 206 : les pièces supprimées (la page y lit si « Supprimer », tout en bas, est proposé : lireSupprimes, donnees.js).
+  ajouter('supprimes', VUE_SUPPRIMES, { colonnes: COLONNES_SUPPRIMES, tri: TRI_SUPPRIMES });
   // 157 : l'étape « Bons de livraison » (lireBons, bl-donnees.js), en dernier : si le serveur manque de temps, c'est elle qui est omise, jamais la facture.
   ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });
   ajouter('bl_rapprochement', VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: parFacture, tri: ['bon_numero'] });
