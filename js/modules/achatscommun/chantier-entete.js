@@ -1,6 +1,6 @@
 // L'en-tête commun aux deux volets de l'onglet d'un chantier, « Fiche chantier » et « Rentabilité » (L6, 25/12/2026) : initiales, nom, statut en vigueur, « Archivé », « Favori »,
 // « … », et les stylos du nom et du statut (CL-A, 26/12/2026 : plus de bouton « Modifier »). DOM seulement : les gestes sont donnés par l'écran (chantier-gestes.js).
-import { h, icone, iconeInfo, ouvrirMenu, remplir } from '../../os/ui.js';
+import { annoncerMenu, h, icone, iconeInfo, ouvrirMenu, remplir } from '../../os/ui.js';
 import { initiales } from './fiche-fournisseur-logique.js';
 import { actionArchivageChantier, estArchive, libelleStatutChantier, COULEUR_STATUT_CHANTIER, STATUTS_CHANTIER, MESSAGE_ERREUR_PAR_DEFAUT, mentionAJour } from './chantiers-logique.js';
 import { crayonGrise } from './crayon.js';
@@ -104,8 +104,9 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
  */
 export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = false, surArchiver, stylos = null }) {
   const a = actionArchivageChantier(c);
-  const menu = lecteur ? null : h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-fiche' },
-    onclick: (e) => { ouvrirMenu(e.currentTarget, [{ libelle: a.libelle, icone: 'archive', action: surArchiver }]); } }, icone('ellipsis', { taille: 20 }));
+  const entrees = () => [{ libelle: a.libelle, icone: 'archive', action: surArchiver }];
+  const menu = lecteur ? null : annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-fiche' },
+    onclick: (e) => { ouvrirMenu(e.currentTarget, entrees()); } }, icone('ellipsis', { taille: 20 })), entrees);
   const h2 = h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } });
   if (stylos && !lecteur && !estArchive(c)) stylos.monter(h2, c, { menu, occupe });
   else remplir(h2, nomDeChantier(c), ' ',

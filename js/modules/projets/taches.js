@@ -1,6 +1,6 @@
 // Tâches d'un projet : section de la fiche projet (par phase) et ligne du bloc « À faire » de l'Accueil.
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
-import { h, icone, remplir, dialogue, confirmer, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, confirmer, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { sectionRepliable, lien } from '../crm/composants.js';
 import { selecteurDate, dialogueDecalage } from '../crm/activites.js';
@@ -102,8 +102,7 @@ export function sectionTaches(projet, brouillon = {}) {
     const case_ = h('button', { type: 'button', class: `case-fait${faite ? ' faite' : ''}`, 'aria-pressed': String(faite), 'aria-label': faite ? `Remettre à faire : ${t.titre}` : `Marquer comme fait : ${t.titre}`,
       dataset: { action: faite ? 'defaire-tache' : 'faire-tache' }, onclick: () => ou(() => (faite ? D.defaireTache(t.id) : D.faireTache(t.id)), 'Enregistrement impossible') }, icone('check', { taille: 14 }));
     const etat = faite ? 'avenir' : etatDe(t, aujourdhui);
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${t.titre}`, dataset: { action: 'menu-tache' },
-      onclick: (e) => ouvrirMenu(e.currentTarget, [
+    const entreesMenu = () => [
         { libelle: 'Modifier…', icone: 'pencil', action: () => dialogueTache(t) }, // le texte se modifie d'un clic sur le titre ; ici : date, personne et autres réglages
         { libelle: 'Monter', icone: 'arrow-up', desactive: i === 0, action: () => ou(() => D.deplacerTache(t.id, -1), 'Déplacement impossible') },
         { libelle: 'Descendre', icone: 'arrow-down', desactive: i === g.taches.length - 1, action: () => ou(() => D.deplacerTache(t.id, 1), 'Déplacement impossible') },
@@ -111,7 +110,9 @@ export function sectionTaches(projet, brouillon = {}) {
         { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => retirerAvecAnnulation({
           titre: 'Supprimer ce livrable ?', message: t.titre, libelleOk: 'Supprimer', danger: true, messageErreur: 'Suppression impossible',
           faire: () => D.supprimerTache(t.id), defaire: () => D.restaurerTache(t), messageFait: 'Livrable supprimé' }) },
-      ]) }, icone('ellipsis', { taille: 16 }));
+      ];
+    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${t.titre}`, dataset: { action: 'menu-tache' },
+      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 16 })), entreesMenu);
     return h('li', { class: `activite tache activite-${etat}${faite ? ' tache-faite' : ''}`, dataset: { tache: t.id } },
       case_,
       h('div', { class: 'activite-texte' },
