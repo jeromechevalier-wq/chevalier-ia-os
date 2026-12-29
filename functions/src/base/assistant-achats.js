@@ -48,7 +48,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe } from '../../partage/achats-controles.js';
+import { marquerIbanAcquittes, aUnIbanAComparer, controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe, sansNumeroNiRib, preuveNomSeul } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -60,7 +60,7 @@ import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN, MESSAGE_SUPPRESSION_PAS_INSTALLEE, MESSAGE_CHOIX_BL_PAS_INSTALLE } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
-import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
+import { SQL_POINTS_ACQUITTES, SQL_IBANS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero, pourquoiPasEncore, passeLesControles } from '../../partage/achats-pastilles.js';
 import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
@@ -766,7 +766,7 @@ export function creerAssistantAchats({
   /** A4 : la facture telle que les contrôles la reçoivent : « sans PDF » (a_reclamer) seulement si la vue le dit. */
   const pourControles = (f, ctx) => (ctx?.sansPdf || ctx?.refusMeme ? { ...f, ...(ctx.sansPdf ? { sans_pdf: true } : {}), ...(ctx.refusMeme ? { refus_meme: ctx.refusMeme } : {}) } : f);
 
-  async function lireContexteControles(lire, facture) {
+  async function lireContexteControles(lire, facture, cx, cat) {
     // A4 : une saisie sans PDF se contrôle sur ce qui a été tapé ; sans numéro, son « Doublon » compare le TTC et la date, avec ou sans SIREN.
     // R13 (194) : et une saisie à la main dont le PDF joint est illisible (`false` : elle a son fichier ; absente de la vue : pas une saisie).
     const reclamer = facture.statut === 'a_valider' ? (await lireAReclamer(lire, [facture.id])).get(facture.id) : undefined;
@@ -802,6 +802,8 @@ export function creerAssistantAchats({
       const tests = await lireTests(lire, meme.filter((a) => a.statut === 'acceptee').map((a) => a.id)).catch(() => { testsIllisibles = true; return new Set(); });
       if (tests.size) meme = meme.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
     }
+    // 29/12/2026 : les voisines au point « IBAN » acquitté ne prouvent pas leur IBAN (lecture en échec : aucune ne le prouve).
+    if (Array.isArray(meme) && aUnIbanAComparer(f)) meme = marquerIbanAcquittes(meme, await lireIbansAcquittes(cx, cat, meme));
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
     const ibansReconnus = await lireIbansReconnus(lire, f);
@@ -825,6 +827,24 @@ export function creerAssistantAchats({
       await cx.interroger('rollback to savepoint points_acquittes');
       await cx.interroger('release savepoint points_acquittes');
       return [];
+    }
+  }
+
+  /** 29/12/2026 : parmi les voisines qui comptent, les acquittements du point « IBAN ». Vue absente : undefined ; panne : null, sous un point de reprise. */
+  async function lireIbansAcquittes(cx, cat, voisines) {
+    if (!cat?.relations?.get?.(VUE_POINTS_ACQUITTES)) return undefined;
+    const ids = voisines.filter((a) => a.statut === 'acceptee' && a.iban_normalise).map((a) => a.id);
+    if (!ids.length) return undefined;
+    await cx.interroger('savepoint ibans_acquittes');
+    try {
+      const lignes = (await cx.interroger(SQL_IBANS_ACQUITTES, [ids]))?.rows ?? null;
+      await cx.interroger('release savepoint ibans_acquittes');
+      return lignes;
+    } catch (e) {
+      journal({ action: 'lecture_ibans_acquittes', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' });
+      await cx.interroger('rollback to savepoint ibans_acquittes');
+      await cx.interroger('release savepoint ibans_acquittes');
+      return null;
     }
   }
 
@@ -883,7 +903,7 @@ export function creerAssistantAchats({
     if (facture.statut !== 'a_valider') return { facture };
     return {
       facture,
-      ctx: await lireContexteControles(lire, facture),
+      ctx: await lireContexteControles(lire, facture, cx, cat),
       agence: agenceId ? await lireUneAgence(lire, agenceId) : null,
       // Lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête), comme la fiche.
       test: (await lireTests(lire, [facture.id])).has(facture.id),
@@ -928,6 +948,26 @@ export function creerAssistantAchats({
   }
 
 
+  /** « Fournisseur reconnu au seul nom » : marque les factures de test parmi les acceptées ; liste des tests illisible : null. */
+  async function marquerTestsNom(lire, factures, utile = factures.some((a) => a.statut === 'acceptee')) {
+    if (!utile) return factures;
+    const tests = await lireTests(lire, factures.map((a) => a.id)).catch(() => null);
+    return tests ? factures.map((a) => (tests.has(a.id) ? { ...a, test: true } : a)) : null;
+  }
+
+  /** La lecture « même nom » est coupée (500 ou plus) : les mêmes deux lectures bornées que la fiche (lectures-page.js, lectureNomPreuves puis lectureNomAutres). Null : on ne sait pas. */
+  async function lireNomCoupe(lire, f) {
+    const nomExact = ['fournisseur', motifNomExact(f.fournisseur)];
+    const lireNom = async (filtres) => (await lire('factures', { colonnes: COLONNES_LIEES, filtres: [nomExact, ...filtres, ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE })).lignes;
+    const preuves = await marquerTestsNom(lire, await lireNom([['statut', 'eq.acceptee'], ['fournisseur_siren', 'neq.']]));
+    if (!preuves) return null;
+    const p = preuveNomSeul(preuves, f.fournisseur, new Set(preuves.filter((a) => a.test).map((a) => a.id)));
+    if (!p) return preuves;
+    const autres = await lireNom([['fournisseur_siren', `neq.${p.fournisseur_siren}`]]);
+    const marquees = autres.length >= LIMITE_HISTORIQUE ? null : await marquerTestsNom(lire, autres, autres.length > 0);
+    return marquees ? [...preuves, ...marquees] : null;
+  }
+
   /**
    * « Même contenu » (13/12/2026), comme l'écran : voisines du fournisseur (même SIREN, sinon même nom), puis les lignes de celles qui ont le même total seulement.
    * Une lecture qui échoue donne des voisines ou des lignes null (contrôle gris, jamais vert) ; jamais d'exception.
@@ -935,17 +975,23 @@ export function creerAssistantAchats({
   async function lireContenuVoisines(lire, f, siren, meme, lignes) {
     try {
       let voisines = meme; // null avec un SIREN : le fournisseur a 500 factures ou plus
+      let tousMemeNom; // undefined : pas lues ; null : liste coupée (500 ou plus)
       if (!siren) {
         const nom = f.fournisseur;
         if (!cleNomFournisseur(nom)) voisines = [];
         else {
           const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur', motifNomExact(nom)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
+          tousMemeNom = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
           voisines = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom));
         }
       }
-      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, lignes, raison: 'trop' };
+      // Fournisseur reconnu au seul nom : comme la fiche (donnees-examiner.js, lireContenuFiche) ; factures de test illisibles : null, le point reste rouge.
+      let memesNom;
+      if (tousMemeNom !== undefined && sansNumeroNiRib(f, f.extraction)) memesNom = tousMemeNom ? await marquerTestsNom(lire, tousMemeNom.filter((a) => a.fournisseur_siren)) : await lireNomCoupe(lire, f).catch(() => null);
+      const nomLu = memesNom === undefined ? {} : { memesNom };
+      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, lignes, raison: 'trop', ...nomLu };
       const avant = candidatsContenu(f, voisines);
-      if (avant.length === 0) return { voisines, lignesVoisines: new Map(), lignes };
+      if (avant.length === 0) return { voisines, lignesVoisines: new Map(), lignes, ...nomLu };
       const ids = avant.map((a) => a.id).filter((id) => UUID.test(String(id ?? '')));
       const tests = await lireTests(lire, ids).catch(() => new Set());
       const marquees = voisines.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
@@ -1244,7 +1290,7 @@ export function creerAssistantAchats({
         agence: facture.etablissement_id ? await lireUneAgence(lire, facture.etablissement_id) : null,
         // B1a : à traiter, toutes les agences (la même règle que l'écran : base, sinon proposition) ; décidée, la sienne suffit.
         agences: facture.statut === 'a_valider' ? await lireToutesLesAgences(lire) : null,
-        ctx: await lireContexteControles(lire, facture),
+        ctx: await lireContexteControles(lire, facture, cx, cat),
         acquittes: await lirePointsAcquittes(cx, cat, facture.id),
         bonsAilleurs: await lireBonsAilleurs(cx, cat, facture.id),
         test: (await lireTests(lire, [facture.id])).has(facture.id),
@@ -1778,10 +1824,19 @@ export function creerAssistantAchats({
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
-      return { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes };
+      // 245 : la tâche, seulement si ses deux vues sont là : ce qui est posé, et les tâches à choisir sur les chantiers de cette facture.
+      let taches = null;
+      if (aVue(lire, 'v_affectation_taches', 'facture_id') && aVue(lire, 'v_taches_tiers', 'tache_ref')) {
+        const posees = (await lire('v_affectation_taches', { colonnes: ['facture_id', 'niveau', 'bon_numero', 'ligne_id', 'ordre', 'reponse', 'tache_ref', 'tache_nom'], filtres: filtre, tri: ['niveau', 'bon_numero', 'ligne_id'], limite: LIMITE_AFFECTATION_ENDROITS })).lignes;
+        const offertes = ids.size
+          ? (await lire('v_taches_tiers', { colonnes: ['chantier_id', 'tache_ref', 'nom'], filtres: [['chantier_id', `in.(${[...ids].join(',')})`]], tri: ['chantier_id', 'nom', 'tache_ref'], limite: LIMITE_REFERENTIEL })).lignes
+          : [];
+        if (posees.length || offertes.length) taches = { posees, offertes };
+      }
+      return { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes, taches };
     });
     if (l === null) return { etat: 'absent', message: MESSAGE_AFFECTATION_PAS_INSTALLEE };
-    const { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes } = l;
+    const { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes, taches } = l;
     const noms = new Map(chantiers.map((c) => [String(c.id).toLowerCase(), c.nom ?? null]));
     const chantierDe = (id) => {
       if (!id) return null;
@@ -1803,7 +1858,7 @@ export function creerAssistantAchats({
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
 
-    // 245 : la tâche n'est pas encore dite par l'assistant (prévu plus tard) : ses réponses ne sont pas rendues.
+    // 245 : les réponses « tâche » sortent à part (`taches`), pas dans les endroits du chantier et de la catégorie.
     const endroitsRendus = endroits.lignes.filter((x) => x.question !== 'tache').map((x) => {
       const ordre = entierSur(x.ordre);
       return {
@@ -1877,6 +1932,11 @@ export function creerAssistantAchats({
       categories: CATEGORIES_AFFECTATION.map((c) => ({ code: c.code, mot: c.mot })),
       ...(bons.length ? { bons } : {}),
       endroits: endroitsRendus,
+      ...(taches ? { taches: {
+        posees: taches.posees.map((x) => ({ niveau: x.niveau, ...(x.niveau === 'bon' ? { bonNumero: x.bon_numero ?? null } : {}), ...(x.niveau === 'ligne' ? { ligneId: x.ligne_id ?? null } : {}),
+          reponse: x.reponse, ...(x.reponse === 'tache' ? { tacheRef: x.tache_ref, nom: x.tache_nom } : {}), ordre: entierSur(x.ordre) })),
+        aChoisir: [...new Set(taches.offertes.map((t) => t.chantier_id))].map((id) => ({ chantier: chantierDe(id), taches: taches.offertes.filter((t) => t.chantier_id === id).map((t) => ({ tacheRef: t.tache_ref, nom: t.nom })) })),
+      } } : {}),
       lignes: lignesRendues,
       ...(resteNonReparti ? { resteNonReparti } : {}),
       reste: { ouAChoisir: nbAChoisir, categoriesAChoisir: nbCategories },
@@ -1896,12 +1956,15 @@ export function creerAssistantAchats({
     const endroit = (g) => `${g.question}|${g.niveau}|${g.niveau === 'bon' ? String(g.bonNumero ?? '').trim() : g.niveau === 'ligne' ? String(g.ligneId ?? '').toLowerCase() : ''}`;
     if (new Set(gestes.map(endroit)).size !== gestes.length) throw new ErreurAchats(MESSAGES_AFFECTATION_ASSISTANT.gestes_en_double, 'gestes_en_double');
     const sansVide = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
-    const demande = (g) => sansVide({
+    const demande = (g) => (g.question === 'tache' ? sansVide({
+      action: 'affecter_tache', facture_id: factureId, niveau: g.niveau, bon_numero: g.bonNumero, ligne_id: g.ligneId, ligne_position: g.lignePosition,
+      reponse: g.reponse, tache_ref: g.tacheRef, ordre_vu: g.ordreVu,
+    }) : sansVide({
       action: 'affecter_facture', facture_id: factureId, question: g.question, niveau: g.niveau, bon_numero: g.bonNumero, ligne_id: g.ligneId, ligne_position: g.lignePosition,
       reponse: g.reponse, chantier_id: g.chantierId, categorie: g.categorie,
       parts: Array.isArray(g.parts) ? g.parts.map((p) => sansVide({ ou: p.ou, chantier_id: p.chantierId, quantite: p.quantite })) : undefined,
       ordre_vu: g.ordreVu, chantier_id_vu: g.chantierCadreVu,
-    });
+    }));
     await refuserAvantControles(e, factureId); // 145 : rien n'est tenté tant qu'un point reste
     const resultats = gestes.map((g, i) => sansVide({ rang: i + 1, question: g.question, niveau: g.niveau, bonNumero: g.niveau === 'bon' ? g.bonNumero : undefined, ligneId: g.niveau === 'ligne' ? g.ligneId : undefined, etat: 'pas_tente' }));
     const ACCEPTES = ['ecrit', 'deja_pose', 'comme_au_dessus'];

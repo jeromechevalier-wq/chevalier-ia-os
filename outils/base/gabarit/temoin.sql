@@ -1,6 +1,10 @@
+-- gabarit:verrou-debut
 -- Module témoin (gabarit 2C, 27/12/2026) : la BASE des « fiches témoin » (un nom, une date, un montant, un état). C'est le MODÈLE de la base d'un module neuf.
 -- HORS DES MIGRATIONS NUMÉROTÉES, À DESSEIN : ce fichier n'est installé dans AUCUNE vraie base. Seul outils/base/tester-temoin.mjs le joue, sur une base jetable,
 -- APRÈS toutes les migrations. Test : temoin-test.sql ; retour arrière : temoin-revenir.sql. Rejouable. Aucune fonction « security definer ».
+-- gabarit:verrou-sinon
+-- -- Module « Fiches témoin » : sa base (un nom, une date, un montant, un état). Rejouable. Aucune fonction « security definer ».
+-- gabarit:verrou-fin
 --
 -- CE QUE LA BASE TIENT (le serveur ne contrôle que la forme des demandes) :
 --   - une table, avec `espace_id` et le socle commun (qui, quand, journal) ; jamais de suppression : « retirer » pose une marque ;
@@ -124,3 +128,6 @@ end $$;
 grant execute on function public.liste_temoin_etats() to robot_reflets;
 grant select, insert on public.temoin_fiches to porte;
 grant update (retire_le, retire_par) on public.temoin_fiches to porte;
+
+-- Comme chaque migration : rien ne reste posé sur la session (le test 51 le vérifie quand la base d’un module neuf est rejouée avec les autres).
+do $$ begin perform set_config('app.utilisateur', '', false); perform set_config('app.par_ou', '', false); end $$;

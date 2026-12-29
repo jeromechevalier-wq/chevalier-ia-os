@@ -203,6 +203,13 @@ describe('MJ10 la fiche ecran n\'est écrite que par la porte des « autres noms
   });
 });
 
+/** Les modules nés du gabarit (une ligne chacun) : leur service applique la réserve (module réservé = titulaire seul), par une lecture à lui des modules de la maison dans index.js. */
+const SERVICES_NEUFS = [
+  // gabarit:debut services
+  'temoin',
+  // gabarit:services
+];
+
 describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` ; Courrier et pont Trésorerie inchangés', () => {
   test('MJ12 verrou statique : le mot n\'apparaît dans functions/src que dans config.js, outils-maison.js, gestionnaire.js, compteurs-menu.js, index.js et assistant-branchement.js', () => {
     const PERMIS = ['functions/src/coeur/config.js', 'functions/src/mcp/outils-maison.js', 'functions/src/mcp/gestionnaire.js', 'functions/src/base/compteurs-menu.js', 'functions/src/index.js', 'functions/src/assistant-branchement.js'];
@@ -220,10 +227,10 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     const idx = lire('functions/src/index.js');
     assert.match(idx, /const lireModulesActifsCourrier = async \(\) => \{\n  const r = await lireReglageDevisEcran\(donnees\);/);
     assert.match(idx, /lireReglage: \(\) => lireReglageDevisEcran\(donnees\)/);
-    // Six lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5), le module témoin (gabarit 2C), le service des Visites et les Visites par l'assistant (même réserve au titulaire, rejouée à chaque appel et au dépôt).
+    // Les lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A), les gestes fermés de l'assistant (E5), les modules nés du gabarit, le service des Visites et les Visites par l'assistant (même réserve au titulaire, rejouée à chaque appel et au dépôt).
     assert.match(idx, /repertoire: serviceCrmsqlBase, lireReglage: \(\) => lireReglageMaisonEcran\(donnees\),/);
-    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 6, 'index.js : lireReglageMaisonEcran( six fois (compteurs du menu, Échéances, gestes de l\'assistant, module témoin, Visites et Visites par l\'assistant)');
-    for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances', 'creerGestesEcheances', 'creerServiceTemoin']) {
+    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 5 + SERVICES_NEUFS.length, 'index.js : lireReglageMaisonEcran( cinq fois (compteurs du menu, Échéances, gestes de l\'assistant, Visites et Visites par l\'assistant), plus une par module né du gabarit');
+    for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances', 'creerGestesEcheances']) {
       const bloc = new RegExp(`= ${service}\\(\\{([\\s\\S]*?)\\n\\}\\);`).exec(idx);
       assert.ok(bloc, `${service} est branché`);
       assert.match(bloc[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/, service);
@@ -231,9 +238,15 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     // La réserve est réellement appliquée par les gestes de l'assistant, avec la liste des titulaires (comportement : tests/mcp-echeances.test.js).
     assert.match(lire('functions/src/base/echeances-assistant.js'), /achatsReserves\(reservesDeLaMaison\(r\)\) && !\(await emailDans\(comptesTitulaires, /);
     assert.match(idx, /= creerGestesEcheances\(\{[\s\S]*?comptesTitulaires: comptesJeromeSeul,\n\}\);/);
-    // Le module témoin applique la même réserve (comportement : tests/temoin-service.test.js).
-    assert.match(lire('functions/src/base/temoin-base.js'), /reservesDeLaMaison\(r, allumes\)\.includes\(MODULE_TEMOIN\) && !\(await emailDans\(comptesTitulaires, /);
-    assert.match(idx, /= creerServiceTemoin\(\{[\s\S]*?comptesTitulaires: comptesJeromeSeul,\n/);
+    // Les modules nés du gabarit appliquent la même réserve (comportement : tests/temoin-service.test.js).
+    for (const id of SERVICES_NEUFS) {
+      const service = `creerService${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+      const bloc = new RegExp(`= ${service}\\(\\{([\\s\\S]*?)\\n\\}\\);`).exec(idx);
+      assert.ok(bloc, `${service} est branché`);
+      assert.match(bloc[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/, service);
+      assert.match(bloc[1], /comptesTitulaires: comptesJeromeSeul,\n/, service);
+      assert.ok(lire(`functions/src/base/${id}-base.js`).includes(`reservesDeLaMaison(r, allumes).includes(MODULE_${id.toUpperCase()}) && !(await emailDans(comptesTitulaires, `), id);
+    }
     assert.match(idx, /moduleAllume: creerVisitesOuvertes\(\{ lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\), comptesTitulaires: comptesJeromeSeul, journal: /, 'Visites');
   });
 

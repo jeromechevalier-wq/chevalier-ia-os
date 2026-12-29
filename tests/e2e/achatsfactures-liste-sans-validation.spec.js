@@ -11,7 +11,7 @@ const fait = (id, pct) => ({ facture_id: id, rangees: 1, chantiers_reste: pct ==
 const AVANCEMENT = [fait('a1', 0), fait('a2', 0), fait('a3', 0), fait('a4', 100), fait('a5', 0), fait('a12', 0), fait('a13', 0), fait('a14', 0), fait('h1', 100), fait('h8', 40), fait('h9', 100)];
 const EN_ATTENTE = ['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5'];
 
-async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'achatsfactures/liste', dejaConnecte = false } = {}) {
+async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'achatsfactures/liste', dejaConnecte = false, lignesLues = false } = {}) {
   await page.setViewportSize({ width: 1240, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true });
@@ -22,6 +22,8 @@ async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'ach
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${Math.max(0, (corps.length ?? 1) - 1)}/${corps.length ?? 1}` } });
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
+      // AGV-1 : les trois lignes de a1 sont lues, ses contrôles sont alors tous verts.
+      if (o.lignesLues && u.pathname === '/rest/v1/lignes_facture' && u.searchParams.get('facture_id')?.startsWith('in.')) return rep([1, 2, 3].map((position) => ({ facture_id: 'a1', position })));
       if (u.pathname === '/action/comptage_interrupteur') return o.interrupteur === 'absent' ? rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404) : rep({ ok: true, allume: o.interrupteur });
       if (u.pathname === '/rest/v1/v_factures_comptage') {
         window.__lectures.push(u.search);
@@ -31,7 +33,7 @@ async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'ach
       }
       return base(url, init);
     };
-  }, { interrupteur, comptage, avancement: AVANCEMENT });
+  }, { interrupteur, comptage, lignesLues, avancement: AVANCEMENT });
   if (dejaConnecte) await page.goto(`${URL_APP}#/${route}`); // un 2e onglet du même navigateur : la personne est déjà connectée
   else await connecter(page, undefined, { route });
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
@@ -139,4 +141,21 @@ test('FS-24 éteint : la liste et la fenêtre « Filtres » sont EXACTEMENT cell
   expect(avant.filtres).toContain('Décidée le');
   expect((await autre.evaluate(() => window.__lectures)).filter((l) => l.includes('comptee_le'))).toEqual([]);
   await autre.close();
+});
+
+test('AGV-1 allumé : contrôles verts mais facture pas comptée : « Agence à valider » en orange à la place de la coche ; triée avec ce qui reste à faire', async ({ page }) => {
+  await ecrireDocument('reglages_maison/identite', { raison_sociale: 'ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' });
+  await ouvrir(page, { lignesLues: true });
+  const pastille = ligne(page, 'a1').locator('.pastille-controles');
+  await expect(pastille).toHaveText('Agence à valider');
+  await expect(pastille).toHaveClass(/pastille-danger-orange/);
+  await expect(pastille).toHaveAttribute('title', 'Contrôles passés : valide l’agence sur la fiche pour que la facture compte');
+  await expect(pastille.locator('svg')).toHaveCount(0);
+  await expect(ligne(page, 'h1').locator('.pastille-controles')).toHaveAttribute('data-niveau', 'ok');
+  await expect(page.locator('[data-agence="a-valider"]')).toHaveCount(1);
+  await page.locator('[data-tri="controles"]').click();
+  const ordre = await page.locator('tbody tr[data-facture]').evaluateAll((trs) => trs.map((tr) => tr.dataset.facture));
+  expect(ordre.indexOf('a3')).toBeLessThan(ordre.indexOf('a1')); // après les points à vérifier
+  for (const apres of ['a4', 'h2', 'h1']) expect(ordre.indexOf('a1')).toBeLessThan(ordre.indexOf(apres));
+  await capturer(page, 'AGV-1-agence-a-valider');
 });

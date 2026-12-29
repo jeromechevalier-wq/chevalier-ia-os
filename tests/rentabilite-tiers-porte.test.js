@@ -33,9 +33,10 @@ describe('L3-B23 la voie du robot', () => {
     const src = readFileSync(new URL('../functions/src/base/porte-base.js', import.meta.url), 'utf8');
     assert.doesNotMatch(src.slice(src.indexOf('async function identifier('), src.indexOf('/** Ce que chaque voie a le droit de faire')), /robot_tiers/);
   });
-  test('les lectures ouvertes à l’écran, fermées à n8n et à l’assistant ; la copie de nuit est déclarée à 1 h 23', () => {
+  test('les lectures ouvertes à l’écran, fermées à n8n ; à l’assistant seulement les tâches ; la copie de nuit est déclarée à 1 h 23', () => {
     for (const v of ['v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_taches_tiers']) {
-      assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
+      assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v), v);
+      assert.equal(LECTURES_ASSISTANT.includes(v), v === 'v_taches_tiers', v);   // L5-B : la tâche d'une facture par l'assistant
     }
     for (const v of ['v_heures']) assert.ok(!LECTURES_NAVIGATEUR.includes(v), v);
     assert.ok(RPC_INTERDITES_N8N.includes('relier_chantier_tiers') && RPC_INTERDITES_N8N.includes('delier_chantier_tiers'));

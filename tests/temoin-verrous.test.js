@@ -1,3 +1,4 @@
+// gabarit:propre (les verrous du module d'exemple : jamais recopié par le générateur)
 // C2.3 : les trois verrous du module témoin (drapeau `gabarit`). Il ne s'allume dans aucun espace, sauf en mode d'essai, que SEUL js/main.js ouvre et seulement sur les émulateurs.
 // V1 le drapeau (js/os/registre.js) ; V2 verifierActivation refuse tout module `gabarit` sans l'option du mode d'essai ; V3 une seule écriture de cette option, dans js/main.js.
 import { describe, test } from 'node:test';

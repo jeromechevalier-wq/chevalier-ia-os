@@ -1,5 +1,9 @@
+// gabarit:verrou-debut
 // MODULE TÉMOIN (module d'exemple, modèle des modules neufs) : montage LÉGER, les écrans sont dans ecrans.js (js/os/ecrans-differes.js). Ordinateur seulement.
 // Jamais visible chez un client : drapeau `gabarit` de js/os/registre.js (monté seulement en mode d'essai, par js/main.js).
+// gabarit:verrou-sinon
+// // MODULE « Fiches témoin » : montage LÉGER, les écrans sont dans ecrans.js (js/os/ecrans-differes.js). Ordinateur seulement.
+// gabarit:verrou-fin
 // Routes : temoin/liste, temoin/fiche/<id>.
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { ETAPES_DEPLOIEMENT_TEMOIN } from './deploiement.js';

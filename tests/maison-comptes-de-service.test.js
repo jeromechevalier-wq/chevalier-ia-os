@@ -14,6 +14,7 @@ const lire = (index, projet) => JSON.parse(execFileSync(process.execPath, [MANIF
 }));
 
 const AVANT_OS = Object.freeze({
+  retourLogicielChantier: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 29/12/2026 (rentabilité L5-B : retour de connexion au logiciel de chantier), compte déjà existant
   rentabiliteCopieNuit: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 25/12/2026 (rentabilité L3-B : copie de nuit du logiciel de chantier), compte déjà existant
   achatsLireFacturesCourrier: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 03/12/2026 (Courrier PR 7b : lecture planifiée des factures), compte déjà existant
   achatsControlesNuit: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 24/12/2026 (statut des contrôles A1b : contrôle de nuit), compte déjà existant

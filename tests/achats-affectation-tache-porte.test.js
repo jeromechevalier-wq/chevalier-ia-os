@@ -44,21 +44,22 @@ const refus = async (p) => { try { await p; } catch (e) { return e; } return nul
 const DEMANDE = { action: 'affecter_tache', facture_id: F, niveau: 'ligne', ligne_id: L1, ligne_position: 2, reponse: 'tache', tache_ref: 't-100', ordre_vu: 4 };
 
 describe('245 la porte affecter_tache', () => {
-  test('245.N1 action déclarée, fermée à n8n ; la vue est ouverte à l’écran seulement, jamais à l’assistant ni à n8n', () => {
+  test('245.N1 action déclarée, fermée à n8n ; la vue est ouverte à l’écran et à l’assistant (L5-B), jamais à n8n', () => {
     assert.ok(ACTIONS_ACHATSBASE.includes('affecter_tache'));
     assert.ok(RPC_INTERDITES_N8N.includes('affecter_tache'));
     assert.ok(LECTURES_NAVIGATEUR.includes('v_affectation_taches'));
-    assert.ok(!LECTURES_ASSISTANT.includes('v_affectation_taches'));
+    assert.ok(LECTURES_ASSISTANT.includes('v_affectation_taches'));
     assert.ok(LECTURES_INTERDITES_N8N.includes('v_affectation_taches'));
   });
 
-  test('245.N2 l’écran seulement : n8n et l’assistant sont refusés avant d’ouvrir la base', async () => {
-    for (const appelant of [{ voie: 'n8n' }, { voie: 'assistant', email: 'lea@exemple.fr' }]) {
-      const b = base();
-      const e = await refus(service(b).executer(appelant, DEMANDE));
-      assert.equal(e?.statut, 403, appelant.voie);
-      assert.equal(b.ouvertures.n, 0);
-    }
+  test('245.N2 une personne : n8n est refusé avant d’ouvrir la base ; l’assistant d’une personne passe (L5-B)', async () => {
+    const b = base();
+    const e = await refus(service(b).executer({ voie: 'n8n' }, DEMANDE));
+    assert.equal(e?.statut, 403);
+    assert.equal(b.ouvertures.n, 0);
+    const b2 = base();
+    assert.equal((await service(b2).executer({ voie: 'assistant', email: 'lea@exemple.fr' }, DEMANDE)).resultat, 'ecrit');
+    assert.equal(b2.appels().length, 1);
   });
 
   test('245.N3 une demande mal formée : 400, base jamais ouverte', async () => {

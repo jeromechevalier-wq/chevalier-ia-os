@@ -62,11 +62,13 @@ export const POSTES_DE_CHOSE = Object.freeze([
     segments: Object.freeze(['visites', 'visite']), type: 'visite', titreProvisoire: 'Visite', rangs: Object.freeze([1]), famille: 'visites',
     fiche: Object.freeze({ titre: 'Compte rendu de visite', icone: 'camera' }),
   }),
+  // gabarit:debut postes-fiche
   // Une fiche témoin (module témoin, module d'exemple) : sa fiche s'ouvre dans son onglet.
   Object.freeze({
     segments: Object.freeze(['temoin', 'fiche']), type: 'temoin', titreProvisoire: 'Fiche témoin', rangs: Object.freeze([1]), famille: 'temoin',
     fiche: Object.freeze({ titre: 'Fiche témoin', icone: 'file-text' }),
   }),
+  // gabarit:postes-fiche
   // Un rapprochement d'articles vers un article interne QUI N'EXISTE PAS ENCORE (« Nouvel article », étiquette « à créer ») : un seul sous-onglet fixe, « Rapprochement » ; à l'enregistrement, l'onglet est
   // remplacé par celui de l'article (`remplacerParCelui`). Quand l'article interne existe déjà, le rapprochement est un sous-onglet de SON onglet (élément `rapprochement` de la ligne `article`, plus bas).
   // Placée AVANT la ligne `article` : les deux partagent le début d'adresse `achatsarticles/rapprochement`, mais pas le nombre de segments (1 contre 2 après lui).
@@ -114,7 +116,9 @@ export const FAMILLES_DE_TRAVAIL = Object.freeze([
     principaux: Object.freeze([principal('echeances', 'echeances/liste', ['echeances/liste', 'echeances/fiche'], 'Échéances'), principal('salaries', 'echeances/salaries', ['echeances/salaries', 'echeances/salarie'], 'Salariés'), principal('materiel', 'echeances/materiel', ['echeances/materiel'], 'Véhicules et matériel')]),
   }),
   Object.freeze({ id: 'visites', prefixes: Object.freeze(['visites']), defaut: 'visites/liste', principaux: Object.freeze([principal('visites', 'visites/liste', ['visites'], 'Visites')]) }),
+  // gabarit:debut postes-famille
   Object.freeze({ id: 'temoin', prefixes: Object.freeze(['temoin']), defaut: 'temoin/liste', principaux: Object.freeze([principal('temoin', 'temoin/liste', ['temoin'], 'Fiches témoin')]) }),
+  // gabarit:postes-famille
   Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null, principaux: Object.freeze([]) }),
 ]);
 

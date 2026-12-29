@@ -568,10 +568,15 @@ export const MODULES_DECLARES = geler([
     outilsMcp: [], // absent de l'assistant dans cette version
     dependances: [],
   },
+  // gabarit:debut declaration
   {
+    // gabarit:verrou-debut
     // MODULE TÉMOIN (27/12/2026, spec « gabarits et briques ») : un petit module d'exemple, sans métier (des « fiches témoin » : un nom, une date, un montant, un état), qui montre
     // UNE seule bonne façon de faire chaque chose et sert de modèle aux modules neufs. `gabarit` : jamais visible chez un client (voir le champ plus haut) ; données lues par les
     // actions `temoin_*` de la porte commune de la base. Aucun groupe du menu ne le contient : en mode d'essai, il forme son propre bloc.
+    // gabarit:verrou-sinon
+    // // Module « Fiches témoin » (né du gabarit) : réservé au titulaire et sur réglage, donc éteint partout tant qu'un espace ne le nomme pas. Données : actions `temoin_*` de la porte commune de la base.
+    // gabarit:verrou-fin
     id: 'temoin',
     nom: 'Fiches témoin',
     version: '0.1.0',
@@ -580,7 +585,9 @@ export const MODULES_DECLARES = geler([
     prefixe: 'temoin',
     seulJerome: true,
     surReglage: true,
+    // gabarit:verrou-debut
     gabarit: true,
+    // gabarit:verrou-fin
     reglages: { sections: [{ id: 'reglages-temoin-sauvegarde', libelle: 'Sauvegarde' }], resume: 'Les fiches témoin se lisent dans la base de l’espace.' },
     entreeMenu: 'temoin/liste',
     ecrans: [
@@ -591,6 +598,7 @@ export const MODULES_DECLARES = geler([
     outilsMcp: [],
     dependances: [],
   },
+  // gabarit:declaration
   {
     // Accès MCP (chantier 9 et 11) : un assistant (Claude, ChatGPT) se connecte à l'espace du client par un lien (…/mcp/<client>) et ses outils sont ceux des
     // modules actifs. Allumé ou éteint par client comme les autres modules ; éteint = le lien ne répond plus. Le module n'a qu'une page d'information

@@ -15,6 +15,7 @@ export const RAISONS = Object.freeze({
   modifiee: ['Modifiée depuis l’envoi', 'rien n’est renvoyé'],
   numero_deja_servi: ['Ce numéro a déjà servi pour un autre envoi.', ''],
   trop_de_lignes: ['Trop de lignes pour un seul envoi', ''],
+  tache_retiree: ['Tâche choisie absente du logiciel de chantier', 'choisis-en une autre ou « Sans tâche »'],
 });
 export const TEXTES = Object.freeze({
   titre: 'Envoyer les achats au logiciel de chantier',

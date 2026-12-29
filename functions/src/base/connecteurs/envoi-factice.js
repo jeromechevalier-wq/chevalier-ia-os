@@ -1,6 +1,6 @@
 // Connecteur d'envoi FACTICE, pour les tests seulement : il n'appelle rien et garde en mémoire ce qu'on lui donne. Il n'est dans aucun registre de production (tiers-envoi.js, CONNECTEURS_ENVOI).
 // C'est aussi le modèle de l'interface d'un connecteur d'envoi : code, libelles, limites, numeroter, fabriquer, ecrire, relire, comparer, traduireRefus.
-// `scenario(numero)` choisit ce qui se passe : accepte | refuse | doublon | sans_reponse | ecrit_sans_repondre | autre_montant | autre_chantier | introuvable | relecture_muette | ecart_total.
+// `scenario(numero)` choisit ce qui se passe : accepte | refuse | doublon | sans_reponse | ecrit_sans_repondre | autre_montant | autre_chantier | autre_tache | introuvable | relecture_muette | ecart_total.
 
 export const PHRASES_REFUS = Object.freeze({
   doublon: 'Ce numéro existe déjà chez ce fournisseur dans le logiciel de chantier : rien n’a été créé.',
@@ -27,7 +27,7 @@ export function creerConnecteurFactice({ scenario = () => 'accepte', limites = {
     relectures,
     numeroter: (numero, nbDejaVerifies) => (nbDejaVerifies > 0 ? `${numero}-${nbDejaVerifies + 1}` : numero),
     fabriquer: (e) => ({ fournisseur: e.fournisseur_nom, numero: e.numero_envoye, date: e.date_objet,
-      lignes: e.parts.map((p) => ({ designation: p.designation, quantite: p.quantite, montant_ht: p.montant_ht, categorie: p.categorie, chantier: p.cible_ref })) }),
+      lignes: e.parts.map((p) => ({ designation: p.designation, quantite: p.quantite, montant_ht: p.montant_ht, categorie: p.categorie, chantier: p.cible_ref, ...(p.tache_ref ? { tache: p.tache_ref } : {}) })) }),
     async ecrire(charge, confirmation) {
       ecritures.push({ charge, confirmation });
       const s = scenario(charge.numero);
@@ -48,17 +48,19 @@ export function creerConnecteurFactice({ scenario = () => 'accepte', limites = {
       return { trouve: true, parts: cree.lignes.map((l, i) => ({
         cible_ref: s === 'autre_chantier' ? 'ailleurs' : l.chantier,
         montant_ht: s === 'autre_montant' && i === 0 ? l.montant_ht - 90 : l.montant_ht,
-        tache: null,
+        tache: s === 'autre_tache' ? 'autre' : l.tache ?? null,
       })) };
     },
     /** null si tout correspond, au centime, chantier par chantier ; sinon la phrase de l'écart. */
     comparer(attendu, trouve) {
-      if (trouve.some((p) => p.tache)) return 'Une tâche est posée là-bas alors qu’aucune n’a été envoyée.';
+      if (!attendu.some((p) => p.tache_ref) && trouve.some((p) => p.tache)) return 'Une tâche est posée là-bas alors qu’aucune n’a été envoyée.';
       const a = parCible(attendu);
       const t = parCible(trouve);
       const total = (m) => [...m.values()].reduce((s, v) => s + v, 0) / 100;
       if (total(a) !== total(t)) return `Montant : attendu ${euros(total(a))}, trouvé ${euros(total(t))}.`;
       if (a.size !== t.size || [...a].some(([k, v]) => t.get(k) !== v)) return 'Chantier : l’achat n’est pas rangé sur le chantier attendu.';
+      const taches = (parts, champ) => parts.map((p) => `${p.cible_ref}|${p[champ] ?? ''}`).sort().join();
+      if (taches(attendu, 'tache_ref') !== taches(trouve, 'tache')) return 'Tâche : l’achat n’est pas rangé sur la tâche attendue.';
       return null;
     },
     traduireRefus: ({ code, message }) => PHRASES_REFUS[code] ?? String(message ?? 'Refus du logiciel de chantier.'),

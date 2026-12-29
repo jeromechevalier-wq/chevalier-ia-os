@@ -15,7 +15,7 @@ const VERIFICATION = { envoyee: 'retrouvé juste', different: 'différent', intr
 export async function fenetreRecapitulatif(recap) {
   const rangees = recap.factures.flatMap((f) => [
     h('tr', { class: 'envoi-rangee-facture', dataset: { numero: f.numero } }, h('td', { colspan: '4' }, h('strong', {}, f.fournisseur), ` · numéro envoyé ${f.numero} · ${dateFr(f.date)}`)),
-    ...f.parts.map((p) => h('tr', {}, h('td', {}, p.designation), h('td', {}, p.cible_nom ?? ''), h('td', {}, CATEGORIES[p.categorie] ?? p.categorie), h('td', { class: 'montant' }, euros(p.montant_ht)))),
+    ...f.parts.map((p) => h('tr', {}, h('td', {}, p.designation), h('td', {}, p.cible_nom ?? '', p.tache_nom ? h('div', { class: 'aide', dataset: { role: 'tache' } }, p.tache_nom) : null), h('td', {}, CATEGORIES[p.categorie] ?? p.categorie), h('td', { class: 'montant' }, euros(p.montant_ht)))),
   ]);
   const r = await dialogue({
     titre: `Envoyer ${pluriel(recap.factures.length, 'facture')} au logiciel de chantier`, classe: 'dialogue-formulaire dialogue-envoi',

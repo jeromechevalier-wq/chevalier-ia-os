@@ -181,6 +181,23 @@ describe('A. Règles de sécurité', () => {
   });
 });
 
+describe('Sauvegarde du client : sauvegarde_client est réservée au serveur', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'sauvegarde_client', 'etat'), { mois_fait: '2027-01' }); });
+  });
+  test('aucun compte de l\'appli ne lit, ne liste, ne crée, ne modifie ni ne supprime, pas plus qu\'un visiteur', async () => {
+    const contextes = [...COMPTES.map((c) => contexte(c)), contexte('quelquun.dautre@gmail.com'), env.unauthenticatedContext().firestore()];
+    for (const db of contextes) {
+      await assertFails(getDoc(doc(db, 'sauvegarde_client', 'etat')));
+      await assertFails(getDocs(collection(db, 'sauvegarde_client')));
+      await assertFails(setDoc(doc(db, 'sauvegarde_client', 'nouveau'), { demande: '2027-01-01' }));
+      await assertFails(updateDoc(doc(db, 'sauvegarde_client', 'etat'), { demande: '2027-01-01' }));
+      await assertFails(deleteDoc(doc(db, 'sauvegarde_client', 'etat')));
+      await assertFails(setDoc(doc(db, 'sauvegarde_client', 'etat', 'sous', 'x'), { valeur: 1 }));
+    }
+  });
+});
+
 // Module Console (16/11/2026) : `console_filet` est lue et écrite par le compte de Jérôme seul ; le compte du bot, un autre compte, un compte non vérifié et un visiteur n'y ont aucun droit.
 describe('C4 Console : règles de console_filet', () => {
   const JEROME = 'jerome.chevalier@gmail.com';

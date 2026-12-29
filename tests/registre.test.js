@@ -23,7 +23,15 @@ describe('registre : déclarations', () => {
     for (const m of MODULES_DECLARES) {
       assert.match(m.id, /^[a-z]+$/);
       assert.ok(m.nom && m.libelleMenu && m.iconeMenu && m.prefixe, m.id);
-      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', 'echeances', 'visites', 'temoin', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', 'echeances', 'visites', 'temoin', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
+      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', 'echeances', 'visites',
+        // gabarit:debut sans-collection
+        'temoin',
+        // gabarit:sans-collection
+        ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', 'echeances', 'visites',
+        // gabarit:debut sans-outil
+        'temoin',
+        // gabarit:sans-outil
+        ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
       for (const e of m.ecrans) {
         assert.ok(e.route.startsWith(`${m.prefixe}/`) && e.libelle && e.icone, `${m.id} ${e.route}`);
       }
@@ -268,7 +276,9 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     // Ajout voulu (24/12/2026, liste 25/12/2026) : Rentabilité chantier (l'entrée du menu est la liste, la fiche s'ouvre depuis elle), monté seulement dans une maison qui le liste.
     { id: 'rentabilite', libelle: 'Chantier', icone: 'chart-column', prefixe: 'rentabilite', surReglage: true, seulJerome: true, entrees: [{ chemin: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' }, { chemin: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' }, { chemin: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock' }] },
     // Ajout voulu (PR B, 18/10/2026) : « Connecter mon ChatGPT » est chez Jérôme aussi (il s'ouvre depuis le menu utilisateur, pas depuis le menu principal).
+    // gabarit:debut menu
     { id: 'temoin', libelle: 'Fiches témoin', icone: 'list', prefixe: 'temoin', surReglage: true, seulJerome: true, entrees: [{ chemin: 'temoin/liste', libelle: 'Fiches témoin', icone: 'list' }, { chemin: 'temoin/fiche', libelle: 'Fiche témoin', icone: 'file-text' }] }, // 27/12/2026 : le module témoin (drapeau `gabarit` : monté seulement en mode d'essai, tests/temoin-verrous.test.js)
+    // gabarit:menu
     { id: 'mcp', libelle: 'Connecter mon ChatGPT', icone: 'link', prefixe: 'mcp', entrees: [
       { chemin: 'mcp/infos', libelle: 'Connexion', icone: 'link' },
     ] },
