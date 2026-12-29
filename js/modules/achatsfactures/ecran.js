@@ -33,7 +33,7 @@ import { MOTS_ETAPE } from './affectation-mots.js';
 import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite, PHRASES_ATTENTE } from './logique.js';
 import { surFactureAjoutee } from './ajout-facture.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { MOTS_SUPPRESSION, demanderSuppression, direSupprime, ouvrirSupprimes } from './suppression.js';
+import { demanderSuppression, direSupprime } from './suppression.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
@@ -206,7 +206,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   let fichesLues = false; // P6 : les fiches fournisseurs ont été lues en entier (sinon un clic de ligne ne sait pas dans quel onglet ranger la facture)
   let testsLus = false; // A64 : la vue des factures de test (036) a été lue : filtre « Tests »
   let favorisDispo = false;
-  let supprimes = null; // 206 : les pièces supprimées ; null = pas installé : ni « Supprimer » ni « Supprimés »
+  let supprimes = null; // 206 : les pièces supprimées ; null = pas installé : pas de « Supprimer » (les supprimées se remettent depuis « Historique »)
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
@@ -264,7 +264,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'factures-zone' } });
   const filtres = boutonFiltres({ auClic: ouvrirFiltres });
   const choixTri = selecteurTri({ options: criteresTri, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
-  const boutonSupprimes = h('button', { type: 'button', class: 'bouton bouton-secondaire', hidden: true, dataset: { action: 'voir-supprimes' }, onclick: () => { voirSupprimes(); } }, icone('trash-2', { taille: 16 }), MOTS_SUPPRESSION.supprimes);
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, colonnes: prefs.bouton, vues: null, pastilles: null }, tri: choixTri.element,
@@ -276,7 +275,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-affaires page-achats-factures', dataset: { module: 'achats' } },
-    enteteListe({ titre: zoneTitre, compteur, actions: [boutonSupprimes] }),
+    enteteListe({ titre: zoneTitre, compteur }),
     avisVue, barre.element, alerteListe, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
@@ -347,7 +346,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus);
     if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
     supprimes = su.status === 'fulfilled' ? su.value : supprimes; // une panne ne fait pas disparaître les boutons
-    majBoutonSupprimes();
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
@@ -552,7 +550,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   }
 
   // ------------------------------------------------------------ 206 : supprimer avec une trace, remettre
-  function majBoutonSupprimes() { boutonSupprimes.hidden = !supprimes?.length; }
 
   async function supprimerLigne(f) {
     if (occupe) return;
@@ -567,11 +564,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     direSupprime('facture', async () => { await donnees().remettrePiece({ objet_type: 'facture', objet_id: f.id }); if (vivant) await charger(true); });
   }
 
-  async function voirSupprimes() {
-    let change = false;
-    await ouvrirSupprimes(supprimes ?? [], async (piece) => { await donnees().remettrePiece(piece); change = true; });
-    if (change && vivant) await charger(true);
-  }
 
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs (la fenêtre Filtres le dit aussi chez elle).
   const arreterFavoris = favoris.abonner(() => { rendre(); });
@@ -583,7 +575,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const v = instantane.valeur;
     toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
     limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true; supprimes = v.supprimes ?? null;
-    majBoutonSupprimes();
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
     etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand; epoqueLecture = memoire.epoque();

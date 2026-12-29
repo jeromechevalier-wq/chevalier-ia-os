@@ -26,7 +26,7 @@ export async function poserFauxReseau(page, options = {}) {
   options = reste;
   await poserFauxPreferences(page, preferences);
   await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture, avancement, recalculControles, supprimes }) => {
-    const faux = { avancement: avancement ? structuredClone(avancement) : null, factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture, supprimes: supprimes ? structuredClone(supprimes) : null, cachees: {} };
+    const faux = { avancement: avancement ? structuredClone(avancement) : null, factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture, supprimes: supprimes ? structuredClone(supprimes) : null, cachees: {}, trace: [] };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -94,13 +94,17 @@ export async function poserFauxReseau(page, options = {}) {
         faux.factures = faux.factures.filter((x) => x.id !== f.id);
         faux.supprimes.unshift({ objet_type: 'facture', objet_id: f.id, supprime_le: '2026-12-25T09:00:00Z', supprime_par: 'alice@exemple.test', raison: corps.raison ?? null,
           fournisseur: f.fournisseur, numero: f.numero, date_piece: f.date_facture, montant_ttc: f.montant_ttc, nom_fichier: null });
+        faux.trace.push({ geste: 'supprimer', facture_id: f.id, raison: corps.raison ?? null, fournisseur: f.fournisseur, numero: f.numero, montant_ttc: f.montant_ttc });
         return rep({ ok: true });
       }
       if (u.pathname === '/action/remettre_facture' && faux.supprimes) {
         faux.factures.push(faux.cachees[corps.facture_id]);
         faux.supprimes = faux.supprimes.filter((x) => x.objet_id !== corps.facture_id);
+        faux.trace.push({ ...faux.trace.findLast((x) => x.facture_id === corps.facture_id), geste: 'remettre', raison: null });
         return rep({ ok: true });
       }
+      // 29/12/2026 : l'écran « Historique » (on récupère là une pièce supprimée) ; la réponse vient de la VRAIE fonction du serveur, posée par l'essai (`window.__historiqueSuppressions`).
+      if (u.pathname === '/action/historique_achats' && window.__historiqueSuppressions) return rep(await window.__historiqueSuppressions(faux.trace));
       if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
       if (u.pathname === '/rest/v1/fournisseurs') return liste(fiches ?? []); // aucune fiche : le filtre garde le nom lu sur chaque facture (A38)
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);

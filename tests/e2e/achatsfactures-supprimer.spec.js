@@ -1,11 +1,22 @@
 // 206 (25/12/2026) : « Supprimer » une facture d'achat avec une trace, puis la remettre. Faux réseau (données inventées) ; base sans 206 = aucun bouton.
+// 29/12/2026 (validé) : plus de bouton « Supprimés » sur la liste ; la récupération se fait dans l'écran « Historique », bouton « Remettre » au bout de la ligne.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { poserFauxReseau, FICHE, appelsPorte } from './_faux-reseau-factures.js';
+import { quandParis, jourParis } from './_tresorerie-faux.js';
+import { construireHistoriqueAchats } from '../../functions/src/base/historique-achats.js';
+
+/** La réponse de la porte, faite par la VRAIE fonction du serveur à partir des gestes reçus par le faux réseau (le plus récent en premier). */
+const historique = (trace) => construireHistoriqueAchats({ aujourdhui: jourParis(0), rows: trace.map((x, i) => {
+  const encore = x.geste === 'supprimer' && !trace.slice(i + 1).some((y) => y.facture_id === x.facture_id);
+  return { cle: `suppression:s${i}`, source: 'suppression', quand: quandParis(0, `09:0${i}`), quand_us: String(i), rang: String(i), facture_id: x.facture_id, qui: 'alice@exemple.test', par_ou: 'ecran', action: x.geste, motif: x.raison,
+    piece: 'facture', piece_fournisseur: x.fournisseur, piece_numero: x.numero, piece_montant: String(x.montant_ttc), piece_type: 'facture', encore_supprimee: encore, facture_trouvee: !encore };
+}).reverse() });
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures/', import.meta.url));
 async function ouvrir(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
+  await page.exposeFunction('__historiqueSuppressions', historique);
   await poserFauxReseau(page, options);
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
@@ -13,9 +24,11 @@ async function ouvrir(page, options) {
 }
 const poubelles = (page) => page.locator('[data-action="supprimer-facture"]');
 
-test('SUP-ecran-1 « Supprimer » avec une raison : la ligne part, « Supprimés » apparaît, « Remettre » la rend', async ({ page }, info) => {
+const lignesHistorique = (page) => page.locator('tr.historique-ligne');
+const allerAHistorique = async (page) => { await page.evaluate(() => { location.hash = '#/achatsfactures/historique'; }); await expect(page.locator('table.tableau-historique')).toBeVisible(); };
+
+test('SUP-ecran-1 « Supprimer » avec une raison : la ligne part ; l’Historique dit qui, quand, la raison, et « Remettre » la rend', async ({ page }, info) => {
   await ouvrir(page, { supprimes: [] });
-  await expect(page.locator('[data-action="voir-supprimes"]')).toBeHidden();
   await expect(poubelles(page).first()).toBeVisible(); // toujours visible, sans survol
   await expect(poubelles(page).first()).toHaveAttribute('aria-label', /^Supprimer « .+ n° .+ du \d{2}\/\d{2}\/\d{4} »$/);
   await expect(poubelles(page).first()).toHaveAttribute('title', 'Supprimer');
@@ -27,13 +40,21 @@ test('SUP-ecran-1 « Supprimer » avec une raison : la ligne part, « Supprimés
   await page.screenshot({ path: `${DOSSIER}supprimer-confirmation-${info.project.name}.png`, animations: 'disabled' });
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await expect(poubelles(page)).toHaveCount(avant - 1);
-  await page.locator('[data-action="voir-supprimes"]').click();
-  await expect(page.locator('[data-role="piece-supprimee"]')).toHaveCount(1);
-  await expect(page.locator('[data-role="piece-supprimee"]')).toContainText('Essai');
-  await page.screenshot({ path: `${DOSSIER}supprimer-liste-${info.project.name}.png`, animations: 'disabled' });
-  await page.locator('[data-action="remettre"]').click();
-  await expect(page.locator('[data-role="piece-supprimee"]')).toHaveCount(0);
-  await page.getByRole('dialog').getByRole('button', { name: 'Fermer' }).last().click();
+  await expect(page.getByRole('button', { name: 'Supprimés' })).toHaveCount(0);
+  await page.screenshot({ path: `${DOSSIER}supprimer-liste-sans-bouton-${info.project.name}.png`, animations: 'disabled' });
+  await allerAHistorique(page);
+  await expect(lignesHistorique(page)).toHaveCount(1);
+  await expect(lignesHistorique(page)).toContainText('Facture supprimée : Essai');
+  await expect(lignesHistorique(page)).toContainText('alice@exemple.test');
+  await expect(lignesHistorique(page).locator('[data-role="quand"]')).toHaveText('09:00');
+  await page.screenshot({ path: `${DOSSIER}supprimer-historique-${info.project.name}.png`, animations: 'disabled' });
+  await lignesHistorique(page).locator('[data-action="remettre"]').click();
+  await expect(lignesHistorique(page)).toHaveCount(2);
+  await expect(lignesHistorique(page).first()).toContainText('Facture remise');
+  await expect(lignesHistorique(page).last().locator('[data-role="defait"]')).toHaveText('défait');
+  await expect(page.locator('[data-action="remettre"]')).toHaveCount(0);
+  await page.screenshot({ path: `${DOSSIER}supprimer-historique-remise-${info.project.name}.png`, animations: 'disabled' });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
   await expect(poubelles(page)).toHaveCount(avant);
   const noms = (await appelsPorte(page)).map((a) => a.nom).filter((n) => /supprimer|remettre/.test(n));
   expect(noms).toEqual(['supprimer_facture', 'remettre_facture']);
@@ -43,7 +64,7 @@ test('SUP-ecran-2 base sans 206 : ni poubelle ni « Supprimés »', async ({ pag
   await ouvrir(page, {});
   await expect(page.locator('tr[data-facture]').first()).toBeVisible();
   await expect(poubelles(page)).toHaveCount(0);
-  await expect(page.locator('[data-action="voir-supprimes"]')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Supprimés' })).toHaveCount(0);
 });
 
 test('SUP-ecran-3 compte lecteur : aucune poubelle', async ({ page }) => {
@@ -53,4 +74,18 @@ test('SUP-ecran-3 compte lecteur : aucune poubelle', async ({ page }) => {
   await page.getByLabel('Rechercher une facture').fill('a'); // la liste se redessine avec le rôle
   await expect(page.locator('tr[data-facture]').first()).toBeVisible();
   await expect(poubelles(page)).toHaveCount(0);
+});
+
+test('SUP-ecran-4 compte lecteur : la ligne « Facture supprimée » se lit dans l’Historique, sans « Remettre »', async ({ page }) => {
+  await ouvrir(page, { supprimes: [] });
+  await poubelles(page).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(page.locator('.toast').first()).toContainText('Facture supprimée');
+  await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
+  // Le rôle est noté à l'ouverture de chaque écran : on le repose après la navigation, puis « Actualiser » redessine les lignes.
+  await allerAHistorique(page);
+  await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
+  await page.locator('[data-action="actualiser-historique"]').click();
+  await expect(lignesHistorique(page)).toContainText('Facture supprimée');
+  await expect(page.locator('[data-action="remettre"]')).toHaveCount(0);
 });

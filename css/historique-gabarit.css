@@ -12,6 +12,8 @@
 .tableau-historique td { vertical-align: top; }
 .tableau-historique .historique-jour th { padding: var(--esp-3) var(--esp-5); background: var(--survol); color: var(--texte); font-weight: var(--poids-moyen); text-align: left; text-transform: none; letter-spacing: 0; }
 .tableau-historique .historique-quand { white-space: nowrap; }
+/* 29/12/2026 : l'action au bout d'une ligne (« Remettre »), poussée à droite de la phrase. */
+.historique-action { float: right; margin-left: var(--esp-4); }
 .historique-canal, .historique-details { color: var(--texte2); font-size: var(--fs-petit); }
 .historique-nom { font-weight: var(--poids-moyen); }
 .historique-lien { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--poids-moyen); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
