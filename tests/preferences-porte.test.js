@@ -34,7 +34,9 @@ describe('P8 préférences par personne : les listes de la porte', () => {
   });
   test('P8.13 aucun outil MCP ne porte un nom de préférence (aucun fichier du serveur, hors la liste de la porte, ne cite « preference »)', () => {
     const dossier = join(RACINE, 'functions/src');
-    const cites = fichiers(dossier, '.js').filter((c) => !c.endsWith('base/porte-base.js') && /preference/i.test(readFileSync(c, 'utf8')));
+    // La sauvegarde du client classe chaque colonne « clé » (sauvegarde-client/secrets.js) : ce nom de colonne-là, et lui seul, y est permis.
+    const lu = (c) => (c.endsWith('sauvegarde-client/secrets.js') ? readFileSync(c, 'utf8').replace("'preferences_personnes.cle'", '') : readFileSync(c, 'utf8'));
+    const cites = fichiers(dossier, '.js').filter((c) => !c.endsWith('base/porte-base.js') && /preference/i.test(lu(c)));
     assert.deepEqual(cites.map((c) => c.slice(RACINE.length)), []);
   });
   test('P8.13 aucun service /action ne porte un nom de préférence (le code de la porte n\'en a aucun)', () => {
