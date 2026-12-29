@@ -36,8 +36,6 @@ export const TEXTES_LISTE = Object.freeze({
   videRelie: 'Aucun chantier pour l\'instant. Ils viennent du logiciel de chantier : relie-les dans les Réglages.',
   aideCreation: 'Le chantier sera créé « En préparation ». Tu saisis ensuite son vendu dans sa fiche.',
   cree: 'Chantier créé',
-  rienAExporter: 'Rien à exporter',
-  exporte: 'Export téléchargé',
 });
 
 export const bulleMargeTotal = (n, m) => `La marge du total compte seulement les chantiers dont la marge se calcule (${n} sur ${m}).`;

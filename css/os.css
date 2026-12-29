@@ -496,6 +496,8 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .reglages-titre { margin: 0; font: var(--poids-moyen) var(--fs-page)/1.2 var(--police-titre); letter-spacing: -.02em; }
 .reglages-sections { display: flex; flex-direction: column; gap: var(--esp-7); border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .reglages-sections:disabled { opacity: .85; }
+.reglages-verrou { display: contents; }
+.reglages-verrou:disabled { opacity: .85; }
 .reglages-lecture { display: flex; align-items: center; gap: var(--esp-3); margin: 0; }
 /* TEMPORAIRE (PR 12d-2) : Réglages > Achats > « Outils » (rattrapage des repères), à retirer avec la section (docs/outils-reglages.md). Couleurs par variables : lisible en clair et en sombre. */
 #reglages-outils-reperes .outils-reperes-corps { display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; }

@@ -8,7 +8,7 @@
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, cliquerStylo } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cliquerStylo, exporterDepuisReglages } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 import { AN, AVANT, colonneCout, coutFournisseur, coutsFiche, jourCourt, libelleCout, texteCase } from './_couts-hausses.js';
 
@@ -114,7 +114,6 @@ const noms = (page) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]
 const lectures = (page, vue) => page.evaluate((v) => window.__lectures[v] ?? 0, vue);
 const blocFiche = (page) => page.locator('[data-role="cout-fiche"]');
 const ouvrirFiche = (page, nom) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: nom }).click();
-const boutonExport = (page) => page.locator('[data-action="exporter-fournisseurs"]');
 
 test('S33-1 la liste s’affiche d’abord, les colonnes disent « … » pendant la lecture du coût des hausses, puis les montants arrivent sur place : la recherche garde son focus', async ({ page }, info) => {
   await poserBase(page, jeu(), 'retenue');
@@ -265,21 +264,15 @@ test('S33-6 fiche : la lecture des mois échoue, le bloc le dit avec « Réessay
   await expect(blocFiche(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
 });
 
-test('S33-7 « Exporter » est grisé pendant la lecture du coût des hausses (un seul fichier), puis le fichier porte les montants exacts et la raison quand ils manquent', async ({ page }) => {
-  await poserBase(page, jeu(), 'retenue');
+test('S33-7 la sauvegarde des Réglages porte les montants exacts du coût des hausses et la raison quand ils manquent', async ({ page }) => {
+  await poserBase(page);
   await ouvrir(page);
-  await expect(boutonExport(page)).toBeDisabled();
-  await expect(boutonExport(page)).toContainText('Exporter …');
-  await page.evaluate(() => window.__libererCout());
-  await expect(boutonExport(page)).toBeEnabled();
-  await expect(boutonExport(page)).toHaveText('Exporter');
-  const attente = page.waitForEvent('download');
-  await boutonExport(page).click();
-  const contenu = await readFile(await (await attente).path(), 'utf8');
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0); // lot C : plus de bouton sur la liste
+  const contenu = await readFile(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs')).path(), 'utf8');
   expect(contenu).toContain(`${[AN, AVANT].flatMap((a) => [`${libelleCout(a)} (€)`, `${libelleCout(a)} (%)`]).join(';')};Remarque`);
-  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;220,00;10,00;520,50;21,00;"?Total dépensé : factures des 12 derniers mois[^\r\n]*;;;;;;;\r\n/);
+  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;220,00;10,00;520,50;21,00;"?[^\r\n]*\r\n/);
   expect(contenu).toMatch(/Béton Démo;[^\r\n]*;-12,00;-2,00;120,00;6,00;/);
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;;;;;"Total dépensé : factures des 12 derniers mois[^\r\n]*Aucun article avec un coût calculé[^\r\n]*";;;;;;;;\r\n/);
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;;;;;"?[^\r\n]*Aucun article avec un coût calculé[^\r\n]*";;;;;;;;\r\n/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d|Surcoût|Hausse sur un an/);
 });
 

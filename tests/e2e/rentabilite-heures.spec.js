@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
+import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, jour, exporterDepuisReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxRentabilite, ID, venduLe, facture, CHANTIERS, OUVRIERS, SEMAINE, saisie, idDe, idPersonne, couleurTheme } from './_faux-rentabilite.js';
 
@@ -240,11 +240,12 @@ test('L2-B21 base sans la migration 208 : la phrase', ATTENDUES, async ({ page }
   await expect(page.locator('[data-etat="pas-installe"]')).toHaveText('Les heures ne sont pas encore installées dans cet espace.');
 });
 
-test('L2-B24 export : ce qui est enregistré, une ligne par case, fichier daté', async ({ page }) => {
+test('L2-B24 sauvegarde (Réglages) : toutes les heures enregistrées, une ligne par case, fichier daté', async ({ page }) => {
   await ouvrir(page);
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-heures"]').click()]);
-  expect(fichier.suggestedFilename()).toBe(`heures-semaine-du-${LUNDI}.csv`);
-  expect(readFileSync(await fichier.path(), 'utf8').trim().split('\r\n')).toHaveLength(1 + SEMAINE(LUNDI).length);
+  await expect(page.locator('[data-action="exporter-heures"]')).toHaveCount(0); // lot C : plus de bouton sur la semaine
+  const fichier = await exporterDepuisReglages(page, 'Chantier', 'exporter-toutes-heures');
+  expect(fichier.suggestedFilename()).toMatch(/\.csv$/);
+  expect(readFileSync(await fichier.path(), 'utf8').trim().split('\r\n').length).toBeGreaterThanOrEqual(1 + SEMAINE(LUNDI).length);
 });
 
 test('L2-B21 base sans la migration 208 : liste et fiche disent « – ⓘ », jamais 0,00 € comme compté', ATTENDUES, async ({ page }) => {

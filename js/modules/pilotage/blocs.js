@@ -58,8 +58,8 @@ export function rendreChiffre(tuile) {
   return h('div', { class: 'pilotage-chiffre' }, ...enfants);
 }
 
-/** Bloc « tableau » : tri au clic, pagination, compteur de lignes, bouton « Exporter en CSV » (`exporter(colonnes, lignes)` : les lignes déjà lues, dans l'ordre affiché ; sans lui, pas de bouton) ; sur téléphone, une fiche par ligne (CSS). Les couleurs viennent des règles de chaque colonne (la première règle vraie gagne). */
-export function rendreTableau(tuile, { exporter = null } = {}) {
+/** Bloc « tableau » : tri au clic, pagination, compteur de lignes (le téléchargement est dans Réglages > Pilotage) ; sur téléphone, une fiche par ligne (CSS). Les couleurs viennent des règles de chaque colonne (la première règle vraie gagne). */
+export function rendreTableau(tuile) {
   const colonnes = tuile.colonnes.filter((c) => c && typeof c.colonne === 'string');
   let tri = null; // { colonne, sens }
   let page = 1;
@@ -106,10 +106,7 @@ export function rendreTableau(tuile, { exporter = null } = {}) {
         h('span', { dataset: { role: 'page' }, 'aria-live': 'polite' }, `Page ${p.page} sur ${p.pages}`),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'page-suivante' }, disabled: p.page >= p.pages, 'aria-label': 'Page suivante', onclick: () => { page += 1; dessiner(); } }, 'Suivante'))
       : null;
-    const csv = exporter && tuile.lignes.length
-      ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'exporter-csv' }, onclick: () => exporter(colonnes, lignes) }, icone('download', { taille: 14 }), 'Exporter en CSV')
-      : null;
-    pied.replaceChildren(compteur, ...(pager ? [pager] : []), ...(csv ? [csv] : []));
+    pied.replaceChildren(compteur, ...(pager ? [pager] : []));
   }
   dessiner();
   return h('div', { class: 'pilotage-tableau' }, choixTri,

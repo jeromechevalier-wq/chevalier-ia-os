@@ -40,7 +40,7 @@ const entrepriseBrouillon = (e = {}) => ({
   },
 });
 
-export function reglages(page) {
+export function reglages(page, ctx = {}) {
   const sec = h('section', { class: 'carte-section', id: 'reglages-devis' },
     h('h2', {}, icone('file-text', { taille: 18 }), 'Général'),
     h('p', { class: 'aide' }, 'Le nom de ton catalogue de prix, la marge, la TVA, le mot de ton métier pour les articles composés, la durée de validité et les informations de ton entreprise (pastille « Mon entreprise » en haut de la page). « Enregistrer » s’allume dès que tu changes quelque chose.'));
@@ -275,6 +275,6 @@ export function reglages(page) {
     rendre();
   }
   const arrets = [D.surChangement(rafraichir), CRM.surChangement(rafraichir), reglagesFamilles(page)]; // la section « Familles d'articles » vient sous les réglages
-  reglagesExportDevis(page); // puis « Sauvegarde », tout en bas
-  return () => arrets.forEach((f) => f());
+  arrets.push(reglagesExportDevis(page, ctx)); // puis « Sauvegarde », tout en bas
+  return () => arrets.forEach((f) => f?.());
 }

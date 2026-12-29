@@ -12,7 +12,7 @@ async function ouvrirPremiere(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, options);
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
-  await expect(page.locator('[data-action="menu-facture"]').first()).toBeVisible();
+  await expect(page.locator('tr[data-facture]').first()).toBeVisible();
   const id = await page.locator('tr[data-facture]').first().getAttribute('data-facture');
   await page.goto(`/?emulateurs=1#/achatsfactures/examiner/${id}`);
   await expect(page.locator('[data-role="examiner-grille"]')).toBeVisible();
@@ -55,7 +55,7 @@ test('SB-10 « Marquer comme test » seulement en Mode test ; confirmation d’u
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
   await page.evaluate((i) => { window.__faux.tests = [{ facture_id: i, marquee: false, par_fournisseur: true }]; }, acceptee);
   await allerA(page, '#/achatsfactures/liste');
-  await expect(page.locator('[data-action="menu-facture"]').first()).toBeVisible();
+  await expect(page.locator('tr[data-facture]').first()).toBeVisible();
   await allerA(page, `#/achatsfactures/examiner/${acceptee}`);
   await expect(bouton).toBeDisabled();
   await expect(page.locator('[data-role="raison-test"]')).toContainText('fournisseur de test');

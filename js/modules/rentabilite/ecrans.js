@@ -7,6 +7,7 @@ import { carteMode } from './reglages.js';
 import { cartesTiers } from './reglages-tiers.js';
 import { carteTaux } from './taux.js';
 import { rendreHeures } from './heures.js';
+import { reglagesExportRentabilite } from './export.js';
 import { annoncerHeures } from './visibilite-heures.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
@@ -47,6 +48,7 @@ export function reglages(page, ctx = {}) {
   const arretMode = carteMode(page, ctx, { surMode: (mode) => { taux?.surMode(mode); void annoncerHeures(mode); } });
   taux = carteTaux(page, ctx);
   const arretTiers = cartesTiers(page, ctx);
+  reglagesExportRentabilite(page); // « Sauvegarde », tout en bas
   return () => { arretMode(); taux.arreter(); arretTiers(); };
 }
 

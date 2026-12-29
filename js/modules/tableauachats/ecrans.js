@@ -2,7 +2,7 @@
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Tout est LU dans la base de l'espace.
 // 23/12/2026 : le tableau de bord est UNE page (une-page.js) ; l'ancien tableau de bord à six onglets est supprimé. « Prix et hausses » garde ses adresses.
 // Routes : tableauachats/rapports (le rapport par catégorie, rapport.js), tableauachats/rapports/a-choisir (les factures de sa ligne jaune, rapport-a-choisir.js), tableauachats/tableau (la page), tableauachats/tableau/detail/<case> (le détail d'une case), tableauachats/tableau/prix et tableauachats/tableau/hausses… (« Prix et hausses »),
-// tableauachats/prix-en-hausse… (menu « Prix en hausse »), tableauachats/negociations[…] (anciennes adresses). Réglages : la section « Sauvegarde » (cinq exports).
+// tableauachats/prix-en-hausse… (menu « Prix en hausse »), tableauachats/negociations[…] (anciennes adresses). Réglages : la section « Sauvegarde » (six exports).
 import { h, vider } from '../../os/ui.js';
 import { naviguer, remplacerAdresse, lien, requeteCourante } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
@@ -11,7 +11,7 @@ import { rendreRapport } from './rapport.js';
 import { rendreAChoisir } from './rapport-a-choisir.js';
 import { caseDeSegments, ROUTE_TABLEAU } from './une-page-logique.js';
 import { memoireTableau } from './memoire.js';
-import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
+import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardePrix, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { FILTRE_HAUSSES } from './compteur-hausses.js';
 import { decisionDuLien } from './negociations-logique.js';
@@ -60,6 +60,7 @@ export function reglages(page, ctx) {
   // Négociation des hausses, partie 2 (051) : 4e et 5e tables du module, les contestations et l'historique de leurs résultats (jamais en échec : sans la vue, en-têtes seuls et un message).
   zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Contestations', fabriquer: () => fichierSauvegardeContestations() }, ctx);
   zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Résultats des contestations', fabriquer: () => fichierSauvegardeResultatsContestations() }, ctx);
+  zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Prix en hausse', fabriquer: () => fichierSauvegardePrix() }, ctx);
   reglagesExportTableauAchats(zone);
 }
 

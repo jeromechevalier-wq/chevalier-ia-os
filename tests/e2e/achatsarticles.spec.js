@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 // Captures dans tests/e2e/captures/achatsarticles/ (non commitées), une par point de recette, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour, cocherFiltre, masquerMenu } from './outils.js';
+import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour, cocherFiltre, masquerMenu, exporterDepuisReglages } from './outils.js';
 import { lettresCommunes } from '../fixtures/achats/lettres-communes.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.url));
@@ -70,7 +70,7 @@ test('E1 la liste : compteur, filtres en un clic avec leur nombre, une ligne par
 test('E2 cas vide : aucun article dans la base : la phrase qui dit comment ils arrivent', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: { ...DONNEES(), articles_fournisseur: [], rapprochements_articles: [], suggestions_refusees: [], lignes_facture: [] } });
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun article pour l’instant : ils apparaissent quand des factures avec leurs lignes comptent.');
-  await expect(page.locator('[data-action="exporter-articles"]')).toBeDisabled();
+  await expect(page.locator('[data-action="exporter-articles"]')).toHaveCount(0); // lot C : l'export est dans les Réglages
   await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E2-vide');
@@ -300,23 +300,19 @@ test('E7 filtre « Rapprochés » seul : une ligne par association ; un clic ouv
   await expect(fenetre(page)).toHaveCount(0);
 });
 
-test('E8 export : le bouton « Exporter » de l\'écran et la section « Sauvegarde » de Réglages donnent un fichier CSV', async ({ page }, info) => {
+test('E8 export : la section « Sauvegarde » de Réglages donne un fichier CSV (plus de bouton sur l\'écran)', async ({ page }, info) => {
   await ouvrirEcran(page);
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  await expect(page.locator('[data-action="exporter-articles"]')).toHaveCount(0);
+  const telechargement = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
   expect(telechargement.suggestedFilename()).toMatch(/^articles-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
   expect(contenu.startsWith('﻿Fournisseur;Référence;Désignation;Unité;Dernier prix HT;')).toBe(true);
   expect(contenu.split('\r\n').filter(Boolean)).toHaveLength(8); // en-têtes + 7 articles
   expect(contenu).toContain('Bois du Sud;PL27;Planche sapin 27 mm;u;10;01/03/2026;1;Validé;Planche sapin 27;u;1');
-  await page.evaluate(() => { location.hash = '#/reglages'; });
-  await ouvrirSectionReglages(page, 'Achats');
-  await page.locator('[data-role="sauvegardes-separees"]').click(); // depuis le 26/11/2026, la sauvegarde de chaque module est repliée sous « Sauvegardes séparées »
   await expect(page.locator('#reglages-export-achatsarticles')).toBeVisible();
   await expect(page.locator('[data-role="aucun-reglage"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E8-reglages');
-  const [second] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-achatsarticles"]').click()]);
-  expect(second.suggestedFilename()).toMatch(/^articles-\d{4}-\d{2}-\d{2}\.csv$/);
 });
 
 test('E9 connexion non réglée : la carte d\'état avec le lien vers Réglages > Connexion à la base, aucune lecture', async ({ page }, info) => {
@@ -1135,12 +1131,10 @@ test('POIDS-1 colonne « Poids » après « Acheté » : Fort / Moyen / Faible, 
   await page.locator('th[data-colonne="poids"] button.tri').click();
   await expect(page.locator('th[data-colonne="poids"]')).toHaveAttribute('aria-sort', 'ascending');
   expect((await ordreLignes(page)).at(-1)).not.toBe('a4'); // « Fort » d'abord, « Faible » à la fin
-  const attente = page.waitForEvent('download');
-  await page.locator('[data-action="exporter-articles"]').click();
-  const csv = readFileSync(await (await attente).path(), 'utf8');
+  await capturer(page, info, 'POIDS-1-colonne');
+  const csv = readFileSync(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles')).path(), 'utf8');
   expect(csv.split('\r\n')[0]).toContain(`;Poids;${libelleCout(AN)} (€);`);
   expect(csv).toContain(';Fort;');
-  await capturer(page, info, 'POIDS-1-colonne');
 });
 
 test('POIDS-2 le ⓘ de l’en-tête « Poids » dit Fort, Moyen, Faible ; « Acheté » n’en a plus', async ({ page }, info) => {

@@ -78,7 +78,7 @@ describe('menu : aussi, selonModule, autres listes', () => {
     assert.equal(m('achatschantiers').nom, 'Chantier');
     assert.equal(m('rentabilite').nom, 'Chantier : rentabilité');
     assert.deepEqual(m('achatschantiers').reglages.sections.map((s) => s.libelle), ['Sauvegarde des chantiers']);
-    assert.equal(m('rentabilite').reglages.sections.length, 5);
+    assert.equal(m('rentabilite').reglages.sections.length, 6);
   });
 });
 

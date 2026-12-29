@@ -6,8 +6,6 @@ import { enteteListe, barreListe, boutonVue, phraseListe, boutonFiltres, selecte
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { BULLE_VUE_ILLISIBLE } from '../achatscommun/vues-communes.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { construireCsv } from '../achatscommun/csv.js';
-import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { donnees, messageRefus } from './donnees.js';
 import { TYPES_OBJETS, COLONNES_MATERIEL, FILTRES_MATERIEL_VIDES, TRI_MATERIEL, dateFr, aFaire, filtrerObjets, trierObjets, colonnesFiltreesMateriel, texteAFaireObjet } from './logique.js';
 import { requeteDeMateriel, etatDeMateriel } from './adresse.js';
@@ -50,7 +48,6 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
   prefs.ecouter(() => { if (vivant) dessiner(); });
   const finFavoris = suivreFavoris(page, () => dessiner());
 
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonPlus = () => (compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-materiel' }, onclick: async () => { if (await fenetreObjetNeuf()) await charger(); } }, icone('plus', { taille: 16 }), 'Véhicule ou matériel'));
   const filtresBouton = boutonFiltres({ auClic: () => { void ouvrirFiltres(); } });
   const choixTri = selecteurTri({ options: optionsTri(COLONNES_MATERIEL), valeur: tri.critere, sens: tri.sens, surChangement: ({ critere, sens }) => { tri = { critere, sens }; changer(); } });
@@ -97,13 +94,6 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
 
   const deLaVue = () => (objets ?? []).filter((o) => (vueCourante === 'desactives' ? !o.actif : o.actif && (vueCourante !== 'a-traiter' || o.a_traiter.length > 0)));
   const lignes = () => rangerFavoris(trierObjets(filtrerObjets(deLaVue(), filtres, recherche), tri), filtres, objet.est);
-
-  function exporter() {
-    const l = lignes();
-    if (!l.length) return;
-    telechargerCsv('vehicules-et-materiel.csv', construireCsv(['Nom', 'Type', 'Plaque', 'Prochaine échéance', 'À faire', 'Remarque'],
-      l.map((o) => [o.nom, TYPES_OBJETS[o.type], o.plaque ?? '', o.prochaine ? dateFr(o.prochaine.date_fin) : '', texteAFaireObjet(o), o.prochaine ? '' : 'Aucune échéance avec une date'])));
-  }
 
   let lecture = false; // la fenêtre attend le serveur : un double clic en ouvrait deux, la seconde remettait les anciennes valeurs
   async function ouvrirObjet(o) {
@@ -165,7 +155,6 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
     majTitre();
     const l = lignes();
     filtresBouton.majCompte(colonnesFiltreesMateriel(filtres).length + (filtres.favoris ? 1 : 0));
-    boutonExport.disabled = !l.length;
     const n = l.length;
     const colonne = COLONNES_MATERIEL.find((c) => c.id === tri.critere);
     remplir(phrase, phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` ligne${n > 1 ? 's' : ''} · trié par ` }, { texte: colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueFournie(vueCourante).phrase}${avisFavoris(filtres)}` }] }));
@@ -179,7 +168,7 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
     remplir(zone, vide('vide', h('p', {}, vueCourante === 'tout' ? 'Aucun véhicule ni matériel pour l’instant.' : 'Rien dans cette vue.'), vueCourante === 'tout' ? boutonPlus() : null));
   }
 
-  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport] }); };
+  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [] }); };
 
   async function charger() {
     const n = ++numero;
@@ -194,14 +183,13 @@ export function rendreMateriel(conteneur, { vue = 'tout', requete = '' } = {}) {
       objets = r.objets;
       lireFavoris();
     } catch (e) {
-      if (vivant && n === numero) { objets = null; boutonExport.disabled = true; remplir(page, entete(), carteErreur(e, 'Le matériel n’a pas pu être lu.', () => charger())); }
+      if (vivant && n === numero) { objets = null; remplir(page, entete(), carteErreur(e, 'Le matériel n’a pas pu être lu.', () => charger())); }
       return;
     }
     if (!page.contains(zone)) { titreDessine = ''; remplir(page, entete(), phrase, barre.element, ligneTri, zone); }
     dessiner();
   }
 
-  boutonExport.disabled = true;
   void charger();
   return {
     page,

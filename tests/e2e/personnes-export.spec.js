@@ -11,7 +11,7 @@ async function capturer(page, info, nom) {
   await page.screenshot({ path: `${DOSSIER}${nom}.png` });
 }
 async function aller(page, hash) { await page.evaluate((h) => { location.hash = h; }, hash); await attendreCalme(page); }
-const bouton = (page) => page.locator('[data-action="exporter-personnes"]');
+const bouton = (page) => page.locator('[data-action="exporter-contacts"]'); // lot C : dans Réglages, plus sur la liste Personnes
 const fenetre = (page) => page.getByRole('dialog', { name: 'Exporter les contacts' });
 const choixTout = (page) => fenetre(page).getByRole('button', { name: 'Exporter tout', exact: true });
 const choixModifs = (page) => fenetre(page).getByRole('button', { name: 'Exporter seulement les modifications', exact: true });
@@ -21,19 +21,20 @@ async function reglerDernierExport(date) {
 }
 async function ouvrir(page) {
   await connecter(page);
-  await aller(page, '#/crm/personnes');
+  await aller(page, '#/reglages/crm');
   await bouton(page).click();
   await expect(fenetre(page)).toBeVisible();
 }
 
-test('1 le texte « Dernier export » n\'est plus sous le bouton d\'export de la liste Personnes', async ({ page }, info) => {
+test('1 la liste Personnes n\'a plus de bouton d\'export ; il est dans Réglages, sans texte « Dernier export » dessous', async ({ page }, info) => {
   await creerPersonne('p1', { nom: 'Alice Test' });
   await reglerDernierExport(ilYa(17));
   await connecter(page);
   await aller(page, '#/crm/personnes');
-  await expect(page.locator('.page-actions')).not.toContainText('Dernier export');
-  await expect(page.locator('.page-actions')).not.toContainText('Aucun export');
+  await expect(page.locator('[data-action="exporter-personnes"]')).toHaveCount(0);
+  await expect(page.locator('.page-actions', { hasText: /Dernier export|Aucun export/ })).toHaveCount(0);
   await expect(page.locator('[data-role="dernier-export-contacts"]')).toHaveCount(0);
+  await aller(page, '#/reglages/crm');
   await expect(bouton(page)).toBeVisible();
   await capturer(page, info, '1-bouton-seul');
 });

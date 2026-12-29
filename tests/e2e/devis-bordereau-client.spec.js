@@ -164,7 +164,7 @@ test('P3 cas d\'erreur : une écriture refusée dans Réglages > Familles d\'art
   await expect(page.locator('#reglages-familles')).toBeVisible();
   await expect(page.locator('#reglages-familles [data-action="ajouter-sous-famille"]').first()).toBeDisabled(); // lecteur : tout est en lecture seule
   // On force le bouton (comme le ferait un contournement de l'écran) : les règles refusent quand même, et l'écran le dit.
-  await page.evaluate(() => { document.querySelector('.reglages-sections').disabled = false; });
+  await page.evaluate(() => { for (const f of document.querySelectorAll('fieldset.reglages-sections, fieldset.reglages-verrou')) f.disabled = false; }); // lot C : un verrou par bloc quand un téléchargement reste permis
   const fournitures = page.locator('#reglages-familles [data-groupe="famille-1"]');
   await fournitures.locator('[data-champ="nouvelle-sous-famille"]').fill('Zinguerie');
   await fournitures.locator('[data-action="ajouter-sous-famille"]').click();
