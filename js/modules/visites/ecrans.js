@@ -46,7 +46,7 @@ export function afficher(conteneur, segs = [], ctx = {}) {
   if (page === 'visite' && id && estIdentifiant(id)) {
     quitter();
     vider(conteneur);
-    const arret = rendreVisite(conteneur, { id, poste: ctx.poste ?? null, retour: () => naviguer('visites/liste', { requete: quittee.requete }) });
+    const arret = rendreVisite(conteneur, { id, compte: ctx.compte, poste: ctx.poste ?? null, retour: () => naviguer('visites/liste', { requete: quittee.requete }) });
     montee = { genre: 'visite', arreter: arret };
     conteneur.scrollTop = 0;
     return quitter;
