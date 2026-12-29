@@ -1,11 +1,11 @@
 // Écran « Vocabulaire » du module Devis (docs/proposition-dictionnaire-vocabulaire.md, section 8) : les mots appris par l'assistant (« prises doubles » -> l'article du catalogue),
-// la revue (activer, désactiver, changer l'article, noter, ajouter à la main), l'essai d'une phrase et l'export CSV.
+// la revue (activer, désactiver, changer l'article, noter, ajouter à la main), l'essai d'une phrase et le fichier CSV (téléchargé depuis les Réglages).
 // Aucune règle ici : les plans d'écriture, les filtres, le tri et le CSV sont dans vocabulaire-plans.js (pur), exécutés par donnees.js ; la correspondance est le moteur vocabulaire.js.
 import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, iconeInfo } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { lien } from '../../os/router.js';
 import { boutonFiltres as boutonFiltresCommun, fenetreFiltres } from '../crm/filtres.js';
-import { etatVide, ligneAjouter, selecteurTri, planifier, telecharger } from '../crm/composants.js';
+import { etatVide, ligneAjouter, selecteurTri, planifier } from '../crm/composants.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { nomFichierExport } from '../crm/logique.js';
 import * as D from './donnees.js';
@@ -45,6 +45,9 @@ const libelleArticle = (r) => (designeDe(r).multiple ? designeDe(r).articles.map
 const choixVivants = (r) => designeDe(r).cibles.filter((c) => c.vivant).map(({ genre, id, libelle }) => ({ genre, id, libelle }));
 /** Le mot tel que l'export CSV le lit : les libellés des articles sont ceux du catalogue d'aujourd'hui (un article renommé depuis n'y reste pas sous son ancien nom). */
 const motPourExport = (r) => ({ ...r, articleLibelle: designeDe(r).multiple ? '' : libelleArticle(r), cibles: designeDe(r).multiple ? designeDe(r).cibles.map((c) => ({ genre: c.genre, id: c.id, libelle: c.libelle })) : r.cibles }); // familles : leur chemin d'aujourd'hui
+
+/** Le fichier CSV du vocabulaire (tous les mots appris) : { nom, contenu, nombre }. Le bouton est dans Réglages > Devis > Sauvegarde. */
+export const fichierVocabulaire = () => ({ nom: nomFichierExport(new Date(), 'vocabulaire'), contenu: V.construireCsv(D.etat.vocabulaire.map(motPourExport)), nombre: D.etat.vocabulaire.length });
 
 // ---------------------------------------------------------------- choisir un article du catalogue (champ de recherche + arbre des familles : selecteur-catalogue.js)
 
@@ -272,14 +275,6 @@ export function rendreVocabulaire(conteneur) {
   const choixTri = selecteurTri({ options: V.CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = { critere: t.critere, sens: t.sens }; rendre(); } });
   const barre = barreListe({ recherche: { placeholder: 'Rechercher un mot appris', valeur: recherche, surSaisie: (v) => { recherche = v; rendre(); } }, elements: { filtres: filtres.element }, tri: choixTri.element });
   const boutonRetour = h('a', { class: 'lien-retour', href: lien('devis/liste'), dataset: { action: 'retour-devis' } }, icone('chevron-left', { taille: 16 }), 'Devis');
-  const entreesVocabulaire = () => [{
-    libelle: 'Exporter le vocabulaire (CSV)', icone: 'download', desactive: !D.etat.vocabulaire.length, titreInfo: D.etat.vocabulaire.length ? null : 'Aucun mot à exporter pour l’instant.',
-    action: () => { telecharger(nomFichierExport(new Date(), 'vocabulaire'), V.construireCsv(D.etat.vocabulaire.map(motPourExport)), 'text/csv;charset=utf-8'); toast('Fichier téléchargé'); },
-  }];
-  const boutonMenu = annoncerMenu(h('button', {
-    type: 'button', class: 'bouton-icone', 'aria-label': 'Autres actions', 'aria-haspopup': 'menu', dataset: { action: 'menu-vocabulaire' },
-    onclick: (e) => ouvrirMenu(e.currentTarget, entreesVocabulaire()),
-  }, icone('ellipsis', { taille: 20 })), entreesVocabulaire);
   const ajout = ligneAjouter({ libelle: 'Mot appris', libelleAria: 'Ajouter un mot appris', action: 'ajouter-mot', surClic: async () => {
     const r = await ouvrirCreation();
     if (r?.modifier) await (designeDe(r.modifier).multiple ? ouvrirChangerCibles : ouvrirChangerArticle)(r.modifier); // un mot à plusieurs articles s'ouvre avec ses puces, jamais remplacé en silence par un seul article
@@ -422,7 +417,6 @@ export function rendreVocabulaire(conteneur) {
     const tous = D.etat.vocabulaire;
     filtres.majCompte(V.nombreFiltres(criteres));
     choixTri.maj(V.CRITERES_TRI, tri.critere, tri.sens);
-    boutonMenu.majAnnonce();
     const enErreur = D.etat.erreurLectureVocabulaire;
     remplir(avis, enErreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lecture' } }, ERREUR_LECTURE) : null,
       enErreur ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => D.relancerVocabulaire() }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);
@@ -443,7 +437,7 @@ export function rendreVocabulaire(conteneur) {
   }
 
   conteneur.append(h('div', { class: 'page page-liste page-devis page-vocabulaire' },
-    enteteListe({ titre, compteur, retour: boutonRetour, actions: [boutonMenu] }),
+    enteteListe({ titre, compteur, retour: boutonRetour, actions: [] }),
     barre.element,
     ajout, blocEssai, noteMotMetier, avis, zone));
 

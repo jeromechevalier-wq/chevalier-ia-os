@@ -8,11 +8,9 @@ import { enteteListe, barreListe, boutonVue, phraseListe, boutonFiltres, selecte
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { BULLE_VUE_ILLISIBLE } from '../achatscommun/vues-communes.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { construireCsv } from '../achatscommun/csv.js';
-import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { donnees, messageRefus } from './donnees.js';
 import { VUES, VUE_DEPART, vueParId, lignesDeVue } from './vues-regles.js';
-import { COLONNES, FILTRES_VIDES, TRI_DEPART, dateFr, dureeTexte, fichiersTexte, nomConcerne, moisCourant, filtrer, trier, colonnesFiltrees, nombreFiltres, lignesExport, SORTES } from './logique.js';
+import { COLONNES, FILTRES_VIDES, TRI_DEPART, dateFr, dureeTexte, fichiersTexte, nomConcerne, moisCourant, filtrer, trier, colonnesFiltrees, nombreFiltres, SORTES } from './logique.js';
 import { requeteDeEtat, etatDeRequete } from './adresse.js';
 import { fenetreFiltres } from './filtres.js';
 import { ligneEcheance, rangerFavoris, avisFavoris, suivreFavoris, lireFavoris } from './favoris.js';
@@ -49,7 +47,6 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
   prefs.ecouter(() => { if (vivant) dessiner(); });
   const finFavoris = suivreFavoris(page, () => dessiner());
 
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonPlus = () => (compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-echeance' }, onclick: () => ajouter() }, icone('plus', { taille: 16 }), 'Échéance'));
   const filtresBouton = boutonFiltres({ auClic: () => { void ouvrirFiltres(); } });
   const choixTri = selecteurTri({ options: optionsTri(COLONNES), valeur: tri.critere, sens: tri.sens, surChangement: ({ critere, sens }) => { tri = { critere, sens }; changer(); } });
@@ -109,13 +106,6 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
 
   const premierJour = () => Boolean(lu?.aucune_fiche) && vueCourante === VUE_DEPART;
   const lignesAffichees = () => (lu ? rangerFavoris(trier(filtrer(lignesDeVue(vueCourante, lu, moisCourant()), filtres, recherche), tri), filtres, ligneEcheance.est) : []);
-
-  function exporter() {
-    const lignes = lignesAffichees();
-    if (!lignes.length) return;
-    const x = lignesExport(lignes);
-    telechargerCsv(`echeances-${moisCourant()}.csv`, construireCsv(x.entetes, x.lignes));
-  }
 
   function majPhrase(lignes) {
     phrase.hidden = !lu || lu.aucune_fiche;
@@ -186,7 +176,6 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     majTitre();
     const lignes = lignesAffichees();
     filtresBouton.majCompte(nombreFiltres(filtres));
-    boutonExport.disabled = lignes.length === 0;
     majPhrase(lignes);
     barre.element.hidden = premierJour();
     ligneTri.hidden = premierJour();
@@ -209,7 +198,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     remplir(zone, tableau(lignes));
   }
 
-  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [boutonExport] }); };
+  const entete = () => { majTitre(); return enteteListe({ titre: zoneTitre, actions: [] }); };
 
   async function charger() {
     const n = ++numero;
@@ -228,7 +217,6 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     } catch (e) {
       if (!vivant || n !== numero) return;
       lu = null;
-      boutonExport.disabled = true;
       remplir(page, entete(), carteErreur(e, 'Les échéances n’ont pas pu être lues.', () => charger()));
       if (e?.message) console.warn('Échéances : lecture impossible', messageRefus(e));
       return;
@@ -239,7 +227,6 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     dessiner();
   }
 
-  boutonExport.disabled = true;
   void charger();
   return {
     page,

@@ -201,7 +201,7 @@ describe('S4 déclaration, Réglages > Sauvegarde et textes de l\'écran', () =>
     assert.match(a, /Tableau de bord 2 fait/);
     assert.doesNotMatch(a.replace(/Tableau de bord 2 fait/, ''), /Tableau de bord 2/);
   });
-  test('S4 les états de l\'écran sont tous prévus : accès à régler, chargement, erreur de lecture avec « Réessayer », plafond dit, plein écran, export', () => {
+  test('S4 les états de l\'écran sont tous prévus : accès à régler, chargement, erreur de lecture avec « Réessayer », plafond dit, plein écran (l\'export est dans les Réglages)', () => {
     const e = lire(`${DOSSIER}/ecran.js`);
     assert.match(e, /dataset: \{ role: 'achats-etat', etat \}/);
     assert.match(e, /dataset: \{ etat: 'chargement' \}/);
@@ -209,7 +209,8 @@ describe('S4 déclaration, Réglages > Sauvegarde et textes de l\'écran', () =>
     assert.match(e, /dataset: \{ action: 'reessayer' \}/);
     assert.match(e, /dataset: \{ role: 'plafond' \}/);
     assert.match(e, /dataset: \{ action: 'plein-ecran' \}/);
-    assert.match(e, /dataset: \{ action: 'exporter' \}/);
+    assert.doesNotMatch(e, /dataset: \{ action: 'exporter' \}/); // lot C : plus de bouton « Exporter » sur l'écran…
+    assert.match(lire(`${DOSSIER}/export.js`), /action: 'exporter-prix-hausse'/); // … les prix se téléchargent dans les Réglages
     assert.match(e, /Les chiffres n’ont pas pu être lus\. Réessaie dans un instant\./);
     // 23/12/2026 : l'onglet « Fournisseurs et agences » est supprimé (son message d'erreur aussi) ; le tableau de bord en une page a les mêmes états.
     const u = lire(`${DOSSIER}/une-page.js`);

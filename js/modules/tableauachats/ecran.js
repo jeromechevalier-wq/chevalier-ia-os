@@ -18,8 +18,6 @@ import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { cleBaseTableau, lireDonnees, lirePrix, lirePoids, lireCalculsPrix, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, appliquerChangement, ecarteDuDefaut, memoireParDefaut, reinitialiser, valeursDistinctes } from './filtrage.js';
-import { exporterFichier } from './export.js';
-import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { rendrePrix } from './onglet-prix.js';
 import { chargerMoi } from './hausses.js';
 
@@ -89,7 +87,6 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   let surCalculs = null; // C12 (Q65) : seules les boîtes du surcoût du détail ouvert sont refaites quand le calcul 047 arrive
   let prixDemande = false, poidsDemande = false, poidsVoulu = false;
   let numero = 0, numeroPrix = 0; // une lecture plus ancienne qui arrive après est ignorée
-  let fichierExport = null;
   let plein = false;
   const etats = {};
   const aLiberer = []; // ce que les onglets demandent de libérer à l'arrêt de l'écran (ctx.surArret)
@@ -98,7 +95,6 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     couleurs: () => lireCouleurs(),
     graphiques,
     chargerEcharts,
-    exporter(fichier) { fichierExport = fichier; majExport(); },
     etatOnglet(nom, init) { if (!etats[nom]) etats[nom] = init(); return etats[nom]; },
     liste, // « Prix en hausse » : { deplis, ouvrir(groupe, article) } ; null = le tableau de bord
     surArret(fonction) { if (typeof fonction === 'function') aLiberer.push(fonction); },
@@ -127,30 +123,21 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   // ---- cadre (titre, onglets, boutons) : construit une fois, mis à jour sur place
   const boutonActualiser = h('button', { type: 'button', class: 'ta-bouton ta-bouton-icone', dataset: { action: 'actualiser' }, 'aria-label': 'Actualiser', title: 'Actualiser', onclick: () => actualiser() }, icone('refresh-cw', { taille: 16 }));
   const boutonPlein = h('button', { type: 'button', class: 'ta-bouton ta-bouton-icone', dataset: { action: 'plein-ecran' }, 'aria-pressed': 'false', 'aria-label': 'Plein écran', title: 'Plein écran', onclick: () => basculerPlein() }, icone('maximize', { taille: 16 }));
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const barre = h('div', { class: 'ta-barre' }, h('span', {}), h('div', { class: 'ta-barre-actions' }, boutonActualiser, boutonPlein)); // plus d'onglets : « Actualiser » et « Plein écran » restent à droite
   const zone = h('div', { class: 'ta-zone', dataset: { role: 'zone' } });
   const quitterPlein = h('button', { type: 'button', class: 'ta-bouton ta-quitter', dataset: { action: 'quitter-plein' }, onclick: () => basculerPlein(false) }, icone('minimize', { taille: 16 }), 'Quitter le plein écran');
   const zoneFiltres = h('div', { class: 'ta-zone-filtres' });
   const zoneContenu = h('div', { class: 'ta-zone-contenu' });
   zone.append(zoneFiltres, zoneContenu);
-  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'prix et hausses')), actions: [boutonExport] });
+  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'prix et hausses')), actions: [] });
   const corps = h('div', { class: 'ta-corps' });
   if (liste) {
-    // « Prix en hausse » : la liste seule (pas d'onglets du tableau de bord) ; « Actualiser » reste à côté d'« Exporter », le titre est le bouton de vue.
+    // « Prix en hausse » : la liste seule (pas d'onglets du tableau de bord) ; « Actualiser » reste au-dessus de la liste, le titre est le bouton de vue.
     page.classList.add('ta-liste-prix');
     liste.filtres = zoneFiltres;
-    page.append(h('div', { class: 'ta-liste-actions' }, boutonActualiser, boutonExport), corps);
+    page.append(h('div', { class: 'ta-liste-actions' }, boutonActualiser), corps);
   } else page.append(entete, corps);
 
-  function majExport() {
-    const vide = !fichierExport || !fichierExport.lignes.length;
-    boutonExport.disabled = !fichierExport;
-    boutonExport.title = vide ? TEXTE_RIEN_A_EXPORTER : 'Exporter le tableau affiché (fichier pour Excel)';
-  }
-  function exporter() {
-    if (!exporterFichier(fichierExport)) toast(TEXTE_RIEN_A_EXPORTER);
-  }
   const sourceCourante = () => prix;
   function majBarre() {
     const s = sourceCourante();
@@ -193,7 +180,6 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     memoire = memoireParDefaut();
     pret = true;
     remplir(corps, liste ? null : barre, zone);
-    majExport();
     choisir(onglet, true);
     rendrePremierNombre(v.prix?.aTraiter ? v.prix.aTraiter.size : null);
     let etat = 'illisible';
@@ -225,7 +211,6 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     memoire = memoireParDefaut();
     pret = true;
     remplir(corps, liste ? null : barre, zone);
-    majExport();
     choisir(onglet, true);
     apresPremierAffichagePrix();
     await lectureDepart;
@@ -374,7 +359,6 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   function contenu() {
     const filtres = memoire[onglet];
     const sp = prix;
-    ctx.exporter(null);
     if (sp.erreur === 'reconnexion' && !sp.donnees) return carteAcces('reconnexion', () => chargerLesPrix());
     if (sp.erreur && !sp.donnees) return blocErreur(TEXTE_ERREUR.prix, () => chargerLesPrix());
     if (!sp.donnees) return chargement('Chargement des prix…');

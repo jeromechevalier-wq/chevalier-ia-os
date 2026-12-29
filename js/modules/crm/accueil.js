@@ -3,11 +3,11 @@ import { h, icone, vider, remplir, dialogue, toast } from '../../os/ui.js';
 import { rendreObjectifs, surObjectifs, moisCourantParis } from '../../os/objectifs.js';
 import { animerCompteur, charlesContent } from '../../os/celebrations.js';
 import * as D from './donnees.js';
+import { naviguer } from '../../os/router.js';
 import * as L from './logique.js';
 import { etatVide, lienAffaire, lienPersonne, pastilleEtape, boutonEtoile, lien, cheminAffaire } from './composants.js';
 import { devisDesModules, surChangementPastilles } from './pastilles-externes.js';
 import { ligneActivite, faireActivite, dialogueActivite, titreEnSaisie, SAISIE_TITRE_FINIE } from './activites.js';
-import { exporterToutesLesDonnees } from './export.js';
 import { estChezClient } from '../../os/contexte.js';
 import { maisonNeutre } from '../../os/identite-maison.js';
 import * as PD from '../projets/donnees.js';
@@ -116,8 +116,8 @@ function rendreRappel(zone) {
   if (!L.rappelExportVisible(D.etat.reglages.dernierExport)) return;
   zone.append(h('div', { class: 'rappel-export', role: 'status' },
     icone('download', { taille: 18 }),
-    h('div', {}, h('strong', {}, 'Pense à ta sauvegarde mensuelle'), h('p', { class: 'aide' }, 'Exporte toutes tes données dans un fichier de sauvegarde.')),
-    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'exporter-tout' }, onclick: () => exporterToutesLesDonnees() }, 'Exporter')));
+    h('div', {}, h('strong', {}, 'Pense à ta sauvegarde mensuelle'), h('p', { class: 'aide' }, 'Télécharge toutes tes données dans un fichier, depuis les Réglages.')),
+    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'ouvrir-sauvegarde' }, onclick: () => naviguer('reglages/crm/reglages-export') }, 'Aller à la sauvegarde')));
 }
 
 /** Favoris retirés depuis l'accueil pendant cette visite : ils restent affichés (étoile vide) pour pouvoir être remis d'un clic. Vidé à chaque arrivée sur l'accueil. */

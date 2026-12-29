@@ -1,4 +1,5 @@
 // Réglages du CRM : étapes, phases, options, modèles d'affaires, offres, secteurs, sources, étiquettes, filtres enregistrés, début d'activité, Google Drive : sous-dossiers (si l'option est allumée ; le dossier parent est sous la case, dans les options), export.
+import { ouvrirExportContacts } from './export-contacts.js';
 import { h, icone, vider, remplir, toast, confirmer, demanderTexte, dialogue } from '../../os/ui.js';
 import * as D from './donnees.js';
 import * as PD from '../projets/donnees.js';
@@ -152,7 +153,9 @@ export function rendreReglagesCrm(page, ctx = {}) {
     onclick: async () => { await D.enregistrerReglages({ dernierExportContacts: null }); toast('Date effacée : le prochain export renverra tous les contacts'); } }, 'Tout renvoyer');
   sExport.append(
     h('label', { class: 'ligne-export-contacts' }, h('span', {}, 'Dernier export des contacts'), dateContacts, viderDateContacts),
-    h('p', { class: 'aide' }, 'Le bouton Exporter de l’écran Personnes envoie les contacts créés ou modifiés depuis cette date. Recule-la pour en renvoyer plus, ou efface-la pour tout renvoyer.'));
+    h('div', { class: 'ligne-boutons' },
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'exporter-contacts', 'data-lecteur-permis': '', onclick: () => ouvrirExportContacts() }, icone('download', { taille: 16 }), 'Exporter les contacts')),
+    h('p', { class: 'aide' }, 'Des fiches de contact pour ton téléphone. « Seulement les modifications » envoie les contacts créés ou modifiés depuis cette date : recule-la pour en renvoyer plus, ou efface-la pour tout renvoyer.'));
 
   const config = sectionsConfiguration({ avecProjets });
 

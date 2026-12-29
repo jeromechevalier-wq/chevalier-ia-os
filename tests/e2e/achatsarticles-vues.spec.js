@@ -1,7 +1,7 @@
 // Écran « Articles » en page à vues : bouton « Vue », « Colonnes », colonnes et filtres de négociation (la vue « Négociations » est retirée, N5). Base simulée (données inventées), ordinateur seulement.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, exporterDepuisReglages } from './outils.js';
 import { FICHE, DONNEES, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { deplierTout } from './_deplier.js';
@@ -169,7 +169,7 @@ async function filtrerTermine(page) {
   await page.getByRole('button', { name: 'Appliquer' }).click();
 }
 
-test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs (mêmes colonnes), et l’export suit l’écran', async ({ page }) => {
+test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs (mêmes colonnes), et la sauvegarde des Réglages prend tout', async ({ page }) => {
   await ouvrir(page);
   await filtrerTermine(page);
   await expect(page.locator('tr[data-article]')).toHaveCount(1);
@@ -180,10 +180,10 @@ test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs 
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   await expect(page.locator('[data-action="ouvrir-filtres"] .compteur-filtres')).toHaveCount(0);
   await page.locator('[data-filtre="valide"]').click();
-  const attente = page.waitForEvent('download');
-  await page.locator('[data-action="exporter-articles"]').click();
-  await attente;
-  await expect(page.getByText('2 articles exportés')).toBeVisible();
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles'); // lot C : la sauvegarde prend tout, pas seulement les 2 articles de l'écran
+  const lignes = (await readFile(await fichier.path(), 'utf8')).trim().split('\r\n');
+  await expect(page.getByText(`${lignes.length - 1} articles exportés`)).toBeVisible();
+  expect(lignes.length - 1).toBeGreaterThan(2);
 });
 
 for (const [cas, options, texte] of [
@@ -241,7 +241,7 @@ test('AVL-1 « Avoir envisageable » dans « Articles » (colonne à afficher) :
   await capturer(page, 'AVL-1-articles');
   await page.locator('.tableau-articles [data-tri="avoir"]').click();
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveAttribute('aria-sort', 'descending');
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
   const texte = (await readFile(await fichier.path())).toString('utf8');
   expect(texte.split('\r\n')[0].includes(';Avoir envisageable (€);Remarque avoir;')).toBe(true);
   expect(texte).toContain(';250;');
@@ -262,7 +262,7 @@ test('CR-1 « Coût de la hausse récente » dans « Articles » (colonne à aff
   await capturer(page, 'CR-1-articles');
   await page.locator('.tableau-articles [data-tri="recent"]').click();
   await expect(page.locator('tr[data-article]').first()).toHaveAttribute('data-article', 'a4');
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
   const texte = (await readFile(await fichier.path())).toString('utf8');
   expect(texte.split('\r\n')[0].endsWith(';Coût de la hausse récente (€);Remarque coût de la hausse récente')).toBe(true);
   expect(texte).toMatch(/;120;\r\n/);

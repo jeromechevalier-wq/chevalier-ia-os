@@ -195,7 +195,7 @@ export const ARTICLES = Object.freeze([
       { titre: 'Chercher dans la liste', etapes: [
         ['Dans **Achats**, clique sur **Fournisseurs**.', 'fournisseurs-liste'],
         ['Tape un nom dans **Rechercher un fournisseur**, ou utilise **Filtres**. **Trier par** change l’ordre.'],
-        ['**Colonnes** choisit ce qui s’affiche. **Exporter** télécharge la liste.'],
+        ['**Colonnes** choisit ce qui s’affiche. Pour télécharger les données : **Réglages**, puis le bloc **Sauvegarde** du module (tout, sans les filtres).'],
       ], savoir: '**Total dépensé** compte les 12 derniers mois, sauf si tu changes la période dans **Filtres**. La colonne **Factures** reste « – » quand aucune facture avec un IBAN n’a été lue : le vrai nombre est dans la fiche.' },
       { titre: 'Ajouter un fournisseur', etapes: [
         ['Clique sur **+ Fournisseur**. Remplis le SIREN ou le SIRET, le nom et la ville, puis **Créer le fournisseur**.', 'fournisseur-nouveau'],

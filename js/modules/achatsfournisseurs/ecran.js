@@ -17,7 +17,7 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
 // colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
 // filtrée) ; chaque colonne se trie par son en-tête ; la ligne ouvre la fiche du fournisseur (inchangé).
-import { h, icone, remplir, vider, toast, dialogue, iconeInfo, valeurManquante, lirePreference, ecrirePreference, ouvrirMenu } from '../../os/ui.js';
+import { h, icone, remplir, vider, toast, dialogue, iconeInfo, valeurManquante, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
@@ -53,10 +53,10 @@ import {
   lignesIban, lireTriFournisseurs, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr, jourSaisi, dateJourFichier,
   totauxPeriode, celluleTotal, valeurTotal, textePeriodeTotal, bulleNonComptees, TEXTE_12_MOIS, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
   ROUTE_NEGOCIATIONS, lireAdresseFournisseurs,
-  TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES, TEXTE_NEGOCIATIONS_ECHEC, TEXTE_VIDE_NEGOCIATION, TEXTE_VOIR_TOUS, TEXTE_EXPORT_ATTENTE_NEGOCIATIONS, TEXTE_NEGOCIATIONS_EN_LECTURE, TEXTE_INFO_NEGOCIATION, BULLES_NEGOCIATION, STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts, lignesStatuts,
-  prioriteFournisseur, articlesCherchables, articleTrouve, ouOnEnEst, jjmmDe, LIBELLE_OU, BULLES_FERMETURE, TEXTE_OUVRIR_HAUSSES, ROUTE_HAUSSES, TEXTE_EXPORT_LISTE, TEXTE_EXPORT_DETAIL,
+  TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES, TEXTE_NEGOCIATIONS_ECHEC, TEXTE_VIDE_NEGOCIATION, TEXTE_VOIR_TOUS, TEXTE_NEGOCIATIONS_EN_LECTURE, TEXTE_INFO_NEGOCIATION, BULLES_NEGOCIATION, STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts, lignesStatuts,
+  prioriteFournisseur, articlesCherchables, articleTrouve, ouOnEnEst, jjmmDe, LIBELLE_OU, BULLES_FERMETURE, TEXTE_OUVRIR_HAUSSES, ROUTE_HAUSSES, 
 } from './logique.js';
-import { lireFournisseurs, lireNegociationsFournisseurs, lireFacturesDepense, gestesFournisseur, donneesFiche, lirePoidsADecider, lireDetailsKanban, lireDetailNegociations } from './donnees.js';
+import { lireFournisseurs, lireNegociationsFournisseurs, lireFacturesDepense, gestesFournisseur, donneesFiche, lirePoidsADecider, lireDetailsKanban } from './donnees.js';
 import { ANNEE_COUT, ANNEE_COUT_DEFAUT, TITRE_COUT, colonneCout, completerColonnes, coutFournisseur, estCout, idCout, infoCoutFournisseur, libelleCout, raisonCoutNonLu, triRetire, valeurCout } from '../achatscommun/cout-hausses-liste.js';
 import { lireCoutsFournisseurs } from '../achatscommun/cout-hausses-liste-donnees.js';
 import { bandeauCout, celluleCout, sousTitreCout } from '../achatscommun/cout-hausses-liste-vue.js';
@@ -69,9 +69,7 @@ import { annoncerCompteur } from '../../os/badges.js';
 import { estEssai, etiquetteTest } from '../achatscommun/essai.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
-import { exporterLignes, exporterDetailNegociations } from './export.js';
 import { TEXTES_COUT_RECENT, celluleCoutRecent, coutRecent, lireAnnuelsListe, suiviADecider } from '../achatscommun/negociation-cout-recent.js';
-import { TEXTE_RIEN_A_EXPORTER, comptesCsv, coutsPourCsv } from './csv.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { prendreAvisListe } from '../achatscommun/negociation-evidence.js';
 
@@ -88,8 +86,6 @@ export const BULLES_LISTE_FOURNISSEURS = Object.freeze({
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
 /** Un filtre sur le coût des hausses posé alors qu'il n'est pas lu (en cours, ou en échec) : on le dit, ce n'est pas « aucun fournisseur ne correspond ». */
 export const TEXTE_COUT_PAS_ENCORE_LU = 'Le coût des hausses n’est pas encore lu : le filtre s’appliquera dans un instant.';
-export const TEXTE_EXPORT_ATTENTE = 'Le coût des hausses n’est pas encore lu : l’export sera possible dans un instant.';
-export const TEXTE_EXPORT_ATTENTE_TOTAL = 'Le total dépensé est en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_EXPLICATION = 'Les fournisseurs et les IBAN lus sur leurs factures. L’IBAN est une simple information.';
 export const PREFERENCE_TRI = 'tri.achatsfournisseurs';
 /** La vue « Négociations » : « Kanban » (par défaut) ou « Liste », retenue pour la personne. */
@@ -250,7 +246,7 @@ function criteresDepart(etat) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `lireCouts` (le coût des hausses de tous les fournisseurs, lireCoutsFournisseurs), `depenses` (promesse des factures acceptées pour le total dépensé, ou null), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, lireCouts = lireCoutsFournisseurs, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, ongletInitial = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, lireCouts = lireCoutsFournisseurs, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, fiche = donneesFiche, ficheInitiale = null, ongletInitial = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane(clientBase(), 'fournisseurs-liste');
   const instantane = memoire?.retrouver(cleMemoire()) ?? null;
@@ -691,7 +687,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
 
   // ---- la page (après une lecture réussie)
-  let zone = null; let compteur = null; let phrase = null; let suitePhrase = null; let boutonExport = null; let etiquetteExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
+  let zone = null; let compteur = null; let phrase = null; let suitePhrase = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
 
   function majFiltres() {
     const ajoutes = criteresAjoutes(criteres, vueFournie());
@@ -847,7 +843,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     remplir(suitePhrase, toutes.length ? [' · trié par ', h('strong', {}, `${critere} ${flecheTri(tri.sens)}`), vueEnMots ? [' · vue : ', h('strong', {}, vueEnMots)] : null] : null);
   }
 
-  /** Redessine ce qui dépend des critères : compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
+  /** Redessine ce qui dépend des critères : compteur, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
   function dessinerZone() {
     if (!zone || listeDifferee) return; // liste cachée et pas encore lue : dessinée à la sortie de la fiche
     majTitre();
@@ -856,13 +852,6 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     const visibles = trier();
     majPhrase(visibles);
     barre.style.display = toutes.length ? '' : 'none';
-    const exportEnAttente = (couts === undefined || facturesDepense === undefined || affichees() === undefined) && toutes.length > 0; // pas deux fichiers pour deux clics : l'export attend la fin de la lecture du coût des hausses
-    boutonExport.disabled = visibles.length === 0 || exportEnAttente;
-    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? (couts === undefined ? TEXTE_EXPORT_ATTENTE : facturesDepense === undefined ? TEXTE_EXPORT_ATTENTE_TOTAL : TEXTE_EXPORT_ATTENTE_NEGOCIATIONS) : '';
-    boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
-    if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
-    boutonExport.hidden = toutes.length === 0;
-    if (surNegociations) { boutonExport.setAttribute('aria-haspopup', 'menu'); if (!boutonExport.hasAttribute('aria-expanded')) boutonExport.setAttribute('aria-expanded', 'false'); } else { boutonExport.removeAttribute('aria-haspopup'); boutonExport.removeAttribute('aria-expanded'); }
     majBarreNegociations();
     majFiltres();
     if (toutes.length === 0) { remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE), blocPlus())); return; }
@@ -920,23 +909,6 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     phrase = phraseListe({ parties: [], bouton: null }); // la phrase commune des listes à vues ; le compte et sa suite y sont posés
     phrase.setAttribute('aria-live', 'polite');
     phrase.append(compteur, suitePhrase);
-    const exporterListe = async () => {
-      // L'export attend la lecture du coût des hausses si elle est en cours ; en échec, les colonnes sont vides et « Remarque » le dit.
-      if (couts === undefined || facturesDepense === undefined || affichees() === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
-      if (!vivant) return;
-      if (affichees() instanceof Map && (avoirs === undefined || !suivi.aJour(affichees()))) { boutonExport.disabled = true; await Promise.all([assurerAvoirs(), assurerRecents()]); if (!vivant) return; boutonExport.disabled = false; } // le fichier porte aussi « Avoir envisageable » et « Coût de la hausse récente »
-      const visibles = trier();
-      if (exporterLignes(visibles, coutsPourCsv(couts), { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 }, { lues: affichees() instanceof Map, valeurDe: (x) => ligneNegociation(x)?.nombre ?? 0, inactiviteDe: (x) => ligneNegociation(x)?.inactivite ?? null, comptesDe: (x) => comptesCsv(ligneNegociation(x)), avoirDe, recentDe })) toast('Liste téléchargée');
-    };
-    // N4 (D2) : dans « Négociations », « Exporter » propose deux fichiers : la liste, ou le détail par article (toutes les colonnes de l'ancien écran + « Sans nouvelles depuis (jours) »).
-    const exporterDetail = async () => {
-      const joursDe = (l) => { const s = negociations instanceof Map ? negociations.get(String(l.fournisseur_id)) : null; return s ? [...s.statuts.a_negocier, ...s.statuts.en_negociation].find((a) => a.id === String(l.article_fournisseur_id))?.inactivite ?? null : null; };
-      if (await exporterDetailNegociations({ lire: lireDetail, joursDe })) toast('Détail téléchargé');
-    };
-    boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-fournisseurs' }, onclick: (e) => {
-      if (!surNegociations) { void exporterListe(); return; }
-      ouvrirMenu(e.currentTarget, [{ libelle: TEXTE_EXPORT_LISTE, icone: 'download', action: () => { void exporterListe(); } }, { libelle: TEXTE_EXPORT_DETAIL, icone: 'download', action: () => { void exporterDetail(); } }]);
-    } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
     boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', dataset: { action: 'filtres' }, onclick: () => ouvrirFiltres(null) });
     zonePastilles = h('div', { class: 'pastilles-actives' });
@@ -954,7 +926,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       fermerFiche({ sansFocus: true, garderListe: true }); // une liste redessinée en entier : la fiche se referme
       vueFiche = creerVueFiche();
     }
-    const morceaux = [entete(phrase, [boutonExport]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone].filter(Boolean);
+    const morceaux = [entete(phrase, []), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone].filter(Boolean);
     if (dejaOuverte) { for (const n of [...page.childNodes]) if (n !== vueFiche) n.remove(); vueFiche.before(...morceaux); } else remplir(page, ...morceaux, vueFiche);
     dessinerZone();
     reprendreDefilement();

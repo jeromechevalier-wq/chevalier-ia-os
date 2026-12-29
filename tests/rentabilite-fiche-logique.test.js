@@ -123,7 +123,7 @@ const monte = (options) => modulesDeLaMaison(TOUS, options).modules.some((m) => 
 
 test('RC2-M1 le module est déclaré réservé, sur réglage, sans outil ni dépendance ; allumé, il a une seule entrée de menu (la liste)', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Chantier : rentabilité', '0.7.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 5]); // Réglages : le mode, les taux (L2), la connexion, les chantiers à relier, l’historique
+  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Chantier : rentabilité', '0.7.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 6]); // Réglages : le mode, les taux (L2), la connexion, les chantiers à relier, l’historique, la sauvegarde (lot C)
   assert.deepEqual([m.ecrans.map((e) => e.route), m.outilsMcp, m.dependances, m.collections], [['rentabilite/liste', 'rentabilite/chantier', 'rentabilite/heures'], [], [], []]);
   assert.equal(versionsDesModules().rentabilite, '0.7.0');
   const blocs = blocsDuMenu(['rentabilite', 'achatsfactures', 'achatschantiers']);
