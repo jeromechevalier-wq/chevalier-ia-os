@@ -8,6 +8,7 @@ import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
+import { creerDonneesEnvoi } from './envoyer-donnees.js';
 import { ID_CONNEXION, ID_HISTORIQUE, ID_RELIER, abonner, derniereCopie, lireEtat, mettreAJour, prendreCible, prevenir, tiersAbsent, classeProbleme } from './tiers.js';
 import {
   COLONNES_HISTO, GENRES, PAGE_HISTORIQUE_TIERS, RESULTATS, TEXTES_TIERS as T, compterARelier, dureeFr, enProbleme, lanceParFr, lignesDetail, nbLignes, phraseARelier, problemeDernier, phraseProbleme, quandFr, texteDepannage,
@@ -33,6 +34,7 @@ async function acces(corps, recharger) {
 
 export function cartesTiers(page, { compte = null, lecture = false } = {}) {
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
+  const donneesEnvoi = creerDonneesEnvoi({ actions: actionsBase });
   const lecteur = lecture || compte?.role === 'lecteur';
   let vivant = true;
   const arrets = [() => { vivant = false; }];
@@ -48,17 +50,30 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
     const perimee = () => !vivant || numero !== numeroConnexion;
     if (!silencieux) chargement(connexion);
     if (!(await acces(connexion, () => chargerConnexion()))) return;
-    const [etat, aRelier] = await Promise.all([lireEtat(donnees), donnees.lireARelier().catch(() => null)]);
+    const [etat, aRelier, envoi] = await Promise.all([lireEtat(donnees), donnees.lireARelier().catch(() => null), donneesEnvoi.connexion().catch(() => null)]);
     if (perimee()) return;
     // Pas encore installé ou serveur pas en ligne : une seule carte le dit, les deux autres sont cachées (la barre des raccourcis les suit).
     for (const autre of [relier, histo]) autre.parentElement.hidden = etat.absent === true;
     if (etat.absent) { panne(connexion, 'pas-installe', T.pasInstalle); return; }
     if (etat.panne) { panne(connexion, 'erreur', T.etatIllisible, () => chargerConnexion()); return; }
-    dessinerConnexion(etat, aRelier);
+    dessinerConnexion(etat, aRelier, envoi);
   }
   const rangee = (libelle, contenu, action = null) => h('div', { class: 'rentabilite-rangee' }, h('span', { class: 'rentabilite-rangee-mot' }, libelle), h('div', { class: 'rentabilite-rangee-valeur' }, contenu), action ?? h('span', {}));
 
-  function dessinerConnexion(etat, aRelier) {
+  /** La connexion qui sert à ENVOYER les achats (une personne se connecte une fois sur la page du logiciel). Rien tant que l'espace n'a pas son réglage. */
+  function rangeeEnvoi(envoi) {
+    if (!envoi?.reglee) return null;
+    const zone = h('span', {});
+    const bouton = envoi.peut_connecter && !lecteur ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'connecter-envoi' }, onclick: async () => {
+      try {
+        const r = await donneesEnvoi.connecter();
+        remplir(zone, h('a', { href: r.adresse_connexion, target: '_blank', rel: 'noopener noreferrer', class: 'bouton bouton-principal' }, T.envoiOuvrir));
+      } catch (e) { remplir(zone, h('span', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert' }, e?.message || T.envoiEchec)); }
+    } }, envoi.connectee ? T.envoiReconnecter : T.envoiConnecter) : null;
+    return rangee(T.envoiTitre, h('span', { class: `rentabilite-pastille${envoi.connectee ? ' rentabilite-pastille-relie' : ''}`, dataset: { role: 'etat-envoi' } }, envoi.connectee ? T.envoiConnecte : T.envoiPasConnecte), [bouton, zone]);
+  }
+
+  function dessinerConnexion(etat, aRelier, envoi) {
     const c = etat.connexion;
     const probleme = etat.cle ? problemeDernier(c) : null;
     const tester = etat.cle && !lecteur ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tester-connexion' }, onclick: async () => {
@@ -84,6 +99,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
         h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'aller-relier' }, onclick: () => document.getElementById(ID_RELIER)?.scrollIntoView({ block: 'start' }) }, T.relierBouton)) : null,
       probleme && !messageTest ? h('p', { class: `rentabilite-avis ${classeProbleme(probleme, etat.probleme)}`, role: 'alert', dataset: { role: 'connexion-probleme' } }, phraseProbleme(probleme, etat.probleme, c?.dernier_echange_genre)) : null,
       messageTest ? h('p', { class: messageTest.alerte ? `rentabilite-avis ${messageTest.partiel ? 'rentabilite-a-faire' : 'rentabilite-erreur'}` : 'aide', role: messageTest.alerte ? 'alert' : 'status', dataset: { role: 'connexion-message' } }, messageTest.texte) : null,
+      rangeeEnvoi(envoi),
       h('p', { class: 'aide' }, T.seulesValidees));
   }
 

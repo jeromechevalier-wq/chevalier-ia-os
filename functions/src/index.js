@@ -68,6 +68,7 @@ import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceTiers, ligneDeJournalTiers } from './base/tiers-copie.js';
 import { creerServiceCreations } from './base/tiers-creation.js';
 import { creerServiceEnvois } from './base/tiers-envoi.js';
+import { creerBranchementEnvoi, pageRetour, NOM_FONCTION_RETOUR } from './base/tiers-envoi-branchement.js';
 import { creerServiceCourrielApp, ligneDeJournalCourrielApp } from './base/courriel-app.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
@@ -711,8 +712,13 @@ const serviceCreationsPorte = creerServiceCreations({
   estTitulaire: (email) => emailDans(comptesJeromeSeul, email, 'normalisee'),
   journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
 });
-// Rentabilité (L5-A) : « Envoyer les achats » (actions `envois_`, écran seulement). Aucun connecteur d'envoi en production : le service répond « pas branché » à tout geste d'envoi.
+// Rentabilité (L5) : « Envoyer les achats » (actions `envois_`, écran seulement). Le connecteur est fabriqué par espace à partir du secret `<ESPACE>_LOGICIEL_CHANTIER_ENVOI`
+// ({ connecteur, adresse }, puis les jetons écrits par le serveur) : le compte de la porte doit pouvoir le lire et lui ajouter une version. Absent = « pas branché », rien ne part.
 const serviceEnvoisPorte = creerServiceEnvois({
+  branchement: creerBranchementEnvoi({
+    lireSecret: lecteurSecretsPorte, ecrireSecret: creerEcrivainSecrets(),
+    adresseRetour: async () => `https://europe-west9-${projetCourant()}.cloudfunctions.net/${NOM_FONCTION_RETOUR}`,
+  }),
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   lireModulesActifs: lireModulesActifsCourrier,
@@ -775,6 +781,16 @@ const serviceTemoinPorte = creerServiceTemoin({
 export const rentabiliteCopieNuit = onSchedule(
   { region: 'europe-west9', schedule: '23 1 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceTiersPorte.passage(); },
+);
+// Rentabilité (L5-B) : le retour de la page de connexion du logiciel de chantier. Publique par nécessité (leur page y renvoie le navigateur) : seul un « état » à usage unique, fabriqué
+// pour un compte titulaire et valable 10 minutes, y fait quelque chose. Rien de la demande n'est recopié dans la page ni journalisé. Réservée à la maison qui a la base (.github/A-FAIRE.md).
+export const retourLogicielChantier = onRequest(
+  { region: 'europe-west9', maxInstances: 1, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', serviceAccount: compteDeService('porte-serveur') },
+  async (req, res) => {
+    const { state, code } = req.query ?? {};
+    const ok = req.method === 'GET' && typeof state === 'string' && typeof code === 'string' && (await serviceEnvoisPorte.terminerConnexion(state, code));
+    res.set('cache-control', 'no-store').set('referrer-policy', 'no-referrer').status(ok ? 200 : 400).send(pageRetour(ok));
+  },
 );
 export const basePorte = onRequest(
   {

@@ -324,6 +324,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'mode_emploi_objets', 'mode_emploi_champs',
+  'v_affectation_taches', 'v_taches_tiers', // 245 : la tâche d'une facture, dite et choisie par l'assistant (lire_affectation_facture_achat)
   'v_factures_test', 'v_hausses_etat', 'v_hausses_passage', 'v_hausses_a_verifier', 'articles_fournisseur', // 132 : v_hausses_passage, le prix d'avant le dernier changement de prix (lister_hausses_achat : prixAvant, dateAvant)
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',

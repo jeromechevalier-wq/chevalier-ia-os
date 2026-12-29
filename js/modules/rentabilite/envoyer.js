@@ -53,7 +53,7 @@ export function rendreEnvoyer(conteneur, { chantierId = null } = {}) {
   function ligne(p) {
     const gardee = decochees.has(clePart(p));
     return h('tr', { class: 'envoi-ligne', dataset: { niveau: 'ligne', ligne: p.designation } }, h('td', {}, caseA([p], p.designation)),
-      h('td', { class: 'envoi-retrait-3' }, `${p.bon ? `Bon ${p.bon} · ` : ''}${p.designation}`), h('td', {}, p.quantite === null ? '' : String(p.quantite).replace('.', ',')),
+      h('td', { class: 'envoi-retrait-3' }, `${p.bon ? `Bon ${p.bon} · ` : ''}${p.designation}`, p.tache_nom ? h('div', { class: 'aide', dataset: { role: 'tache' } }, `Tâche : ${p.tache_nom}`) : null), h('td', {}, p.quantite === null ? '' : String(p.quantite).replace('.', ',')),
       h('td', {}, CATEGORIES[p.categorie] ?? p.categorie), h('td', { class: 'montant' }, gardee ? `${euros(p.montant_ht)} · gardée pour plus tard` : euros(p.montant_ht)));
   }
 

@@ -96,6 +96,18 @@ try {
     assert.equal(raisons['F-5'], 'controles');
     assert.ok(!lu.parts.some((p) => p.numero === 'F-VIEUX') && !raisons['F-VIEUX']);
   });
+  await essai('249 la tâche choisie sur la facture part avec ses lignes, et se relit', async () => {
+    sql(`set role robot_tiers; set app.utilisateur = 'robot:tiers'; set app.par_ou = 'robot:tiers';
+      do $$ declare v_lot uuid; begin
+        perform public.tiers_entrer_copie();
+        v_lot := public.tiers_commencer_echange('factice', 'copie_nuit', 'nuit');
+        perform public.tiers_ranger_objets(v_lot, 'taches', 'c-a', '[{"ref":"t1","chantier_ref":"c-a","nom":"Pose"}]'::jsonb, true);
+        perform public.tiers_finir_echange(v_lot, 'reussi');
+      end $$;`);
+    const facture = (await appeler('envois_lire')).parts.find((p) => p.numero === 'F-1').objet_id;
+    sql(`set role porte; set app.utilisateur = 'alice@exemple.test'; set app.par_ou = 'ecran'; select public.affecter_tache('${facture}', 'facture', null, null, null, 'tache', 't1', null, 'alice@exemple.test')`);
+    assert.ok((await appeler('envois_lire')).parts.some((p) => p.numero === 'F-1' && p.tache_nom === 'Pose'));
+  });
   await essai('L5-03 le récapitulatif n’écrit rien ; empreinte ou mots différents : refus, aucun appel', async () => {
     const parts = await partsDe('F-2');
     const recap = await appeler('envois_recapitulatif', { parts });
@@ -111,6 +123,8 @@ try {
     await envoyer(parts.slice(0, 2));
     let e = await dernier('F-1');
     assert.equal(e.etat, 'envoye_verifie');
+    assert.ok(factice.ecritures.at(-1).charge.lignes.some((l) => l.tache === 't1'));
+    assert.ok(e.parts.some((p) => p.tache_nom === 'Pose'));
     assert.match(factice.ecritures.at(-1).confirmation, /^Oui, envoyer ces 2 lignes \(alice@exemple\.test, le \d{4}-\d{2}-\d{2}\)$/);
     await envoyer(await partsDe('F-1'));
     e = await dernier('F-1');
@@ -223,6 +237,42 @@ try {
     const { lot_id } = await envoyer(parts, panne);
     assert.equal(factice.ecritures.length, avant + 2);
     assert.deepEqual((await appeler('envois_etat', { lot_id })).envois.map((e) => e.etat), ['envoye_verifie', 'envoye_verifie']);
+  });
+  await essai('L5-B le vrai connecteur, devant un faux logiciel : verrou du renouvellement, charge, relecture, historique', async () => {
+    const { creerBranchementEnvoi } = await de('functions/src/base/tiers-envoi-branchement.js');
+    let secret = JSON.stringify({ connecteur: 'chantier_mcp', adresse: 'https://logiciel.exemple.test/mcp', client_id: 'appli', renouvellement: 'r0' });
+    const achats = new Map();
+    const json = (c) => new Response(JSON.stringify(c), { headers: { 'content-type': 'application/json' } });
+    const fetchImpl = async (url, o = {}) => {
+      const u = new URL(url);
+      if (u.pathname.startsWith('/.well-known')) return json({ authorization_endpoint: `${u.origin}/a`, token_endpoint: `${u.origin}/t`, registration_endpoint: `${u.origin}/r` });
+      if (u.pathname === '/t') return json({ access_token: 'acces', refresh_token: 'r1', expires_in: 3600 });
+      const m = JSON.parse(o.body);
+      if (!m.id) return new Response('', { status: 202 });
+      if (m.method === 'initialize') return json({ jsonrpc: '2.0', id: m.id, result: {} });
+      const { name, arguments: x } = m.params;
+      let r;
+      if (name === 'import-facture') {
+        const crees = x.lignes.filter((l) => l.chantier).map((l) => {
+          const id = `a${achats.size + 1}`;
+          achats.set(id, { achat_affecte_id: id, chantier_id: l.chantier, tache_id: l.tache ?? null, prix_total: l.montant, categorie: l.categorie, id_facture: x.numero_facture });
+          return { achat_affecte_id: id };
+        });
+        r = { error: null, achats_affectes: crees, entrees_stock: x.lignes.filter((l) => l.stock).map(() => ({})), ecart_facture: null };
+      } else r = { achat_affecte: achats.get(x.achat_affecte) };
+      return json({ jsonrpc: '2.0', id: m.id, result: { structuredContent: r } });
+    };
+    const reel = fabriquer({ connecteurs: {}, branchement: creerBranchementEnvoi({ lireSecret: async () => secret, ecrireSecret: async (_n, v) => { secret = v; }, adresseRetour: async () => 'https://nous.exemple.test/retour', fetchImpl }) });
+    assert.deepEqual(await appeler('envois_connexion', {}, moi, reel), { reglee: true, connectee: true, peut_connecter: true });
+    await refuse(appeler('envois_connecter', {}, { voie: 'navigateur', email: 'bob@exemple.test' }, reel), 'connexion_reservee');
+    const lu = await appeler('envois_lire', {}, moi, reel);
+    assert.ok(lu.parts.length, `aucune part restante : ${JSON.stringify(lu.pas_proposees)}`);
+    const parts = lu.parts.filter((p) => p.objet_id === lu.parts[0].objet_id).map((p) => ({ objet_id: p.objet_id, cle: p.cle }));
+    const { lot_id } = await envoyer(parts, reel);
+    const etat = await appeler('envois_etat', { lot_id }, moi, reel);
+    assert.deepEqual(etat.envois.map((e) => e.etat), ['envoye_verifie'], JSON.stringify(etat.envois));
+    assert.equal(JSON.parse(secret).renouvellement, 'r1');
+    assert.equal(sql("select count(*) from public.v_tiers_echanges where genre = 'renouvellement' and resultat = 'reussi'"), '1');
   });
   await pool.end();
 } finally {
