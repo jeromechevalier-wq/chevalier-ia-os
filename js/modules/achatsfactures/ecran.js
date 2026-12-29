@@ -10,7 +10,7 @@
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
 import { surFactureRemise } from './suite-factures.js';
-import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -376,18 +376,16 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
 
   function boutonMenu(f) {
     const titre = nomPrecis(f);
-    return h('button', {
+    const entrees = () => [
+      { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
+      ...entreesTest(f),
+      ...(supprimes === null || compteLecteur() ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
+    ];
+    return annoncerMenu(h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
-      onclick: (e) => {
-        e.stopPropagation();
-        ouvrirMenu(e.currentTarget, [
-          { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
-          ...entreesTest(f),
-          ...(supprimes === null || compteLecteur() ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
-        ]);
-      },
+      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entrees()); },
       onkeydown: (e) => e.stopPropagation(),
-    }, icone('ellipsis', { taille: 16 }));
+    }, icone('ellipsis', { taille: 16 })), entrees);
   }
 
   /**

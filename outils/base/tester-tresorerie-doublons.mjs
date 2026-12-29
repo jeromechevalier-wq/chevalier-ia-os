@@ -48,7 +48,8 @@ begin
     if k = 'e' then perform public.tresorerie_ajouter_ligne(s, null, avant, 100, false, j, null, false); end if;
     if k = 'r' then l := pg_temp.id_de(public.tresorerie_ajouter_ligne(s, null, j, 100, false, j, null, false)); perform public.tresorerie_retirer_ligne(l, 'Essai'); end if;
     if k = 'v' then
-      rep := pg_temp.id_de(public.tresorerie_creer_repetition(s, 'mois', 28, 100, null, false));
+      -- jour d'aujourd'hui, pas un jour fixe : avec « 28 », les 29, 30 et 31 la première occurrence tombait le mois suivant et le cas « mois » échouait.
+      rep := pg_temp.id_de(public.tresorerie_creer_repetition(s, 'mois', extract(day from j)::integer, 100, null, false));
       perform public.tresorerie_generer_maintenant(rep);
       for l in select x.id from public.tresorerie_lignes x where x.repetition_id = rep loop perform public.tresorerie_corriger_ligne(l, '{"numero": "AUTRE-9"}'::jsonb); end loop;
     end if;

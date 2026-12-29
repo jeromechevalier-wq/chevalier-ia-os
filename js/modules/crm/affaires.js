@@ -1,5 +1,5 @@
 // Affaires : Kanban, liste, archives, fenêtre "Ajouter une affaire" et boîtes de dialogue des changements d'étape.
-import { h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { celebrerGagne, messageBravo } from '../../os/celebrations.js';
 import * as D from './donnees.js';
@@ -219,7 +219,8 @@ function carte(a) {
   const p = D.personne(a.personneId);
   const o = D.organisation(a.organisationId);
   const priorite = a.priorite && a.priorite !== 'tiede' ? h('span', { class: `badge-priorite ${a.priorite}` }, L.libellePriorite(a.priorite)) : null;
-  const menu = h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${a.titre}`, onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, [...entreesDeplacement(a), ...entreesArchiveSuppression(a)]); } }, icone('ellipsis', { taille: 16 }));
+  const entreesCarte = () => [...entreesDeplacement(a), ...entreesArchiveSuppression(a)];
+  const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${a.titre}`, onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entreesCarte()); } }, icone('ellipsis', { taille: 16 })), entreesCarte);
   const el = h('article', { class: `carte-affaire statut-${L.statutAffiche(a)}`, draggable: 'true', tabindex: '0', dataset: { affaire: a.id }, 'aria-label': a.titre,
     onclick: (e) => { if (!e.target.closest('a, button')) naviguer(`crm/affaires/${a.id}`); },
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === el) naviguer(`crm/affaires/${a.id}`); },
@@ -340,7 +341,7 @@ export function rendreAffaires(conteneur) {
         h('td', { dataset: { libelle: 'Montant' } }, L.montantAffaire(a) !== null ? `${L.formatEuros(L.montantAffaire(a))}${L.montantVientDesDevis(a) ? ' HT' : ''}` : null),
         h('td', { dataset: { libelle: 'Priorité' } }, L.libellePriorite(a.priorite)),
         h('td', { dataset: { libelle: 'Prochaine activité' } }, p ? h('span', { class: 'activite-liste' }, pastilleActivite(L.pastilleActivite([p], aujourdhui)), `${p.titre} · ${L.formatJourCourt(p.date, aujourdhui)}`) : null),
-        h('td', { class: 'col-actions' }, h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${a.titre}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuAffaire(a)) }, icone('ellipsis', { taille: 18 }))));
+        h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${a.titre}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuAffaire(a)) }, icone('ellipsis', { taille: 18 })), () => menuAffaire(a))));
     });
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-affaires' }, h('thead', {}, entete), h('tbody', {}, corps))));
   }

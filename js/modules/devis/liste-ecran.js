@@ -1,7 +1,7 @@
 // Écran « Devis » (liste des devis) : deux vues, « Kanban » et « Liste » (colonnes par statut), recherche, filtres (statut, période, tests), pagination, menu « … ».
 // Aucune règle ici : tri, filtre, recherche, pagination, regroupement et actions permises sont dans liste.js (pur, testé) ; le statut ne change QUE par les
 // fonctions du serveur (donnees.js : finaliser, changerStatut), jamais par une écriture directe, et il n'y a pas de glisser-déposer.
-import { h, icone, remplir, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { boutonFiltres as boutonFiltresCommun, fenetreFiltres, controleTests } from '../crm/filtres.js';
 import { FILTRE_TESTS_DEFAUT, texteEnteteColonne } from '../crm/logique.js';
 import { etatVide, planifier, badgeTest, selecteurTri } from '../crm/composants.js';
@@ -66,10 +66,10 @@ const pastillePasEnvoye = () => h('span', { class: 'pastille-statut pastille-pas
 const actionsDevis = (d) => h('div', { class: 'actions-devis' }, boutonMenu(d));
 
 export function boutonMenu(d) {
-  return h('button', {
+  return annoncerMenu(h('button', {
     type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${d.numero ?? 'brouillon'} ${nomsDe(d).client}`.trim(), 'aria-haspopup': 'menu', dataset: { action: 'menu-devis' },
     onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entreesMenuDevis(d)); },
-  }, icone('ellipsis', { taille: 16 }));
+  }, icone('ellipsis', { taille: 16 })), () => entreesMenuDevis(d));
 }
 
 // ---------------------------------------------------------------- cellules
