@@ -184,6 +184,7 @@ test('C2.2 cas d’erreur : la lecture échoue, une phrase en rouge et « Réess
   await expect(page.locator('.page-temoin [data-etat="erreur"]')).toHaveCount(0);
 });
 
+// gabarit:verrou-debut
 test('C2.3 sans le mode d’essai : un réglage d’espace qui nomme « temoin » n’allume rien (ni menu, ni route, ni réglages, aucun appel)', SMOKE, async ({ page }) => {
   await ouvrir(page, { sansEssai: true, modules: ['temoin', 'echeances'] });
   await expect(page.locator('.menu .menu-entree[data-chemin^="echeances"]').first()).toBeVisible(); // l'autre module du réglage est bien là
@@ -198,3 +199,4 @@ test('C2.3 sans le mode d’essai : un réglage d’espace qui nomme « temoin �
   await expect(page.locator('[data-role="ligne-plus"]')).not.toContainText('témoin'); // « + Nouveau » ne propose aucune fiche témoin
   expect(await appels(page)).toEqual([]);
 });
+// gabarit:verrou-fin

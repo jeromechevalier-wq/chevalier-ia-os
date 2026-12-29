@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes, saisieSansNumero, memesSaisie, controlesApresDecision } from './controles.js';
+import { marquerIbanAcquittes, pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes, saisieSansNumero, memesSaisie, sansNumeroNiRib, controlesApresDecision } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -69,6 +69,7 @@ function textePasLue(facture, repli = null) {
 const versLiee = (f) => ({
   id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, montant_ht: f.montant_ht ?? null, type_document: f.type_document ?? null, test: f.test === true, date_facture: f.date_facture,
   fournisseur: f.fournisseur, fournisseur_siren: f.fournisseur_siren ?? null, iban_normalise: f.iban_normalise ?? null, date_decision: f.date_decision,
+  ...(f.iban_acquitte !== undefined ? { iban_acquitte: f.iban_acquitte } : {}), // 29/12/2026 : jamais une preuve pour son IBAN
   etablissement_id: f.etablissement_id ?? null, // B1a : la dernière agence utilisée (règle 4 de preselectionAgence), comme les voisines de la fiche
   // N° de TVA de l'UE d'un fournisseur sans SIREN : connu seulement des factures dont l'analyse est lue (undefined = inconnu, jamais « aucun »).
   ...tvaUeConnue(f),
@@ -82,12 +83,14 @@ function tvaUeConnue(f) {
 function indexerFournisseurs(toutes) {
   const parSiren = {};
   const parNom = {};
+  const numerotesParNom = {}; // les factures qui ONT un SIREN, par nom : « fournisseur reconnu au seul nom »
   for (const f of toutes) {
     const l = versLiee(f);
+    if (l.fournisseur_siren && cleNomFournisseur(l.fournisseur)) (numerotesParNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
     if (l.fournisseur_siren) (parSiren[l.fournisseur_siren] ??= []).push(l);
     else if (cleNomFournisseur(l.fournisseur)) (parNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
   }
-  return { parSiren, parNom, doublon: new Map(), parNumero: null };
+  return { parSiren, parNom, numerotesParNom, doublon: new Map(), parNumero: null };
 }
 /**
  * FOU1 (22/12/2026) : les factures lues pour chaque numéro d'une facture sans SIREN (un groupe par numéro), réunies pour l'option `memesNumeroSansSiren`. Un groupe absent (lecture en
@@ -193,11 +196,13 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `bonsAilleurs` (179) : Map(identifiant → bons déjà sur une autre facture), null (illisible : contrôle non fait) ou absent (vue absente : pas de contrôle).
  *  `comptees` : Map(identifiant → VRAIES lignes) lues pour `idsDesComptees` ; donnée, le résultat ne porte QUE les factures qui comptent avec un point allumé (`alerteComptee`).
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined, pointsAcquittes = null, bonsAilleurs = undefined, testsIllisibles = false, comptees = undefined) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined, testsIllisibles = false, comptees = undefined) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
-  const index = indexerFournisseurs(toutes);
-  for (const f of toutes) {
+  // 29/12/2026 : une facture au point « IBAN » acquitté ne prouve jamais son IBAN pour les autres (acquittements illisibles : aucune ne prouve).
+  const marquees = marquerIbanAcquittes(toutes, pointsAcquittes && [...pointsAcquittes.values()].flat());
+  const index = indexerFournisseurs(marquees);
+  for (const f of marquees) {
     const comptee = comptees !== undefined;
     if (comptee && (f.statut !== 'acceptee' || !analysesLues)) continue;
     try {
@@ -211,6 +216,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
       const options = { testsIllisibles, fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f), pointsAcquittes: pointsAcquittes?.get(f.id), bonsAilleurs: bonsAilleurs && (bonsAilleurs.get(f.id) ?? []) };
+      if (sansNumeroNiRib(f, f.extraction)) options.memesNom = incomplete ? null : (index.numerotesParNom[cleNomFournisseur(f.fournisseur)] ?? []);
       if (agences !== undefined) { options.agences = agences; options.agenceChoisie = comptee ? f.etablissement_id ?? null : retenue(f, agences, memes); } // qui compte : l'agence enregistrée, comme la fiche
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).

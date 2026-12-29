@@ -81,13 +81,23 @@ export function ciblesDesDemandes({ liste, lignes, rangees }) {
   const toutes = new Set([...(lignes ?? []).map((l) => l.facture_id), ...rangee.keys()]);
   return (demande) => {
     if (demande.portee === 'toutes') return toutes;
-    if (demande.portee === 'fournisseur') return parCle.get(demande.cle) ?? new Set();
+    if (demande.portee === 'fournisseur') {
+      const cibles = new Set(parCle.get(demande.cle) ?? []);
+      for (const id of [...cibles]) {
+        const nom = cleNomFournisseur(facture.get(id)?.fournisseur);
+        if (nom) for (const x of parCle.get(`n:${nom}`) ?? []) cibles.add(x);
+      }
+      return cibles;
+    }
     const id = demande.facture_id;
     const cibles = new Set([id]);
     const f = facture.get(id);
     const cles = new Set([...(f ? clesDe(f) : []), ...(rangee.has(id) ? [rangee.get(id).cle] : [])]);
     for (const c of cles) for (const x of parCle.get(c) ?? []) cibles.add(x);
     if (f) for (const n of numerosDe(f)) for (const x of sansSiren.get(n) ?? []) cibles.add(x);
+    // Les factures sans SIREN de même nom : « fournisseur reconnu au seul nom » dépend d'une facture qui, elle, a un SIREN.
+    const nom = f ? cleNomFournisseur(f.fournisseur) : '';
+    if (nom) for (const x of parCle.get(`n:${nom}`) ?? []) cibles.add(x);
     for (const x of citees.get(id) ?? []) cibles.add(x);
     return cibles;
   };

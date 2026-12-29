@@ -1,7 +1,7 @@
 // Outils de l'assistant du module témoin (gabarit 2D) : le MODÈLE des outils d'un module neuf. Catalogue À PART (OUTILS_TEMOIN), jamais dans OUTILS, et rien de déclaré
 // dans `outilsMcp` du registre. Un outil de lecture, un outil d'écriture, par la MÊME porte que l'écran (base/temoin-base.js), qui recontrôle la voie, le compte, le profil et le module.
 // Proposés seulement dans une maison dont le module est actif, à une connexion Google avec e-mail (mcp/outils-maison.js).
-// AUCUN import de `base/` (le dossier mcp/ est copié chez les clients) : `contexte.temoin()` rend le service, ou null là où il n'est pas branché.
+// AUCUN import de `base/` (le dossier mcp/ est copié chez les clients) : `contexte.moduleNeuf('temoin')` rend le service, ou null là où il n'est pas branché.
 // La voie, l'e-mail et le profil viennent du jeton vérifié, jamais des arguments. L'accord de la personne (« confirme ») est porté par l'assistant seul.
 import { z } from 'zod';
 import { voieDeLAssistant } from '../voie-assistant.js';
@@ -64,7 +64,7 @@ const outil = (definition, travail) => ({
   ...definition,
   stricte: true,
   executer: async (contexte) => {
-    const service = typeof contexte.temoin === 'function' ? contexte.temoin() : null;
+    const service = contexte.moduleNeuf?.('temoin') ?? null;
     if (!service) throw Object.assign(new Error(MESSAGE_TEMOIN_PAS_BRANCHE), { lisible: true });
     const qui = { voie: voieDeLAssistant(contexte.acteur), email: contexte.email, profil: contexte.profil };
     try {

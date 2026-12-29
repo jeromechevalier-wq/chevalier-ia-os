@@ -43,8 +43,10 @@ import { filtrerRendezVous } from '../js/modules/rdv/logique.js';
 import { ligneCorrespond } from '../js/modules/tresorerie/logique.js';
 import { filtrerSocietes, filtrerRepetitions } from '../js/modules/tresorerie/logique-societes.js';
 import { filtreTexte, NOMS_MAX } from '../functions/src/base/filtre-texte.js';
-import { filtrer as filtrerTemoin } from '../js/modules/temoin/logique.js';
 import { filtrer as filtrerBons, rangee as rangeeBon } from '../js/modules/achatsfactures/bons-logique.js';
+// gabarit:debut recherche-import
+import { filtrer as filtrerTemoin } from '../js/modules/temoin/logique.js';
+// gabarit:recherche-import
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -150,7 +152,9 @@ const LISTES = [
   ['Bons de livraison', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { recherche: s }).length === 1],
   ['Bons de livraison, filtre Fournisseur', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', fournisseur: n })], { fournisseur: s }).length === 1],
   ['Bons de livraison, filtre Chantier', (n, s) => filtrerBons([rangeeBon({ bl_recu_id: 'b', chantier: n })], { chantier: s }).length === 1],
+  // gabarit:debut recherche-liste
   ['Fiches témoin', (n, s) => filtrerTemoin([{ nom: n, jour: '2026-12-27', montant: 100, etat: 'a_faire' }], undefined, s).length === 1],
+  // gabarit:recherche-liste
 ];
 
 describe('RC2 chaque liste, dans les deux sens', () => {
@@ -325,7 +329,9 @@ const CHAMPS = {
   'js/os/liste-a-cases.js': '=correspondSaisie dans le fichier',
   'js/os/shell.js': '=la barre du haut (PR 1371)',
   'js/os/ui.js': '=le composant, sans comparaison',
+  // gabarit:debut recherche-ecran
   'js/modules/temoin/ecran-liste.js': 'Fiches témoin',
+  // gabarit:recherche-ecran
 };
 
 describe('RC4 le verrou', () => {

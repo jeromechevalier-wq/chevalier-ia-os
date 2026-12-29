@@ -10,6 +10,8 @@ export function creerDonneesEnvoi({ actions }) {
     etat: (lotId = null) => appeler('envois_etat', lotId ? { lot_id: lotId } : {}),
     verifier: (envoiId) => appeler('envois_verifier', { envoi_id: envoiId }),
     historique: () => appeler('envois_historique'),
+    connexion: () => appeler('envois_connexion'),
+    connecter: () => appeler('envois_connecter'),
     reglerDepart: (depuisLe) => appeler('envois_regler_depart', { depuis_le: depuisLe }),
   };
 }

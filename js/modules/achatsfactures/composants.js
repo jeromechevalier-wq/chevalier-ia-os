@@ -78,6 +78,8 @@ const iconeTiret = () => h('span', { class: 'pastille-tiret', 'aria-hidden': 'tr
  * Jamais la couleur seule : forme de l'icône, `aria-label` et infobulle (attribut title). Ce n'est pas un bouton : le clic sur la carte ouvre l'Examiner.
  */
 export function pastilleControles(pastille) {
+  // « Agence à valider » (29/12/2026) : les contrôles sont verts, il reste un geste à faire : la pastille orange, avec ses mots.
+  if (pastille.agenceAValider) return h('span', { class: 'pastille-controles pastille-danger-orange pastille-mots', title: pastille.texte, dataset: { niveau: pastille.niveau, agence: 'a-valider' } }, pastille.mots);
   const classe = pastille.niveau === 'danger' ? (pastille.rouge ? 'pastille-danger-rouge' : 'pastille-danger-orange') : pastille.niveau === 'ok' ? 'pastille-ok' : 'pastille-neutre';
   const ic = pastille.niveau === 'danger' ? icone('triangle-alert', { taille: 14 }) : pastille.niveau === 'ok' ? icone('check', { taille: 14 }) : iconeTiret();
   return h('span', { class: `pastille-controles ${classe}`, role: 'img', 'aria-label': pastille.texte, title: pastille.texte, dataset: { niveau: pastille.niveau } }, ic);

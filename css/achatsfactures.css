@@ -42,6 +42,7 @@
 /* Pastille des contrôles automatiques (cartes du Kanban et colonne de la Liste). Jamais la couleur seule : la forme de l'icône et l'infobulle disent la même chose. */
 .pastille-controles { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; border: 1px solid currentColor; cursor: default; }
 .pastille-ok { color: var(--succes); background: color-mix(in srgb, var(--succes) 18%, transparent); }
+.pastille-controles.pastille-mots { width: auto; padding: 0 var(--esp-2); border-radius: 999px; font-size: var(--fs-menu); white-space: nowrap; }
 .pastille-neutre { color: var(--texte2); background: color-mix(in srgb, var(--texte2) 12%, transparent); }
 .pastille-danger-orange { color: var(--attention); background: color-mix(in srgb, var(--attention) 20%, transparent); }
 .pastille-danger-rouge { color: var(--retard); background: color-mix(in srgb, var(--retard) 20%, transparent); }

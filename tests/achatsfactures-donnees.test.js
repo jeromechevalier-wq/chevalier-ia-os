@@ -292,6 +292,7 @@ function tablesPlan() {
     { id: 'vc', statut: 'a_valider', fournisseur: 'Artisan Sans Numero', fournisseur_siren: null, montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: {} } },
   ];
   return { v_factures_meme_confirmees: [], // 198 : la vue installée, vide
+    v_achats_supprimes: [], // 206 : la vue installée, vide
     factures_meme_refus: [], // A4 : les « Non » d'une facture sans numéro
    
     factures: [fa, fb, fc, fd, ...voisines],
@@ -419,6 +420,7 @@ async function lecturesDeLaPage(client, factureId) {
   if (saisieSansNumero(f)) await dn.listerMemeSaisie(f).catch(() => null); // A4 : saisie sans PDF
   else if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
   await dn.listerMemeNumero(f).catch(() => null); // FOU1 : facture sans SIREN, les factures de l'espace au même numéro
+  await creerDonnees({ client, actions: {} }).chargerSupprimes(); // 206 : « Supprimer » tout en bas de la page
   await Promise.all([historique, etape, prix]);
 }
 const compte = (cles) => { const m = new Map(); for (const k of cles) m.set(k, (m.get(k) ?? 0) + 1); return m; };
@@ -509,7 +511,7 @@ describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une factu
     }
     for (const n of ['facture', 'etat', 'chantier', 'voisines', 'voisines_nom', 'tests_voisines', 'contenu_0', 'tests_contenu', 'ibans', 'origines_0', 'tests_ibans', 'reprise', 'natures', 'rapprochements',
       'articles_reference', 'liens_articles', 'historique_total', 'affectation_endroits', 'discussions_articles', 'suivis_articles', 'negociations', 'lettres', 'corr_lignes', 'corr_vigueur',
-      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet', 'comptage', 'points_acquittes', 'agence_lue', 'bl_compte', 'bl_rapprochement', 'bl_types_0', 'bl_ecritures_0', 'bons_deja']) expect(noms.has(n)).toBe(true);
+      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet', 'comptage', 'points_acquittes', 'agence_lue', 'bl_compte', 'bl_rapprochement', 'bl_types_0', 'bl_ecritures_0', 'bons_deja', 'supprimes']) expect(noms.has(n)).toBe(true);
   });
   test('V3 deux descripteurs identiques (v_factures_test jusqu’à 2 fois) : UNE requête par jouerPlan, rendue autant de fois que le plan la compte', async () => {
     const { client, appels } = clientPlan(tablesPlan());

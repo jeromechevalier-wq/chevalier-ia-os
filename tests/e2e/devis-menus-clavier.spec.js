@@ -11,7 +11,7 @@ test('MC1 menu remplacé au clavier : plus d’écoute restée, Échap et les fl
       const ancre = bouton(id);
       ancre.onclick = () => ouvrirFenetreMenu(ancre, (fermer) => contenuMenu([{ libelle: `Choix ${id}` }], fermer));
     }
-    bouton('temoin');
+    bouton('repere');
   });
 
   // « Entrée » sur un bouton ne produit aucun appui de souris : le premier menu n'est pas fermé par « clic extérieur ».
@@ -29,11 +29,11 @@ test('MC1 menu remplacé au clavier : plus d’écoute restée, Échap et les fl
   // Plus aucun menu ouvert : Échap et flèche arrivent intacts à la page, le focus reste où il est.
   await page.evaluate(() => {
     window.__touches = [];
-    document.getElementById('temoin').addEventListener('keydown', (e) => window.__touches.push(`${e.key}:${e.defaultPrevented}`));
+    document.getElementById('repere').addEventListener('keydown', (e) => window.__touches.push(`${e.key}:${e.defaultPrevented}`));
   });
-  await page.locator('#temoin').focus();
+  await page.locator('#repere').focus();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => window.__touches)).toEqual(['ArrowDown:false', 'Escape:false']);
-  await expect(page.locator('#temoin')).toBeFocused();
+  await expect(page.locator('#repere')).toBeFocused();
 });

@@ -15,6 +15,9 @@ export const TEXTES_SANS_VALIDATION = Object.freeze({
   neComptePasSansNombre: 'Cette facture ne compte pas encore dans les prix ni dans les budgets.',
   // Facture dont tout est vert mais dont l'agence est seulement PROPOSÉE : elle compte quand une personne l'enregistre (la routine qui le fera seule n'est pas codée).
   agenceAEnregistrer: 'Les contrôles sont passés : valide l’agence dans « La facture » (la coche verte), et tu pourras ranger la facture.',
+  // Liste des factures, colonne « Contrôles » (29/12/2026) : à la place de la coche verte quand tout est vert mais que l'agence reste à enregistrer.
+  agenceAValider: 'Agence à valider',
+  agenceAValiderBulle: 'Contrôles passés : valide l’agence sur la fiche pour que la facture compte',
   agenceEnregistree: 'Agence enregistrée : la facture comptera dès que le dernier point sera passé.',
   // Base qui ne sait pas encore enregistrer l'agence avant la fin des contrôles (migration 175 absente).
   agenceEnAttente: 'Agence choisie, pas encore enregistrée : elle le sera dès que le dernier point sera passé (garde cette page ouverte).',

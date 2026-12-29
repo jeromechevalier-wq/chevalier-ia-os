@@ -42,6 +42,7 @@ const refuse = (promesse, code) => assert.rejects(promesse, (e) => e.code === co
 const DEMANDES = { temoin_lire_liste: {}, temoin_lire_fiche: { fiche_id: ID }, temoin_exporter: {}, temoin_ajouter: { ...SAISIE, confirme: true }, temoin_retirer: { fiche_id: ID, confirme: true } };
 
 describe('C2.4 le serveur refuse le témoin hors du mode d’essai', () => {
+  // gabarit:verrou-debut
   test('C2.4 chaque action, module listé ou non : refus avant le réglage, la configuration et la base', async () => {
     assert.deepEqual(Object.keys(DEMANDES).sort(), [...T.ACTIONS_TEMOIN].sort());
     // Sans la dépendance, avec une valeur qui n'est pas exactement `true`, ou avec un signal qui plante : fermé.
@@ -54,6 +55,7 @@ describe('C2.4 le serveur refuse le témoin hors du mode d’essai', () => {
       }
     }
   });
+  // gabarit:verrou-fin
   test('C2.4 en mode d’essai, le module doit encore être listé : sinon refus avant la configuration et la base', async () => {
     const cas = [
       [{ etat: 'present', brut: [] }, 'module_eteint'], [{ etat: 'present' }, 'module_eteint'], [{ etat: 'absent' }, 'module_eteint'],
@@ -71,11 +73,14 @@ describe('C2.4 le serveur refuse le témoin hors du mode d’essai', () => {
     assert.deepEqual(await m.appeler('temoin_lire_liste'), { fiches: [{ id: ID, ...SAISIE, etat: 'a_faire' }], tronque: false });
     assert.equal(m.vu.base, 1);
   });
+  // gabarit:verrou-debut
   test('C2.4 le signal : la variable de l’émulateur ET un projet « demo- » ; rien d’autre', () => {
     assert.equal(enModeEssai({ FUNCTIONS_EMULATOR: 'true', GCLOUD_PROJECT: 'demo-essai' }), true);
     for (const env of [{}, { FUNCTIONS_EMULATOR: 'true' }, { FUNCTIONS_EMULATOR: 'true', GCLOUD_PROJECT: 'un-vrai-projet' }, { GCLOUD_PROJECT: 'demo-essai' },
       { FUNCTIONS_EMULATOR: '1', GCLOUD_PROJECT: 'demo-essai' }, { FUNCTIONS_EMULATOR: 'false', GCLOUD_PROJECT: 'demo-essai' }]) assert.equal(enModeEssai(env), false, JSON.stringify(env));
   });
+  // gabarit:verrou-fin
+  // gabarit:verrou-debut
   test('C2.4 le signal est lu à un seul endroit, et la porte ne reçoit que lui', () => {
     const src = join(RACINE, 'functions/src');
     const lecteurs = readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.js') && /FUNCTIONS_EMULATOR/.test(readFileSync(join(src, f), 'utf8'))).map((f) => relative(src, join(src, f)));
@@ -83,8 +88,10 @@ describe('C2.4 le serveur refuse le témoin hors du mode d’essai', () => {
     const index = lire('functions/src/index.js');
     assert.equal([...index.matchAll(/enEssai:/g)].length, 1);
     assert.match(index, /enEssai: \(\) => enModeEssai\(\),/);
-    assert.match(index, /servicesEcran: \[[^\]]*\bserviceTemoinPorte\b/);
+    assert.match(index, /servicesEcran: \[[^\]]*\.\.\.modulesNeufs\(\)\.map\(\(m\) => m\.service\)/);
+    assert.match(index, /\{ id: 'temoin', outils: OUTILS_TEMOIN, service: serviceTemoinPorte \},/);
   });
+  // gabarit:verrou-fin
 });
 
 describe('le service témoin : voies, forme des demandes, écriture confirmée', () => {

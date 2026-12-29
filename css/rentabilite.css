@@ -77,6 +77,7 @@
 .rentabilite-rangee { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; align-items: center; gap: var(--esp-5); min-height: 38px; }
 .rentabilite-rangee-mot { color: var(--texte2); }
 .rentabilite-rangee-valeur { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-5); }
+.rentabilite-rangee-valeur > span:empty { display: none; }
 .rentabilite-reglages h3 { margin: var(--esp-3) 0 0; font-size: var(--fs-menu); }
 .rentabilite-choix { min-width: 240px; }
 .rentabilite-gestes { white-space: nowrap; text-align: right; }

@@ -20,7 +20,7 @@ import { originesAutorisees, urlMetadonneesRessource } from '../oauth/config.js'
 import { estSuperAdminEmail } from '../securite/super-admins.js';
 import { adresseSite } from '../securite/maison.js';
 import { lireReglageMaisonEcran } from '../coeur/config.js';
-import { outilsDeLaMaison, reservesDeLaMaison, malFormesDeLaMaison, modulesActifsMaison, CODE_RESERVES_MAL_FORMES, MODULE_TRESORERIE_ASSISTANT, visitesReservees, temoinReserve } from './outils-maison.js';
+import { outilsDeLaMaison, reservesDeLaMaison, malFormesDeLaMaison, modulesActifsMaison, CODE_RESERVES_MAL_FORMES, MODULE_TRESORERIE_ASSISTANT, visitesReservees, reserveEnEssai } from './outils-maison.js';
 import { comptesJeromeSeul, comptesTresorerie as listeTresorerie, emailDans } from '../securite/reglages-maison.js';
 
 // Les clients MCP (Hermes, Claude Code) n'envoient pas d'en-tête Origin. Un navigateur, si : on n'accepte que l'appli (origines calculées à partir du projet).
@@ -90,8 +90,8 @@ function messageEcriture(e) {
  * `outilsVisites` / `visites` (26/12/2026) : catalogue À PART des outils Visites (mcp/outils/visites.js) ; `visites` : base/visites-assistant.js ou fonction qui le rend.
  * `outilsEcheances` / `echeances` (E5) : catalogue À PART (mcp/outils/echeances.js), proposé seulement si le module `echeances` est actif et pour une connexion Google avec e-mail (jamais un jeton fixe) ;
  *   `echeances` : les gestes fermés de base/echeances-assistant.js (ou fonction qui les rend). Sans lui (clients de la plateforme), aucun outil n'est proposé.
- * `outilsTemoin` / `temoin` (gabarit 2D) : catalogue À PART du module d'exemple (mcp/outils/temoin.js) ; `temoin` : son service (base/temoin-base.js, qui recontrôle tout) ou fonction
- *   qui le rend. `enEssaiGabarit` rend vrai seulement sur l'émulateur d'un codeur ; absent, ou autre chose que `true` : aucun outil du témoin.
+ * `modulesNeufs` (gabarit) : fonction qui rend les modules nés du gabarit, `{ id, outils, service }` : catalogue À PART de chacun et son service (qui recontrôle tout). `enEssaiGabarit`
+ *   rend vrai seulement sur l'émulateur d'un codeur ; absent, ou autre chose que `true` : aucun outil d'un module d'exemple (`gabarit`).
  * Tri par module (26/11/2026) : sans champ `modules` dans reglages_maison/ecran, `outils` est proposé tel quel (comportement d'avant) ; avec le champ, seulement les outils des modules listés.
  * Fiche illisible sans valeur connue : 503 (jamais « tous les outils » par défaut dans une maison qu'on n'a pas pu lire).
  * Modules réservés au titulaire (16/12/2026, champ `modules_jerome_seul` de reglages_maison/ecran, mcp/outils-maison.js) : `comptesTitulaires` (comptes_jerome_seul de la fiche
@@ -109,7 +109,7 @@ export function erreurLisible(e) {
   return e.name === 'Error' && e.code === undefined && e.errno === undefined && e.syscall === undefined;
 }
 
-export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], tresorerie = null, outilsTresorerie = [], visites = null, outilsVisites = [], echeances = null, outilsEcheances = [], temoin = null, outilsTemoin = [], enEssaiGabarit = () => false, comptesTitulaires = comptesJeromeSeul, comptesTresorerie = listeTresorerie, journal = journaliser, maintenant = () => Date.now() }) {
+export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], tresorerie = null, outilsTresorerie = [], visites = null, outilsVisites = [], echeances = null, outilsEcheances = [], modulesNeufs = () => [], enEssaiGabarit = () => false, comptesTitulaires = comptesJeromeSeul, comptesTresorerie = listeTresorerie, journal = journaliser, maintenant = () => Date.now() }) {
   const noterDemarrage = creerSuiviDemarrage();
   return async function gestionnaire(req, res) {
     const debut = maintenant();
@@ -148,11 +148,10 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     const malFormes = malFormesDeLaMaison(reglage); // champ modules_jerome_seul mal formé : une ligne SANS valeur (code + nombre), le module reste visible
     if (malFormes) journal({ code: CODE_RESERVES_MAL_FORMES, reservesMalFormes: malFormes });
     // Titulaire contrôlé SEULEMENT si un module est réservé (zéro lecture de la fiche de la maison sinon).
-    // gabarit:verrou-debut (module d'exemple seulement : le générateur retire ce bloc ; `essaiGabarit` et `reserveEssai` restent alors faux)
+    const neufs = modulesNeufs();
     let essaiGabarit = false;
     try { essaiGabarit = enEssaiGabarit() === true; } catch { essaiGabarit = false; }
-    const reserveEssai = essaiGabarit && temoinReserve(reglage);
-    // gabarit:verrou-fin
+    const reserveEssai = essaiGabarit && neufs.some(({ id }) => reserveEnEssai(reglage, id));
     const titulaire = (reservesDeLaMaison(reglage).length > 0 || visitesReservees(reglage) || reserveEssai) && parOauth && typeof jeton.email === 'string' && await emailDans(comptesTitulaires, jeton.email, 'normalisee');
     // Qui voit l'écran Trésorerie : lu SEULEMENT si le module est actif (aucune lecture en plus ailleurs) ; toute panne = non.
     let tresorier = false;
@@ -160,11 +159,11 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
       const email = jeton.email.trim();
       try { tresorier = (await emailDans(comptesTresorerie, email, 'minuscules')) || (await emailDans(comptesTitulaires, email, 'minuscules')); } catch { tresorier = false; }
     }
-    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, outilsTresorerie, outilsVisites, outilsEcheances, outilsTemoin, essaiGabarit, reglage, titulaire, tresorier, personne: parOauth && typeof jeton.email === 'string' && jeton.email.includes('@') });
+    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, outilsTresorerie, outilsVisites, outilsEcheances, modulesNeufs: neufs, essaiGabarit, reglage, titulaire, tresorier, personne: parOauth && typeof jeton.email === 'string' && jeton.email.includes('@') });
     Object.assign(infos, { jeton: jeton.jeton, acteur: jeton.acteur, profil: jeton.profil }, descriptionAppel(req.body, outilsMaison));
     infos.dureeAuthMs = maintenant() - debut;
 
-    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, tresorerie, visites, echeances, temoin, baseLien, lienDepot });
+    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, tresorerie, visites, echeances, modulesNeufs: neufs, baseLien, lienDepot });
   };
 }
 
@@ -180,7 +179,7 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
  */
 export const estSuperAdmin = async ({ jeton }, comptes) => estSuperAdminEmail(jeton?.email, comptes);
 
-export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, tresorerie = null, visites = null, echeances = null, temoin = null, baseLien = null, lienDepot = false }) {
+export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, tresorerie = null, visites = null, echeances = null, modulesNeufs = [], baseLien = null, lienDepot = false }) {
   baseLien ??= baseLienMaison(); // sans adresse donnée (serveur de Jérôme) : le site de la maison, calculé à partir du projet
   const limites = limitesDuJeton(jeton);
   // Mesure : lectures de base faites par CETTE requête (hors authentification et plafonds). Aucune erreur de mesure ne casse l'appel.
@@ -261,8 +260,8 @@ export async function servirMcp({ req, res, infos, jeton, outils, donnees, limit
         visites: () => (typeof visites === 'function' ? visites() : visites) ?? null,
         // Échéances (E5) : les gestes fermés de l'assistant, ou null là où ils ne sont pas branchés (espaces clients).
         echeances: () => (typeof echeances === 'function' ? echeances() : echeances) ?? null,
-        // Module témoin (gabarit 2D) : son service, la même porte que l'écran, ou null là où il n'est pas branché (espaces clients).
-        temoin: () => (typeof temoin === 'function' ? temoin() : temoin) ?? null,
+        // Modules nés du gabarit : le service de chacun, la même porte que son écran, ou null là où il n'est pas branché (espaces clients).
+        moduleNeuf: (id) => modulesNeufs.find((m) => m.id === id)?.service ?? null,
         baseLien, // adresse de l'application (liens rendus à l'assistant : jamais de secret, jamais de lien signé)
         espaceN8n: donnees.base ? donnees.base.split('/')[1] : ESPACE_JEROME,
         noterOperation: (operationId) => { if (operationId) infos.operationId = operationId; },

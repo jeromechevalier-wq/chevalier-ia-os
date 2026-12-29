@@ -109,10 +109,10 @@ describe('Règle 1 : SIREN déjà connu (cas B et C)', () => {
     for (const c of ['statut', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'type_document']) assert.ok(colonnes.includes(`'${c}'`), c);
     assert.match(assistant, /\{ \.\.\.a, test: true \}/);
   });
-  test('R1-12 facture comptée : inchangée ; VERSION_REGLE 16', () => {
+  test('R1-12 facture comptée : inchangée ; VERSION_REGLE 18', () => {
     const f = facture({ statut: 'acceptee' });
     assert.equal(niveauPastille(controles(f), f).texte, 'Facture déjà décidée : rien à contrôler');
-    assert.equal(VERSION_REGLE, 16);
+    assert.equal(VERSION_REGLE, 18);
   });
   test('R1-B9 SIREN lu à part, différent du début du SIRET faux : jamais de reprise', () => {
     const avec = (siren) => siret(facture({ x: { fournisseur: { nom: 'MATERIAUX ESSAI SAS', siret: FAUX, siren } } }));

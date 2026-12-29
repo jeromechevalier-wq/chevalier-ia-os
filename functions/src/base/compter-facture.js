@@ -75,6 +75,9 @@ export const SQL_VERROU_FICHE = 'select 1 as la from public.factures_identite wh
 /** Les acquittements en vigueur d'une facture ; lue par le comptage et par l'assistant (assistant-achats.js). */
 export const SQL_POINTS_ACQUITTES = `select id, controle, etat_constate, constat, autre_facture_id, raison, cree_le, cree_par, par_ou from public.${VUE_POINTS_ACQUITTES} where facture_id = $1::uuid order by controle`;
 
+/** 29/12/2026 : parmi des factures voisines, celles au point « IBAN » acquitté (assistant-achats.js, contexte). */
+export const SQL_IBANS_ACQUITTES = `select facture_id, controle from public.${VUE_POINTS_ACQUITTES} where controle = 'iban' and facture_id = any($1::uuid[])`;
+
 /** 179 : les bons de cette facture dont le BL est aussi sur une autre facture. Base sans la vue : undefined (pas de contrôle), aucune requête. Une panne remonte à l'appelant. */
 export const VUE_BONS_DEJA = 'v_bons_deja_factures';
 export const SQL_BONS_DEJA = `select bon_numero, autre_facture_id, autre_facture_numero from public.${VUE_BONS_DEJA} where facture_id = $1::uuid order by bon_numero, bl_recu_id`;

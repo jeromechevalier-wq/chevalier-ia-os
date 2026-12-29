@@ -270,7 +270,7 @@ describe('Acquitter 2 : la fiche, la liste, le serveur, le comptage et l’assis
     assert.deepEqual(await dn({ sans142: true }).lirePointsAcquittes(IDC), { liste: [], lisible: false });
     assert.deepEqual(await dn({ panne: 'v_factures_points_acquittes' }).lirePointsAcquittes(IDC), { liste: [], lisible: false });
     const s = { ...clientDe({}), estSupabase: () => true };
-    assert.equal(await lirePointsAcquittesEspace(s), null); assert.equal(s.appels.length, 0);
+    assert.equal(await lirePointsAcquittesEspace(s), undefined); assert.equal(s.appels.length, 0);
   });
   test('AE-5 les gestes partent avec les clés de la porte ; la raison a 100 signes au plus, écran et base', async () => {
     const appels = [];
@@ -335,7 +335,7 @@ describe('Acquitter 2 : les gardes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_points_acquittes'));
   });
   test('AE-19 version 11 ; un statut rangé avec la version d’avant est périmé ; le motif « doublon » reste proposé pour un doublon acquitté ; le recalcul après un geste est dans 142', () => {
-    assert.equal(VERSION_REGLE, 16);
+    assert.equal(VERSION_REGLE, 18);
     assert.equal(statutPerime({ etat: 'aucun', version_regle: 6 }), true);
     assert.match(lire('js/modules/achatsfactures/examiner.js'), /etatConstate \?\? /);
     assert.match(lire('outils/base/migrations/142_points_acquittes.sql'), /create trigger[^;]*factures_points_acquittes/i);

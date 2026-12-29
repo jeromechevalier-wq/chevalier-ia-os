@@ -104,5 +104,5 @@ describe('Règle 2 : le nom de l’entreprise écrit autrement', () => {
     const serveur = readdirSync(new URL('../functions/src/base/', import.meta.url)).filter((n) => n.endsWith('.js'));
     for (const n of serveur) assert.doesNotMatch(lire(`functions/src/base/${n}`), /nomSuiviAdmis|SERVICES_SUIVIS/, n);
   });
-  test('R2-12 les statuts rangés se recalculent : VERSION_REGLE 16 (15 pour le nom, puis 16 pour le SIREN)', () => assert.equal(VERSION_REGLE, 16));
+  test('R2-12 les statuts rangés se recalculent : VERSION_REGLE 18 (15 pour le nom, puis 16 pour le SIREN, 18 pour l’IBAN acquitté)', () => assert.equal(VERSION_REGLE, 18));
 });
