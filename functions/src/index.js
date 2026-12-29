@@ -13,7 +13,7 @@ import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_TRESORERIE } from './mcp/outils/tresorerie.js';
 import { OUTILS_ECHEANCES } from './mcp/outils/echeances.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
-import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
+import { adresseFonction, adresseSite, compteDeService, projetCourant, reserveParDefaut } from './securite/maison.js';
 import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, comptesPrevisionnel, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
@@ -75,6 +75,8 @@ import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } 
 import { deposer as deposerDrive, obtenirJetonDrive } from './base/tresorerie-sauvegarde-drive.js';
 import { PLANNING_SAUVEGARDE } from './base/tresorerie-sauvegarde-rotation.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
+import { creerServiceSauvegardeClient, DELAI_FONCTION_SECONDES as DELAI_SAUVEGARDE_CLIENT } from './sauvegarde-client/depot.js';
+import { creerServiceAccord } from './sauvegarde-client/accord.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
 import { getAuth } from 'firebase-admin/auth';
@@ -665,6 +667,40 @@ export const tresorerieSauvegardeDrive = onSchedule(
       // Dernier filet : une panne imprévue est une alerte, jamais un silence.
       process.stdout.write(`${ligneDeJournalCopie({ severity: 'ERROR', message: MESSAGE_ALERTE_COPIE_ECHEC, evenement: 'tresorerie_sauvegarde_drive', motif: 'panne', code: 'autre' })}\n`);
     }
+  },
+);
+// Sauvegarde mensuelle du client dans SON Google Drive (spec « sauvegardes et restauration », C2) : TOUTES LES HEURES ; ne fait rien tant que le mois est fait. ÉTEINTE tant que
+// les trois secrets ne sont pas là (BASE_SAUVEGARDE, `<ESPACE>_SAUVEGARDE_CLIENT`, et l'accord `…_ACCORD` donné par le client) : voir sauvegarde-client/branchement.js.
+// Un envoi long se fait par paquets : le passage suivant relit le Drive et reprend. Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
+export const sauvegardeClientMensuelle = onSchedule(
+  { region: 'europe-west9', schedule: '23 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    const { getStorage } = await import('firebase-admin/storage');
+    if (!getApps().length) initializeApp();
+    await creerServiceSauvegardeClient({
+      lireSecret: lecteurSecretsPorte,
+      ouvrirConnexion: creerOuvreurCloudSql(),   // son propre pool : un autre compte de connexion que la porte
+      firestore: getFirestore(),
+      storage: getStorage(),
+      coffreParDefaut: () => reserveParDefaut(),
+      journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+    }).passage();
+  },
+);
+// L'accord « Autoriser » de cette sauvegarde : un lien signé mène à la page de Google, le retour range l'accord dans Secret Manager. Publique (Google y renvoie la
+// personne) : la porte est le lien signé ET le compte écrit dans le réglage. Sans réglage : 404.
+export const sauvegardeClientAccord = onRequest(
+  { region: 'europe-west9', invoker: 'public', memory: '256MiB', maxInstances: 2, serviceAccount: compteDeService('porte-serveur') },
+  async (req, res) => {
+    const r = await creerServiceAccord({
+      lireSecret: lecteurSecretsPorte,
+      ecrireSecret: creerEcrivainSecrets(),
+      retour: () => adresseFonction('sauvegardeClientAccord'),
+      journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+    })({ methode: req.method, query: req.query });
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
+    if (r.adresse) res.redirect(r.statut, r.adresse);
+    else res.status(r.statut).type('text/plain; charset=utf-8').send(r.texte);
   },
 );
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de

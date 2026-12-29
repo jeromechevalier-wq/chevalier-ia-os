@@ -1,7 +1,7 @@
 // Fabrication de la sauvegarde complète du client (spec « sauvegardes et restauration », partie C, PR C1) :
 //   Données AAAA-MM/  Factures.xlsx, Tables/*.csv (toutes les tables), Réglages/*.csv (Firestore), Liste des fichiers.csv
 //   + la liste des fichiers du coffre (« Fichiers/ »), que le dépôt (PR C2) copiera.
-// Aucune fonction n'appelle encore ce module, rien n'est envoyé : `ecrire(chemin, contenu)` est fourni par l'appelant.
+// Appelé par depot.js (PR C2) : `ecrire(chemin, contenu)` est fourni par l'appelant.
 // Tout est gardé en mémoire le temps de la fabrication : la mémoire de la future fonction (PR C2) se règle sur la taille réelle, à mesurer.
 import { lireBase } from './base.js';
 import { lireReglages } from './reglages.js';

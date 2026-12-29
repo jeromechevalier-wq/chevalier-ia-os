@@ -54,6 +54,7 @@ try {
   const pg = require('pg');
   const de = (f) => import(pathToFileURL(path.join(RACINE, f)));
   const { fabriquerSauvegarde } = await de('functions/src/sauvegarde-client/fabriquer.js');
+  const { lireBase } = await de('functions/src/sauvegarde-client/base.js');
   const { lireZip } = await de('functions/src/excel-commun/zip-classeur.js');
   pool = new pg.Pool({ host: racine, port, user: 'sauvegarde_fn', database: 'plan', max: 1 });
   const client = await pool.connect();
@@ -92,6 +93,13 @@ try {
     assert.match(feuille, /Fichiers\/factures\/a\.pdf/);
     assert.ok(!feuille.includes('F-999'));
     assert.match(lire('Liste des fichiers.csv'), /Fichiers\/factures\/a\.pdf;oui;factures_scans;[0-9a-f-]{36};fichier_path/);
+  });
+  await essai('une règle restrictive posée après 240 arrête la sauvegarde (jamais une table vide en silence)', async () => {
+    faire('plan', ['-c', 'create policy essai_oubliee on public.fournisseurs as restrictive for all using (false)']);
+    const c = await pool.connect();
+    await assert.rejects(lireBase((s, v) => (v?.length ? c.query(s, v) : c.query(s)), 'espace-a'), { code: 'regles_a_rejouer' });
+    c.release();
+    faire('plan', ['-c', 'drop policy essai_oubliee on public.fournisseurs']);
   });
   await essai('la sauvegarde ne peut rien écrire', async () => {
     const c = await pool.connect();
