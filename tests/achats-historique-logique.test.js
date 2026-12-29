@@ -160,7 +160,7 @@ describe('H5 aucun texte de l\'historique des Achats ne promet un « Défaire »
 describe('H2-13 filtres', () => {
   test('H2-13 « Type de changement » : décisions, corrections, chantiers et catégories, automatique (canal Automatique ou Installation, quelle que soit l\'action)', () => {
     const [types] = FILTRES_HISTORIQUE_ACHATS;
-    assert.deepEqual(types.options().map((o) => o.libelle), ['Décisions', 'Corrections', 'Chantiers et catégories', 'Points acquittés', 'Automatique']);
+    assert.deepEqual(types.options().map((o) => o.libelle), ['Décisions', 'Corrections', 'Chantiers et catégories', 'Points acquittés', 'Suppressions', 'Automatique']);
     assert.deepEqual(typesDe(e({ action: 'rouverte' })), ['decisions']);
     assert.deepEqual(typesDe(e({ action: 'retour_lue' })), ['corrections']);
     assert.deepEqual(typesDe(e({ action: 'affecter' })), ['affectations']);
@@ -227,5 +227,28 @@ describe('H2-26 aucun mot retiré le 12/12, aucun prénom, aucune règle pour le
       if (f.startsWith('js/')) assert.doesNotMatch(t, /\b(Jérôme|Ingrid|Sandrine|Charles|Audrey)\b/, f);   // aucun prénom dans ce que l'application affiche (fichiers d'écran)
     }
     assert.ok(readdirSync(new URL('tests', racine)).length > 0);
+  });
+});
+
+describe('206 : « Facture supprimée » et « Bon de livraison supprimé » (29/12/2026)', () => {
+  const s = (sur = {}) => ({ source: 'suppression', action: 'supprimer', piece: 'facture', motif: null, facture_id: 'F1', fournisseur: 'Fournisseur A', numero: 'FA-100', montant: 10000, avoir: false, facture_trouvee: false, defaisable: true, defait: false, fichier: null, qui: 'a@exemple.test', par_ou: 'ecran', ...sur });
+  test('206-L1 les phrases, avec la raison quand il y en a une ; une suppression remise est barrée', () => {
+    assert.equal(motsHistorique(s()).phrase, 'Facture supprimée');
+    assert.equal(motsHistorique(s({ motif: 'Essai' })).phrase, 'Facture supprimée : Essai');
+    assert.equal(motsHistorique(s({ piece: 'bl' })).phrase, 'Bon de livraison supprimé');
+    assert.equal(motsHistorique(s({ action: 'remettre' })).phrase, 'Facture remise');
+    assert.equal(motsHistorique(s({ action: 'remettre', piece: 'bl' })).phrase, 'Bon de livraison remis');
+    assert.equal(motsHistorique(s({ defait: true, defaisable: false })).barre, true);
+  });
+  test('206-L2 « Sur quoi » vient de la trace ; la fiche ne s\'ouvre que pour une facture remise', () => {
+    assert.equal(surQuoi(s()).nom.texte, 'Fournisseur A');
+    assert.equal(surQuoi(s()).ouvrir, null);
+    assert.equal(surQuoi(s({ facture_trouvee: true, defaisable: false })).ouvrir, 'facture');
+    assert.deepEqual(surQuoi(s({ piece: 'bl', numero: null, fichier: 'bon.pdf', facture_id: null })).details, [{ texte: 'bon.pdf' }]);
+    assert.deepEqual(surQuoi(s({ piece: 'bl', numero: '12' })).details, [{ texte: 'BL 12' }]);
+  });
+  test('206-L3 le filtre « Suppressions » garde les suppressions et les remises', () => {
+    assert.deepEqual(typesDe(s()), ['suppressions']);
+    assert.deepEqual(typesDe(s({ action: 'remettre' })), ['suppressions']);
   });
 });

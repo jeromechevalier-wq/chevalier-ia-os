@@ -1,5 +1,6 @@
 // Module Achats « Factures », H2 (18/12/2026, dessin historique-4 validé comme EXEMPLE) : les MOTS de l'écran « Historique » (gabarit commun js/os/historique-gabarit.js). Logique PURE,
 // testée sans navigateur (tests/achats-historique-logique.test.js). AUCUNE règle métier : « défait » vient du serveur (porte `historique_achats`). 22/12/2026 : plus de « Défaire » dans l'historique.
+// 29/12/2026 : une seule action sur une ligne, « Remettre » une pièce supprimée (elle remplace la fenêtre « Supprimés » de la liste).
 // Les mots RÉUTILISENT ceux de l'existant (même information, même mot) : champs et valeurs de corrections-logique.js, catégories et « Où ? » de affectation-mots.js, motifs de rejet
 // de rejet-logique.js. Aucun des mots retirés le 12/12 (voir le test H2-26) ; « accepter » s'écrit « Agence choisie ».
 import { canalDe } from '../../os/historique-gabarit-logique.js';
@@ -25,6 +26,7 @@ export const BULLES_HISTORIQUE_ACHATS = Object.freeze({
   factureIntrouvable: 'La facture de ce changement n’a pas été retrouvée.',
   chantier: 'Chantier introuvable : il a peut-être été retiré.',
   motif: 'Aucun motif n’a été noté pour cette décision.',
+  piece: 'Le logiciel n’avait pas lu cette information sur la pièce supprimée.',
 });
 const B = BULLES_HISTORIQUE_ACHATS;
 
@@ -119,6 +121,9 @@ export function motsHistorique(e) {
     case 'changer_agence': phrase = `Agence changée : ${e.valeur_lue || '–'} → ${e.valeur || '–'}`; break;
     // Acquitter 2 (142) : quel point, dans quel état, quel constat, quelle raison. La raison et le constat restent du TEXTE (la vue écrit des nœuds de texte).
     case 'acquitter_point': case 'annuler_acquittement': phrase = phraseAcquittement(e); break;
+    // 206 : « Supprimer » (avec sa raison, facultative) et « Remettre », d'une facture ou d'un bon de livraison.
+    case 'supprimer': phrase = avec(e.piece === 'bl' ? 'Bon de livraison supprimé' : 'Facture supprimée', e.motif); break;
+    case 'remettre': phrase = e.piece === 'bl' ? 'Bon de livraison remis' : 'Facture remise'; break;
     default: phrase = 'Modifiée';
   }
   return { phrase, barre, manque };
@@ -137,6 +142,7 @@ export function montantAffiche(e) {
  */
 export function surQuoi(e) {
   const manque = (bulle, nom) => ({ manque: bulle, nom });
+  if (e.source === 'suppression') return surQuoiSupprimee(e, manque);
   if (!e.facture_id || e.facture_trouvee === false) {
     // La facture n'est plus lisible : le nom est « – ⓘ », le reste (chantier d'une affectation) reste visible.
     return { nom: manque(B.factureIntrouvable, 'Fournisseur'), details: [], ouvrir: null };
@@ -149,8 +155,16 @@ export function surQuoi(e) {
   if (e.action === 'affecter' && e.question === 'ou' && e.reponse === 'chantier' && !e.chantier) details.push(manque(B.chantier, 'Chantier'));
   return { nom, details, ouvrir: 'facture' };
 }
+/** 206 : la pièce supprimée ou remise, décrite par la trace ; la fiche d'une facture ne s'ouvre que remise (supprimée, elle ne se lit plus). */
+function surQuoiSupprimee(e, manque) {
+  const ou = (v, nom) => (v ? { texte: v } : manque(B.piece, nom));
+  const nom = ou(e.fournisseur, 'Fournisseur');
+  if (e.piece === 'bl') return { nom, details: [e.numero ? { texte: `BL ${e.numero}` } : ou(e.fichier, 'Numéro du bon')], ouvrir: null };
+  const m = montantAffiche(e);
+  return { nom, details: [ou(e.numero, 'Numéro'), ou(m, 'Montant')], ouvrir: e.facture_trouvee === true && e.defaisable !== true ? 'facture' : null };
+}
 /** Ce que lit la recherche : fournisseur, numéro, phrase, adresse e-mail, chantier. */
-export const texteRechercheHistorique = (e) => [e.fournisseur, e.numero, motsHistorique(e).phrase, e.qui, e.chantier].filter(Boolean).join(' ');
+export const texteRechercheHistorique = (e) => [e.fournisseur, e.numero, e.fichier, motsHistorique(e).phrase, e.qui, e.chantier].filter(Boolean).join(' ');
 
 // ————— Filtres (cases de la fenêtre « Filtres ») —————
 export const TYPES_CHANGEMENT = Object.freeze([
@@ -158,6 +172,7 @@ export const TYPES_CHANGEMENT = Object.freeze([
   { valeur: 'corrections', libelle: 'Corrections', actions: ['correction', 'retour_lue', 'ajout_ligne', 'changer_agence'] }, // changer_agence : 143
   { valeur: 'affectations', libelle: 'Chantiers et catégories', actions: ['affecter'] },
   { valeur: 'acquittements', libelle: 'Points acquittés', actions: ['acquitter_point', 'annuler_acquittement'] }, // Acquitter 2
+  { valeur: 'suppressions', libelle: 'Suppressions', actions: ['supprimer', 'remettre'] }, // 206
   { valeur: 'automatique', libelle: 'Automatique', actions: [] },
 ].map((t) => Object.freeze({ ...t, actions: Object.freeze(t.actions) })));
 /** Les types d'une entrée (une entrée automatique est aussi de son type d'action). Une action inconnue n'a que, éventuellement, « Automatique ». */

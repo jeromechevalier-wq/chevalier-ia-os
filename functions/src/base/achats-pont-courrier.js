@@ -31,11 +31,11 @@ export const MESSAGES_ACHATS_COURRIER = Object.freeze({
   facture_rangee_court: 'Rangé dans Factures',
   facture_lien: 'Voir la facture →',
   facture_deja_la: 'Déjà dans Factures : rien n\'a été créé en double',
-  facture_supprimee: 'Cette facture a été supprimée des Factures : remets-la avec le bouton « Supprimés » de la liste',
+  facture_supprimee: 'Cette facture a été supprimée des Factures : remets-la depuis « Historique » des factures (bouton « Remettre »)',
   bl_range: 'Rangé comme BL',
   bl_deja_la: 'Déjà dans les bons : rien n’a été créé en double',
   bl_deja_la_court: 'Déjà dans les bons',
-  bl_supprime: 'Ce bon de livraison a été supprimé : remets-le avec le bouton « Supprimés » de la liste',
+  bl_supprime: 'Ce bon de livraison a été supprimé : remets-le depuis « Historique » des factures (bouton « Remettre »)',
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -239,6 +239,26 @@ select pg_temp.semer('esp-b', 'B', 'bob@exemple.test');
     espace = 'esp-a';
     assert.ok(!b.entrees.some((x) => x.source === 'acquittement'));
   });
+  await verifier('C8 ter (206) supprimer puis remettre une facture par les VRAIES fonctions : la porte rend « supprimer » (avec « remettre ») puis « defait » ; rien chez B', async () => {
+    const f = (await admin.query("select id from public.factures_identite where espace_id = 'esp-a' order by cree_le limit 1")).rows[0].id;
+    const geste = async (sql, v) => {
+      await admin.query('begin'); await admin.query('set local role porte');
+      await admin.query("select set_config('app.espace_id', 'esp-a', true), set_config('app.utilisateur', 'alice@exemple.test', true), set_config('app.par_ou', 'ecran', true), set_config('app.m16_porte', '1', true)");
+      try { await admin.query(sql, v); await admin.query('commit'); } catch (err) { await admin.query('rollback'); throw err; }
+    };
+    const lireSupprimees = async () => (await service.executer(NAV('alice@exemple.test'), DEMANDE)).entrees.filter((x) => x.source === 'suppression');
+    await geste("select public.supprimer_facture($1, 'Raison A-esp', 'alice@exemple.test')", [f]);
+    const [s] = await lireSupprimees();
+    assert.deepEqual([s.action, s.piece, s.facture_id, s.fournisseur, s.motif, s.qui, s.geste, s.defaisable, s.facture_trouvee], ['supprimer', 'facture', f, 'Fournisseur A-esp', 'Raison A-esp', 'alice@exemple.test', 'remettre', true, false]);
+    espace = 'esp-b';
+    const b = await service.executer(NAV('alice@exemple.test'), DEMANDE);
+    espace = 'esp-a';
+    assert.ok(!b.entrees.some((x) => x.source === 'suppression'));
+    await geste("select public.remettre_facture($1, 'alice@exemple.test')", [f]);
+    const apres = await lireSupprimees();
+    assert.deepEqual(apres.map((x) => [x.action, x.defait, x.geste]), [['remettre', false, null], ['supprimer', true, null]]);
+    assert.equal((await lireTout(1)).filter((x) => x.source === 'suppression').length, 2, 'le curseur passe sur une suppression');
+  });
   await verifier('C9 la connexion revient propre ; une écriture dans la transaction de lecture est refusée (25006)', async () => {
     const c = await pool.connect();
     try { assert.deepEqual((await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0], { u: 'porte_fn', e: '' }); } finally { c.release(); }
