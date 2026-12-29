@@ -197,13 +197,9 @@ test('P6.5 facture sans fournisseur reconnu : l’onglet du NOM LU sur la factur
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche fournisseur', '20/11/2026']); // le nom du sous-onglet arrive avec la facture lue
 });
 
-test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touche Entrée donnent le même onglet que le clic ; le bouton « … » lui-même n’ouvre rien', async ({ page }) => {
+test('P6.6 un seul chemin pour ouvrir : la touche Entrée donne le même onglet que le clic ; un bouton ou un lien dans la ligne n’ouvre rien', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
-  await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
-  await expect(page.locator('.menu-pop')).toBeVisible();
-  expect(await noms(page)).toEqual([]); // ouvrir le menu n'ouvre rien
-  await page.keyboard.press('Escape');
   // un lien ou un bouton DANS la ligne (étoile, lien) n'ouvre rien non plus : la règle `closest('a, button')`
   await ligne(page, 'a1').locator('td[data-role="date"]').evaluate((td) => {
     const lien = document.createElement('a'); lien.href = '#'; lien.dataset.role = 'lien-essai'; lien.textContent = 'x'; lien.addEventListener('click', (e) => e.preventDefault()); td.append(lien);
@@ -212,8 +208,7 @@ test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touch
   await ligne(page, 'a1').locator('[data-role="lien-essai"]').click();
   await ligne(page, 'a1').locator('[data-role="bouton-essai"]').click();
   expect(await noms(page)).toEqual([]);
-  await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Examiner' }).click();
+  await ligne(page, 'a1').locator('td[data-role="date"]').click({ position: { x: 4, y: 4 } });
   await attendreFournisseur(page);
   const adresse = await hash(page);
   expect(adresse).toBe('#/achatsfactures/fournisseur/fo1/a1');

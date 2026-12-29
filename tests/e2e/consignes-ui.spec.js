@@ -230,15 +230,14 @@ test('Tâche, activité et point clé fonctionnent pareil : sur le projet, je cl
   expect(entreesTache).not.toContain('Terminer');
   expect(entreesTache.at(-1)).toBe('Supprimer');
   await page.keyboard.press('Escape');
-  await page.locator('.activite[data-activite="ac1"]').getByRole('button', { name: /Actions/ }).click();
-  expect(await page.locator('.menu-pop [role="menuitem"]').allInnerTexts()).toEqual(['Supprimer']);
-  await page.keyboard.press('Escape');
+  await expect(page.locator('.activite[data-activite="ac1"] [data-action="supprimer-activite"]')).toBeVisible(); // la poubelle, toujours visible
+  await expect(page.locator('.activite[data-activite="ac1"]').getByRole('button', { name: /Actions/ })).toHaveCount(0);
   // Le rond termine.
   await page.locator('.tache[data-tache="t1"] [data-action="faire-tache"]').click();
   await champDoc('projets_taches', 't1', 'fait', true);
 });
 
-test('Tâche, activité et point clé fonctionnent pareil : sur l\'affaire, le point clé se modifie au clic sur le texte et sur la date, le rond le termine, le menu « … » n\'a que « Supprimer »', async ({ page }) => {
+test('Tâche, activité et point clé fonctionnent pareil : sur l\'affaire, le point clé se modifie au clic sur le texte et sur la date, le rond le termine, la poubelle est toujours visible', async ({ page }) => {
   await creerAffaire('a1', { titre: 'Audit des Lilas' });
   await creerActivite('ac1', { titre: 'Appeler le client', affaireId: 'a1', type: 'appel', date: jour(-1) });
   await connecter(page);
@@ -253,9 +252,8 @@ test('Tâche, activité et point clé fonctionnent pareil : sur l\'affaire, le p
   await dialogue(page).locator('[data-date-rapide="3j"]').click();
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await champDoc('crm_activites', 'ac1', 'date', jour(3));
-  await ligne.getByRole('button', { name: /Actions/ }).click();
-  expect(await page.locator('.menu-pop [role="menuitem"]').allInnerTexts()).toEqual(['Supprimer']);
-  await page.keyboard.press('Escape');
+  await expect(ligne.locator('[data-action="supprimer-activite"]')).toHaveAttribute('aria-label', 'Supprimer « Appeler le client demain »');
+  await expect(ligne.getByRole('button', { name: /Actions/ })).toHaveCount(0);
   await ligne.locator('.case-fait').click();
   await expect.poll(async () => (await lireDocument('crm_activites/ac1')).fait).toBe(true);
 });

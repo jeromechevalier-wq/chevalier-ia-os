@@ -401,10 +401,10 @@ test('CLC-11 grande fenêtre de création : fiche, chantier, lien ; sans client,
 });
 
 async function ouvrirModifier(page, id) {
+  await page.evaluate(() => { window.__chantiersAncienne = true; location.hash = '#/reglages'; }); // la fenêtre « Modifier » ne sert plus que là où l'onglet du chantier ne peut pas s'ouvrir
   await montrerEntree(page, 'achatschantiers/liste');
   await page.locator('.menu a.menu-entree[data-chemin="achatschantiers/liste"]').click();
-  await page.locator(`[data-chantier="${id}"] [data-action="menu-chantier"]`).first().click();
-  await page.locator('[role="menuitem"]', { hasText: 'Modifier' }).click();
+  await page.locator(`[data-chantier="${id}"] .carte-titre, [data-chantier="${id}"] .cellule-nom`).first().click();
   await expect(page.locator('[data-role="formulaire-chantier"]')).toBeVisible();
 }
 

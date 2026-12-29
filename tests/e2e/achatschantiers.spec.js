@@ -198,8 +198,7 @@ test('A42-1 A42-2 « + Chantier » : sous 3 lettres aucune suggestion ; « pro �
 
 test('A42-3 « Modifier » : un nouveau nom de client tapé est enregistré tel quel, même quand des suggestions se sont affichées', async ({ page }, info) => {
   await ouvrir(page, { chantiers: CHANTIERS_A42 });
-  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c1').locator('.carte-titre').click();
   await expect(champ(page, 'client')).toHaveValue('Dupont');
   await champ(page, 'client').fill('Provence');
   await expect(suggestionsClient(page)).toHaveText(['Provence Habitat']); // « provencale » ne contient pas « provence »
@@ -213,8 +212,7 @@ test('A42-3 « Modifier » : un nouveau nom de client tapé est enregistré tel 
 
 test('C4 modifier : les chiffres du budget (base) sont montrés, et seul le champ changé est envoyé', async ({ page }, info) => {
   await ouvrir(page);
-  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c1').locator('.carte-titre').click();
   const chiffres = page.locator('[data-role="chantier-chiffres"]');
   await expect(chiffres).toHaveAttribute('data-etat', 'ok');
   await expect(chiffres.locator('[data-chiffre="accepte"]')).toContainText('42 500,00');
@@ -263,8 +261,7 @@ test('A40-3 bis création : un code tapé à la création est envoyé à creer_c
 
 test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'est jamais envoyé', async ({ page }, info) => {
   await ouvrir(page);
-  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c1').locator('.carte-titre').click();
   const code = champ(page, 'code');
   await expect(code).toHaveValue('CH-0001');
   await expect(code).not.toBeEditable();
@@ -280,8 +277,7 @@ test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'e
 
 test('C4 un chantier dont la ligne de chiffres manque : le bloc des chiffres reste (cinq lignes « – ⓘ »), et rien n\'est envoyé si rien n\'a changé', async ({ page }) => {
   await ouvrir(page);
-  await carte(page, 'c3').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c3').locator('.carte-titre').click();
   await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'absent');
   await expect(page.locator('[data-role="chantier-chiffres"] [data-chiffre] [data-role="donnee-manquante"]')).toHaveCount(5);
   await page.locator('[data-action="enregistrer-chantier"]').click();
@@ -291,8 +287,7 @@ test('C4 un chantier dont la ligne de chiffres manque : le bloc des chiffres res
 
 test('C5 archiver : confirmation, puis « Annuler » ; le chantier passe dans Archives ; désarchiver le remet', async ({ page }, info) => {
   await ouvrir(page);
-  await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
+  await carte(page, 'c2').locator('[data-action="archiver-chantier"]').click();
   await expect(page.getByRole('dialog')).toContainText('Archiver ce chantier ?');
   await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
   await expect(page.locator('.toast')).toContainText('Chantier archivé');
@@ -301,17 +296,17 @@ test('C5 archiver : confirmation, puis « Annuler » ; le chantier passe dans Ar
   await page.locator('[data-action="toast-action"]').click(); // « Annuler »
   await expect(carte(page, 'c2')).toBeVisible();
   // Archiver pour de bon, puis le retrouver dans Archives et le désarchiver (sans confirmation).
-  await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
+  await carte(page, 'c2').locator('[data-action="archiver-chantier"]').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
   await expect(carte(page, 'c2')).toHaveCount(0);
   await page.getByRole('button', { name: 'Archives' }).click();
   await expect(page.locator('.compteur-liste')).toHaveText('2 chantiers archivés');
   await expect(page.locator('tr[data-chantier="c4"]')).toBeVisible();
   await capturer(page, info, 'C5-archives');
-  await page.locator('tr[data-chantier="c4"] [data-action="menu-chantier"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Désarchiver']); // un archivé ne se modifie pas
-  await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
+  const desarchiver = page.locator('tr[data-chantier="c4"] [data-action="archiver-chantier"]');
+  await expect(desarchiver).toHaveAttribute('aria-label', 'Désarchiver « Ancien hangar »'); // un archivé ne propose que « Désarchiver »
+  await expect(desarchiver).toHaveAttribute('title', 'Désarchiver');
+  await desarchiver.click();
   await expect(page.locator('.toast').last()).toContainText('Chantier désarchivé');
   await expect(page.locator('tr[data-chantier="c4"]')).toHaveCount(0);
   const actions = await appelsActions(page);
@@ -330,11 +325,11 @@ test('C6 l\'étoile met un chantier en favori tout de suite et le retient (genre
   await capturer(page, info, 'C6-favori');
 });
 
-test('C7 cas vide : aucun chantier, le message et « + Chantier » au milieu, actif ; export grisé', async ({ page }, info) => {
+test('C7 cas vide : aucun chantier, le message et « + Chantier » au milieu, actif ; pas de bouton « Exporter »', async ({ page }, info) => {
   await ouvrir(page, { chantiers: [] });
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun chantier pour l’instant');
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeEnabled();
-  await expect(page.locator('[data-action="exporter-chantiers"]')).toBeDisabled();
+  await expect(page.locator('[data-action="exporter-chantiers"]')).toHaveCount(0);
   await capturer(page, info, 'C7-vide');
 });
 
@@ -349,14 +344,21 @@ test('C8 cas d\'erreur : la lecture des chantiers échoue ; message clair et « 
   await expect(carte(page, 'c1')).toBeVisible();
 });
 
-test('C9 export : le fichier part avec le nom du jour et ne contient que ce qui est affiché', async ({ page }) => {
+test('C9 export : plus de bouton sur la liste ni de menu « … » ; les Réglages donnent tous les chantiers, archivés compris', async ({ page }) => {
   await ouvrir(page);
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-chantiers"]').click()]);
+  await expect(carte(page, 'c1')).toBeVisible();
+  await expect(page.locator('[data-action="exporter-chantiers"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="menu-chantier"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await attendreCalme(page);
+  await ouvrirSectionReglages(page, 'Achats');
+  await page.locator('[data-role="sauvegardes-separees"]').click();
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-chantiers-tous"]').click()]);
   expect(fichier.suggestedFilename()).toMatch(/^chantiers-\d{4}-\d{2}-\d{2}\.csv$/);
   const texte = await (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
   expect(texte).toContain('Villa Dupont');
   expect(texte).toContain('Atelier Martin');
-  expect(texte).not.toContain('Ancien hangar'); // archivé : pas dans la vue affichée
+  expect(texte).toContain('Ancien hangar');
   expect(texte.split('\r\n')[0]).toContain('Code;Nom;Client;Statut;Budget HT');
   // N3-A, cas 3 tranché par Jérôme (02/12/2026) : valeur manquante = colonne vide, et la raison en toutes lettres dans la colonne « Remarque », la dernière.
   expect(texte.split('\r\n')[0].endsWith(';Archivé;Remarque')).toBe(true);
@@ -415,8 +417,7 @@ test('C13 pas de défilement horizontal, dans les trois vues', async ({ page }) 
 });
 
 async function modifierNom(page, id, nom) {
-  await carte(page, id).locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, id).locator('.carte-titre').click();
   await champ(page, 'nom').fill(nom);
   await page.locator('[data-action="enregistrer-chantier"]').click();
 }
@@ -445,25 +446,27 @@ test('C15 relecture silencieuse : si la vue des chiffres échoue, les chiffres d
   await modifierNom(page, 'c1', 'Nom bis');
   await expect(carte(page, 'c1')).toContainText('Nom bis');
   await expect(carte(page, 'c1').locator('[data-valeur="part-budget"]')).toContainText('42,5 %'); // gardés
-  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c1').locator('.carte-titre').click();
   await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
 });
 
 // A36 (règle « fiche = vue table » de Jérôme du 29/11/2026) : en vue Liste, cliquer une ligne ouvre la même fiche qu'une carte du Kanban ;
-// le menu « … » et l'étoile de la ligne ne l'ouvrent pas ; Entrée sur la ligne qui a le focus l'ouvre aussi ; un chantier archivé n'ouvre rien.
-test('A36-1 vue Liste : un clic sur la ligne ouvre la fiche du chantier, un clic sur son menu ne l\'ouvre pas, Entrée l\'ouvre au clavier', async ({ page }, info) => {
+// « Archiver » et l'étoile de la ligne ne l'ouvrent pas ; Entrée sur la ligne qui a le focus l'ouvre aussi ; un chantier archivé n'ouvre rien.
+test('A36-1 vue Liste : un clic sur la ligne ouvre la fiche du chantier, un clic sur « Archiver » ne l\'ouvre pas, Entrée l\'ouvre au clavier', async ({ page }, info) => {
   await ouvrir(page, { favoris: [] });
   await page.getByRole('button', { name: 'Liste' }).click();
   const ligne = page.locator('tr[data-chantier="c1"]');
   await expect(ligne).toBeVisible();
   await capturer(page, info, 'A36-1-liste');
-  // Le menu de la ligne : ses actions, jamais la fiche.
-  await ligne.locator('[data-action="menu-chantier"]').click();
-  await expect(page.getByRole('menuitem', { name: 'Modifier' })).toBeVisible();
+  // « Archiver » de la ligne : sa confirmation, jamais la fiche ; le dessin porte son nom (survol et robot).
+  const archiver = ligne.locator('[data-action="archiver-chantier"]');
+  await expect(archiver).toHaveAttribute('aria-label', /^Archiver « .+ »$/);
+  await expect(archiver).toHaveAttribute('title', 'Archiver');
+  await archiver.click();
+  await expect(page.getByRole('dialog')).toContainText('Archiver ce chantier ?');
   await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   // L'étoile non plus.
   await ligne.locator('[data-action="basculer-favori"]').click();
   await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
@@ -746,8 +749,7 @@ test('M5 Liste : dates et code manquants en « – ⓘ » avec leur bulle ; lign
 
 test('M6 Q65-2a fenêtre d’un chantier sans budget : « Budget HT », « Reste HT » et « Part du budget » en « – ⓘ » ; le bloc des chiffres ne disparaît jamais', async ({ page }, info) => {
   await ouvrir(page);
-  await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c2').locator('.carte-titre').click();
   const chiffres = page.locator('[data-role="chantier-chiffres"]');
   await expect(chiffres).toHaveAttribute('data-etat', 'ok');
   await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
@@ -766,8 +768,7 @@ test('M6 Q65-2a fenêtre d’un chantier sans budget : « Budget HT », « Reste
   await page.getByRole('button', { name: 'Annuler' }).click();
   await expect(chiffres).toHaveCount(0);
   // C10 : la ligne de chiffres manque alors que la lecture a réussi (c3) : plus de phrase « Aucune facture n'est encore rattachée… » (fausse), les cinq lignes restent en « – ⓘ ».
-  await carte(page, 'c3').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c3').locator('.carte-titre').click();
   await expect(chiffres).toHaveAttribute('data-etat', 'absent');
   await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
   for (const id of ['budget', 'accepte', 'attente', 'reste', 'pct']) await attendreManque(chiffres.locator(`[data-chiffre="${id}"] dd`), BULLES.pasDispo);
@@ -777,8 +778,7 @@ test('M6 Q65-2a fenêtre d’un chantier sans budget : « Budget HT », « Reste
 
 test('M6 cas d’erreur : la lecture des chiffres échoue : la phrase du bloc reste (message d’erreur d’un bloc, hors règle), sans « – ⓘ »', async ({ page }) => {
   await ouvrir(page, { chiffresEnPanne: true });
-  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
-  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await carte(page, 'c1').locator('.carte-titre').click();
   const chiffres = page.locator('[data-role="chantier-chiffres"]');
   await expect(chiffres).toHaveAttribute('data-etat', 'indisponible');
   await expect(chiffres).toHaveText('Les chiffres du budget ne sont pas disponibles pour l’instant. Tu peux quand même modifier le chantier.');

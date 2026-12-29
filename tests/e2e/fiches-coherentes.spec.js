@@ -113,6 +113,6 @@ test('F5 tâches (projet) et points clés (affaire) : même comportement — un 
   await pointCle.getByLabel('Modifier le texte de l’activité').fill('Appeler le client demain');
   await pointCle.getByLabel('Modifier le texte de l’activité').press('Enter');
   await expect.poll(async () => (await lireDocument('crm_activites/ac1')).titre).toBe('Appeler le client demain');
-  await pointCle.getByRole('button', { name: /Actions/ }).click();
-  expect(await page.locator('.menu-pop [role="menuitem"]').allInnerTexts()).toEqual(['Supprimer']);
+  await expect(pointCle.locator('[data-action="supprimer-activite"]')).toBeVisible();
+  await expect(pointCle.getByRole('button', { name: /Actions/ })).toHaveCount(0);
 });

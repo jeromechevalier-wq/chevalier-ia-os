@@ -39,7 +39,7 @@ async function ouvrir(page, o = {}) {
   }, { opt: o, NOUVEAU });
   await connecter(page, undefined, { route: 'achatsfactures' });
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, o.theme === 'clair' ? 'clair' : 'sombre');
-  await expect(page.locator('[data-action="exporter-factures"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
 }
 async function nouveauBon(page, o) {
   await ouvrir(page, o);
