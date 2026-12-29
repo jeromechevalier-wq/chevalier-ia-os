@@ -57,7 +57,7 @@ try {
   const factice = creerConnecteurFactice({ scenario: (numero) => jeu[numero] ?? 'accepte' });
   let avance = 0;
   const fabriquer = (o = {}) => creerServiceEnvois({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['rentabilite'],
-    estCompteAutorise: async () => true, comptesTitulaires: ['alice@exemple.test'], connecteurs: { factice }, maintenant: () => Date.now() + avance, ...o });
+    estCompteAutorise: async () => true, comptesTitulaires: async () => ['alice@exemple.test'], connecteurs: { factice }, maintenant: () => Date.now() + avance, ...o });
   const service = fabriquer();
   const moi = { voie: 'navigateur', email: 'alice@exemple.test' };
   const appeler = (action, corps = {}, qui = moi, s = service) => s.executer(qui, { action, ...corps });

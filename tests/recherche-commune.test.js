@@ -245,7 +245,6 @@ const PERMIS = [
   ['functions/src/base/assistant-achats.js', 'const motifNomExact =', MEME_NOM],
   ['functions/src/base/assistant-achats.js', 'const motifContient =', MOTIF],
   ['functions/src/base/devis-base.js', 'const motifContient =', MOTIF],
-  ['functions/src/base/tiers-envoi.js', 'comptesTitulaires.map((c) => String(c).toLowerCase()).includes(qui)', 'pas une recherche : la personne est-elle un compte titulaire (adresse entière) ?'],
   ['js/os/supabase.js', "ilike: 'ilike'", PORTE],
   ['js/os/supabase.js', "op === 'ilike'", PORTE],
   ['functions/src/base/relecture-facture.js', 'court.every((m) => long.includes(m))', 'la même ligne de facture lue deux fois (deux libellés comparés), pas une recherche'],

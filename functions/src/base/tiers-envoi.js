@@ -8,6 +8,7 @@ import { creerAccesBase, UTILISATEUR_ROBOT_TIERS } from './porte-base.js';
 import { ErreurPorte, relationChantiers } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { creerNettoyeur, jourDeParis } from './tiers-outils.js';
+import { emailDans } from '../securite/reglages-maison.js';
 
 export const PREFIXE_ENVOIS = 'envois_';
 export const ACTIONS_ENVOIS = Object.freeze(['envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart', 'envois_connexion', 'envois_connecter']);
@@ -98,7 +99,7 @@ const raisonDe = (e) => (RAISONS_ECHANGE.has(e?.raison) ? e.raison : 'autre');
 
 /**
  * Fabrique le service. Injecté comme pour la copie : lireConfiguration, ouvrirConnexion, lireModulesActifs, estCompteAutorise, comptesTitulaires, maintenant, attendre, journal,
- * connecteurs (code → connecteur ; le premier sert). Rend { executer, actions, prefixe, ecranSeulement }.
+ * connecteurs (code → connecteur ; le premier sert). comptesTitulaires : fonction asynchrone (production) ou tableau (essais) ; liste illisible = personne. Rend { executer, actions, prefixe, ecranSeulement }.
  */
 export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireModulesActifs, estCompteAutorise, comptesTitulaires = [], maintenant = Date.now,
   attendre = (ms) => new Promise((r) => setTimeout(r, ms)), journal = () => {}, connecteurs = CONNECTEURS_ENVOI, budgetMs = BUDGET_LOT_MS, branchement = null }) {
@@ -329,7 +330,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
 
   async function agir(action, d, qui, config, debut) {
     const ecran = (lectureSeule, travail) => acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, lectureSeule, travail);
-    const titulaire = comptesTitulaires.map((c) => String(c).toLowerCase()).includes(qui);
+    const titulaire = await emailDans(comptesTitulaires, qui, 'normalisee');
     if (action === 'envois_connexion') return { reglee: branche?.reglee === true, connectee: branche?.connectee === true, peut_connecter: titulaire };
     if (action === 'envois_connecter') {
       if (!titulaire) throw new ErreurPorte(403, 'connexion_reservee', MESSAGE_CONNEXION_RESERVEE);
