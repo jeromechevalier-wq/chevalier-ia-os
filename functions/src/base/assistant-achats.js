@@ -48,7 +48,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe } from '../../partage/achats-controles.js';
+import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe, sansNumeroNiRib, preuveNomSeul } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -928,6 +928,26 @@ export function creerAssistantAchats({
   }
 
 
+  /** « Fournisseur reconnu au seul nom » : marque les factures de test parmi les acceptées ; liste des tests illisible : null. */
+  async function marquerTestsNom(lire, factures, utile = factures.some((a) => a.statut === 'acceptee')) {
+    if (!utile) return factures;
+    const tests = await lireTests(lire, factures.map((a) => a.id)).catch(() => null);
+    return tests ? factures.map((a) => (tests.has(a.id) ? { ...a, test: true } : a)) : null;
+  }
+
+  /** La lecture « même nom » est coupée (500 ou plus) : les mêmes deux lectures bornées que la fiche (lectures-page.js, lectureNomPreuves puis lectureNomAutres). Null : on ne sait pas. */
+  async function lireNomCoupe(lire, f) {
+    const nomExact = ['fournisseur', motifNomExact(f.fournisseur)];
+    const lireNom = async (filtres) => (await lire('factures', { colonnes: COLONNES_LIEES, filtres: [nomExact, ...filtres, ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE })).lignes;
+    const preuves = await marquerTestsNom(lire, await lireNom([['statut', 'eq.acceptee'], ['fournisseur_siren', 'neq.']]));
+    if (!preuves) return null;
+    const p = preuveNomSeul(preuves, f.fournisseur, new Set(preuves.filter((a) => a.test).map((a) => a.id)));
+    if (!p) return preuves;
+    const autres = await lireNom([['fournisseur_siren', `neq.${p.fournisseur_siren}`]]);
+    const marquees = autres.length >= LIMITE_HISTORIQUE ? null : await marquerTestsNom(lire, autres, autres.length > 0);
+    return marquees ? [...preuves, ...marquees] : null;
+  }
+
   /**
    * « Même contenu » (13/12/2026), comme l'écran : voisines du fournisseur (même SIREN, sinon même nom), puis les lignes de celles qui ont le même total seulement.
    * Une lecture qui échoue donne des voisines ou des lignes null (contrôle gris, jamais vert) ; jamais d'exception.
@@ -935,17 +955,23 @@ export function creerAssistantAchats({
   async function lireContenuVoisines(lire, f, siren, meme, lignes) {
     try {
       let voisines = meme; // null avec un SIREN : le fournisseur a 500 factures ou plus
+      let tousMemeNom; // undefined : pas lues ; null : liste coupée (500 ou plus)
       if (!siren) {
         const nom = f.fournisseur;
         if (!cleNomFournisseur(nom)) voisines = [];
         else {
           const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur', motifNomExact(nom)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
+          tousMemeNom = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
           voisines = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom));
         }
       }
-      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, lignes, raison: 'trop' };
+      // Fournisseur reconnu au seul nom : comme la fiche (donnees-examiner.js, lireContenuFiche) ; factures de test illisibles : null, le point reste rouge.
+      let memesNom;
+      if (tousMemeNom !== undefined && sansNumeroNiRib(f, f.extraction)) memesNom = tousMemeNom ? await marquerTestsNom(lire, tousMemeNom.filter((a) => a.fournisseur_siren)) : await lireNomCoupe(lire, f).catch(() => null);
+      const nomLu = memesNom === undefined ? {} : { memesNom };
+      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, lignes, raison: 'trop', ...nomLu };
       const avant = candidatsContenu(f, voisines);
-      if (avant.length === 0) return { voisines, lignesVoisines: new Map(), lignes };
+      if (avant.length === 0) return { voisines, lignesVoisines: new Map(), lignes, ...nomLu };
       const ids = avant.map((a) => a.id).filter((id) => UUID.test(String(id ?? '')));
       const tests = await lireTests(lire, ids).catch(() => new Set());
       const marquees = voisines.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
