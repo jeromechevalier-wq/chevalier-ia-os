@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { creerServiceEnvois, CONNECTEURS_ENVOI, ACTIONS_ENVOIS, empreinteDe, motsDuBouton } from '../functions/src/base/tiers-envoi.js';
 import { creerConnecteurFactice } from '../functions/src/base/connecteurs/envoi-factice.js';
+import { comptesDe } from '../functions/src/securite/reglages-maison.js';
 import { LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 
@@ -47,4 +48,36 @@ test('le connecteur factice : numéro suffixé et comparaison au centime, chanti
   assert.match(c.comparer(x, [{ cible_ref: 'a', montant_ht: 200 }, { cible_ref: 'b', montant_ht: 100 }]), /^Chantier/);
   assert.match(c.comparer(x, [{ cible_ref: 'a', montant_ht: 100 }]), /^Montant/);
   assert.match(c.comparer(x, x.map((l) => ({ ...l, tache: 't' }))), /tâche/);
+});
+
+test('titulaires : la liste arrive par une fonction asynchrone, comme en production ; un autre compte ou une liste illisible = refus', async () => {
+  const moi = { voie: 'navigateur', email: 'Alice@exemple.test' };
+  const autre = { voie: 'navigateur', email: 'bob@exemple.test' };
+  const adresse = 'https://logiciel.exemple.test/connexion';
+  const demandes = [];
+  const monter = (comptesTitulaires) => service({ comptesTitulaires, lireConfiguration: async () => ({ espace: 'espace-a' }),
+    branchement: async () => ({ connecteur: null, client: {}, reglee: true, connectee: false, demarrer: async (qui) => { demandes.push(qui); return adresse; } }) });
+  const etat = (peut_connecter) => ({ reglee: true, connectee: false, peut_connecter });
+
+  // Le même fabricant de liste que functions/src/index.js, sur une fausse fiche.
+  const s = monter(comptesDe('comptes_jerome_seul', async () => ({ comptes_jerome_seul: ['alice@exemple.test'] })));
+  assert.deepEqual(await s.executer(moi, { action: 'envois_connexion' }), etat(true));
+  assert.deepEqual(await s.executer(moi, { action: 'envois_connecter' }), { adresse_connexion: adresse });
+  assert.deepEqual(await s.executer(autre, { action: 'envois_connexion' }), etat(false));
+  await code(s.executer(autre, { action: 'envois_connecter' }), 'connexion_reservee');
+  await code(s.executer(autre, { action: 'envois_regler_depart', depuis_le: '2026-01-01' }), 'depart_reserve');
+
+  const panne = async () => { throw new Error('panne simulée'); };
+  for (const illisible of [comptesDe('comptes_jerome_seul', panne), panne, async () => null, undefined]) {
+    const x = monter(illisible);
+    assert.deepEqual(await x.executer(moi, { action: 'envois_connexion' }), etat(false));
+    await code(x.executer(moi, { action: 'envois_connecter' }), 'connexion_reservee');
+    await code(x.executer(moi, { action: 'envois_regler_depart', depuis_le: '2026-01-01' }), 'depart_reserve');
+  }
+  assert.deepEqual(demandes, ['alice@exemple.test']);
+});
+
+test('titulaires : functions/src/index.js donne bien la fonction, pas un tableau', () => {
+  const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+  assert.match(index, /= creerServiceEnvois\(\{[\s\S]*?\n {2}comptesTitulaires: comptesJeromeSeul,\n[\s\S]*?\n\}\);/);
 });
