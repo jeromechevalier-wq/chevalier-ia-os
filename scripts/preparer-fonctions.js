@@ -130,6 +130,12 @@ if (/^import /m.test(readFileSync(join(racine, 'js', 'os', 'connexion-moyens.js'
 for (const f of ['registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'village-jeu-regles.js', 'connexion-moyens.js']) copyFileSync(join(racine, 'js', 'os', f), join(destination, f));
 if (/^import /m.test(readFileSync(join(racine, 'js', 'os', 'village-jeu-regles.js'), 'utf8'))) throw new Error('js/os/village-jeu-regles.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
 console.log('functions/partage/ : registre.js, marque.js, chemins.js, membres.js, maison-modules.js, village-jeu-regles.js, connexion-moyens.js copiés de js/os/');
+// E-mail depuis l'écran : le serveur (functions/src/base/courriel-app.js) refuse un objet avec la MÊME règle que celle dont l'écran le nettoie. Fichier pur, sans import.
+// Copie ajoutée seulement à functions/partage/ : PAS vers la plateforme clients (functions/src/base/ n'y existe pas).
+const emailLogique = readFileSync(join(racine, 'js', 'os', 'email-logique.js'), 'utf8');
+if (/^import /m.test(emailLogique)) throw new Error('js/os/email-logique.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
+writeFileSync(join(destination, 'email-logique.js'), emailLogique);
+console.log('functions/partage/email-logique.js mis à jour (copie exacte de js/os/email-logique.js)');
 // États et transitions de la file « À valider » (module Automatisations) : fichier pur, le même pour l'écran et pour le serveur.
 copyFileSync(join(racine, 'js', 'modules', 'automatisations', 'propositions.js'), join(destination, 'propositions.js'));
 console.log('functions/partage/propositions.js mis à jour (copie exacte de js/modules/automatisations/propositions.js)');

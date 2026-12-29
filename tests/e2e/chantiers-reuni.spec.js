@@ -263,11 +263,11 @@ test('MU11 un lecteur : aucun bouton qui écrit', async ({ page }) => {
   await expect(page.locator('[data-role="bouton-plus"]')).toBeHidden(); // « + Nouveau » : un lecteur ne crée pas
   await ouvrirChantier(page);
   await expect(lignes(page)).toHaveCount(3);
-  await expect(visible(page, '[aria-label="Plus d’actions"]')).toHaveCount(0);
+  await expect(visible(page, '[aria-label^="Plus d’actions"]')).toHaveCount(0);
   await volet(page, 'Rentabilité').click();
   await expect(visible(page, '[data-role="factures"]')).toBeVisible();
   for (const action of ['stylo-vendu', 'modifier-vendu']) await expect(visible(page, `[data-action="${action}"]`)).toHaveCount(0);
-  await expect(visible(page, '[aria-label="Plus d’actions"]')).toHaveCount(0);
+  await expect(visible(page, '[aria-label^="Plus d’actions"]')).toHaveCount(0);
   await capturer(page, 'mu11-lecteur');
 });
 
