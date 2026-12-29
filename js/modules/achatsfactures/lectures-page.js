@@ -14,7 +14,7 @@ import {
   VUE_AGENCE_LUE, COLONNES_AGENCE_LUE, VUE_A_RECLAMER, TABLE_MEME_REFUS,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
-import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero, sansNumeroNiRib, preuveNomSeul } from './controles.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero, sansNumeroNiRib, preuveNomSeul, aUnIbanAComparer } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
@@ -189,6 +189,7 @@ export function etapeSuivante(factureId, resultats) {
   if (f.statut !== 'refusee') ajouter('agence_posee', VUE_AGENCE_POSEE, { colonnes: COLONNES_AGENCE_POSEE, filtres: parFacture, tri: ['facture_id'] }); // 175 : qui a posé l'agence
   if (f.statut === 'a_valider') ajouter('agence_lue', VUE_AGENCE_LUE, { colonnes: COLONNES_AGENCE_LUE, filtres: parFacture, tri: ['facture_id'] }); // 177 : l'agence que la mémoire propose
   ajouter('points_acquittes', VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: parFacture, tri: ['id'] }); // Acquitter 2 (142)
+  if (aUnIbanAComparer(f)) ajouter('ibans_acquittes', VUE_POINTS_ACQUITTES, { colonnes: ['id', 'facture_id', 'controle'], filtres: [['controle', 'eq', 'iban']], tri: ['id'] }); // 29/12/2026
   ajouter('bons_deja', VUE_BONS_DEJA, { colonnes: COLONNES_BONS_DEJA, filtres: parFacture, tri: ['facture_id', 'bon_numero', 'bl_recu_id'] }); // 179
   LECTURES_NOMS_COURTS.forEach((x, i) => ajouter(`noms_courts_${i}`, x.table, { colonnes: x.colonnes, filtres: FILTRES_NOMS_COURTS, tri: ['id'] }));
   if (correction.disponible === 'ok') {

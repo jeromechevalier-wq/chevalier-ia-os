@@ -48,7 +48,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe, sansNumeroNiRib, preuveNomSeul } from '../../partage/achats-controles.js';
+import { marquerIbanAcquittes, aUnIbanAComparer, controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe, sansNumeroNiRib, preuveNomSeul } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -60,7 +60,7 @@ import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN, MESSAGE_SUPPRESSION_PAS_INSTALLEE, MESSAGE_CHOIX_BL_PAS_INSTALLE } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
-import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
+import { SQL_POINTS_ACQUITTES, SQL_IBANS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero, pourquoiPasEncore, passeLesControles } from '../../partage/achats-pastilles.js';
 import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
@@ -766,7 +766,7 @@ export function creerAssistantAchats({
   /** A4 : la facture telle que les contrôles la reçoivent : « sans PDF » (a_reclamer) seulement si la vue le dit. */
   const pourControles = (f, ctx) => (ctx?.sansPdf || ctx?.refusMeme ? { ...f, ...(ctx.sansPdf ? { sans_pdf: true } : {}), ...(ctx.refusMeme ? { refus_meme: ctx.refusMeme } : {}) } : f);
 
-  async function lireContexteControles(lire, facture) {
+  async function lireContexteControles(lire, facture, cx, cat) {
     // A4 : une saisie sans PDF se contrôle sur ce qui a été tapé ; sans numéro, son « Doublon » compare le TTC et la date, avec ou sans SIREN.
     // R13 (194) : et une saisie à la main dont le PDF joint est illisible (`false` : elle a son fichier ; absente de la vue : pas une saisie).
     const reclamer = facture.statut === 'a_valider' ? (await lireAReclamer(lire, [facture.id])).get(facture.id) : undefined;
@@ -802,6 +802,8 @@ export function creerAssistantAchats({
       const tests = await lireTests(lire, meme.filter((a) => a.statut === 'acceptee').map((a) => a.id)).catch(() => { testsIllisibles = true; return new Set(); });
       if (tests.size) meme = meme.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
     }
+    // 29/12/2026 : les voisines au point « IBAN » acquitté ne prouvent pas leur IBAN (lecture en échec : aucune ne le prouve).
+    if (Array.isArray(meme) && aUnIbanAComparer(f)) meme = marquerIbanAcquittes(meme, await lireIbansAcquittes(cx, cat, meme));
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
     const ibansReconnus = await lireIbansReconnus(lire, f);
@@ -825,6 +827,24 @@ export function creerAssistantAchats({
       await cx.interroger('rollback to savepoint points_acquittes');
       await cx.interroger('release savepoint points_acquittes');
       return [];
+    }
+  }
+
+  /** 29/12/2026 : parmi les voisines qui comptent, les acquittements du point « IBAN ». Vue absente : undefined ; panne : null, sous un point de reprise. */
+  async function lireIbansAcquittes(cx, cat, voisines) {
+    if (!cat?.relations?.get?.(VUE_POINTS_ACQUITTES)) return undefined;
+    const ids = voisines.filter((a) => a.statut === 'acceptee' && a.iban_normalise).map((a) => a.id);
+    if (!ids.length) return undefined;
+    await cx.interroger('savepoint ibans_acquittes');
+    try {
+      const lignes = (await cx.interroger(SQL_IBANS_ACQUITTES, [ids]))?.rows ?? null;
+      await cx.interroger('release savepoint ibans_acquittes');
+      return lignes;
+    } catch (e) {
+      journal({ action: 'lecture_ibans_acquittes', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' });
+      await cx.interroger('rollback to savepoint ibans_acquittes');
+      await cx.interroger('release savepoint ibans_acquittes');
+      return null;
     }
   }
 
@@ -883,7 +903,7 @@ export function creerAssistantAchats({
     if (facture.statut !== 'a_valider') return { facture };
     return {
       facture,
-      ctx: await lireContexteControles(lire, facture),
+      ctx: await lireContexteControles(lire, facture, cx, cat),
       agence: agenceId ? await lireUneAgence(lire, agenceId) : null,
       // Lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête), comme la fiche.
       test: (await lireTests(lire, [facture.id])).has(facture.id),
@@ -1270,7 +1290,7 @@ export function creerAssistantAchats({
         agence: facture.etablissement_id ? await lireUneAgence(lire, facture.etablissement_id) : null,
         // B1a : à traiter, toutes les agences (la même règle que l'écran : base, sinon proposition) ; décidée, la sienne suffit.
         agences: facture.statut === 'a_valider' ? await lireToutesLesAgences(lire) : null,
-        ctx: await lireContexteControles(lire, facture),
+        ctx: await lireContexteControles(lire, facture, cx, cat),
         acquittes: await lirePointsAcquittes(cx, cat, facture.id),
         bonsAilleurs: await lireBonsAilleurs(cx, cat, facture.id),
         test: (await lireTests(lire, [facture.id])).has(facture.id),

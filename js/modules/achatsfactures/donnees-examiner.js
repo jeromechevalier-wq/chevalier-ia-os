@@ -5,7 +5,7 @@
 import { lireLiensFacture } from './affectation-donnees.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, lireSansPdf, lireEstSaisie, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireIbanAcquittes, lireBonsAilleurs, lireSansPdf, lireEstSaisie, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe, memesSaisie, peutAvoirRefusMeme, refusDe, sansNumeroNiRib, preuveNomSeul } from './controles.js';
 import { marquerAttenteLecture, MARQUE_LECTURE_DIFFEREE, lectureEnEchec, documentNonFacture } from './logique.js';
@@ -279,7 +279,8 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /** Acquitter 2 : les points acquittés de cette facture : { liste, lisible } ; `lisible` faux (base Supabase, 142 pas installée, panne) : aucun bouton « Acquitter », les points restent allumés. */
   const lireBonsDejaFactures = (id) => lireBonsAilleurs(valeur(client), id); // 179
-  const lirePointsAcquittes = async (id) => { const l = await lirePointsAcquittesEspace(valeur(client), id); return { liste: l ?? [], lisible: l !== null }; };
+  const lirePointsAcquittes = async (id) => { const l = await lirePointsAcquittesEspace(valeur(client), id); return { liste: l ?? [], lisible: Array.isArray(l) }; };
+  const lireIbansAcquittes = () => lireIbanAcquittes(valeur(client));
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
@@ -496,7 +497,7 @@ export function creerDonneesExaminer({ client, actions }) {
   /** 178 : l'étoile d'un lien (« auto », « manuel », « sans_ia ») ; `modeVu` : celle affichée. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
 
-  return { lireMemeConfirmee, defaireMeme, choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeSaisie, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, listerNomPreuves, listerNomAutres, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { lireMemeConfirmee, defaireMeme, choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireIbansAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeSaisie, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, listerNomPreuves, listerNomAutres, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireAvoirs, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

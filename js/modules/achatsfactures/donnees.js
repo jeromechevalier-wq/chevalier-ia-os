@@ -276,7 +276,7 @@ export function creerDonnees({ client, actions }) {
   const chargerEssais = () => lireEssais(valeur(client));
   /** A2-2 : les lignes de v_ibans_reconnus de l'espace (une seule lecture pour toute la liste) ; [] si la vue est absente ou illisible. */
   const chargerIbansReconnus = () => lireIbansReconnusEspace(valeur(client));
-  /** Acquitter 2 : les points acquittés en vigueur de tout l'espace (une seule lecture pour toute la liste) ; null si la vue est absente ou illisible. */
+  /** Acquitter 2 : les points acquittés en vigueur de tout l'espace (une seule lecture pour toute la liste) ; null si la lecture a échoué, undefined si la vue est absente. */
   const chargerPointsAcquittes = () => lirePointsAcquittesEspace(valeur(client));
   /** 179 : les bons déjà sur une autre facture, de tout l'espace. */
   const chargerBonsAilleurs = () => lireBonsAilleurs(valeur(client));
@@ -389,15 +389,23 @@ export async function lireIbansReconnusEtat(c, cle) {
 /** Les lignes brutes de tout l'espace (la liste en calcule l'index avec les statuts qu'elle a déjà : `originesDeLaListe`). */
 export const lireIbansReconnusEspace = (c) => lireLignesReconnues(c, null);
 
-// ——— Acquitter 2 (22/12/2026, migration 142) : les points acquittés EN VIGUEUR, pour la fiche et la liste. Base Supabase, vue absente, refus, panne ou lecture coupée : null, donc
+// ——— Acquitter 2 (22/12/2026, migration 142) : les points acquittés EN VIGUEUR, pour la fiche et la liste. Base Supabase ou vue absente : undefined (aucun acquittement
+// possible) ; panne ou lecture coupée : null (inconnu : aucune facture ne prouve un IBAN) ; dans les deux cas
 // aucun point acquitté (les points restent allumés, jamais un faux vert) ; jamais une erreur levée. En remplissage, le serveur surveille cette lecture (controles-factures.js).
-/** `factureId` : une facture ; absent : tout l'espace. Rend les lignes de la vue, ou null. */
+/** `factureId` : une facture ; absent : tout l'espace. Rend les lignes de la vue, null ou undefined. */
 export async function lirePointsAcquittesEspace(c, factureId = null) {
-  if (!c || estBaseSupabase(c)) return null;
+  return lireAcquittements(c, COLONNES_POINTS_ACQUITTES, factureId ? [['facture_id', 'eq', factureId]] : []);
+}
+
+/** 29/12/2026 : les factures de l'espace au point « IBAN » acquitté (fiche) : mêmes réponses que `lirePointsAcquittesEspace`. */
+export const lireIbanAcquittes = (c) => lireAcquittements(c, ['id', 'facture_id', 'controle'], [['controle', 'eq', 'iban']]);
+
+async function lireAcquittements(c, colonnes, filtres) {
+  if (!c || estBaseSupabase(c)) return undefined;
   try {
-    const r = await c.lire(VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: factureId ? [['facture_id', 'eq', factureId]] : [], tri: ['id'] });
+    const r = await c.lire(VUE_POINTS_ACQUITTES, { colonnes, filtres, tri: ['id'] });
     return r.tronque ? null : r.lignes;
-  } catch { return null; }
+  } catch (e) { return e?.statut === 404 || ['relation_inconnue', 'lecture_refusee'].includes(e?.codeServeur ?? e?.code) ? undefined : null; }
 }
 
 /**
