@@ -12,8 +12,7 @@ select pg_temp.entrer('espace-a', 'migration');
 \ir aides.inc
 
 create temp table p250 (nom text primary key, id uuid);
-create temp table t250 (nom text primary key, texte text);
-grant select, insert, update on p250, t250 to public;
+grant select, insert, update on p250 to public;
 create or replace function pg_temp.devant(p_espace text) returns void language plpgsql as $$
 begin
   perform pg_temp.entrer(p_espace, case p_espace when 'espace-a' then 'personne1@exemple.fr' else 'personne2@exemple.fr' end);
@@ -74,13 +73,6 @@ begin
   perform pg_temp.redevenir(v_role, v_qui);
   perform set_config('app.par_ou', coalesce(v_voie, ''), false);
 end $$;
--- copie(nom, numéro) : le cas du constat : une fiche « à valider » SANS clé, dont la lecture porte le numéro d'une autre fiche.
-create or replace function pg_temp.copie(p_nom text, p_numero text) returns uuid language plpgsql as $$
-declare v_f uuid := pg_temp.fa(p_nom, null);
-begin
-  perform pg_temp.scan(v_f, p_numero);
-  return v_f;
-end $$;
 create or replace function pg_temp.accepter(p_f uuid) returns void language plpgsql as $$
 begin
   perform public.decider_facture(p_f, 'accepter', pg_temp.id('AG'), null, null, null, current_setting('app.utilisateur'));
@@ -93,29 +85,9 @@ create or replace function pg_temp.annuler(p_f uuid) returns jsonb language sql 
   select public.annuler_rejet_facture(p_f, 'Rejet fait par erreur', current_setting('app.utilisateur'))
 $$;
 create or replace function pg_temp.cle(p_f uuid) returns text language sql as $$ select coalesce(numero_normalise, '-') from public.factures_identite where id = p_f $$;
-create or replace function pg_temp.alerte(p_f uuid) returns uuid language sql as $$ select autre_facture_id from public.v_factures_doublons_possibles where facture_id = p_f order by 1 limit 1 $$;
--- La comparaison de functions/src/base/relecture-facture.js (cles_a_jour), mot pour mot.
-create or replace function pg_temp.cles_a_jour(p_f uuid) returns boolean language sql as $$
-  select (k.siren, k.numero_normalise) is not distinct from (i.fournisseur_siren, i.numero_normalise)
-    from public.factures_identite i cross join lateral public.cles_lues_facture(i.id) k where i.id = p_f
-$$;
 create or replace function pg_temp.traces(p_f uuid) returns text language sql as $$
   select coalesce(string_agg(j.qui || ' : ' || (j.apres ->> 'quoi') || ' : ' || coalesce(j.avant ->> 'numero_normalise', '-') || ' > ' || coalesce(j.apres ->> 'numero_normalise', '-'), ' | ' order by j.id), '-')
     from public.journal_modifications j where j.table_nom = 'factures' and j.enregistrement_id = p_f and j.apres ->> 'quoi' like 'clé du numéro%'
-$$;
--- Ce que 160 ne réécrit jamais : décisions, scans, corrections de l'espace.
-create or replace function pg_temp.intact() returns text language sql as $$
-  select (select count(*) || ':' || md5(coalesce(string_agg(to_jsonb(d)::text, '|' order by d.id), '')) from public.factures_decisions d)
-      || '/' || (select count(*) || ':' || md5(coalesce(string_agg(to_jsonb(s)::text, '|' order by s.id), '')) from public.factures_scans s)
-      || '/' || (select count(*) || ':' || md5(coalesce(string_agg(to_jsonb(c)::text, '|' order by c.id), '')) from public.factures_corrections c)
-$$;
-create or replace function pg_temp.toutes_les_cles() returns text language sql as $$
-  select md5(coalesce(string_agg(id || ':' || coalesce(fournisseur_siren, '-') || ':' || coalesce(numero_normalise, '-'), '|' order by id), '')) from public.factures_identite
-$$;
--- Répartition rangée (108) et carnets des hausses (137), sans l'heure de rangement.
-create or replace function pg_temp.ranges() returns text language sql as $$
-  select md5(coalesce((select string_agg(to_jsonb(a)::text, '|' order by a.id) from public.affectations_reparties a), ''))
-      || '/' || md5(coalesce((select string_agg((to_jsonb(c) - 'refait_le' - 'modifie_le' - 'modifie_par')::text, '|' order by c.id) from public.carnets_hausses c), ''))
 $$;
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
@@ -230,12 +202,78 @@ begin
   perform pg_temp.egal(pg_temp.annuler(a) ->> 'retour', 'a_traiter', '7 : une facture d''un autre espace ne bloque rien');
 end $$;
 
+-- ------------------------------------------------------------------ 8 : les parties risquées
+-- « Remettre » une facture supprimée qui a gardé son numéro, quand une autre copie compte : refusé, elle reste supprimée.
+do $$
+declare a uuid := pg_temp.fa('8-a', 'L-80'); b uuid := pg_temp.fa('8-b', 'L-80X');
+begin
+  perform public.supprimer_facture(a, null, current_setting('app.utilisateur'));
+  perform pg_temp.accepter(b);
+  perform public.corriger_champ(b, 'numero', 'L-80');   -- même numéro affiché, ancienne clé (143) : elle compte à côté de la supprimée
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remettre_facture(%L, %L)', a, current_setting('app.utilisateur'))), 'rejet_annule_doublon', '8 : remettre à côté d''une copie qui compte : refusé');
+  perform pg_temp.egal(public.statut_de_facture(a)::text || '/' || (select count(*) from public.v_achats_supprimes where facture_id = a), 'refusee/1', '8 : elle reste supprimée');
+end $$;
+-- La fiche qui réclame la clé ne la prend pas (son numéro affiché est un autre) : la rejetée la libère quand même.
+do $$ begin perform pg_temp.fa('8-c', 'L-81'); perform pg_temp.fa('8-d', 'L-82'); perform pg_temp.accepter(pg_temp.id('8-d')); end $$;
+do $$ begin perform pg_temp.scan(pg_temp.id('8-d'), 'L-81'); end $$;
+do $$ begin
+  perform pg_temp.rejeter(pg_temp.id('8-c'));
+  perform pg_temp.egal(pg_temp.cle(pg_temp.id('8-c')) || '/' || pg_temp.cle(pg_temp.id('8-d')), '-/L-82', '8 : clé non prise par l''autre : libérée ; l''autre garde la sienne');
+end $$;
+-- Une panne de la libération ne fait jamais échouer le rejet ; un interblocage n'est jamais avalé (transactions annulées).
+do $$ begin perform pg_temp.fa('8-e', 'L-83'); end $$;
+reset role;
+begin;
+create or replace function public.liberer_numero_rejetee(p_facture_id uuid, p_qui text, p_qui_id uuid default null) returns boolean language plpgsql as $$ begin raise exception 'panne d''essai' using errcode = '22012'; end $$;
+set role porte;
+select pg_temp.devant('espace-a');
+set local client_min_messages = error;
+do $$ begin
+  perform pg_temp.egal(pg_temp.rejeter(pg_temp.id('8-e')) ->> 'statut', 'refusee', '8 : panne : le rejet est gardé');
+  perform pg_temp.egal(pg_temp.cle(pg_temp.id('8-e')), 'L-83', '8 : panne : la clé reste où elle était');
+end $$;
+rollback;
+begin;
+create or replace function public.liberer_numero_rejetee(p_facture_id uuid, p_qui text, p_qui_id uuid default null) returns boolean language plpgsql as $$ begin raise exception 'interblocage d''essai' using errcode = '40P01'; end $$;
+set role porte;
+select pg_temp.devant('espace-a');
+do $$ begin
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.rejeter(%L)', pg_temp.id('8-e'))), 'sqlstate:40P01', '8 : interblocage rendu tel quel');
+end $$;
+rollback;
+-- Le comptage de l'écran (factures_compter, interrupteur allumé dans une transaction annulée) rend le refus nommé, sans rien écrire.
+do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+begin;
+create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$;
+set role porte;
+select pg_temp.devant('espace-a');
+do $$
+declare a uuid := pg_temp.fa('8-f', 'L-84'); b uuid; r jsonb;
+begin
+  perform pg_temp.accepter(a);
+  perform pg_temp.rejeter(a);
+  b := pg_temp.fa('8-g', 'L-84');
+  perform pg_temp.annuler(a);
+  r := public.factures_compter(b, pg_temp.id('AG'), current_setting('app.utilisateur'));
+  perform pg_temp.egal((r ->> 'comptee') || '/' || (r ->> 'raison'), 'false/doublon_meme_numero', '8 : factures_compter : refus nommé, aucune erreur brute');
+  perform pg_temp.egal(pg_temp.statut(b) || '/' || pg_temp.nb_dec(b), 'a_valider/0', '8 : rien n''est écrit');
+end $$;
+rollback;
+set role porte;
+select pg_temp.devant('espace-a');
+
 -- ------------------------------------------------------------------ 6 : les factures rejetées avant 250
 reset role;
 alter table public.factures_decisions disable trigger zx_cle_numero;
 set role porte;
 select pg_temp.devant('espace-a');
 do $$ begin perform pg_temp.rejeter(pg_temp.fa('6-a', 'L-60')); perform pg_temp.egal(pg_temp.cle(pg_temp.id('6-a')), 'L-60', '6 : départ : rejetée d''avant, elle garde son numéro'); end $$;
+-- Une supprimée, et une rejetée d'avant supprimée ensuite : ni l'une ni l'autre ne perd son numéro.
+do $$ begin
+  perform public.supprimer_facture(pg_temp.fa('6-s', 'L-61'), null, current_setting('app.utilisateur'));
+  perform pg_temp.rejeter(pg_temp.fa('6-t', 'L-62'));
+  perform public.supprimer_facture(pg_temp.id('6-t'), null, current_setting('app.utilisateur'));
+end $$;
 reset role;
 alter table public.factures_decisions enable trigger zx_cle_numero;
 select pg_temp.entrer('espace-a', 'migration');
@@ -247,6 +285,8 @@ begin
   v_fait := public.liberer_numeros_rejetees(false);
   perform pg_temp.egal(v_fait - 'essai', v_essai - 'essai', '6 : l''essai et l''écriture rendent les mêmes nombres');
   perform pg_temp.egal(pg_temp.cle(pg_temp.id('6-a')), '-', '6 : le numéro est libéré');
+  perform pg_temp.egal(pg_temp.cle(pg_temp.id('6-s')) || '/' || pg_temp.cle(pg_temp.id('6-t')), 'L-61/L-62', '6 : les supprimées gardent leur numéro');
+  perform pg_temp.egal((v_fait ->> 'supprimees_gardees')::int >= 2, true, '6 : elles sont comptées à part');
   v_fait := public.liberer_numeros_rejetees(false);
   perform pg_temp.egal((v_fait ->> 'cles_rendues') || '/' || (v_fait ->> 'numeros_liberes'), '0/0', '6 : second passage : 0');
 end $$;

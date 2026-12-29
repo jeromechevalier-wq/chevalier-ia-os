@@ -4,7 +4,7 @@
 -- Le défaut : 160 ne faisait passer la clé du numéro d'une rejetée que si une autre fiche la RÉCLAMAIT au moment du rejet. Sinon la rejetée la gardait : une autre copie
 -- arrivée après, ou corrigée après, ou lue sans SIREN (son fournisseur n'est posé qu'au comptage) ne pouvait pas compter (doublon_meme_numero).
 --
--- « Supprimer » (206) n'est pas concerné : la fiche cachée garde sa clé quand personne ne la réclame (comportement validé, inchangé).
+-- « Supprimer » (206) n'est pas concerné, ni au rejet ni au rattrapage : la fiche cachée garde sa clé quand personne ne la réclame (comportement validé, inchangé).
 --
 -- Ce que fait ce fichier :
 --   1. liberer_numero_rejetee(facture, qui, qui_id) : la clé du numéro d'une facture REJETÉE passe à vide (marque app.cle_rendue de 160), avec une ligne de journal. Le numéro
@@ -26,6 +26,9 @@ do $$ begin
   end if;
   if to_regclass('public.factures_meme_refus') is null then
     raise exception '250 demande la migration 189 (facture saisie à la main)';
+  end if;
+  if to_regclass('public.v_achats_supprimes') is null then
+    raise exception '250 demande la migration 206 (supprimer avec trace)';
   end if;
 end $$;
 
@@ -133,7 +136,7 @@ create trigger zy_pas_deux_copies before insert on public.factures_decisions for
 create or replace function public.liberer_numeros_rejetees(p_essai boolean default true) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_espace text := public.espace_courant(); v_id uuid; v_mot text; v_rendues integer := 0; v_liberees integer := 0; v_detail text;
+declare v_espace text := public.espace_courant(); v_id uuid; v_mot text; v_rendues integer := 0; v_liberees integer := 0; v_gardees integer := 0; v_detail text;
 begin
   if v_espace is null then
     raise exception 'Rattrapage : aucun espace posé' using errcode = 'P0001', detail = 'espace_obligatoire';
@@ -143,6 +146,10 @@ begin
                  where i.espace_id = v_espace and i.numero_normalise is not null and public.statut_de_facture(i.id) = 'refusee' order by i.id loop
       v_mot := public.rendre_cle_facture_rejetee(v_id, 'migration', null);
       if v_mot = 'rendue' then v_rendues := v_rendues + 1;
+      -- Comme le déclencheur : une facture supprimée (206) n'est jamais libérée ; elle garde son numéro.
+      elsif exists (select 1 from public.v_achats_supprimes z where z.facture_id = v_id)
+            or coalesce((select d.motif_refus from public.factures_decisions d where d.facture_id = v_id order by d.rang desc limit 1), '') like 'Erreur : Facture supprimée%' then
+        v_gardees := v_gardees + 1;
       elsif public.liberer_numero_rejetee(v_id, 'migration', null) then v_liberees := v_liberees + 1;
       end if;
     end loop;
@@ -153,7 +160,7 @@ begin
     get stacked diagnostics v_detail = pg_exception_detail;
     if v_detail is distinct from 'essai_250' then raise; end if;
   end;
-  return jsonb_build_object('essai', coalesce(p_essai, true), 'cles_rendues', v_rendues, 'numeros_liberes', v_liberees);
+  return jsonb_build_object('essai', coalesce(p_essai, true), 'cles_rendues', v_rendues, 'numeros_liberes', v_liberees, 'supprimees_gardees', v_gardees);
 end $$;
 
 -- ------------------------------------------------------------------ 5. Droits (007 redonne « exécuter » à chaque rejeu)

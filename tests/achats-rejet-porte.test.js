@@ -15,6 +15,7 @@ import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS, EMAI
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const MIGRATION = lire('outils/base/migrations/113_rejet_factures.sql');
+const MIGRATION_250 = lire('outils/base/migrations/250_rejetee_libere_numero.sql');   // 250 ajoute un refus : rejet_annule_doublon
 
 const F = '00000000-0000-4000-8000-000000000001';
 const O = '00000000-0000-4000-8000-000000000002';
@@ -136,7 +137,7 @@ describe('113 la porte : rejeter une facture, annuler le rejet', () => {
     assert.ok(LECTURES_INTERDITES_N8N.includes('factures_rejets'));
     for (const m of MOTIFS_REJET) assert.match(MIGRATION, new RegExp(`'${m}'`), m);
     assert.deepEqual([...MOTIFS_REJET_OUTIL], [...MOTIFS_REJET], 'la copie des motifs du dossier MCP (copié chez les clients) est égale à celle de la porte');
-    for (const code of Object.keys(REFUS_REJET)) assert.match(MIGRATION, new RegExp(`'${code}'`), `le code ${code} existe dans la migration`);
+    for (const code of Object.keys(REFUS_REJET)) assert.match(MIGRATION + MIGRATION_250, new RegExp(`'${code}'`), `le code ${code} existe dans la migration`);
   });
 });
 
