@@ -353,8 +353,7 @@ test('A6 le stylo du nom : la fiche et l’onglet se mettent à jour ; Archiver 
   const envoyes = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/modifier_chantier').map((a) => a.corps));
   expect(envoyes).toEqual([{ id: 'c1', champs: { nom: 'Villa Orvaline Sud' } }]); // seul le champ changé part
   // Archiver : confirmation, puis « Annuler » pendant 8 s
-  await fiche.locator('[data-action="menu-fiche"]').click();
-  await page.getByRole('menuitem', { name: /Archiver/ }).click();
+  await fiche.locator('[data-action="basculer-archive"]').click();
   await expect(page.locator('.voile-dialogue .dialogue')).toContainText(/Archiver/);
   await page.locator('.voile-dialogue .dialogue button.bouton-principal, .voile-dialogue .dialogue button[data-valeur="true"]').last().click();
   await expect(fiche.locator('[data-role="chantier-archive"]')).toBeVisible();
@@ -429,7 +428,7 @@ test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }
 
 // 22/12/2026 (relecture Fable de la PR 1311 : même ordre « réactiver puis relire » que la fiche facture) : pendant la relecture lente qui suit « Désarchiver »,
 // le menu de la fiche ne propose jamais « Désarchiver » une seconde fois (état d'avant), et le geste ne part qu'une fois.
-test('Q5b relecture lente après « Désarchiver » depuis la fiche : le menu ne repropose pas « Désarchiver » ; un seul geste envoyé', async ({ page }) => {
+test('Q5b relecture lente après « Désarchiver » depuis la fiche : le bouton ne repropose pas « Désarchiver » ; un seul geste envoyé', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await page.locator('[data-vue="archives"]').click();
@@ -437,12 +436,10 @@ test('Q5b relecture lente après « Désarchiver » depuis la fiche : le menu ne
   const fiche = page.locator(FICHE_CH);
   await expect(fiche.locator('[data-role="mention-archive"]')).toContainText('Chantier archivé');
   await page.evaluate(() => { window.__lenteurChantiers = 2500; });
-  await fiche.locator('[data-action="menu-fiche"]').click();
-  await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
-  await fiche.locator('[data-action="menu-fiche"]').click();
-  await expect(page.getByRole('menuitem').first()).toBeVisible();
-  expect(await page.getByRole('menuitem').allInnerTexts()).not.toContain('Désarchiver');
-  await page.keyboard.press('Escape');
+  const archive = fiche.locator('[data-action="basculer-archive"]');
+  await expect(archive).toHaveText('Désarchiver');
+  await archive.click();
+  expect(await archive.evaluate((b) => !b.disabled && b.textContent.trim() === 'Désarchiver')).toBe(false);
   const gestes = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/modifier_chantier').map((a) => a.corps.champs));
   expect(gestes).toEqual([{ archive: false }]);
 });
@@ -460,9 +457,7 @@ test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'on
   await expect(fiche.locator('[data-role="mention-archive"]')).toContainText('Chantier archivé');
   await expect(fiche.locator('[data-role="chantier-archive"]')).toBeVisible(); // la pastille « Archivé » reste
   await expect(fiche.locator('[data-action="modifier-champ"]')).toHaveCount(0); // lecture seule : aucun stylo
-  await fiche.locator('[data-action="menu-fiche"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Désarchiver']); // seul geste possible
-  await page.keyboard.press('Escape');
+  await expect(fiche.locator('[data-action="basculer-archive"]')).toHaveText('Désarchiver'); // seul geste possible
   await capture(page, 'Q5-chantier-archive-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 640 } });
   // Entrée sur la ligne d'une carte de la liste ouvre aussi (clavier)
   await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();

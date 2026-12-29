@@ -19,7 +19,9 @@ async function devis(id, valeurs = {}) {
     sections: [], creePar: JEROME, modifiePar: JEROME, proprietaire: JEROME, creeLe: maintenant, modifieLe: maintenant, ...valeurs,
   });
 }
-const ouvrirMenuFiche = async (page) => { await page.locator('[data-action="menu-fiche"]').click(); await expect(menu(page)).toBeVisible(); };
+// 29/12/2026 : « Marquer comme test » n'existe qu'en Mode test ; sur une fiche, c'est un bouton en haut.
+const allumerModeTest = (page) => page.evaluate(async () => { (await import('/js/os/mode-test.js')).definirModeTest(true); });
+const boutonTest = (page) => page.locator('.fiche-tete [data-action="marquer-test"]');
 const choisir = async (page, nom) => menu(page).getByRole('menuitem', { name: nom, exact: true }).click();
 test.beforeEach(async ({ page }) => {
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
@@ -37,8 +39,9 @@ test('1 test absent ou false : aucun badge nulle part ; une fiche réelle s’af
   await page.goto('/?emulateurs=1#/crm/affaires/a-faux');
   await expect(page.locator('.fiche-titre input.titre-editable')).toHaveValue('Audit des Roses');
   await expect(page.locator('.badge-test')).toHaveCount(0);
-  await ouvrirMenuFiche(page);
-  await expect(menu(page).getByRole('menuitem', { name: 'Marquer comme test', exact: true })).toBeVisible(); // false = réel : on propose de marquer
+  await expect(boutonTest(page)).toHaveCount(0); // hors Mode test : rien
+  await allumerModeTest(page);
+  await expect(boutonTest(page)).toHaveText('Marquer comme test'); // false = réel : on propose de marquer
 });
 
 test('2 le badge est calculé : « [TEST] » à côté du titre sur la carte, la ligne de liste et la fiche, sans toucher au nom stocké', async ({ page }, info) => {
@@ -57,7 +60,7 @@ test('2 le badge est calculé : « [TEST] » à côté du titre sur la carte, la
   expect((await lireDocument('crm_affaires/a1')).titre).toBe('Audit des Lilas');
 });
 
-test('3 « Marquer comme test » puis « Ce n’est plus un test » depuis le menu « … » : personne, organisation, affaire, projet', async ({ page }, info) => {
+test('3 « Marquer comme test » puis « Ce n’est plus un test » depuis la fiche : personne, organisation, affaire, projet', async ({ page }, info) => {
   await creerPersonne('p1', { nom: 'Marie Durand' });
   await creerOrganisation('o1', { nom: 'Durand SARL' });
   await creerAffaire('a1', { titre: 'Audit des Lilas' });
@@ -67,23 +70,21 @@ test('3 « Marquer comme test » puis « Ce n’est plus un test » depuis le me
     ['crm/affaires/a1', 'crm_affaires/a1', 'titre'], ['projets/projets/pr1', 'projets_projets/pr1', 'titre'],
   ];
   await connecter(page, JEROME, { route: cas[0][0] });
+  await allumerModeTest(page);
   for (const [route, chemin, champNom] of cas) {
     await page.goto(`/?emulateurs=1#/${route}`);
     await attendreCalme(page);
     await expect(badges(page)).toHaveCount(0);
     const nomAvant = (await lireDocument(chemin))[champNom];
-    await ouvrirMenuFiche(page);
-    const noms = (await menu(page).getByRole('menuitem').allTextContents()).map((t) => t.trim());
-    expect(noms.indexOf('Marquer comme test'), `${route} : avant Archiver`).toBeGreaterThan(-1);
-    expect(noms.indexOf('Marquer comme test')).toBeLessThan(noms.indexOf('Archiver'));
+    await expect(boutonTest(page)).toHaveText('Marquer comme test');
+    await expect(page.locator('.fiche-tete [data-action="marquer-test"] + [data-action="basculer-archive"]'), `${route} : avant Archiver`).toHaveCount(1);
     if (route.startsWith('crm/affaires')) await capturer(page, info, '3-menu-fiche');
-    await choisir(page, 'Marquer comme test');
+    await boutonTest(page).click();
     await expect(page.locator('.fiche-sous .badge-test')).toHaveText('[TEST]');
     await expect.poll(async () => (await lireDocument(chemin)).test).toBe(true);
     expect((await lireDocument(chemin))[champNom], `${route} : le nom ne change pas`).toBe(nomAvant);
-    await ouvrirMenuFiche(page);
-    await expect(menu(page).getByRole('menuitem', { name: 'Marquer comme test', exact: true })).toHaveCount(0);
-    await choisir(page, 'Ce n’est plus un test');
+    await expect(boutonTest(page)).toHaveText('Ce n’est plus un test');
+    await boutonTest(page).click();
     await expect(badges(page)).toHaveCount(0);
     await expect.poll(async () => (await lireDocument(chemin)).test).toBe(false); // false = réel, comme absent
   }
@@ -95,6 +96,7 @@ test('3 menus des listes et des cartes : personnes, organisations, affaires (lis
   await creerAffaire('a1', { titre: 'Audit des Lilas', etape: 'rdv_fixe' });
   await creerProjet('pr1', { titre: 'Chantier des Lilas' });
   await connecter(page, JEROME, { route: 'crm/personnes' });
+  await allumerModeTest(page);
   await page.locator('tr.ligne-liste[data-id="p1"] .col-actions button').click();
   await choisir(page, 'Marquer comme test');
   await expect(page.locator('tr.ligne-liste[data-id="p1"] .badge-test')).toHaveText('[TEST]');
@@ -251,6 +253,7 @@ test('5 cas d’erreur : si l’écriture est refusée (lecteur) ou échoue, un 
   await creerAffaire('a1', { titre: 'Audit des Lilas' });
   await connecter(page, JEROME, { route: 'crm/affaires/a1' });
   await attendreCalme(page);
+  await allumerModeTest(page);
   await page.evaluate(async () => {
     const { entreeMarquerTest } = await import('/js/modules/crm/composants.js');
     await entreeMarquerTest({ test: false }, async () => { throw Object.assign(new Error('refus'), { code: 'permission-denied' }); }).action();

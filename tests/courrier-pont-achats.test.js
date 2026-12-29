@@ -394,7 +394,7 @@ describe('Bons en double : le même fichier reçu deux fois', () => {
     const premier = await recevoir(m, m.piece);
     m.e.blSupprimes.add(premier.id);
     const r = await recevoir(m, m.autre());
-    assert.equal(r.texte, 'Ce bon de livraison a été supprimé : remets-le avec le bouton « Supprimés » de la liste');
+    assert.equal(r.texte, 'Ce bon de livraison a été supprimé : remets-le depuis « Historique » des factures (bouton « Remettre »)');
     assert.equal(m.e.bls.length, 1);
     // Un double d'avant ce contrôle, resté visible : c'est lui qu'on désigne.
     m.e.bls.push({ id: '99999999-9999-4999-8999-999999999999', source_nom: SOURCE_NOM_COURRIER, source_ref: 'ancien', fichier_path: m.e.bls[0].fichier_path });

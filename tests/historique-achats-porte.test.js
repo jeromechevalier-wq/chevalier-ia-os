@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerGestionnaireBasePorte, validerConfiguration, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, RPC_NAVIGATEUR } from '../functions/src/base/porte-base.js';
 import {
-  creerServiceHistoriqueAchats, ACTION_HISTORIQUE_ACHATS, PREFIXE_HISTORIQUE_ACHATS, SQL_AUJOURDHUI_ACHATS, SQL_HISTORIQUE_ACHATS, SQL_DECISIONS_DES_FACTURES, SQL_CORRECTIONS_DES_FACTURES,
+  creerServiceHistoriqueAchats, ACTION_HISTORIQUE_ACHATS, PREFIXE_HISTORIQUE_ACHATS, SQL_AUJOURDHUI_ACHATS, SQL_HISTORIQUE_ACHATS, SQL_DECISIONS_DES_FACTURES, SQL_CORRECTIONS_DES_FACTURES, sqlHistoriquePour, TABLE_SUPPRESSIONS,
   validerHistoriqueAchats, construireHistoriqueAchats, etatsAchats, morceauxDuCurseur,
 } from '../functions/src/base/historique-achats.js';
 import { JOURS_MAX_HISTORIQUE, LIGNES_MAX_HISTORIQUE, bornesParis } from '../functions/src/base/historique-commun.js';
@@ -327,5 +327,37 @@ describe('H2-3 à H2-6 la réponse de la porte : texte brut, aucun mot français
   test('H2-19 base en panne : 503 base_injoignable / erreur_base, message sans aucun détail', async () => {
     const p = service({ base: fausseBase({ echec: Object.assign(new Error('relation "factures_decisions" n\'existe pas, mdp-essai'), { code: '42P01' }) }) });
     await assert.rejects(p.s.executer(NAV(), { action: ACTION_HISTORIQUE_ACHATS, ...DEMANDE }), (e) => e.statut === 503 && !/factures_decisions|mdp-essai/.test(e.message));
+  });
+});
+
+describe('206 : les suppressions et les remises dans l\'Historique (29/12/2026)', () => {
+  const avec = { relations: new Map([[TABLE_SUPPRESSIONS, new Map()]]) };
+  test('206-H1 base sans 206 : le SQL d\'avant, sans la table ; avec 206 : une branche de plus, filtrée et bornée comme les autres', () => {
+    assert.equal(sqlHistoriquePour({ relations: new Map() }), SQL_HISTORIQUE_ACHATS);
+    assert.ok(!SQL_HISTORIQUE_ACHATS.includes('achats_suppressions'));
+    const sql = sqlHistoriquePour(avec);
+    const page = sql.slice(0, sql.indexOf(') select p.cle'));
+    assert.equal(page.split('union all').length, SQL_HISTORIQUE_ACHATS.slice(0, SQL_HISTORIQUE_ACHATS.indexOf(') select p.cle')).split('union all').length + 1);
+    assert.match(sql, /from public\.achats_suppressions x where x\.cree_le >= /);
+    assert.match(sql, /r\.facture_id = x\.facture_id and r\.ordre > x\.ordre/);
+    assert.match(sql, /r\.bl_recu_id = x\.bl_recu_id and r\.ordre > x\.ordre/);
+  });
+  const trace = (sur) => brute('suppression', 's1', 1, '10:00', { action: 'supprimer', motif: 'Essai', fournisseur: null, numero: null, montant_ttc: null, type_document: null, facture_trouvee: false,
+    piece: 'facture', piece_fournisseur: 'Fournisseur A', piece_numero: 'FA-100', piece_montant: '100.00', piece_type: 'facture', piece_fichier: null, bl_recu_id: null, encore_supprimee: true, ...sur });
+  const entree = (sur) => construireHistoriqueAchats({ aujourdhui: '2026-12-18', rows: [trace(sur)] }).entrees[0];
+  test('206-H2 une suppression en cours : la pièce vient de la trace, « remettre » est possible ; remise ensuite : defait', () => {
+    const e = entree();
+    assert.deepEqual([e.fournisseur, e.numero, e.montant, e.motif, e.qui, e.piece, e.geste, e.defaisable, e.defait], ['Fournisseur A', 'FA-100', 10000, 'Essai', ADRESSE, 'facture', 'remettre', true, false]);
+    const apres = entree({ encore_supprimee: false, facture_trouvee: true });
+    assert.deepEqual([apres.geste, apres.defaisable, apres.defait], [null, false, true]);
+    assert.deepEqual([entree({ action: 'remettre', encore_supprimee: false }).geste, entree({ action: 'remettre', encore_supprimee: false }).defait], [null, false]);
+  });
+  test('206-H3 un bon de livraison supprimé : sans facture, avec son identifiant et son fichier', () => {
+    const e = entree({ facture_id: null, piece: 'bl', bl_recu_id: F2, piece_numero: null, piece_montant: null, piece_fichier: 'bon.pdf' });
+    assert.deepEqual([e.piece, e.bl_recu_id, e.fichier, e.facture_id, e.geste], ['bl', F2, 'bon.pdf', null, 'remettre']);
+  });
+  test('206-H4 le curseur d\'une page qui finit sur une suppression est accepté', () => {
+    const r = construireHistoriqueAchats({ aujourdhui: '2026-12-18', rows: [trace(), trace({ cle: 'suppression:s2' })] }, { limite: 1 });
+    assert.doesNotThrow(() => validerHistoriqueAchats({ ...DEMANDE, avant: r.curseur }));
   });
 });

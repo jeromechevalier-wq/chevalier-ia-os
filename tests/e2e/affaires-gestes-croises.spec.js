@@ -32,9 +32,8 @@ test('filtres enregistrés : un filtre arrivé pendant la confirmation de suppre
   const menu = page.locator('.menu-pop');
   await expect(async () => {
     await choix.click();
-    await menu.getByRole('button', { name: 'Options du filtre Chaudes' }).click({ timeout: 2000 });
+    await menu.getByRole('button', { name: 'Supprimer « Chaudes »' }).click({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
-  await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   // un autre écran (ou un autre membre de l'espace) enregistre un filtre pendant que la fenêtre est ouverte
   await ecrireDocument('crm_parametres/filtres', { version: 2, items: [filtre('chaudes_1', 'Chaudes', 1), filtre('autre_2', 'Autre', 2)] });

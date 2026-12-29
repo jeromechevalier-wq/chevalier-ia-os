@@ -1,8 +1,8 @@
 // Liste « Filtre : <nom> ▾ » des vues table (règle 5, Jérôme, 29/11/2026, docs/consignes-ui.md « Sortes de vues ») : elle remplace le signet sans texte.
-// Contenu : « Aucun filtre », les filtres enregistrés de la personne (chacun avec son menu « ⋯ » : Modifier les critères, Renommer, Supprimer),
+// Contenu : « Aucun filtre », les filtres enregistrés de la personne (chacun avec ses 3 dessins toujours visibles : Modifier les critères, Renommer, Supprimer),
 // puis « + Enregistrer le filtre actuel… ». Composant commun : Personnes, Organisations, Affaires (barreFiltres) et Projets.
 // Stockage inchangé (crm_parametres/filtres) ; un filtre créé ici porte `proprietaire` (facultatif) : voir filtres-enregistres-logique.js.
-import { annoncerMenu, h, icone, remplir, demanderTexte, ouvrirMenu, toast } from '../../os/ui.js';
+import { h, icone, remplir, demanderTexte, ouvrirMenu, toast } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import * as D from './donnees.js';
 import { idAleatoire } from './logique.js';
@@ -83,13 +83,14 @@ export function choixFiltreEnregistre({ liste, lireCriteres, appliquer, complete
     maj();
   }
 
-  const entreesDuFiltre = (f) => [
-    { texte: f.nom },
-    { libelle: 'Modifier les critères', icone: 'funnel', action: () => modifierCriteres(f) },
-    { libelle: 'Renommer', icone: 'pencil', action: () => renommer(f) },
-    { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => supprimer(f) },
+  /** Un dessin seul sur la ligne d'un filtre (29/12/2026) : son nom au survol et pour un robot ; la liste se ferme puis le geste se fait. */
+  const dessin = (f, { action, nom, icone: trace, faire }, fermer) => h('button', { type: 'button', class: 'bouton-icone choix-filtre-geste', title: nom, 'aria-label': `${nom} « ${f.nom} »`,
+    dataset: { action }, onclick: () => { fermer(); void faire(f); } }, icone(trace, { taille: 16 }));
+  const GESTES = [
+    { action: 'criteres-filtre', nom: 'Modifier les critères', icone: 'funnel', faire: modifierCriteres },
+    { action: 'renommer-filtre', nom: 'Renommer', icone: 'pencil', faire: renommer },
+    { action: 'supprimer-filtre', nom: 'Supprimer', icone: 'trash-2', faire: supprimer },
   ];
-  function menuDuFiltre(f) { ouvrirMenu(element, entreesDuFiltre(f)); }
 
   function ouvrirListe() {
     const c = lireCriteres();
@@ -102,8 +103,7 @@ export function choixFiltreEnregistre({ liste, lireCriteres, appliquer, complete
         h('button', { type: 'button', role: 'menuitem', class: 'menu-pop-entree', 'aria-current': actif ? 'true' : null,
           onclick: () => { fermer(); appliquer(completer(f.criteres || {})); maj(); } },
         icone(actif ? 'check' : 'bookmark', { taille: 16 }), f.nom),
-        annoncerMenu(h('button', { type: 'button', class: 'bouton-icone choix-filtre-plus', 'aria-label': `Options du filtre ${f.nom}`, 'data-action': 'options-filtre',
-          onclick: () => { fermer(); menuDuFiltre(f); } }, icone('ellipsis', { taille: 16 })), () => entreesDuFiltre(f))) };
+        GESTES.map((g) => dessin(f, g, () => fermer()))) };
     });
     fermer = ouvrirMenu(element, [
       { libelle: 'Aucun filtre', desactive: !aDesFiltres(c), titreInfo: aDesFiltres(c) ? null : 'Aucun filtre n’est posé.',

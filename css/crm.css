@@ -194,7 +194,7 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .choix-filtre-ligne { display: flex; align-items: center; gap: var(--esp-1); }
 .choix-filtre-ligne > .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
 .choix-filtre-ligne.actif > .menu-pop-entree { font-weight: var(--poids-moyen); }
-.choix-filtre-plus { flex: 0 0 auto; }
+.choix-filtre-geste { flex: 0 0 auto; }
 /* Grand écran : la barre reste sur une ligne ; s'il manque un peu de place, le champ de recherche rétrécit (jusqu'à son minimum) au lieu d'envoyer « Filtre » et « Trier par » à la ligne. */
 @media (min-width: 1280px) { .barre-affaires:has(> .barre-choix) { flex-wrap: nowrap; } .barre-affaires > .barre-choix { flex: 0 0 auto; } }
 .zone-bascule { display: contents; } /* la zone qui se redessine ne compte pas dans la mise en page : les boutons de vue sont de vrais éléments de la ligne */
@@ -381,8 +381,6 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
   .fiche-montant .prop-vide { min-height: 44px; }
   .fiche-montant .prop-modifier { position: relative; right: auto; top: auto; transform: none; width: 28px; height: 28px; } /* relative (et non static) : la zone de clic de 44 px (::after, os.css) se centre sur le crayon, pas sur le montant */
   .fiche-actions { width: 100%; }
-  .fiche-actions [data-action="exporter-contact"] .libelle-bouton { display: none; } /* téléphone : icône seule (nom accessible « Exporter ce contact ») */
-  .fiche-actions [data-action="exporter-contact"] { min-width: 44px; min-height: 44px; justify-content: center; }
 }
 .barre-etapes-fiche { display: flex; gap: var(--esp-1); list-style: none; margin: 0; padding: 0; overflow-x: auto; }
 .barre-etapes-fiche li { flex: 1 0 auto; display: flex; align-items: center; gap: 2px; }

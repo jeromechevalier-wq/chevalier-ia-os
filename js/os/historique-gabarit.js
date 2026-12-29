@@ -1,10 +1,11 @@
 // Gabarit « Historique » COMMUN (H1, 17/12/2026, décision 2 de Jérôme : « un gabarit réutilisable historique entre tous les modules », dessins historique-3 et historique-5 validés).
 // Il ne connaît AUCUN module : chaque module lui donne sa source (`lire`), ses mots (`enMots`, `qui`, `objet`), et ses filtres.
 // 22/12/2026 (décision du propriétaire, « l'historique montre ce qui s'est passé ») : plus aucun bouton « Défaire » dans un historique ; un changement déjà défait reste barré « défait ».
+// 29/12/2026 : un module peut poser UNE action au bout d'une ligne (`action`, option) ; seul usage : « Remettre » une pièce supprimée (Achats).
 // Forme reprise du Journal des modifications (js/os/journal.js) : en-tête avec compteur et « Actualiser », barre commune (recherche, « Filtres », « Période »), tableau, pied « plus anciens ».
 // Colonnes : Quand · Qui · Sur quoi · Ce qui s'est passé.
 // Ordinateur seulement (décision du 01/12/2026) : aucune règle pour le téléphone. La logique pure est dans historique-gabarit-logique.js (testée sans navigateur).
-import { h, icone, remplir, valeurManquante, dialogue } from './ui.js';
+import { h, icone, remplir, valeurManquante, dialogue, toast } from './ui.js';
 import { listeACases, enListeDeroulante } from './liste-a-cases.js';
 import { barreListe, enteteListe, boutonFiltres } from '../modules/crm/barre-liste.js';
 import { menuPeriodes, calculerPeriode, jourTexte, PERSONNALISE } from './periodes.js';
@@ -24,6 +25,7 @@ export const TEXTES_HISTORIQUE = Object.freeze({
   toutEffacer: 'Tout effacer',
   erreur: 'L’historique n’a pas pu être lu. Vérifie ta connexion, puis clique sur « Réessayer ».',
   reessayer: 'Réessayer',
+  echecAction: 'Ça n’a pas marché : réessaie.',
   personneAbsente: 'Fait par le logiciel, pas par une personne.',
   du: 'Du',
   au: 'Au',
@@ -43,12 +45,13 @@ const joindre = (morceaux) => morceaux.flatMap((m, i) => (i ? [' · ', neud(m)] 
  * Options : titre, rechercheAide, lire({ du, au, avant, limite }) → { entrees, curseur, fini }, enMots(e) → { phrase, barre }, qui(e) → { personne, canal },
  * objet(e) → { nom, details, ouvrir }, texteRecherche(e),
  * `enMots(e)` peut aussi rendre `apres` : des morceaux (texte ou nœud) posés APRÈS la phrase, jamais barrés (H2 : « valeur lue : – ⓘ »),
+ * `action(e)` (facultatif) : null ou { action, libelle, nom, surClic() → promesse } : un bouton au bout de la ligne ; la liste est relue après, un refus est dit.
  * filtres [{ cle, libelle, options(entreesChargees), garde(e, cochees) }], textes, erreurSpeciale(erreur) → null | { texte, reessayer, acces }, surAcces() (l'écran d'accès du module,
  * appelé quand `erreurSpeciale` dit `acces`), memoire { lire, ecrire }, maintenant.
  */
 export function creerEcranHistorique(conteneur, {
   titre = 'Historique', rechercheAide = 'Rechercher', lire, enMots, qui, objet, texteRecherche = () => '',
-  filtres = [], textes = {}, erreurSpeciale = () => null, surAcces = null, memoire = null, maintenant = () => new Date(),
+  filtres = [], textes = {}, action = () => null, erreurSpeciale = () => null, surAcces = null, memoire = null, maintenant = () => new Date(),
 }) {
   ajouterFeuilleHistorique();
   const T = { ...TEXTES_HISTORIQUE, ...textes };
@@ -203,6 +206,18 @@ export function creerEcranHistorique(conteneur, {
   }
 
   // ————— le dessin —————
+  function boutonAction(e) {
+    const a = action(e);
+    if (!a) return null;
+    const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit historique-action', 'aria-label': a.nom ?? a.libelle, dataset: { action: a.action },
+      onclick: async () => {
+        bouton.disabled = true;
+        try { await a.surClic(); } catch (err) { toast(err?.message || T.echecAction, { type: 'erreur' }); }
+        if (vivant) charger(true);   // réussi ou refusé : la liste dit ce qui est vrai maintenant
+      } }, a.libelle);
+    return bouton;
+  }
+
   function ligneEntree(e) {
     const mots = enMots(e) ?? { phrase: '', barre: false };
     const q = qui(e) ?? {};
@@ -223,7 +238,7 @@ export function creerEcranHistorique(conteneur, {
       h('td', { class: 'historique-sur-quoi', dataset: { libelle: T.colonnes[2], role: 'sur-quoi' } },
         h('div', { class: 'historique-nom', dataset: { role: 'nom' } }, nom),
         details.length ? h('div', { class: 'historique-details', dataset: { role: 'details' } }, ...joindre(details)) : null),
-      h('td', { class: 'historique-phrase', dataset: { libelle: T.colonnes[3], role: 'phrase' } }, ...phrase));
+      h('td', { class: 'historique-phrase', dataset: { libelle: T.colonnes[3], role: 'phrase' } }, ...phrase, boutonAction(e)));
   }
 
   function blocVide(texte, boutonLibelle = null, auClic = null, alerte = false) {

@@ -1,10 +1,11 @@
 // Fiche d'un projet : barre des phases, résumé, livrables, factures ; à droite : activité, notes et documents (onglets, avec le dossier de travail), points clés, historique.
-import { annoncerMenu, h, icone, remplir, ouvrirMenu, toast, confirmer } from '../../os/ui.js';
+import { h, icone, remplir, toast, confirmer, zoneSuppression } from '../../os/ui.js';
+import { surModeTest } from '../../os/mode-test.js';
 import * as CRM from '../crm/donnees.js';
 import * as L from '../crm/logique.js';
 import {
   liensEntete, afficherSelecteur, lienAffaire, sectionRepliable, champPropriete, selecteurPersonne, selecteurOrganisation, titreEditable, selectProprietaire,
-  gabaritFiche, lienRetour, saisieEnCours, etatVide, planifier, boutonEtoile, iconeInfo, badgeTest, entreeMarquerTest
+  gabaritFiche, lienRetour, saisieEnCours, etatVide, planifier, boutonEtoile, iconeInfo, badgeTest, boutonMarquerTest, boutonArchiver
 } from '../crm/composants.js';
 import { panneauActivite } from '../crm/activites.js';
 import { creerOngletFichiers } from '../crm/fichiers-onglet.js';
@@ -60,14 +61,6 @@ export function rendreFicheProjet(conteneur, id) {
     const aff = p.affaireId ? CRM.affaire(p.affaireId) : null;
     const termine = P.estProjetTermine(p);
     const titre = titreEditable({ valeur: p.titre, libelle: 'Titre', surEnregistrer: (v) => D.majProjet(p.id, { titre: v }) });
-    const entreesMenu = () => [
-        ...(termine ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrir(p) }] : []),
-        entreeMarquerTest(p, (patch) => D.majProjet(p.id, patch)),
-        { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveProjet(p) },
-        { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionProjet(p) },
-      ];
-    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const actions = termine
       ? [h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'rouvrir', onclick: () => rouvrir(p) }, icone('rotate-ccw', { taille: 16 }), 'Rouvrir')]
       : [
@@ -80,7 +73,7 @@ export function rendreFicheProjet(conteneur, id) {
         h('div', { class: 'fiche-titre' }, titre,
           h('div', { class: 'fiche-sous' }, pastilleStatutProjet(p), iconeInfo(EXPLICATION_STATUT_PROJET[P.statutProjetAffiche(p)], 'État du projet'), pastilleImpaye(p), badgeTest(p), p.archive ? h('span', { class: 'badge-archive' }, 'Archivé') : null,
             liens.element)),
-        h('div', { class: 'fiche-actions' }, actions, menu)),
+        h('div', { class: 'fiche-actions' }, actions, boutonMarquerTest(p, (patch) => D.majProjet(p.id, patch)), boutonArchiver(p.archive, () => basculerArchiveProjet(p)))),
       (barrePhases = barreDesPhases(p)));
 
     // ---- Résumé
@@ -195,7 +188,7 @@ export function rendreFicheProjet(conteneur, id) {
     }
     panneau.majDocuments(documents);
     panneau.majOngletsExternes();
-    remplir(racine, gabaritFiche({ entete, gauche: [resume.element, taches.element, factures?.element].filter(Boolean), droite: panneau.element }));
+    remplir(racine, gabaritFiche({ entete, gauche: [resume.element, taches.element, factures?.element].filter(Boolean), droite: panneau.element, pied: zoneSuppression({ surClic: () => demanderSuppressionProjet(p) }) }));
   }
 
   function reconstruire() {
@@ -219,6 +212,6 @@ export function rendreFicheProjet(conteneur, id) {
     majTaches?.(); // une saisie est en cours : la fiche n'est pas refaite, mais la liste des livrables suit (un livrable ajouté apparaît tout de suite)
   });
   reconstruire();
-  const arrets = [D.surChangement(rafraichir), CRM.surChangement(rafraichir)];
+  const arrets = [D.surChangement(rafraichir), CRM.surChangement(rafraichir), surModeTest(rafraichir)];
   return () => { arrets.forEach((f) => f()); panneau?.arreter(); fichiers.arreter(); };
 }

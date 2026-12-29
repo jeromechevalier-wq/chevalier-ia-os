@@ -42,11 +42,12 @@ test('C1-3 aucune colonne des migrations au nom de secret sans classement', () =
 });
 
 // Fausse base : répond au catalogue, aux tables et aux factures, et note les requêtes.
-function fausseBase({ panne = false } = {}) {
+function fausseBase({ panne = false, oubliees = 0 } = {}) {
   const requetes = [];
   const col = (table, colonne, type = 'text', clePrimaire = false) => ({ table, colonne, type, cle_primaire: clePrimaire });
   const interroger = async (sql, valeurs) => {
     requetes.push([sql, valeurs]);
+    if (sql.includes('from pg_policy')) return { rows: [{ n: oubliees }] };
     if (sql.includes('from pg_class c')) return { rows: [col('factures_identite', 'espace_id'), col('factures_identite', 'id', 'uuid', true), col('factures_identite', 'montant', 'numeric'),
       col('factures_identite', 'note'), col('factures_identite', 'jeton'), col('factures_identite', 'detail', 'jsonb'), col('factures_scans', 'espace_id'), col('factures_scans', 'id', 'uuid', true), col('factures_scans', 'fichier_path')] };
     if (sql.includes('as t where')) {
@@ -115,7 +116,8 @@ test('C1-7 Factures.xlsx : lisible, dates et montants en nombres, nom du PDF', a
 
 test('C1-8 la base est lue en lecture seule, rôle et espace posés ; une panne n’écrit rien', async () => {
   const { base } = await fabriquer();
-  assert.deepEqual(base.requetes.slice(0, 3).map(([s]) => s.split(' ').slice(0, 3).join(' ')), ['begin isolation level', 'set local role', 'select set_config(\'app.espace_id\', $1,']);
+  assert.deepEqual([0, 1, 3].map((i) => base.requetes[i][0].split(' ').slice(0, 3).join(' ')), ['begin isolation level', 'set local role', 'select set_config(\'app.espace_id\', $1,']);
+  assert.match(base.requetes[2][0], /from pg_policy/);
   assert.equal(base.requetes.at(-1)[0], 'commit');
   for (const [s, v] of base.requetes.filter(([s]) => s.includes(' as t where'))) { assert.match(s, /where t\.espace_id = \$1/); assert.deepEqual(v, ['espace-a']); }
   await assert.rejects(lireBase(fausseBase().interroger, ''), /espace obligatoire/);
@@ -124,6 +126,13 @@ test('C1-8 la base est lue en lecture seule, rôle et espace posés ; une panne 
   await assert.rejects(fabriquerSauvegarde({ interroger: enPanne.interroger, espace: 'espace-a', firestore, stockage, ecrire: async (c) => ecrits.push(c) }), /panne/);
   assert.deepEqual(ecrits, []);
   assert.equal(enPanne.requetes.at(-1)[0], 'rollback');
+});
+
+test('C1-11 une règle d’accès qui cacherait une table à la sauvegarde arrête tout, avant la moindre lecture de table', async () => {
+  const base = fausseBase({ oubliees: 1 });
+  await assert.rejects(lireBase(base.interroger, 'espace-a'), { code: 'regles_a_rejouer' });
+  assert.ok(!base.requetes.some(([s]) => s.includes(' as t')));
+  assert.equal(base.requetes.at(-1)[0], 'rollback');
 });
 
 test('C1-10 les requêtes écrites à la main sont celles que la base d’essai joue avec le rôle de sauvegarde (241)', () => {

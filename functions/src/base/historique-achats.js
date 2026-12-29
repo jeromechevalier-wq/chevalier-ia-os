@@ -4,7 +4,8 @@
 // aucune table, aucune fonction neuves (la migration 124 ne pose que des index). 143 (garde-fou G4) : une QUATRIÈME source, les changements d'agence d'une facture validée,
 // lus dans le journal général (`journal_modifications`, table `factures`, action `modification`, apres.quoi = « changement d'agence » ; lu par l'index existant journal_modifications_cible_idx de 001).
 // Acquitter 2 (142) : une CINQUIÈME source, les points des contrôles acquittés ou dont l'acquittement est annulé (vue `v_factures_points_acquittes_journal`) ; base sans 142 : la branche
-// n'entre pas dans la requête (regardé dans le catalogue, avant toute lecture). Les lectures de l'IA et l'arrivée des factures restent dans le bloc « Historique » de la fiche (décision 6).
+// n'entre pas dans la requête (regardé dans le catalogue, avant toute lecture). 29/12/2026 : une SIXIÈME source, les suppressions et remises de factures et de bons de livraison
+// (`achats_suppressions`, migration 206 ; même règle : base sans 206, pas de branche). Elle remplace la fenêtre « Supprimés » de la liste des factures. Les lectures de l'IA et l'arrivée des factures restent dans le bloc « Historique » de la fiche (décision 6).
 // Calcul simple, DEUX lectures du MÊME état (`repeatable read`, lecture seule) : (1) la page : les journaux filtrés par la période en heure de Paris, recoupés et triés, `limite + 1` lignes
 // au plus ; (2) l'état « défaisable » de ce qui est sur la page, calculé sur TOUT l'historique des factures de la page (jamais sur la seule page : une décision d'hier peut avoir une suite aujourd'hui).
 // Garde-fous (verrouillés par tests/historique-achats-porte.test.js) :
@@ -73,6 +74,8 @@ const COLONNES = Object.freeze([
   ['etat_constate', 'text', null, null, null, null, 'x.etat_constate'],
   ['constat', 'text', null, null, null, null, 'x.constat'],
   ['raison_acquittement', 'text', null, null, null, null, 'x.raison'],
+  // 206 : la pièce supprimée ou remise (ses valeurs viennent de la trace : la vue `factures` cache une facture supprimée).
+  ['piece', 'text'], ['bl_recu_id', 'uuid'], ['piece_fournisseur', 'text'], ['piece_numero', 'text'], ['piece_montant', 'text'], ['piece_type', 'text'], ['piece_fichier', 'text'], ['encore_supprimee', 'boolean'],
 ]);
 const JOURNAUX = Object.freeze([
   { index: 2, table: 'public.factures_decisions', date: 'x.decide_le', source: 'decision', rang: 'x.rang', filtreSupplementaire: '' },
@@ -86,9 +89,18 @@ const JOURNAUX = Object.freeze([
 /** Le journal des acquittements (142) : ajouté aux quatre autres seulement si la base a la vue. */
 export const VUE_JOURNAL_ACQUITTEMENTS = 'v_factures_points_acquittes_journal';
 const JOURNAL_ACQUITTEMENTS = Object.freeze({ index: 6, table: `public.${VUE_JOURNAL_ACQUITTEMENTS}`, date: 'x.cree_le', source: 'acquittement', rang: 'x.rang', filtreSupplementaire: '' });
+/** « Cette ligne est la suppression EN COURS de la pièce » : la même règle que la vue `v_achats_supprimes` (aucun geste plus récent sur la pièce). */
+const aucunGesteApres = (cle) => `not exists (select 1 from public.achats_suppressions r where r.espace_id = x.espace_id and r.${cle} = x.${cle} and r.ordre > x.ordre)`;
+/** La trace des suppressions (206) : ajoutée seulement si la base a la table. Ses colonnes sont nommées ici (les autres valent `null`). */
+export const TABLE_SUPPRESSIONS = 'achats_suppressions';
+const JOURNAL_SUPPRESSIONS = Object.freeze({ table: `public.${TABLE_SUPPRESSIONS}`, date: 'x.cree_le', source: 'suppression', rang: 'x.ordre', filtreSupplementaire: '', colonnes: Object.freeze({
+  cle: "'suppression:' || x.id::text", quand: 'x.cree_le', source: "'suppression'", rang: 'x.ordre', facture_id: 'x.facture_id', qui: 'x.cree_par', par_ou: "to_jsonb(x) ->> 'par_ou'", action: 'x.geste', motif: 'x.raison',
+  piece: "case when x.facture_id is null then 'bl' else 'facture' end", bl_recu_id: 'x.bl_recu_id', piece_fournisseur: 'x.fournisseur', piece_numero: 'x.numero', piece_montant: 'x.montant_ttc', piece_type: 'x.type_document', piece_fichier: 'x.nom_fichier',
+  encore_supprimee: `x.geste = 'supprimer' and ${aucunGesteApres('facture_id')} and ${aucunGesteApres('bl_recu_id')}`,
+}) });
 /** Une branche : le journal, filtré par la période en heure de Paris (bornes indexables) et par le curseur, trié, limité à `limite + 1` ($6). */
 function brancheSql(j) {
-  const colonnes = COLONNES.map((c) => `(${c[j.index] ?? 'null'})::${c[1]} as ${c[0]}`).join(', ');
+  const colonnes = COLONNES.map((c) => `(${(j.colonnes ? j.colonnes[c[0]] : c[j.index]) ?? 'null'})::${c[1]} as ${c[0]}`).join(', ');
   // Le filtre du curseur ne fait que finir le tri (les bornes de la période passent par l'index) ; jamais reconverti en date : `to_timestamp` d'un nombre à virgule perd des microsecondes.
   const curseur = `($3::bigint is null or ((extract(epoch from ${j.date}) * 1000000)::bigint, '${j.source}'::text collate "C", ${j.rang}) < ($3::bigint, $4::text collate "C", $5::bigint))`;
   return `(select ${colonnes} from ${j.table} x where ${bornesParis(j.date)}${j.filtreSupplementaire} and ${curseur} order by ${j.date} desc, ${j.rang} desc limit $6::int)`;
@@ -100,6 +112,7 @@ const sqlHistorique = (journaux) => `with page as (select * from (${journaux.map
   + 'p.facture_id::text as facture_id, p.qui, p.par_ou, p.action, p.motif_type, p.motif, p.malgre_alerte, p.original_id::text as original_id, p.champ, p.ligne_id::text as ligne_id, p.lot_id::text as lot_id, '
   + 'p.valeur_lue, p.valeur, p.question, p.tache_nom, p.niveau, p.bon_numero, coalesce(p.ligne_position, l."position") as ligne_position, p.reponse, p.chantier_id::text as chantier_id, p.categorie, p.parts, p.origine, '
   + 'p.controle, p.etat_constate, p.constat, p.raison_acquittement, '
+  + 'p.piece, p.bl_recu_id::text as bl_recu_id, p.piece_fournisseur, p.piece_numero, p.piece_montant, p.piece_type, p.piece_fichier, p.encore_supprimee, '
   + 'f.fournisseur, f.numero, f.montant_ttc::text as montant_ttc, f.type_document, (f.id is not null) as facture_trouvee, c.nom as chantier, o.numero as original_numero '
   + 'from page p left join public.factures f on f.id = p.facture_id left join public.chantiers c on c.id = p.chantier_id '
   + 'left join public.factures o on o.id = p.original_id left join public.lignes_facture_lues l on l.id = p.ligne_id '
@@ -108,7 +121,9 @@ const sqlHistorique = (journaux) => `with page as (select * from (${journaux.map
 export const SQL_HISTORIQUE_ACHATS = sqlHistorique(JOURNAUX);
 export const SQL_HISTORIQUE_ACHATS_142 = sqlHistorique([...JOURNAUX, JOURNAL_ACQUITTEMENTS]);
 export const sqlHistoriquePour = (cat) => {
-  const sql = cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS) ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS;
+  const acquittements = !!cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS);
+  let sql = acquittements ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS;
+  if (cat?.relations?.get?.(TABLE_SUPPRESSIONS)) sql = sqlHistorique([...JOURNAUX, ...(acquittements ? [JOURNAL_ACQUITTEMENTS] : []), JOURNAL_SUPPRESSIONS]);
   // 221 : le nom en vigueur du chantier (celui du logiciel de chantier pour un chantier relié), quand la base a la vue.
   return cat?.relations?.has?.(VUE_CHANTIERS_EN_VIGUEUR) ? sql.replace('left join public.chantiers c ', `left join public.${VUE_CHANTIERS_EN_VIGUEUR} c `) : sql;
 };
@@ -178,6 +193,20 @@ export function etatsAchats({ decisions = [], corrections = [] } = {}) {
 }
 
 /**
+ * 206 : ce qu'une ligne de suppression ou de remise dit en plus. La pièce est décrite par la trace ; une suppression en cours se défait par « Remettre »
+ * (portes `remettre_facture` / `remettre_bl`, la base revérifie au clic) ; une suppression déjà suivie d'une remise sort `defait`.
+ */
+function suppression(r) {
+  const encore = r.encore_supprimee === true;
+  const defait = r.action === 'supprimer' && !encore;
+  return {
+    fournisseur: texteOuNull(r.piece_fournisseur), numero: texteOuNull(r.piece_numero), montant: enCentimes(r.piece_montant), avoir: r.piece_type === 'avoir',
+    piece: r.piece === 'bl' ? 'bl' : 'facture', bl_recu_id: texteOuNull(r.bl_recu_id), fichier: texteOuNull(r.piece_fichier),
+    defait, defaisable: encore, raison: encore ? null : defait ? 'deja_defait' : 'pas_ici', geste: encore ? 'remettre' : null,
+  };
+}
+
+/**
  * Ce que les lectures ont rendu → la réponse de la porte (fonction PURE, réutilisée telle quelle par le faux serveur des essais dans le navigateur).
  * `lu` : { aujourdhui, rows (lecture 1, `limite` + 1 lignes au plus), decisions, corrections (lecture 2) } ; `params` : { limite }. Aucun texte en français : l'écran écrit les phrases.
  */
@@ -193,7 +222,7 @@ export function construireHistoriqueAchats(lu, { limite = LIMITE_DEFAUT } = {}) 
   const entrees = rows.slice(0, limite).map((r) => {
     const etat = etats.get(r.cle) ?? { defait: false, defaisable: false, raison: 'pas_ici', geste: null };
     const nbParts = Array.isArray(r.parts) ? r.parts.length : null;
-    return {
+    const entree = {
       id: r.cle, quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), source: texteOuNull(r.source), action: r.action === 'accepter' && comptees.has(r.cle) ? 'compter' : texteOuNull(r.action),
       facture_id: texteOuNull(r.facture_id), fournisseur: texteOuNull(r.fournisseur), numero: texteOuNull(r.numero), montant: enCentimes(r.montant_ttc), avoir: r.type_document === 'avoir', facture_trouvee: r.facture_trouvee === true,
       champ: texteOuNull(r.champ), ligne_id: texteOuNull(r.ligne_id), ligne_position: Number.isInteger(r.ligne_position) ? r.ligne_position : null, lot_id: texteOuNull(r.lot_id),
@@ -206,6 +235,7 @@ export function construireHistoriqueAchats(lu, { limite = LIMITE_DEFAUT } = {}) 
       controle: texteOuNull(r.controle), etat_constate: texteOuNull(r.etat_constate), constat: texteOuNull(r.constat), raison_acquittement: texteOuNull(r.raison_acquittement),
       defait: etat.defait, defaisable: etat.defaisable, raison: etat.raison, geste: etat.geste,
     };
+    return r.source === 'suppression' ? { ...entree, ...suppression(r) } : entree;
   });
   const dernier = rows[limite - 1];
   return { ok: true, aujourdhui: lu.aujourdhui, entrees, curseur: fini || !dernier ? null : `${dernier.quand_us}|${dernier.source}|${dernier.rang}`, fini };

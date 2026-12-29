@@ -37,6 +37,8 @@ async function demarrer(page, { pageFacture, route = 'achatsfactures/examiner/a1
   await page.addInitScript(() => {
     // Base avec 198 installée : la vue des « même facture » existe (vide), l'action la rend comme les autres lectures.
     if (window.__faux) window.__faux.memeConfirmees ??= [];
+    // Base avec 206 installée : la vue des pièces supprimées existe (vide), l'action la rend aussi.
+    if (window.__faux) window.__faux.supprimes ??= [];
     window.__mode = null;
     window.__enVol = 0;
     window.__maxEnVol = 0;

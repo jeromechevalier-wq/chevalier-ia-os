@@ -149,6 +149,7 @@ test('3 le « … » de l’éditeur et celui de la visualisation proposent les 
   // 26/10/2026 : le « … » ne répète jamais un bouton visible de l'en-tête (Finaliser, Envoyer, Devis envoyé, Devis signé, Devis refusé) ;
   // il commence par PDF et impression, puis « Préparer l’e-mail » seulement quand aucun bouton « Envoyer » n'est visible (envoyé, signé) ; au brouillon, « Envoyer » grisé n'ouvre aucun menu : « Préparer l’e-mail » reste dans « … ».
   const BOUTON_PAR_ETAT = { dBrouillon: /^Passer à « Finalisé »/, dFinalise: /^Passer à « Envoyé »/, dEnvoye: /^Passer à « Devis (signé|refusé) »/, dSigne: null }; // signé : aucun bouton d'étape, rien à retirer du « … »
+  const sansSuppression = (t) => !t.startsWith('Supprimer'); // 29/12/2026 : la suppression est tout en bas du devis, plus dans « … »
   let idCourant = null;
   const dansEntete = (t) => t === 'Préparer l’e-mail' || BOUTON_PAR_ETAT[idCourant]?.test(t) === true;
   const sansEnvoyer = (l) => l.filter((t) => !dansEntete(t));
@@ -176,7 +177,7 @@ test('3 le « … » de l’éditeur et celui de la visualisation proposent les 
     const annonce = await page.locator('.menu-pop [role="menuitem"]').evaluateAll((l) => l.map((b) => `${b.textContent.trim()}${b.disabled ? ' (grisé)' : ''}`));
     await expect(page.locator('[data-action="plus-actions"]')).toHaveAttribute('aria-label', `Autres actions : ${annonce.join(', ')}`);
     await expect(page.locator('[data-action="plus-actions"]')).toHaveAttribute('title', `Autres actions : ${annonce.join(', ')}`);
-    expect(await libellesMenu(page), `visualisation ${id}`).toEqual([...groupe(id), ...sansEnvoyer(liste).filter(sansOnglets)]); // « Voir » et « Éditer » : les onglets de l'écran le font déjà
+    expect(await libellesMenu(page), `visualisation ${id}`).toEqual([...groupe(id), ...sansEnvoyer(liste).filter(sansOnglets).filter(sansSuppression)]); // « Voir » et « Éditer » : les onglets de l'écran le font déjà
     if (id === 'dSigne') await capturer(page, info, '3-visualisation-menu');
     await page.keyboard.press('Escape');
     if (id === 'dBrouillon') {
@@ -185,25 +186,25 @@ test('3 le « … » de l’éditeur et celui de la visualisation proposent les 
       await expect(page.locator('[data-action="envoyer"]')).toBeVisible();
       await attendreCalme(page);
       await menuEcran(page);
-      expect(await libellesMenu(page), 'éditeur').toEqual([...groupe(id), ...sansEnvoyer(liste).filter(sansOnglets)]);
+      expect(await libellesMenu(page), 'éditeur').toEqual([...groupe(id), ...sansEnvoyer(liste).filter(sansOnglets).filter(sansSuppression)]);
       await capturer(page, info, '3-editeur-menu');
       await page.keyboard.press('Escape');
     }
   }
 });
 
-test('3 Supprimer depuis l’éditeur : confirmation, puis retour à la liste', async ({ page }) => {
+test('3 Supprimer depuis l’éditeur : confirmation, puis retour à la liste', async ({ page }, info) => {
   await donnees();
   const appels = [];
   await simulerServeur(page, appels);
   await ouvrir(page, 'devis/editeur/dBrouillon', '.page-editeur-devis');
-  await menuEcran(page);
-  await entree(page, 'Supprimer').click();
+  await page.locator('[data-zone="suppression-devis"]').scrollIntoViewIfNeeded();
+  await capturer(page, info, '3-supprimer-en-bas');
+  await page.locator('[data-zone="suppression-devis"] button').click(); // 29/12/2026 : « Supprimer définitivement », tout en bas du devis
   await expect(page.getByRole('dialog')).toContainText('Supprimer ce brouillon ?');
   await page.getByRole('button', { name: 'Annuler' }).click();
   expect(appels).toEqual([]);
-  await menuEcran(page);
-  await entree(page, 'Supprimer').click();
+  await page.locator('[data-zone="suppression-devis"] button').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
   await expect(page).toHaveURL(/#\/devis\/liste$/);
   expect(appels).toEqual([['devisSupprimer', { devisId: 'dBrouillon' }]]);
@@ -477,8 +478,8 @@ test('B3 depuis l’éditeur d’un devis ENVOYÉ : « Supprimer définitivement
   const appels = [];
   await simulerServeur(page, appels);
   await ouvrir(page, 'devis/voir/dEnvoye', '.page-editeur-devis');
-  await menuEcran(page);
-  await entree(page, 'Supprimer définitivement…').click();
+  await expect(page.locator('[data-zone="suppression-devis"] button')).toHaveText('Supprimer définitivement');
+  await page.locator('[data-zone="suppression-devis"] button').click();
   await expect(dialogue(page)).toContainText('montant de l’affaire et ton chiffre d’affaires seront recalculés');
   await dialogue(page).getByRole('textbox').fill('DEV-2026-10-01-004');
   await dialogue(page).getByRole('button', { name: 'Supprimer définitivement', exact: true }).click();

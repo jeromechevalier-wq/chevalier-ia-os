@@ -106,8 +106,9 @@ test('P1 (suite) mêmes modifications possibles : texte au clic, date au clic, r
     await expect(ligne.locator(titre)).toHaveAttribute('role', 'button');
     await expect(ligne.locator('.activite-date-modifiable')).toHaveAttribute('role', 'button');
     await expect(ligne.locator('.case-fait')).toHaveCount(1);
-    await expect(ligne.locator('[aria-label^="Actions"]')).toHaveCount(1);
   }
+  await expect(tache.locator('[aria-label^="Actions"]')).toHaveCount(1);
+  await expect(activite.locator('[data-action="supprimer-activite"]')).toHaveCount(1); // l'activité : la poubelle seule, à la place du « … »
   await tache.locator('[aria-label^="Actions"]').click();
   expect(await page.locator('.menu-pop [role="menuitem"]').allInnerTexts()).toEqual(expect.arrayContaining(['Modifier…', 'Monter', 'Descendre', 'Supprimer']));
   await page.keyboard.press('Escape');
@@ -142,8 +143,7 @@ test('P2 « Supprimé · Annuler » : une ACTIVITÉ (point clé) et une NOTE sup
   await connecter(page);
   await aller(page, '#/crm/affaires/a1');
   const avantActivite = await lireDocument('crm_activites/ac1');
-  await page.locator('.activite[data-activite="ac1"]').getByRole('button', { name: /Actions/ }).click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('.activite[data-activite="ac1"] [data-action="supprimer-activite"]').click();
   await expect(dialogue(page)).toContainText('Supprimer cette activité');
   await confirmer(page, 'Supprimer');
   await expect.poll(async () => await lireDocument('crm_activites/ac1')).toBeNull();
@@ -420,8 +420,7 @@ test('P2 « Supprimé · Annuler » : une TÂCHE TYPE et un MODÈLE DE PROJET su
   await expect.poll(async () => (await lireDocument('projets_modeles/audit')).taches).toEqual(avant.taches);
   // Le modèle lui-même (état relu : la restauration des tâches types a mis à jour sa date de modification)
   const avantModele = await lireDocument('projets_modeles/audit');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await expect(dialogue(page)).toContainText('Supprimer ce modèle');
   await confirmer(page, 'Supprimer');
   await expect.poll(async () => await lireDocument('projets_modeles/audit')).toBeNull();

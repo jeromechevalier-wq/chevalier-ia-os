@@ -2,7 +2,6 @@
 // Un test par critère (le nom commence par son numéro P8.8 à P8.16), ordinateur seulement, UNE capture par critère dans captures/achatsfactures-colonnes/ (non commitées).
 // Faux réseau : _faux-reseau-factures.js et la fausse porte des préférences (_faux-preferences.js : les trois fonctions de la migration 059). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures.js';
 import { appelsPreferences, lignesPreferences } from './_faux-preferences.js';
@@ -127,10 +126,7 @@ test('P8.10 une colonne cachée reste filtrable par « Filtres » et reste dans 
   await appliquer(page);
   expect(await texteDe(phrase(page))).toContain('+ ton filtre : Nom du chantier = Villa Orvaline');
   await capturer(page, 'P8.10-colonne-cachee-filtree');
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-factures"]').click()]);
-  const csv = (await readFile(await fichier.path(), 'utf8')).split('\r\n').filter(Boolean);
-  expect(csv[0]).toContain('Nom du chantier');
-  expect(csv.slice(1).every((l) => l.includes('Villa Orvaline'))).toBe(true);
+  await expect(page.locator('[data-action="exporter-factures"]')).toHaveCount(0);
 });
 
 test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde filtres, tri et colonnes ; elle est dans « Mes vues », devient le titre, se rouvre à l’identique et survit au rechargement', { tag: '@smoke' }, async ({ page }) => {

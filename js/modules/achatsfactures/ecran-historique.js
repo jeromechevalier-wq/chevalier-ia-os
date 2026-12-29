@@ -2,12 +2,15 @@
 // du plus récent au plus ancien. Il ne dessine RIEN lui-même : le gabarit commun (js/os/historique-gabarit.js) fait l'écran ; ce fichier lui donne la source (porte `historique_achats`),
 // et les mots (logique-historique.js). Aucune règle métier ici. 22/12/2026 : plus de bouton « Défaire » (décision du propriétaire : l'historique montre ce qui s'est passé ;
 // annuler un rejet ou remettre une valeur lue se fait dans la fiche de la facture).
-import { h, icone, remplir, vider, valeurManquante } from '../../os/ui.js';
+// 29/12/2026 (validé) : seule exception, « Remettre » au bout de la ligne d'une facture ou d'un bon de livraison supprimé (une facture supprimée n'a plus de fiche).
+import { h, icone, remplir, vider, valeurManquante, toast } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { verifierAcces, clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerEcranHistorique } from '../../os/historique-gabarit.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees } from './donnees.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { MOTS_SUPPRESSION } from './suppression.js';
 import { adresseFacture } from './onglets-liens.js';
 import { lireCriteresHistorique, poserCriteresHistorique } from './etat-historique.js';
 import {
@@ -57,6 +60,14 @@ export function rendreHistoriqueAchats(conteneur, { verifier = verifierAcces, do
         const ouvrir = s.ouvrir === 'facture' && e.facture_id ? () => naviguer(adresseFacture(e.facture_id)) : null;
         return { nom: s.nom.manque ? morceau(s.nom) : s.nom.texte, details: s.details.map(morceau), ouvrir };
       },
+      action: (e) => (e.geste !== 'remettre' || compteLecteur() ? null : {
+        action: 'remettre', libelle: MOTS_SUPPRESSION.remettre,
+        nom: `${MOTS_SUPPRESSION.remettre} ${[e.fournisseur, e.numero].filter(Boolean).join(' ') || e.fichier || ''}`.trim(),
+        surClic: async () => {
+          await lecteur.remettrePiece({ objet_type: e.piece, objet_id: e.piece === 'bl' ? e.bl_recu_id : e.facture_id });
+          toast(e.piece === 'bl' ? MOTS_SUPPRESSION.bl.remis : MOTS_SUPPRESSION.facture.remise);
+        },
+      }),
       texteRecherche: texteRechercheHistorique,
       filtres: FILTRES_HISTORIQUE_ACHATS,
       erreurSpeciale: erreurHistorique,

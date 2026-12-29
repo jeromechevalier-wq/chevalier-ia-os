@@ -39,7 +39,7 @@ export function messageDoublon(creeLe, { parNumero = false } = {}) {
 }
 
 /** Le même fichier qu'une facture supprimée (206) : pas de lien vers une fiche cachée, on dit comment la remettre. */
-export const MESSAGE_SUPPRIMEE = 'Cette facture a été supprimée. Remets-la avec le bouton « Supprimés » de la liste des factures.';
+export const MESSAGE_SUPPRIMEE = 'Cette facture a été supprimée. Remets-la depuis « Historique » : bouton « Remettre » sur la ligne de sa suppression.';
 
 /** Erreur « doublon » prête à afficher : message clair, identifiant de la fiche existante (si sa forme est bonne) et sa date d'ajout. `parNumero` : voir messageDoublon. */
 export function erreurDoublon(factureId, creeLe, { parNumero = false, supprimee = false } = {}) {

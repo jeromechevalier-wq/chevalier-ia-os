@@ -1,5 +1,5 @@
 // Écran « Rendez-vous » : Kanban (4 colonnes), Liste (tableau) et Archives. Aucune règle métier ici : elles sont dans logique.js.
-import { annoncerMenu, h, icone, remplir, ouvrirMenu, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, remplir, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { fenetreFiltres, boutonFiltres as boutonFiltresCommun, controleTests } from '../crm/filtres.js';
 import { enteteListe, basculeVues, barreListe } from '../crm/barre-liste.js';
@@ -45,22 +45,22 @@ function phraseEtat(r, parts) {
   return r.envoiDemandeLe || r.etat === 'confirme' ? base : `Pas encore envoyé · ${base}`;
 }
 
-export function menuRdv(r) {
-  return [
-    { libelle: 'Ouvrir', icone: 'calendar-check', action: () => naviguer(cheminRdv(r.id)) },
-    // Un rendez-vous annulé reste dans les Archives, désarchivé ou non : « Désarchiver » ne ferait rien de visible, il n'est pas proposé.
-    ...(r.annule && r.archive ? [] : [{ libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive',
-      action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (e) { console.warn(e); toast(D.messageErreur(e, 'Action impossible'), { type: 'erreur' }); } } }]),
-  ];
+function boutonArchiveRdv(r) {
+  // Un rendez-vous annulé reste dans les Archives, désarchivé ou non : « Désarchiver » ne ferait rien de visible, il n'est pas proposé.
+  if (r.annule && r.archive) return null;
+  const verbe = r.archive ? 'Désarchiver' : 'Archiver';
+  return h('button', { type: 'button', class: 'bouton-icone', title: verbe, 'aria-label': `${verbe} « ${r.client || 'rendez-vous'} »`, dataset: { action: 'archiver-rdv' },
+    onclick: async (e) => {
+      e.stopPropagation();
+      try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (err) { console.warn(err); toast(D.messageErreur(err, 'Action impossible'), { type: 'erreur' }); }
+    } }, icone(r.archive ? 'archive-restore' : 'archive', { taille: 16 }));
 }
 
 function carte(r, parts) {
-  const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${r.client || 'rendez-vous'}`,
-    onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, menuRdv(r)); } }, icone('ellipsis', { taille: 16 })), () => menuRdv(r));
   const el = h('article', { class: `carte-rdv carte-affaire rdv-etat-${r.etat || 'en_attente'}`, tabindex: '0', dataset: { rdv: r.id }, 'aria-label': r.client || 'Rendez-vous',
     onclick: (e) => { if (!e.target.closest('a, button')) naviguer(cheminRdv(r.id)); },
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === el) naviguer(cheminRdv(r.id)); } },
-  h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, r.client || 'Sans nom', badgeTest(r)), menu),
+  h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, r.client || 'Sans nom', badgeTest(r)), boutonArchiveRdv(r)),
   r.commune ? h('span', { class: 'carte-sous' }, icone('map-pin', { taille: 12 }), r.commune) : null,
   h('span', { class: 'carte-sous carte-etat-rdv', dataset: { role: 'etat-rdv' } }, phraseEtat(r, parts)));
   return el;
@@ -159,7 +159,7 @@ export function rendreListeRdv(conteneur, { archives: surArchives = false } = {}
         h('td', { dataset: { libelle: 'Créneau' } }, Number.isFinite(date) ? R.formaterCreneau(date) : ''),
         h('td', { dataset: { libelle: 'Réponses' } }, `${b.reponses} sur ${b.total}${b.desinscrits ? ` · ${b.desinscrits} désinscrit${b.desinscrits > 1 ? 's' : ''} (STOP)` : ''}`),
         h('td', { dataset: { libelle: 'État' } }, h('span', { class: `pastille-statut rdv-etat-${r.etat || 'en_attente'}` }, nomEtat(r.etat || 'en_attente'))),
-        h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${r.client || 'rendez-vous'}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuRdv(r)) }, icone('ellipsis', { taille: 18 })), () => menuRdv(r))));
+        h('td', { class: 'col-actions' }, boutonArchiveRdv(r)));
     });
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-rdv' }, h('thead', {}, entete), h('tbody', {}, corps))));
   }

@@ -1,16 +1,16 @@
-// Écran « Factures » du module Achats (25/11/2026 ; page à vues) : le titre est le bouton « Vue ▾ », la phrase dit ce qu'on voit, « Exporter », barre commune (recherche, Filtres, Colonnes, tri),
-// puis le tableau. Chaque ligne porte la pastille des contrôles automatiques et un menu « … » (Examiner). L'ancienne page (Kanban « À valider / Acceptées / Refusées ») est retirée depuis le 23/12/2026.
-// « Examiner » (la page d'une facture, le lecteur de PDF : examiner.js, PR 8b) s'ouvre par un clic sur la ligne, ou par le menu « … ».
+// Écran « Factures » du module Achats (25/11/2026 ; page à vues) : le titre est le bouton « Vue ▾ », la phrase dit ce qu'on voit, barre commune (recherche, Filtres, Colonnes, tri),
+// puis le tableau. Chaque ligne porte la pastille des contrôles automatiques et une poubelle toujours visible (29/12/2026, sans menu « … »). L'ancienne page (Kanban « À valider / Acceptées / Refusées ») est retirée depuis le 23/12/2026.
+// « Examiner » (la page d'une facture, le lecteur de PDF : examiner.js, PR 8b) s'ouvre par un clic sur la ligne.
 // Pas de glisser-déposer : le statut d'une facture se décide sur la page Examiner. « + Facture » (bouton jaune de la barre) envoie un PDF par les actions métier (ajout-facture.js).
-// LECTURES : seulement par le client de la base ; ÉCRITURES (marquer comme test, rejeter…) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
+// LECTURES : seulement par le client de la base ; ÉCRITURES (supprimer, remettre…) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
 // Les trois cas de l'écran : chargement, cas vide (aucune facture), cas d'erreur (lecture impossible, accès à renouveler, connexion non réglée), tous avec leur bouton.
 // Vue table (A39, règles validées le 29/11/2026) : une fiche = une table ; chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne,
 // dans l'ordre des colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand
 // la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture.
-// A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
-// filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
+// A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange (« Marquer comme test » se fait sur la page de la facture),
+// filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : pas de filtre.
 import { surFactureRemise } from './suite-factures.js';
-import { annoncerMenu, h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, lirePreference, ecrirePreference, iconeInfo, valeurManquante, boutonCorbeille } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -30,15 +30,14 @@ import { requeteDeEtat } from './adresse-etat.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
-import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite, PHRASES_ATTENTE } from './logique.js';
+import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite, PHRASES_ATTENTE } from './logique.js';
 import { surFactureAjoutee } from './ajout-facture.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { MOTS_SUPPRESSION, demanderSuppression, direSupprime, ouvrirSupprimes } from './suppression.js';
+import { demanderSuppression, direSupprime } from './suppression.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
-import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, idsDesComptees, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
 import { agenceRetenue } from './agences.js';
 import { indexerIbansReconnus, indexerPointsAcquittes, indexerBonsAilleurs, reconnusValables, texteAcquittes } from './controles.js';
@@ -46,7 +45,7 @@ import { etiquetteTest } from '../achatscommun/essai.js';
 import { ETATS_FACTURE, MOTS_LISTE_SANS_VALIDATION, TEXTES_SANS_VALIDATION, bulleRejetee, lireInterrupteur } from '../achatscommun/sans-validation.js';
 import { pastilleSansValidation, phraseControlesDAbordListe } from './liste-sans-validation.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
-import { boutonEtoile, selecteurTri, boutonFiltres, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
+import { boutonEtoile, selecteurTri, boutonFiltres, etatErreur, chargement, pastilleControles, etiquetteAvoir } from './composants.js';
 
 /** Facture venue du Courrier pas encore lue : la bulle des cases vides dit « Lecture en cours » (ou « Pas lue »), pas « Non lu sur la facture ». */
 const bulleNonLue = (f) => lecturePasFinie(f)?.bulle ?? BULLES_FACTURE.nonLu;
@@ -56,7 +55,7 @@ const badgeLecture = (f) => { const l = lecturePasFinie(f); return l ? badgeAvec
 export const TITRE = 'Factures';
 export const AIDE = 'Les factures de l’espace, lues dans la base.';
 const MESSAGE_LECTURE = 'Impossible de charger les factures. Vérifie ta connexion, puis réessaie.';
-// A64 : les factures de test (mots validés le 30/11/2026).
+// A64 : les factures de test (mots validés le 30/11/2026). Le geste « Marquer comme test » est sur la page de la facture : les phrases restent ici.
 export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : ce fournisseur se règle dans Réglages › Mes tests (administrateur seulement).'; // 20/12/2026 : la case a quitté la fiche du fournisseur
 export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
@@ -205,9 +204,9 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   let allume = false; // « plus de validation » (PR B3) : l'interrupteur de l'espace est allumé ; faux = la liste d'avant, mot pour mot
   let essais = null; // A41 : fournisseurs de test ({ ids, sirens }) ou null (contrôle SIRET)
   let fichesLues = false; // P6 : les fiches fournisseurs ont été lues en entier (sinon un clic de ligne ne sait pas dans quel onglet ranger la facture)
-  let testsLus = false; // A64 : la vue des factures de test (036) a été lue : menu « Marquer comme test » et filtre « Tests »
+  let testsLus = false; // A64 : la vue des factures de test (036) a été lue : filtre « Tests »
   let favorisDispo = false;
-  let supprimes = null; // 206 : les pièces supprimées ; null = pas installé : ni « Supprimer » ni « Supprimés »
+  let supprimes = null; // 206 : les pièces supprimées ; null = pas installé : pas de « Supprimer » (les supprimées se remettent depuis « Historique »)
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
@@ -265,21 +264,18 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'factures-zone' } });
   const filtres = boutonFiltres({ auClic: ouvrirFiltres });
   const choixTri = selecteurTri({ options: criteresTri, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
-  const boutonSupprimes = h('button', { type: 'button', class: 'bouton bouton-secondaire', hidden: true, dataset: { action: 'voir-supprimes' }, onclick: () => { voirSupprimes(); } }, icone('trash-2', { taille: 16 }), MOTS_SUPPRESSION.supprimes);
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, colonnes: prefs.bouton, vues: null, pastilles: null }, tri: choixTri.element,
   });
   barre.element.hidden = true;
-  boutonExport.disabled = true;
   if (adr) { // AM3 : sortie du champ de recherche et Entrée écrivent tout de suite
     barre.champ.addEventListener('blur', purgerAdresse);
     barre.champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); });
   }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-affaires page-achats-factures', dataset: { module: 'achats' } },
-    enteteListe({ titre: zoneTitre, compteur, actions: [boutonSupprimes, boutonExport] }),
+    enteteListe({ titre: zoneTitre, compteur }),
     avisVue, barre.element, alerteListe, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
@@ -365,7 +361,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     pastilles = { ...base, ...(dejaFait ? balayage.triangles : Object.fromEntries(connues)) };
     const completer = () => { if (!dejaFait && !dejaLance) completerComptees(empreinte, d, base, calculer).catch((e) => console.warn('Factures : triangles des factures qui comptent', e?.message)); };
     supprimes = su.status === 'fulfilled' ? su.value : supprimes; // une panne ne fait pas disparaître les boutons
-    majBoutonSupprimes();
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
@@ -402,7 +397,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   }
 
   // ------------------------------------------------------------ dessin
-  // Page à vues (P6) : l'ouverture d'une ligne (clic, Entrée, « Examiner » du menu « … » : UN seul chemin) est confiée à `vues.ouvrirLigne` (l'onglet du fournisseur, ou de la facture seule) ;
+  // Page à vues (P6) : l'ouverture d'une ligne (clic, Entrée : UN seul chemin) est confiée à `vues.ouvrirLigne` (l'onglet du fournisseur, ou de la facture seule) ;
   // sans elle (autre appelant, tests unitaires) : la page Examiner.
   let affichesVue = []; // spec 10 (C7) : les lignes affichées, dans l'ordre de l'écran (notées à l'ouverture d'une ligne : la facture suivante d'un rejet)
   const ouvrirExaminer = (f) => { purgerAdresse(); if (typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues, ordre: affichesVue }); else naviguer(`achatsfactures/examiner/${f.id}`); };
@@ -411,30 +406,10 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   /** Nom lu d'une facture : deux factures du même fournisseur se distinguent par leur numéro et leur date. */
   const nomPrecis = (f) => [nomFournisseurAffiche(f), f.numero ? `n° ${f.numero}` : null, f.date_facture ? `du ${dateFr(f.date_facture)}` : null].filter(Boolean).join(' ');
 
-  function boutonMenu(f) {
-    const titre = nomPrecis(f);
-    const entrees = () => [
-      { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
-      ...entreesTest(f),
-      ...(supprimes === null || compteLecteur() ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
-    ];
-    return annoncerMenu(h('button', {
-      type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
-      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entrees()); },
-      onkeydown: (e) => e.stopPropagation(),
-    }, icone('ellipsis', { taille: 16 })), entrees);
-  }
-
-  /**
-   * A64 : entrées « Marquer comme test » / « Ce n'est plus un test » du menu « … » , seulement quand la vue des factures de test est lue.
-   * Facture d'un fournisseur de test : « Ce n'est plus un test » grisé (jamais caché), avec la raison en infobulle et en ligne grise dessous.
-   */
-  function entreesTest(f) {
-    if (!testsLus || compteLecteur()) return []; // compte lecteur : aucune écriture proposée
-    if (f.test && f.testParFournisseur) {
-      return [{ libelle: 'Ce n’est plus un test', icone: 'tag', desactive: true, titreInfo: PHRASE_TEST_PAR_FOURNISSEUR, action: () => {} }, { texte: PHRASE_TEST_PAR_FOURNISSEUR }];
-    }
-    return [{ libelle: f.test ? 'Ce n’est plus un test' : 'Marquer comme test', icone: 'tag', action: () => basculerTest(f) }];
+  /** La poubelle de la ligne, toujours visible (29/12/2026) ; absente quand la suppression n'est pas disponible (pas installée, compte lecteur). */
+  function boutonSupprimer(f) {
+    if (supprimes === null || compteLecteur()) return null;
+    return boutonCorbeille({ nom: nomPrecis(f), action: 'supprimer-facture', disabled: occupe, onclick: () => supprimerLigne(f) });
   }
 
   const pastilleDe = (f) => pastilleControles(pastilles[f.id] ?? PASTILLE_INCONNUE);
@@ -499,7 +474,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     };
     return h('tr', { class: `ligne-liste${rejetee ? ' ligne-rejetee' : ''}`, tabIndex: 0, dataset: { facture: f.id, ...(rejetee ? { rejetee: 'oui' } : {}) }, 'aria-label': `Examiner la facture : ${nomPrecis(f)}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
       colonnesAffichees().map((c) => cases[c.id]),
-      h('td', { class: 'col-actions' }, boutonMenu(f)));
+      h('td', { class: 'col-actions' }, boutonSupprimer(f)));
   }
 
   /** Les colonnes du tableau : celles que la personne a choisies, dans son ordre (PR P8). */
@@ -517,8 +492,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
         h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, liste.map(ligneVues))));
   }
-
-  let dernier = { affiches: [] };
 
   // ------------------------------------------------------------ bouton « Vue ▾ », phrase sous le titre, objet d'état O1
   /** L'objet d'état O1 de ce qu'on voit : un objet simple (jamais une fonction), copié, qui survit à JSON. */
@@ -587,19 +560,16 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     avis.hidden = mots.length === 0;
     remplir(avis, ...mots.flatMap((m, i) => (i === 0 ? [m] : [' ', m])));
     remplir(compteur, '');
-    if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
-    if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
-    if (lecture === 'erreur') { remplir(zone, etatErreur(MESSAGE_LECTURE, () => charger(false))); boutonExport.disabled = true; return; }
-    if (toutes.length === 0) { remplir(compteur, phraseDe([], [])); remplir(zone, ''); boutonExport.disabled = true; return; }
+    if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); return; }
+    if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); return; }
+    if (lecture === 'erreur') { remplir(zone, etatErreur(MESSAGE_LECTURE, () => charger(false))); return; }
+    if (toutes.length === 0) { remplir(compteur, phraseDe([], [])); remplir(zone, ''); return; }
     const dansLaVue = dansLaVueCourante();
     const affiches = trier(filtrer(dansLaVue, criteres, { pastilles }), tri, { pastilles });
     affichesVue = affiches;
-    dernier = { affiches };
     filtres.majCompte(nombreFiltres(criteres));
     choixTri.maj(tri.critere, tri.sens);
     remplir(compteur, phraseDe(affiches, dansLaVue));
-    boutonExport.disabled = affiches.length === 0;
-    boutonExport.title = affiches.length === 0 ? TEXTE_RIEN_A_EXPORTER : 'Télécharger ce qui est affiché (fichier pour tableur)';
     remplir(zone, affiches.length === 0 ? '' : rendreTableau(affiches));
   }
 
@@ -616,35 +586,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     if (r && vivant) { criteres = r; rendre(); }
   }
 
-  /** Après une relecture, le focus revient sur l'élément de la ligne concernée (celui qui le tenait a pu disparaître). */
-  function refocaliser(id, action) {
-    setTimeout(() => { zone.querySelector(`[data-facture="${CSS.escape(id)}"] [data-action="${action}"]`)?.focus(); }, 0);
-  }
-
-  // ------------------------------------------------------------ actions
-  /**
-   * A64 : marquer ou démarquer une facture de test, par la porte. Facture acceptée : une fenêtre de confirmation d'abord (elle sort ou rentre dans les chiffres).
-   * Refus ou panne : le message dit à l'endroit habituel des erreurs, la liste est relue.
-   */
-  async function basculerTest(f) {
-    if (occupe) return;
-    const voulu = f.test !== true;
-    montrerErreurAction(null);
-    if (f.statut === 'acceptee') {
-      const ok = await confirmer(voulu ? 'Marquer comme test ?' : 'Ce n’est plus un test ?', voulu ? TEXTE_CONFIRMER_TEST : TEXTE_CONFIRMER_PLUS_TEST,
-        { libelleOk: voulu ? 'Marquer comme test' : 'Ce n’est plus un test' });
-      if (!ok || !vivant) return;
-    }
-    occupe = true; rendre();
-    try { await donnees().marquerTest(f.id, voulu); } catch (e) {
-      montrerErreurAction(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT); occupe = false; await charger(true); return;
-    }
-    occupe = false; await charger(true);
-    if (vivant) { toast(voulu ? 'Facture marquée « test »' : 'Ce n’est plus une facture de test', { duree: DUREE_MESSAGE }); refocaliser(f.id, 'menu-facture'); }
-  }
-
   // ------------------------------------------------------------ 206 : supprimer avec une trace, remettre
-  function majBoutonSupprimes() { boutonSupprimes.hidden = !supprimes?.length; }
 
   async function supprimerLigne(f) {
     if (occupe) return;
@@ -659,17 +601,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     direSupprime('facture', async () => { await donnees().remettrePiece({ objet_type: 'facture', objet_id: f.id }); if (vivant) await charger(true); });
   }
 
-  async function voirSupprimes() {
-    let change = false;
-    await ouvrirSupprimes(supprimes ?? [], async (piece) => { await donnees().remettrePiece(piece); change = true; });
-    if (change && vivant) await charger(true);
-  }
-
-  function exporter() {
-    if (dernier.affiches.length === 0) return;
-    telechargerTexte(nomFichierExport(dateJourFichier()), facturesCsv(dernier.affiches, { allume }));
-    toast('Export téléchargé', { duree: DUREE_MESSAGE });
-  }
 
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs (la fenêtre Filtres le dit aussi chez elle).
   const arreterFavoris = favoris.abonner(() => { rendre(); });
@@ -681,7 +612,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const v = instantane.valeur;
     toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
     limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true; supprimes = v.supprimes ?? null; balayage = v.balayage ?? null;
-    majBoutonSupprimes();
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
     etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand; epoqueLecture = memoire.epoque();
