@@ -1,6 +1,6 @@
 // Écran Projets : Kanban par phase, liste, archives, fenêtre « Ajouter un projet », filtres et menus d'actions.
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
-import { h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { celebrerCloture } from '../../os/celebrations.js';
 import * as CRM from '../crm/donnees.js';
@@ -310,8 +310,9 @@ function carte(p, rafraichir) {
   const sesTaches = D.tachesDe(p.id);
   const enRetard = P.estProjetEnRetard(p, sesTaches, aujourdhui());
   const couleur = P.pastilleProjet(p, sesTaches, aujourdhui());
-  const menu = h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${p.titre}`,
-    onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, [...entreesDeplacement(p), ...menuProjet(p)]); } }, icone('ellipsis', { taille: 16 }));
+  const entreesCarte = () => [...entreesDeplacement(p), ...menuProjet(p)];
+  const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${p.titre}`,
+    onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entreesCarte()); } }, icone('ellipsis', { taille: 16 })), entreesCarte);
   const dates = p.dateDebut || p.dateFin
     ? h('span', { class: 'carte-sous carte-dates' }, icone('calendar', { taille: 12 }), [p.dateDebut ? L.formatJour(p.dateDebut) : '…', p.dateFin ? L.formatJour(p.dateFin) : '…'].join(' → '))
     : null;
@@ -455,7 +456,7 @@ export function rendreProjets(conteneur, { archives: surArchives = false } = {})
       h('td', { dataset: { libelle: 'Statut' } }, pastilleStatutProjet(p), pastilleImpaye(p)),
       h('td', { dataset: { libelle: 'Début' } }, p.dateDebut ? L.formatJour(p.dateDebut) : null),
       h('td', { dataset: { libelle: 'Fin prévue' } }, p.dateFin ? L.formatJour(p.dateFin) : null),
-      h('td', { class: 'col-actions' }, h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${p.titre}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuProjet(p)) }, icone('ellipsis', { taille: 18 })))));
+      h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${p.titre}`, onclick: (e) => ouvrirMenu(e.currentTarget, menuProjet(p)) }, icone('ellipsis', { taille: 18 })), () => menuProjet(p)))));
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-projets' }, h('thead', {}, entete), h('tbody', {}, corps))));
   }
 

@@ -5,7 +5,7 @@
 // LA FORME D'UN USAGE (toutes les clés sont obligatoires ; `null` = « cet usage n'en a pas ») :
 //   nom            : le mot de l'usage, celui de la demande et de la base (minuscules, chiffres, tirets bas).
 //   peutEnvoyer    : async ({ qui, outils }) → true si ce compte peut envoyer. `qui` : l'e-mail vérifié, en minuscules. `outils` : ce que le câblage donne aux usages
-//                    (aujourd'hui `estTitulaire(qui)`). Jouée AVANT la base. Tout autre résultat que `true`, ou une panne : refus `usage_refuse`.
+//                    (aujourd'hui `estTitulaire(qui)` et `achatsFermes(qui)`). Jouée AVANT la base. Tout autre résultat que `true`, ou une panne : refus `usage_refuse`.
 //   cible          : (cible de la demande) → le sujet RANGÉ DANS UN ORDRE STABLE (objet simple : identifiants triés, clés fixes), ou null si le sujet n'a pas la bonne forme
 //                    (refus `usage_refuse`). Sans base. La base compare ce sujet tel quel pour la règle des 10 minutes : deux demandes du même sujet doivent rendre le même objet.
 //   controler      : null, ou async (cx, { cible, pieces, qui }) → { pieces: [{ id, nom, chemin }] }. Jouée dans la TRANSACTION 1, juste après la réservation (une levée annule la réservation).
@@ -16,6 +16,7 @@
 //   geste          : null, ou async (cx, { cible, qui, envoiId, partiLe }) → la référence (uuid) rendue par le geste métier, ou null. Jouée dans la TRANSACTION 2, avec l'issue « parti » :
 //                    si elle lève, la transaction est annulée et l'issue « parti, geste non joué » est écrite seule (transaction 3) ; l'écran reçoit `metier: 'refuse'`.
 import { usageEssai } from './courriel-usage-essai.js';
+import { usageHausseFournisseur } from './courriel-usage-hausse-fournisseur.js';
 
 export const CODES_REFUS_USAGE = Object.freeze(['usage_refuse', 'piece_refusee']);
 
@@ -30,5 +31,5 @@ const fonctionOuNull = (v) => v === null || typeof v === 'function';
 export const usageValide = (u) => u !== null && typeof u === 'object' && typeof u.nom === 'string' && NOM_USAGE.test(u.nom) && typeof u.peutEnvoyer === 'function'
   && typeof u.cible === 'function' && fonctionOuNull(u.controler) && typeof u.piecesAjoutees === 'boolean' && fonctionOuNull(u.geste);
 
-/** Les usages servis. Dans cette PR : l'essai seulement (`hausse_fournisseur` arrive avec E5). */
-export const USAGES_COURRIEL = Object.freeze({ essai: usageEssai });
+/** Les usages servis : l'essai (E3) et le message d'une hausse de prix au fournisseur (E5). */
+export const USAGES_COURRIEL = Object.freeze({ essai: usageEssai, hausse_fournisseur: usageHausseFournisseur });

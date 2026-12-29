@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Gabarit « fenêtre e-mail » (E3) : le VRAI service de l'écran (functions/src/base/courriel-app.js) devant un PostgreSQL 17 JETABLE où toutes les migrations sont installées (dont la 231).
 // AUCUN e-mail ne part et aucune boîte n'est contactée : la fonction d'envoi est FAUSSE (elle note ce qu'on lui demande et rend ce que l'essai décide), le réglage de la boîte est inventé.
+// E5 : le vrai usage « hausse_fournisseur » (contact noté, pièces d'un autre fournisseur ou d'un autre espace refusées) et la lecture `courriel_suivi`.
 // Lancé à part, comme tester-envois.mjs : node outils/base/tester-courriel-app.mjs (`npm ci` dans functions/). Les cas sans base : tests/courriel-app.test.js.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -170,6 +171,91 @@ try {
     assert.deepEqual(lignes('etat, geste_joue, reference_metier', `demande_id = '${d.demande_id}'`).map((l) => [l.etat, l.geste_joue, l.reference_metier]), [['parti', false, null]]);
     assert.equal(compter('essai_geste'), 0, 'ce que le geste avait écrit est annulé avec lui');
     assert.equal((await appeler('courriel_envoyer', d)).etat, 'deja_parti');
+  });
+  // ———————————————— E5 : le VRAI usage « hausse_fournisseur » et la lecture `courriel_suivi`, devant la vraie base. Données inventées (aides des tests) ; la réserve des factures est fausse.
+  const AIDES = path.join(ICI, 'tests', 'aides.inc');
+  const peupler = (espace, marque, siren) => {
+    const x = faire('plan', ['-t', '-A', '-F', '|', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select fournisseur_id || '|' || facture_id || '|' || facture_refusee_id || '|' || article_id from pg_temp.peupler('${espace}', '${marque}', '${siren}')`]);
+    const [four, facture, sansFichier, article] = x.split('\n').at(-1).split('|');
+    return { four, facture, sansFichier, article };
+  };
+  // Un second fournisseur du même espace, sans facture : son agence, un article (les aides ne peuplent qu'un fournisseur par espace).
+  const fournisseurSeul = (espace, marque, siren) => {
+    const entree = ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('${espace}', '${TITULAIRE}')`];
+    const four = faire('plan', [...entree, '-c', `select a.entreprise_id from public.creer_agence_et_fournisseur(pg_temp.siren('${siren}') || '00012', null, 'Fournisseur ${marque}', 'Agence ${marque}', 'Ville ${marque}', '${TITULAIRE}') a`]).split('\n').at(-1);
+    const article = faire('plan', [...entree, '-c', `select public.article_pour_ligne('${four}', 'REF-${marque}', 'Article essai ${marque}', 'sac', null, null, '${TITULAIRE}', null)`]).split('\n').at(-1);
+    return { four, article };
+  };
+  // Une facture seule, avec un fichier, écrite par le robot dans cet espace (pour l'autre espace : elle ne doit jamais se lire depuis le premier).
+  const factureSeule = (espace, marque) => faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('${espace}', '${TITULAIRE}')`, '-c', `select pg_temp.robot('${TITULAIRE}')`,
+    '-c', `insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, fichier_path, extraction) values ('Fournisseur ${marque}', 'F-9', date '2026-11-02', 100, 20, 120, 'factures/${marque}-9.pdf', '{}'::jsonb) returning id`]).split('\n').filter((l) => /^[0-9a-f-]{36}$/.test(l)).at(-1);
+  const negociation = (espace, article) => faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('${espace}', '${TITULAIRE}')`, '-c', "select set_config('app.hausse_par_fonction', 'oui', false)",
+    '-c', `insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par) values ('${article}', 'a_negocier', 104, '2026-11-20', '${TITULAIRE}') returning id`]).split('\n').at(-1);
+  const lusReserve = [];
+  const journalVrai = [];
+  let achatsFermes = false;
+  const serviceVrai = creerServiceCourrielApp({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireSecret: async () => REGLAGE, estCompteAutorise: async () => true,
+    stockage: { lire: async (bucket, chemin) => { lusReserve.push([bucket, chemin]); return { contenu: Buffer.from('%PDF-1.7\nessai') }; } },
+    outilsUsages: { estTitulaire: async (e) => e === TITULAIRE, achatsFermes: async () => achatsFermes }, envoyer, journal: (e) => journalVrai.push(e) });
+  const vrai = (action, corps = {}, qui = { voie: 'navigateur', email: AUTRE }) => serviceVrai.executer(qui, { action, ...corps });
+  let hausse = null;
+  await essai('E5-0 préparation : deux fournisseurs dans l’espace, un dans un autre espace, chacun avec une facture et une négociation ouverte', async () => {
+    sql("select public.preparer_espace('espace-b')");
+    const [a, b, ailleurs] = [peupler('espace-a', 'HAUSSEA', '7700011'), fournisseurSeul('espace-a', 'HAUSSEB', '7700022'), { ...fournisseurSeul('espace-b', 'HAUSSEC', '7700033'), facture: factureSeule('espace-b', 'HAUSSEC') }];
+    hausse = { a, b, ailleurs, da: negociation('espace-a', a.article), db: negociation('espace-a', b.article), dAilleurs: negociation('espace-b', ailleurs.article) };
+    for (const v of [hausse.da, hausse.db, hausse.dAilleurs, a.facture, a.sansFichier, b.four, ailleurs.facture]) assert.match(v, /^[0-9a-f-]{36}$/);
+  });
+  const HAUSSE = (sur = {}) => DEMANDE({ usage: 'hausse_fournisseur', cible: { fournisseur_id: hausse.a.four, decision_ids: [hausse.da] }, a: ['commercial-hausse@exemple.test'], copie_a_moi: false, objet: 'Hausse de prix : demande d’avoir de 116,00 € HT', ...sur });
+  await essai('31 (vraie base) une facture d’un autre fournisseur, d’un autre espace ou sans fichier : `piece_refusee`, rien n’est réservé, lu ni envoyé ; une négociation d’un autre fournisseur ou d’un autre espace : `usage_refuse`', async () => {
+    const [n, envois] = [demandes.length, compter('courriels_envois')];
+    for (const piece of [hausse.ailleurs.facture, hausse.a.sansFichier, randomUUID()]) await refuse(vrai('courriel_envoyer', HAUSSE({ pieces_proposees: [piece] })), 'piece_refusee');
+    // La facture du fournisseur A proposée pour un e-mail au fournisseur B (même espace) : refusée.
+    await refuse(vrai('courriel_envoyer', HAUSSE({ cible: { fournisseur_id: hausse.b.four, decision_ids: [hausse.db] }, pieces_proposees: [hausse.a.facture] })), 'piece_refusee');
+    for (const ids of [[hausse.db], [hausse.da, hausse.db], [hausse.dAilleurs], [randomUUID()]]) await refuse(vrai('courriel_envoyer', HAUSSE({ cible: { fournisseur_id: hausse.a.four, decision_ids: ids } })), 'usage_refuse');
+    achatsFermes = true;
+    await refuse(vrai('courriel_envoyer', HAUSSE()), 'usage_refuse');
+    await refuse(vrai('courriel_suivi', { usage: 'hausse_fournisseur', references: [randomUUID()] }), 'usage_refuse');
+    achatsFermes = false;
+    assert.deepEqual([demandes.length, compter('courriels_envois'), lusReserve.length], [n, envois, 0]);
+    assert.equal(sql(`select count(*) from public.journal_negociation where decision_id = '${hausse.da}'`), '0', 'aucun contact noté');
+  });
+  await essai('30 et 32 (vraie base) l’e-mail part avec la facture du fournisseur ; le contact est noté par `noter_contacts_groupes` avec l’issue ; `courriel_suivi` rend cet envoi par sa référence, et rien pour un contact « copié »', async () => {
+    const n = demandes.length;
+    const d = HAUSSE({ pieces_proposees: [hausse.a.facture] });
+    const rendu = await vrai('courriel_envoyer', d);
+    assert.deepEqual([rendu.etat, rendu.metier, demandes.length - n], ['parti', 'fait', 1]);
+    assert.deepEqual(lusReserve, [['reserve-essai', 'factures/factures/HAUSSEA-1.pdf']], 'le chemin vient de la base');
+    assert.deepEqual(demandes.at(-1).pieces.map((x) => x.nom), ['Facture F-1.pdf']);
+    const [l] = lignes('cible, etat, geste_joue, reference_metier, reserve_par', `demande_id = '${d.demande_id}'`);
+    assert.deepEqual([l.cible, l.etat, l.geste_joue, l.reserve_par], [{ fournisseur_id: hausse.a.four, decision_ids: [hausse.da] }, 'parti', true, AUTRE]);
+    assert.match(l.reference_metier, /^[0-9a-f-]{36}$/);
+    assert.equal(sql(`select count(*) from public.journal_negociation where decision_id = '${hausse.da}' and type = 'contact' and appel_id = '${l.reference_metier}'`), '1', 'le contact du journal porte la référence de l’envoi');
+    // Un contact noté par « Copier » chez l'autre fournisseur : sa référence n'a pas d'envoi.
+    const copie = faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('espace-a', '${AUTRE}')`, '-c', `select public.noter_contacts_groupes(array['${hausse.db}']::uuid[], '${AUTRE}')`]).split('\n').at(-1);
+    assert.match(copie, /^[0-9a-f-]{36}$/);
+    const suivi = await vrai('courriel_suivi', { usage: 'hausse_fournisseur', references: [copie, l.reference_metier] });
+    assert.deepEqual(suivi, { envois: [{ reference: l.reference_metier, parti_le: rendu.parti_le, destinataires: ['commercial-hausse@exemple.test'] }] });
+    // Écran seulement, et rien n'est écrit par la lecture.
+    const envois = compter('courriels_envois');
+    for (const voie of ['assistant', 'n8n', 'routine', 'robot_courrier']) await refuse(vrai('courriel_suivi', { usage: 'hausse_fournisseur', references: [l.reference_metier] }, { voie, email: AUTRE }), 'voie_refusee');
+    assert.equal(compter('courriels_envois'), envois);
+    // Le même jour, un second e-mail pour la même négociation : il part, la base ne renote pas le contact (pas de référence) ; « Remettre à À contacter » annule le contact, l'envoi reste lisible.
+    const d2 = HAUSSE({ renvoyer: true });
+    assert.deepEqual([(await vrai('courriel_envoyer', d2)).metier, lignes('reference_metier', `demande_id = '${d2.demande_id}'`)[0].reference_metier], ['fait', null]);
+    faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('espace-a', '${AUTRE}')`, '-c', `select public.annuler_contacts_groupes(array['${hausse.da}']::uuid[], '${AUTRE}', '${l.reference_metier}')`]);
+    assert.equal((await vrai('courriel_suivi', { usage: 'hausse_fournisseur', references: [l.reference_metier] })).envois.length, 1, 'l’historique garde « e-mail envoyé »');
+    assert.doesNotMatch(JSON.stringify(journalVrai), /@|exemple|Hausse de prix|Bonjour|Facture F-1|hote/);
+  });
+  await essai('31 (vraie base) une facture supprimée depuis l’écran : `piece_refusee`, rien n’est réservé, lu ni envoyé ; remise, elle repart', async () => {
+    const facture = hausse.a.facture;
+    const d = () => HAUSSE({ pieces_proposees: [facture], a: ['autre-destinataire@exemple.test'] });
+    const geste = (appel) => faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('espace-a', '${TITULAIRE}')`, '-c', `select ${appel}`]);
+    const [n, envois, lus] = [demandes.length, compter('courriels_envois'), lusReserve.length];
+    geste(`public.supprimer_facture('${facture}', 'Essai', '${TITULAIRE}')`);
+    await refuse(vrai('courriel_envoyer', d()), 'piece_refusee');
+    assert.deepEqual([demandes.length, compter('courriels_envois'), lusReserve.length], [n, envois, lus]);
+    geste(`public.remettre_facture('${facture}', '${TITULAIRE}')`);
+    assert.equal((await vrai('courriel_envoyer', d())).etat, 'parti');
   });
   await essai('18 une adresse ou un objet hors règle : refus avant la base, rien n’est réservé', async () => {
     const [avant, n] = [ouvertures, compter('courriels_envois')];

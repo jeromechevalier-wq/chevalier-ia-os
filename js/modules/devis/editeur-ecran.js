@@ -5,7 +5,7 @@
 // Un devis qui n'est plus un brouillon s'ouvre en LECTURE SEULE : les champs restent lisibles et copiables, les boutons de modification sont grisés (aria-disabled, jamais retirés), et le moindre essai
 // de modification affiche « Ce devis est … : il ne se modifie plus » avec « Créer une nouvelle version ». Un brouillon reste modifiable, même ouvert par « Voir le devis ».
 // Routes : devis/editeur/<id> s'ouvre sur l'onglet Édition, devis/voir/<id> sur l'onglet Prévisualisation (c'est le même écran).
-import { h, icone, remplir, dialogue, toast, ouvrirMenu, champIntelligent } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, champIntelligent } from '../../os/ui.js';
 import { naviguer, ajouterGardeSortie, routeCourante, lien } from '../../os/router.js';
 import { lienRetour, retourner, routeRetour, ROUTE_LISTE } from './origine.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
@@ -202,6 +202,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     const d = devisCourant();
     if (!d) return;
     majBadgeTest();
+    ref.boutonPlus?.majAnnonce?.(); // « Marquer comme test » suit la fiche enregistrée
     if (!lecture && d.statut === 'brouillon' && !conflit && !Ed.memeContenu(d, enregistre) && !(enVol && Ed.memeContenu(d, enVol))) {
       conflit = true;
       clearTimeout(minuteur);
@@ -447,6 +448,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       { message: 'Les changements de ce devis ne sont pas enregistrés.', enregistrer: sauver, messageEchec: 'L’enregistrement a échoué : tu restes sur le devis.' },
     );
     choisirOnglet(onglet);
+    annoncerMenu(ref.boutonPlus, () => entreesPlus(ref.boutonPlus));
     majEntete();
     majTotaux();
     if (rouvrir.options) ouvrirOptions(null, { silencieux: true });
@@ -503,9 +505,10 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   }
   /** Bouton « … » (Autres actions) à côté d'« Envoyer » : les mêmes actions que le menu de la liste (actions-devis.js), sauf celles qui ont déjà leur bouton ou leur onglet ici. Sur téléphone, Options et Historique y passent aussi (leurs boutons y sont cachés, ce n'est donc pas un doublon). */
   function boutonPlusActions() {
-    return h('button', { type: 'button', class: 'bouton-icone bouton-plus-actions', dataset: { action: 'plus-actions' }, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Autres actions', onclick: (ev) => ouvrirMenuPlus(ev.currentTarget) }, icone('ellipsis', { taille: 16 }));
+    ref.boutonPlus = h('button', { type: 'button', class: 'bouton-icone bouton-plus-actions', dataset: { action: 'plus-actions' }, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Autres actions', onclick: (ev) => ouvrirMenu(ev.currentTarget, entreesPlus(ev.currentTarget)) }, icone('ellipsis', { taille: 16 }));
+    return ref.boutonPlus;
   }
-  function ouvrirMenuPlus(ancre) {
+  function entreesPlus(ancre) {
     const d = devisCourant() ?? travail;
     const surTelephone = window.matchMedia('(max-width: 700px)').matches; // matchMedia : sur iPhone, innerWidth change au zoom
     const entrees = [];
@@ -532,7 +535,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         dupliquer_prix_du_jour: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { prixDuJour: true, depart }); },
       },
     }));
-    ouvrirMenu(ancre, entrees);
+    return entrees;
   }
 
   // Barre d'actions : Catalogue, Options, Historique (panneaux collés à droite), Envoyer (bouton à menu), « … » (autres actions). Pas de bouton Enregistrer : l'enregistrement est automatique.
@@ -554,6 +557,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     if (pdfEnCours || !travail) return;
     if (travail.statut !== 'brouillon') { await actionPdf(id, mode, { ancre: ancre ?? document.querySelector('[data-action="plus-actions"]') }); return; }
     pdfEnCours = true;
+    ref.boutonPlus?.majAnnonce?.();
     const retirerAttente = afficherAttentePdf({ bouton: ancre ?? document.querySelector('[data-action="plus-actions"]') });
     try {
       if (!(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le PDF n’a pas été créé.`, { type: 'erreur', duree: 8000 }); return; }
@@ -567,6 +571,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       toast(e?.message || D.MESSAGE_RESEAU_DEVIS, { type: 'erreur', duree: 8000 });
     } finally {
       pdfEnCours = false;
+      ref.boutonPlus?.majAnnonce?.();
       retirerAttente();
     }
   }
@@ -763,6 +768,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     if (!ref.titre) return;
     const d = travail;
     majBadgeTest();
+    ref.boutonPlus?.majAnnonce?.();
     ref.titre.textContent = d.numero ? `Devis ${d.numero} · v${d.version ?? 1}` : (String(d.nom ?? '').trim() || String(d.objet ?? '').trim() || 'Nouveau devis'); // un brouillon porte son nom interne, sinon l'objet du devis (la pastille dit déjà « Brouillon »)
     majTitreCompact();
     appliquerPastilleStatut(ref.pastille, d, CRM.ctx().aujourdhui); // mêmes mots et mêmes couleurs que la liste des devis
@@ -1391,15 +1397,16 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     const type = (libelle, familleId) => bouton([icone('plus', { taille: 14 }), libelle], `ajouter-${familleId}`, (ev) => ouvrirRecherche(familleId, { ouvreur: ev.currentTarget }));
     // Les boutons suivent les familles de l'utilisateur : le nom qu'il a donné, et rien pour une famille désactivée (voir ajouts-familles.js).
     const ajoutsFamilles = entreesAjoutFamilles(D.etat.familles, O.majuscule(O.motOuvrage(D.etat.reglages).singulier));
+    const entreesAutres = (ouvreur) => [
+      ...ajoutsFamilles.autres.map((e) => ({ libelle: e.libelle, action: () => ouvrirRecherche(e.familleId, { ouvreur }) })),
+      ...(ajoutsFamilles.autres.length ? [{ separateur: true }] : []),
+      // Ligne libre : comme avant, elle suit la boîte « en ligne » ouverte, sinon va à la fin ; elle n'ouvre pas la boîte et ne la ferme pas.
+      { libelle: 'Ligne libre', icone: 'plus', action: () => ajouterLigne(Ed.ligneLibre(nouvelId()), { suite: rechercheEnLigne && !ref.panneauRecherche.hidden }) },
+    ];
     const barre = h('div', { class: 'barre-ajouts', dataset: { zone: 'ajouts' } },
       h('div', { class: 'ajouts-types' },
         ajoutsFamilles.principales.map((e) => type(e.libelle, e.familleId)),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'autres-ajouts' }, 'aria-haspopup': 'menu', 'aria-label': 'Autres types de lignes', onclick: (ev) => { const ouvreur = ev.currentTarget; ouvrirMenu(ouvreur, [
-          ...ajoutsFamilles.autres.map((e) => ({ libelle: e.libelle, action: () => ouvrirRecherche(e.familleId, { ouvreur }) })),
-          ...(ajoutsFamilles.autres.length ? [{ separateur: true }] : []),
-          // Ligne libre : comme avant, elle suit la boîte « en ligne » ouverte, sinon va à la fin ; elle n'ouvre pas la boîte et ne la ferme pas.
-          { libelle: 'Ligne libre', icone: 'plus', action: () => ajouterLigne(Ed.ligneLibre(nouvelId()), { suite: rechercheEnLigne && !ref.panneauRecherche.hidden }) },
-        ]); } }, '…')),
+        annoncerMenu(h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'autres-ajouts' }, 'aria-haspopup': 'menu', 'aria-label': 'Autres types de lignes', onclick: (ev) => ouvrirMenu(ev.currentTarget, entreesAutres(ev.currentTarget)) }, '…'), () => entreesAutres(null))),
       h('div', { class: 'ajouts-structure' },
         bouton('Section', 'ajouter-section', (ev) => ajouterEnFinEtOuvrir(Ed.sectionNeuve(nouvelId()), ev.currentTarget)),
         bouton('Sous-section', 'ajouter-sous-section', (ev) => ajouterEnFinEtOuvrir(Ed.sousSectionNeuve(nouvelId()), ev.currentTarget)),

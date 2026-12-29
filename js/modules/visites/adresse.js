@@ -1,6 +1,6 @@
 // Module « Visites » : recherche, période, filtres et tri de la liste dans l'adresse. Logique pure.
 import { requeteVersValeurs, etatVersRequete } from '../../os/etat-adresse.js';
-import { FILTRES_VIDES, TRI_DEPART, COLONNES, ETATS, PERIODES_VISITES } from './logique.js';
+import { FILTRES_VIDES, TRI_DEPART, COLONNES, PERIODES_VISITES } from './logique.js';
 
 export const SCHEMA_VISITES = Object.freeze([
   { cle: 'tri', param: 'tri', type: 'choix', choix: COLONNES.map((c) => c.id), defaut: TRI_DEPART.critere, ecrireSiNonStandard: true },
@@ -13,7 +13,6 @@ export const SCHEMA_VISITES = Object.freeze([
   { cle: 'numero', param: 'numero', type: 'texte', defaut: '' },
   { cle: 'faitePar', param: 'par', type: 'liste', defaut: [] },
   { cle: 'photos', param: 'photos', type: 'choix', choix: ['oui', 'non'], defaut: '' },
-  { cle: 'etat', param: 'etat', type: 'liste', autorises: Object.keys(ETATS), defaut: [] },
   { cle: 'recherche', param: 'q', type: 'texte', defaut: '' },
 ]);
 

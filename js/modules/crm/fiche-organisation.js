@@ -1,5 +1,5 @@
 // Fiche d'une organisation : résumé, détails, personnes, affaires ; activité, notes et historique à droite.
-import { h, icone, remplir, ouvrirMenu } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, ouvrirMenu } from '../../os/ui.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 import {
@@ -32,12 +32,13 @@ export function rendreFicheOrganisation(conteneur, id) {
     const enCours = affaires.filter((a) => L.estAffaireActive(a));
 
     const nom = titreEditable({ valeur: o.nom, libelle: 'Nom', surEnregistrer: (v) => D.majOrganisation(o.id, { nom: v }) });
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, [
+    const entreesMenu = () => [
         entreeMarquerTest(o, (patch) => D.majOrganisation(o.id, patch)),
         { libelle: o.archive ? 'Désarchiver' : 'Archiver', icone: o.archive ? 'archive-restore' : 'archive', action: () => D.majOrganisation(o.id, { archive: !o.archive }) },
         ...(D.estNoyau() ? [] : [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionOrganisation(o) }]),
-      ]) }, icone('ellipsis', { taille: 20 }));
+      ];
+    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
+      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/crm/organisations', 'Organisations'),
       h('div', { class: 'fiche-tete-ligne' },

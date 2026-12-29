@@ -43,6 +43,7 @@ function enBase64(fichier) {
  *  - proposerContact(adresse) : pour une adresse de « À » après l'envoi ; rend null (déjà connue : rien à proposer) ou { nom, agence, garder() }
  *  - donnees : { etat(), envoyer(demande) }, les appels à la porte ; sans elle, ceux de email-donnees.js
  *  - aideAdresse : la ligne grise sous « À » vide (défaut : « Tape l’adresse du destinataire. ») ; lienBrancher : { href } pour un titulaire quand la boîte n'est pas branchée ; fermer() : le bouton « Fermer » d'après l'envoi
+ *  - surOccupe(vrai|faux) : appelé au début (dès le clic) et à la fin d'un envoi, pour que l'appelant fige ce qui est à lui
  */
 export function creerBriqueEmail(o = {}) {
   poserFeuilleEmail();
@@ -52,6 +53,7 @@ export function creerBriqueEmail(o = {}) {
   const touche = { a: false, cc: false, objet: false, message: false };
   let boite = { sorte: 'chargement', de: null }; // chargement | branchee | pas_branchee | indisponible
   let occupe = false;
+  let occupeDit = false; // ce que l'appelant sait (`surOccupe`)
   let lectures = 0; // fichiers en cours de lecture
   let fini = null; // le résultat d'un envoi parti : la brique passe en lecture seule
   let basculeCopier = false; // après un refus « repli » : « Copier » devient le bouton jaune pour cet e-mail-là
@@ -253,6 +255,7 @@ export function creerBriqueEmail(o = {}) {
     raison.hidden = !raison.textContent;
     if (raison.hidden) boutonEnvoyer.removeAttribute('aria-describedby'); else boutonEnvoyer.setAttribute('aria-describedby', raison.id);
     enCours.hidden = !occupe;
+    if (occupe !== occupeDit) { occupeDit = occupe; try { o.surOccupe?.(occupe); } catch (e) { console.warn(e); } }
   }
 
   const ligne = ({ ton, texte }) => h('p', { class: `email-resultat-ligne email-ton-${ton}`, dataset: { ton } }, ton === 'limite' ? icone('info', { taille: 16 }) : null, h('span', {}, texte));

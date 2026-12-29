@@ -1,5 +1,5 @@
 // Gabarit « fenêtre e-mail », PR E3 : le SERVICE D'ÉCRAN qui envoie l'e-mail qu'une personne vient d'écrire (bouton « Envoyer »). Préfixe `courriel_`, écran seulement.
-// Quatre actions : `courriel_etat` (la boîte d'envoi de l'espace est-elle branchée ?), `courriel_envoyer`, et, pour les comptes TITULAIRES seulement (PR E4, Réglages > « Boîte d'envoi des e-mails ») :
+// Cinq actions (la cinquième, `courriel_suivi`, E5 : une lecture, voir plus bas) : `courriel_etat` (la boîte d'envoi de l'espace est-elle branchée ?), `courriel_envoyer`, et, pour les comptes TITULAIRES seulement (PR E4, Réglages > « Boîte d'envoi des e-mails ») :
 // `courriel_regler` (teste la connexion, range le secret, envoie un e-mail d'essai à la boîte elle-même) et `courriel_debrancher`. Leurs contrôles sans réseau sont dans courriel-reglage.js.
 // RÈGLES :
 //  - Personne d'autre qu'une personne à l'écran : toute voie autre que `navigateur` (assistant, n8n, robots) est refusée ICI, avant la base ; rien n'est branché dans le serveur de l'assistant ;
@@ -24,11 +24,13 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { lireReglageEnvoi, typeDeBoite, CODES_ENVOI, PREFIXE_ID_APP } from './tresorerie-courriel-envoi.js';
 import { lireFichierFacture } from './reserve-factures.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
+import { CONTROLE_OBJET } from '../../partage/email-logique.js';
 import { USAGES_COURRIEL, RefusUsage, usageValide } from './courriel-usages.js';
+import { lireSuivi, referencesValides } from './courriel-suivi.js';
 import { ACTIONS_REGLAGE_COURRIEL, BUDGET_VERIFICATION_MS, BUDGET_ECRITURE_MS, OBJET_ESSAI, MESSAGE_ESSAI, controlerReglage, refusReglage, refusNonTitulaire, texteBoiteBranchee, texteBoiteDebranchee, brancheLe } from './courriel-reglage.js';
 
 export const PREFIXE_COURRIEL_APP = 'courriel_';
-export const ACTIONS_COURRIEL_APP = Object.freeze(['courriel_etat', 'courriel_envoyer', ...ACTIONS_REGLAGE_COURRIEL]);
+export const ACTIONS_COURRIEL_APP = Object.freeze(['courriel_etat', 'courriel_envoyer', ...ACTIONS_REGLAGE_COURRIEL, 'courriel_suivi']);
 /** Les refus rendus à l'écran (spec § 17.1) : liste fermée, les phrases sont dans la brique d'écran. */
 export const CODES_REFUS_COURRIEL = Object.freeze(['pas_branche', 'boite_refusee', 'boite_injoignable', 'envoi_refuse', 'plafond', 'adresse_refusee', 'piece_refusee', 'trop_lourd', 'texte_refuse', 'usage_refuse', 'autre']);
 
@@ -96,8 +98,7 @@ export function adresseNue(de) {
 }
 
 // ---------------------------------------------------------------- textes
-// Objet : une ligne. Aucun caractère de contrôle (retour à la ligne, tabulation…) ni séparateur de ligne Unicode : jamais un second en-tête glissé dans l'objet.
-const CONTROLE_OBJET = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// Objet : une ligne, jamais un second en-tête glissé dedans. La règle (CONTROLE_OBJET) est celle de l'écran : js/os/email-logique.js.
 // Message : texte simple ; retours à la ligne et tabulations permis, aucun autre caractère de contrôle.
 const CONTROLE_MESSAGE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
@@ -286,6 +287,9 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     return new ErreurPorte(500, 'base', 'La base a un souci, réessaie dans un instant.');
   }
 
+  /** Ce que la base dit des envois de l'espace (lève si la base ne répond pas, ou sans la migration 231). */
+  const lireEnvois = (config, qui) => acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx) => (await cx.interroger(SQL_ETAT, [PLAFOND_JOUR])).rows[0]?.r);
+
   // ————— courriel_etat —————
   // `pourReglage` (E4) : l'écran des Réglages d'un TITULAIRE reçoit en plus `branche_le` (la date du branchement, ou null) et, s'ils se reconnaissent, `type` et `numero` (jamais le serveur). Tout autre compte, ou toute autre demande : la réponse du contrat, sans rien de plus.
   async function etat(config, qui, pourReglage = false) {
@@ -295,13 +299,32 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     if (!boite) return pasBranche;
     let lu;
     try {
-      lu = await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx) => (await cx.interroger(SQL_ETAT, [PLAFOND_JOUR])).rows[0]?.r);
+      lu = await lireEnvois(config, qui);
     } catch (e) {
       if (CODES_PAS_INSTALLE.has(e?.code)) return pasBranche;
       throw e;
     }
     const restant = Number(lu?.restant);
     return { branche: true, de: boite.de, restant_aujourd_hui: Number.isInteger(restant) && restant >= 0 ? restant : null, ...plus(boite.depuis), ...(pourReglage ? boite.choix : null) };
+  }
+
+  // ————— courriel_suivi (E5) —————
+  // Une LECTURE pour l'écran d'un usage (courriel-suivi.js) : parmi ces références de gestes métier, lesquelles viennent d'un e-mail parti, quand et à qui.
+  // Mêmes gardes que l'envoi : usage connu, compte permis par l'usage. Rien n'est écrit. Base sans la migration 231 : aucune ligne (l'écran montre alors ses contacts comme avant).
+  async function suivi(config, qui, d) {
+    const usage = typeof d.usage === 'string' ? registre.get(d.usage) : null;
+    if (!usage) throw refusCourriel('usage_refuse');
+    if (!referencesValides(d.references)) throw refusCourriel('autre');
+    let peut = false;
+    try { peut = (await usage.peutEnvoyer({ qui, outils })) === true; } catch { peut = false; }
+    if (!peut) throw refusCourriel('usage_refuse');
+    if (!d.references.length) return { envois: [] };
+    try {
+      return { envois: await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, (cx) => lireSuivi(cx, usage.nom, d.references)) };
+    } catch (e) {
+      if (CODES_PAS_INSTALLE.has(e?.code)) return { envois: [] };
+      throw e;
+    }
   }
 
   // ————— courriel_envoyer —————
@@ -446,6 +469,8 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
     const demande = controlerReglage(d, { adresseValide });
     noter.type = demande.type;
     if (typeof verifier !== 'function') throw refusReglage('pas_possible');
+    // 0. La base a-t-elle de quoi envoyer ? Sans la migration 231, `courriel_etat` dirait « pas branché » : rien n'est testé, envoyé ni rangé.
+    try { await lireEnvois(config, qui); } catch (e) { throw CODES_PAS_INSTALLE.has(e?.code) ? refusReglage('pas_installe') : e; }
     // 1. La connexion, SANS rien envoyer. Le serveur d'envoi est choisi par le fichier d'envoi dans sa liste fermée, à partir du type et du numéro. Refusée ou sans réponse : rien n'est écrit.
     let verifie;
     try {
@@ -504,6 +529,7 @@ export function creerServiceCourrielApp({ lireConfiguration, ouvrirConnexion, li
       if (action === 'courriel_etat') reponse = await etat(config, qui, d.reglage === true && (await estTitulaire(qui)));
       else if (action === 'courriel_regler') reponse = await regler(config, qui, d, debut, noter);
       else if (action === 'courriel_debrancher') reponse = await debrancher(config);
+      else if (action === 'courriel_suivi') reponse = await suivi(config, qui, d);
       else reponse = await envoyerDemande(config, qui, d, debut, noter);
     } catch (e) { refuser(traduire(e)); }
     ecrire('ok', action === 'courriel_envoyer' ? reponse.etat : undefined);

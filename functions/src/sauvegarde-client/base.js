@@ -1,6 +1,7 @@
 // Lecture de la base pour la sauvegarde du client : une seule photo (repeatable read), en lecture seule, avec le rôle `robot_sauvegarde` (migrations 240 et 241)
 // et l'espace posé. La liste des tables vient du CATALOGUE : une table ou un module nouveau entre tout seul.
-// `interroger(sql, valeurs?)` → { rows } : UNE connexion, celle de la porte ou d'un essai.
+// `interroger(sql, valeurs?)` → { rows } : UNE connexion, celle du compte propre à la sauvegarde (ou d'un essai). Jamais celle de la
+// porte : la migration 240 interdit qu'elle puisse prendre ce rôle.
 import { classerColonne } from './secrets.js';
 
 export const SQL_COLONNES = `
