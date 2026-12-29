@@ -7,6 +7,7 @@ import * as L from './logique.js';
 import { estChezClient } from '../../os/contexte.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { personneMaison, personnesMaison } from '../../os/comptes-maison.js';
+import { modeTestAllume, surModeTest } from '../../os/mode-test.js';
 
 // ---------------------------------------------------------------- liens et pastilles
 
@@ -64,11 +65,15 @@ export function badgeTest(fiche) {
   return L.estTest(fiche) ? h('span', { class: 'badge-test', title: 'Élément de test', dataset: { badge: 'test' } }, L.BADGE_TEST) : null;
 }
 
+// Le mode s'allume ou s'éteint : les noms annoncés des menus « … » suivent tout de suite (les fiches s'abonnent aussi, pour leur bouton).
+surModeTest(() => globalThis.document?.dispatchEvent(new Event('menus:a-rafraichir')));
+
 /**
- * Entrée de menu « … » « Marquer comme test » / « Ce n'est plus un test ». `ecrire(patch)` : l'écriture du module (D.majPersonne…).
+ * Entrée « Marquer comme test » / « Ce n'est plus un test » : seulement en Mode test, sinon null (ouvrirMenu la saute). `ecrire(patch)` : l'écriture du module (D.majPersonne…).
  * Retirer le repère écrit `test: false` (réel aussi, comme absent). Un refus (lecteur : permission-denied) ou une panne affiche un message, sans planter.
  */
 export function entreeMarquerTest(fiche, ecrire) {
+  if (!modeTestAllume()) return null;
   const test = L.estTest(fiche);
   return {
     libelle: test ? 'Ce n’est plus un test' : 'Marquer comme test', icone: 'tag',
@@ -79,6 +84,18 @@ export function entreeMarquerTest(fiche, ecrire) {
       }
     },
   };
+}
+
+/** En haut d'une fiche : « Marquer comme test » (null hors Mode test). */
+export function boutonMarquerTest(fiche, ecrire) {
+  const e = entreeMarquerTest(fiche, ecrire);
+  return e ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'marquer-test' }, onclick: () => e.action() }, icone(e.icone, { taille: 16 }), e.libelle) : null;
+}
+
+/** En haut à droite d'une fiche : « Archiver » ou « Désarchiver », avec le mot. */
+export function boutonArchiver(archive, surClic) {
+  return h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'basculer-archive' }, onclick: surClic },
+    icone(archive ? 'archive-restore' : 'archive', { taille: 16 }), archive ? 'Désarchiver' : 'Archiver');
 }
 
 /** Met à jour la valeur affichée d'un sélecteur (Personne, Organisation) sans rien écrire, sauf si on est en train de taper dedans. */
@@ -595,9 +612,9 @@ export function selectProprietaire({ valeur, surChoix }) {
 }
 
 /** Gabarit commun : en tête, colonne de gauche (sections), colonne de droite (activité, notes, historique). */
-export function gabaritFiche({ entete, gauche, droite }) {
+export function gabaritFiche({ entete, gauche, droite, pied = null }) {
   return h('div', { class: 'page fiche' }, entete,
-    h('div', { class: `fiche-grille${droite ? '' : ' fiche-sans-droite'}` }, h('div', { class: 'fiche-gauche' }, gauche), droite ? h('aside', { class: 'fiche-droite', 'aria-label': 'Activité et historique' }, droite) : null)); // sans colonne de droite (Devis seul : pas d'activités) la fiche prend toute la largeur
+    h('div', { class: `fiche-grille${droite ? '' : ' fiche-sans-droite'}` }, h('div', { class: 'fiche-gauche' }, gauche), droite ? h('aside', { class: 'fiche-droite', 'aria-label': 'Activité et historique' }, droite) : null), pied); // sans colonne de droite (Devis seul : pas d'activités) la fiche prend toute la largeur
 }
 
 /** Retour vers la liste, affiché en haut des fiches. */

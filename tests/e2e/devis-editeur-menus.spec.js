@@ -219,7 +219,7 @@ test('4 le menu Options : trois groupes de cases (Édition, Document, Clients), 
   await expect(page.locator('[data-calcul-marge]')).toBeHidden();
   await ouvrirOptions(page);
   const menu = page.locator('[data-zone="options"]');
-  await expect(menu.locator('.menu-devis-titre')).toHaveText(['Édition', 'Document', 'Clients', 'Import / Export']);
+  await expect(menu.locator('.menu-devis-titre')).toHaveText(['Édition', 'Document', 'Clients', 'Import']);
   for (const cle of ['afficherMarges', 'afficherReferences', 'autoliquidation', 'cacherDechets', 'cacherTotauxSections', 'cacherQuantiteUnite', 'cacherTva', 'cacherElementsOuvrage', 'afficherPrixElementsOuvrage', 'cacherResteAFacturer',
     'afficherTelephone', 'afficherEmail', 'afficherNumeroTva', 'afficherSiren']) await expect(menu.locator(`[data-option="${cle}"]`)).toBeVisible();
   await expect(menu.locator('[data-champ="tva-defaut"]')).toBeVisible();
@@ -229,7 +229,8 @@ test('4 le menu Options : trois groupes de cases (Édition, Document, Clients), 
     await expect(c.locator('input')).toBeDisabled();
     await expect(c).toContainText('bientôt disponible');
   }
-  for (const nom of ['Importer un devis', 'Exporter des lignes']) {
+  await expect(menu.getByRole('menuitem', { name: 'Exporter des lignes' })).toHaveCount(0); // 29/12/2026 : retiré
+  for (const nom of ['Importer un devis']) {
     await expect(menu.getByRole('menuitem', { name: nom })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: nom })).toContainText('bientôt disponible');
   }

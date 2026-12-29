@@ -17,8 +17,7 @@ const couperLaBase = (page) => page.evaluate(async () => {
 });
 
 async function supprimer(page, titre) {
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Supprimer définitivement…' }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await page.getByRole('dialog').getByRole('textbox').fill(titre);
   await couperLaBase(page);
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
@@ -55,8 +54,7 @@ for (const [titre, collection, vue, ailleurs, nom, semer, message] of [
       await route.continue();
     });
     await connecter(page, undefined, { route: `crm/${vue}/x1`, attendreAccueil: false });
-    await page.locator('[data-action="menu-fiche"]').click();
-    await page.locator('.menu-pop').getByRole('menuitem', { name: 'Supprimer définitivement…' }).click();
+    await page.locator('[data-action="supprimer-fiche"]').click();
     await page.getByRole('dialog').getByRole('textbox').fill(nom);
     await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
     await expect.poll(() => retenues).toBeGreaterThan(0);

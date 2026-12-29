@@ -62,9 +62,8 @@ test('2 projet : « Archiver » refusé depuis la carte, un message le dit', asy
 
 test('3 projet : « Archiver » et « Phase » refusés depuis la fiche, un message le dit et la phase revient', async ({ page }) => {
   await creerProjet('p1', { titre: 'Toiture' });
-  await ouvrir(page, '#/projets/projets/p1', '[data-action="menu-fiche"]');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await menuItem(page, 'Archiver').click();
+  await ouvrir(page, '#/projets/projets/p1', '[data-action="basculer-archive"]');
+  await page.locator('[data-action="basculer-archive"]').click();
   await attendreMessage(page, 'Modification impossible');
   await page.locator('[data-action="choisir-phase"]').selectOption('livraison');
   await attendreMessage(page, 'Changement impossible');
@@ -81,9 +80,8 @@ test('4 projet : « Rouvrir » refusé, un message le dit et rien n’annonce «
 
 test('5 fiche affaire : « Archiver » refusé, un message le dit', async ({ page }) => {
   await creerAffaire('a1', { titre: 'Toiture' });
-  await ouvrir(page, '#/crm/affaires/a1', '[data-action="menu-fiche"]');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await menuItem(page, 'Archiver').click();
+  await ouvrir(page, '#/crm/affaires/a1', '[data-action="basculer-archive"]');
+  await page.locator('[data-action="basculer-archive"]').click();
   await attendreMessage(page, 'Modification impossible');
 });
 

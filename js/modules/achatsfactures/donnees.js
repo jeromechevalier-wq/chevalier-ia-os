@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from '../achatscommun/favoris.js'; // directement : ce fichier est lu au démarrage, un relais de plus y compterait
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, lireAvancementListe, lireAvancementBl, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS, lectureEnEchec } from './logique.js';
+import { lireAvancement, lireAvancementListe, lireAvancementBl, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS, lectureEnEchec, VUE_SUPPRIMES, COLONNES_SUPPRIMES, TRI_SUPPRIMES } from './logique.js';
 import { peutAvoirRefusMeme, refusDe } from './controles.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
@@ -436,13 +436,10 @@ export async function lireRefusMeme(c, factureId = null) {
   } catch { return []; }
 }
 
-/** 206 : la trace des pièces supprimées. */
-export const COLONNES_SUPPRIMES = Object.freeze(['objet_type', 'objet_id', 'supprime_le', 'supprime_par', 'raison', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier', 'type_document']);
-
 /** Les pièces supprimées, la plus récente d'abord ; null = pas encore installé (aucun bouton n'est montré) ; une autre panne remonte. */
 export async function lireSupprimes(client) {
   try {
-    const r = await client.lire('v_achats_supprimes', { colonnes: COLONNES_SUPPRIMES, tri: [{ col: 'supprime_le', asc: false }, 'objet_id'] });
+    const r = await client.lire(VUE_SUPPRIMES, { colonnes: COLONNES_SUPPRIMES, tri: TRI_SUPPRIMES.map((t) => (typeof t === 'string' ? t : { ...t })) });
     return r.lignes ?? [];
   } catch (e) {
     if ((e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee') /* vue absente (206 pas installée) */) return null;

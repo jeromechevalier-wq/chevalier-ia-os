@@ -3,7 +3,7 @@
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (enregistrer l'agence, rejeter, annuler le rejet, créer une agence, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
 import { garderDefilement } from '../../os/hauteur-retenue.js';
-import { h, icone, iconeInfo, remplir, confirmer, toast, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, confirmer, toast, lirePreference, ecrirePreference, valeurManquante, zoneSuppression } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
@@ -22,6 +22,8 @@ import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCl
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { marquerIbanAcquittes, aUnIbanAComparer, controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison, saisieSansNumero } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
+import { modeTestAllume, surModeTest } from '../../os/mode-test.js';
+import { demanderSuppression, direSupprime, MOTS_SUPPRESSION } from './suppression.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
@@ -38,7 +40,7 @@ import { GENRE_CHANTIER, GENRE_ENTREPRISE, favorisEnTete } from '../achatscommun
 import { chargerFavoris, estFavori, marqueFavori } from '../achatscommun/favoris-partages.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
-import { dessinerEtatAcces } from './ecran.js';
+import { dessinerEtatAcces, PHRASE_TEST_PAR_FOURNISSEUR, TEXTE_CONFIRMER_TEST, TEXTE_CONFIRMER_PLUS_TEST } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
 import { euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, DUREE_MESSAGE, DUREE_ANNULATION, BULLES_FACTURE, lecturePasFinie } from './logique.js';
@@ -126,6 +128,11 @@ const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleS
 const relireCompteurMenu = () => { void relireApresDecision(() => creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider(), annoncerCompteur); };
 /** Spec 10 (C7) : la vue ouverte après un rejet quand il n'y a pas de facture suivante : « À traiter ou en cours » (aujourd'hui la vue `a-controler`, renommée par la PR de la liste). */
 export const VUE_APRES_REJET = 'a-controler';
+// « Marquer comme test » sur la page d'une facture (29/12/2026, seulement en Mode test) : les mots de la liste.
+const TEXTES_TEST = Object.freeze({
+  marquer: 'Marquer comme test', demarquer: 'Ce n’est plus un test',
+  marquee: 'Facture marquée « test »', demarquee: 'Ce n’est plus une facture de test',
+});
 /**
  * Spec 10, PR 10c (C7, dessin 4) : la vignette « ✓ Facture <nom> rejetée · Annuler » pendant 8 s (le message commun de ui.js, comme les autres vignettes « Annuler »).
  * Elle survit à la page (la facture suivante est déjà ouverte) : « Annuler » annule le rejet par la porte, avec la phrase fixe du journal, puis « Remis en place » et le lien « Ouvrir <nom> » ;
@@ -2091,16 +2098,78 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     demanderComptage();
   }
 
+  // ---- 29/12/2026 : « Supprimer » tout en bas (seulement là où la liste le propose : base qui a les pièces supprimées, compte qui écrit) et « Marquer comme test » en haut (Mode test).
+  const pied = h('div', { dataset: { zone: 'pied-facture' } });
+  let suppression = null; // null : pas encore demandé ; true : installée ; false : absente
+  function lireSuppression() {
+    if (suppression !== null || etatAcces !== 'connecte' || lecture !== 'ok') return;
+    suppression = false;
+    creerDonnees({ client: rapide.client(clientBase()), actions: actionsBase }).chargerSupprimes() // rendue par l'appel unique `page_facture` (lectures-page.js)
+      .then((lues) => { suppression = lues !== null; if (vivant) majPied(); })
+      .catch((e) => { suppression = null; console.warn('Facture : suppression non proposée', e?.code ?? e?.message); });
+  }
+  function majPied() {
+    remplir(pied, suppression && d && lecture === 'ok' && !compteLecteur() ? zoneSuppression({ libelle: MOTS_SUPPRESSION.supprimer, action: 'supprimer-facture', surClic: () => supprimerFacture() }) : null);
+  }
+  async function supprimerFacture() {
+    if (occupe || !d) return;
+    const f = d.f;
+    const corps = await demanderSuppression('facture', [nomFournisseurAffiche(f), f.numero].filter(Boolean).join(' · '));
+    if (!corps || !vivant) return;
+    const dn = creerDonnees({ client: clientBase, actions: actionsBase });
+    poserOccupe(true);
+    try { await dn.supprimerFacture(f.id, corps); } catch (e) {
+      poserOccupe(false);
+      toast(e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT, { type: 'erreur' });
+      return;
+    }
+    retirerDeOrdre(f.id);
+    relireCompteurMenu();
+    direSupprime('facture', async () => { await dn.remettrePiece({ objet_type: 'facture', objet_id: f.id }); relireCompteurMenu(); annoncerFactureRemise(f.id); });
+    if (vivant) naviguer('achatsfactures/liste');
+  }
+  function boutonTest() {
+    if (!modeTestAllume() || !d?.tests || compteLecteur()) return null;
+    const test = d.tests.has(d.f.id);
+    const parFournisseur = test && d.tests.get(d.f.id)?.parFournisseur === true;
+    return [h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || parFournisseur, title: parFournisseur ? PHRASE_TEST_PAR_FOURNISSEUR : null, dataset: { action: 'marquer-test' }, onclick: () => basculerTest() },
+      icone('tag', { taille: 16 }), test ? TEXTES_TEST.demarquer : TEXTES_TEST.marquer),
+    parFournisseur ? h('span', { class: 'aide', dataset: { role: 'raison-test' } }, PHRASE_TEST_PAR_FOURNISSEUR) : null];
+  }
+  async function basculerTest() {
+    if (occupe || !d?.tests) return;
+    const f = d.f;
+    const voulu = !d.tests.has(f.id);
+    if (f.statut === 'acceptee') {
+      const libelle = voulu ? TEXTES_TEST.marquer : TEXTES_TEST.demarquer;
+      if (!(await confirmer(`${libelle} ?`, voulu ? TEXTE_CONFIRMER_TEST : TEXTE_CONFIRMER_PLUS_TEST, { libelleOk: libelle })) || !vivant) return;
+    }
+    poserOccupe(true);
+    try { await creerDonnees({ client: clientBase, actions: actionsBase }).marquerTest(f.id, voulu); } catch (e) {
+      poserOccupe(false);
+      toast(e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT, { type: 'erreur' });
+      if (vivant) await charger(true); // comme sur la liste : après un refus, on relit
+      return;
+    }
+    poserOccupe(false);
+    relireCompteurMenu();
+    if (!vivant) return;
+    await charger(true);
+    toast(voulu ? TEXTES_TEST.marquee : TEXTES_TEST.demarquee, { duree: DUREE_MESSAGE });
+  }
+
   function rendre() {
     if (!vivant) return;
     try { garderDefilement(racine, dessiner); } catch (err) { enPanne(err); return; }
     reglerSuivi();
+    lireSuppression();
+    majPied();
     surRendu?.({ etat: etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement') ? 'chargement' : etatAcces !== 'connecte' ? 'acces' : lecture === 'ok' && d ? 'ok' : lecture === 'erreur' ? 'erreur' : 'introuvable', f: lecture === 'ok' && d ? d.f : null });
   }
 
   function dessiner() {
     const titre = d ? nomFournisseurAffiche(d.f) : 'Facture';
-    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...actionsTete, ...(navFactures ? [navFactures.element] : [])],
+    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...(boutonTest() ?? []), ...actionsTete, ...(navFactures ? [navFactures.element] : [])],
       // A4 : une seule étiquette reste en haut de la fiche, « Rejetée » (plus de « À traiter », « En cours » ni « Traitée »).
       compteur: d ? h('span', { class: 'compteur-liste' }, etiquetteDuTitre(d.f) ? badgeEtat('statut') : null, d.f.numero ? `${etiquetteDuTitre(d.f) ? ' ' : ''}N° ${d.f.numero}` : '',
         sansSonPdf(d.f) ? h('span', { class: 'badge badge-a-reclamer', dataset: { role: 'facture-a-reclamer' } }, 'Facture à réclamer') : null) : null });
@@ -2118,7 +2187,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
       relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauControles(), bandeauxPage.haut, etape.ronds(d), bandeauMeme(), onglets, grille);
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauControles(), bandeauxPage.haut, etape.ronds(d), bandeauMeme(), onglets, grille, pied);
     zoneBl?.retablirPosition();
     zonePdf?.retablirPosition();   // A9 (D6) : la feuille du PDF reposée dans la grille neuve garde sa page, son zoom et sa position
     corrections.apresDessin(racine);
@@ -2129,8 +2198,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   void verifier(false, instant);
   void chargerFavoris();
   // Relecture Fable (6) : « Annuler » d'un rejet a remis CETTE facture en place pendant qu'elle est à l'écran : elle se relit.
+  const sansModeTest = surModeTest(() => { if (vivant && d) rendre(); });
   const sansRemise = surFactureRemise((id) => { if (vivant && !occupe && d?.f?.id === id) void charger(true); });
-  const arreter = () => { vivant = false; sansRemise(); gestesDoublon.arreter(); rapide.arreter(); suivi.arreter(); etape.arreter(); etapeBons.arreter(); observateurLargeur?.disconnect(); zoneBl?.arreter(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const arreter = () => { vivant = false; sansRemise(); sansModeTest(); gestesDoublon.arreter(); rapide.arreter(); suivi.arreter(); etape.arreter(); etapeBons.arreter(); observateurLargeur?.disconnect(); zoneBl?.arreter(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

@@ -27,10 +27,9 @@ test('P1 fiche affaire : le menu « … » n’a plus « En pause » ; aucun bou
   await expect(actions.getByRole('button', { name: 'Perdue' })).toBeVisible();
   await expect(actions.getByRole('button', { name: /pause/i })).toHaveCount(0);
   await expect(page.locator('[data-action="en-pause"]')).toHaveCount(0);
-  await actions.getByRole('button', { name: 'Plus d’actions' }).click();
+  await expect(actions.getByRole('button', { name: 'Archiver' })).toBeVisible();
+  await expect(page.locator('[data-action="supprimer-fiche"]')).toHaveText('Supprimer définitivement');
   const menu = page.locator('.menu-pop');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Marquer comme test', 'Archiver', 'Supprimer définitivement…']);
-  await expect(menu.getByRole('menuitem', { name: /pause/i })).toHaveCount(0);
   await expect(page.getByText('Date de réveil')).toHaveCount(0);
   await expect(page.getByLabel('Date de réveil')).toHaveCount(0);
   await capture(page, 'P1-fiche-affaire');
@@ -99,10 +98,8 @@ test('P4 projets : plus de « En pause » (bouton de la fiche, menu, filtre de s
   await expect(actions.getByRole('button', { name: /pause|reprendre/i })).toHaveCount(0);
   await expect(page.locator('[data-action="en-pause"], [data-action="reprendre"]')).toHaveCount(0);
   await expect(page.locator('.fiche-sous .pastille-statut')).toHaveText('Actif');
-  await actions.getByRole('button', { name: 'Plus d’actions' }).click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: /pause|reprendre/i })).toHaveCount(0);
+  await expect(actions.getByRole('button', { name: 'Archiver' })).toBeVisible();
   await capture(page, 'P4-fiche-projet');
-  await page.keyboard.press('Escape');
   // liste : menu d'une carte et filtre de statut
   await allerA(page, 'Projets');
   await expect(page.locator('.carte-projet')).toHaveCount(2);

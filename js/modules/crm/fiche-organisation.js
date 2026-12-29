@@ -1,10 +1,11 @@
 // Fiche d'une organisation : résumé, détails, personnes, affaires ; activité, notes et historique à droite.
-import { annoncerMenu, h, icone, remplir, ouvrirMenu } from '../../os/ui.js';
+import { h, icone, remplir, zoneSuppression } from '../../os/ui.js';
+import { surModeTest } from '../../os/mode-test.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 import {
   avatar, lien, cheminPersonne, sectionRepliable, champPropriete, champContacts, champAdresses, selecteurEtiquettes, titreEditable, selectProprietaire, gabaritFiche, lienRetour,
-  saisieEnCours, carteAffaireMini, fournisseurTexte, fournisseurVilles, etatVide, planifier, badgeTest, entreeMarquerTest
+  saisieEnCours, carteAffaireMini, fournisseurTexte, fournisseurVilles, etatVide, planifier, badgeTest, boutonMarquerTest, boutonArchiver
 } from './composants.js';
 import { panneauActivite } from './activites.js';
 import { ouvrirCreationAffaire } from './affaires.js';
@@ -32,13 +33,6 @@ export function rendreFicheOrganisation(conteneur, id) {
     const enCours = affaires.filter((a) => L.estAffaireActive(a));
 
     const nom = titreEditable({ valeur: o.nom, libelle: 'Nom', surEnregistrer: (v) => D.majOrganisation(o.id, { nom: v }) });
-    const entreesMenu = () => [
-        entreeMarquerTest(o, (patch) => D.majOrganisation(o.id, patch)),
-        { libelle: o.archive ? 'Désarchiver' : 'Archiver', icone: o.archive ? 'archive-restore' : 'archive', action: () => D.majOrganisation(o.id, { archive: !o.archive }) },
-        ...(D.estNoyau() ? [] : [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionOrganisation(o) }]),
-      ];
-    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/crm/organisations', 'Organisations'),
       h('div', { class: 'fiche-tete-ligne' },
@@ -47,7 +41,8 @@ export function rendreFicheOrganisation(conteneur, id) {
         h('div', { class: 'fiche-actions' },
           h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'nouvelle-personne', onclick: () => ouvrirCreationPersonne({ organisationId: o.id }) }, icone('plus', { taille: 16 }), 'Personne'),
           D.estNoyau() ? null : h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-affaire', onclick: () => ouvrirCreationAffaire({ organisationId: o.id }) }, icone('plus', { taille: 16 }), 'Affaire'), // Devis seul (socle seul) : ni affaires ni activités
-          menu)));
+          boutonMarquerTest(o, (patch) => D.majOrganisation(o.id, patch)),
+          boutonArchiver(o.archive, () => D.majOrganisation(o.id, { archive: !o.archive })))));
 
     const etiquettes = D.estNoyau() ? null : selecteurEtiquettes({ valeurIds: o.etiquettes || [], surChoix: (liste) => D.majOrganisation(o.id, { etiquettes: liste.map((e) => e.id) }) });
     const prop = (libelle, champ, extra = {}) => champPropriete({ libelle, valeur: o[champ] ?? '', surEnregistrer: (v) => D.majOrganisation(o.id, { [champ]: v }), ...extra }).element;
@@ -101,7 +96,7 @@ export function rendreFicheOrganisation(conteneur, id) {
       contenu: h('div', { class: 'liste-cartes-mini' }, projets.map(carteProjetMini)),
     }) : null;
     if (!panneau && !D.estNoyau()) panneau = panneauActivite({ lien: { organisationId: o.id }, liensCreation: () => ({ organisationId: o.id }) });
-    remplir(racine, gabaritFiche({ entete, gauche: [resume.element, details.element, sectionPersonnes.element, D.estNoyau() ? null : sectionAffaires.element, sectionProjets?.element].filter(Boolean), droite: panneau?.element ?? null }));
+    remplir(racine, gabaritFiche({ entete, gauche: [resume.element, details.element, sectionPersonnes.element, D.estNoyau() ? null : sectionAffaires.element, sectionProjets?.element].filter(Boolean), droite: panneau?.element ?? null, pied: D.estNoyau() ? null : zoneSuppression({ surClic: () => demanderSuppressionOrganisation(o) }) }));
   }
 
   function reconstruire() {
@@ -111,6 +106,6 @@ export function rendreFicheOrganisation(conteneur, id) {
   }
   const rafraichir = planifier(() => { if (!saisieEnCours(racine)) reconstruire(); });
   reconstruire();
-  const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir)];
+  const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir), surModeTest(rafraichir)];
   return () => { arrets.forEach((f) => f()); panneau?.arreter(); };
 }

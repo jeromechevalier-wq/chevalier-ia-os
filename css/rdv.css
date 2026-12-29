@@ -165,3 +165,7 @@
 .rdv-mise-etape { border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); padding: var(--esp-3) var(--esp-4); }
 .rdv-mise-etape summary { cursor: pointer; display: flex; align-items: center; gap: var(--esp-3); font-weight: var(--poids-moyen); }
 .rdv-mise-etape.vert summary svg { color: var(--succes, currentColor); }
+/* Saisie sur place de la fiche (29/12/2026) */
+.rdv-saisie { margin: var(--esp-2) 0; max-width: 720px; }
+.rdv-crayons { gap: var(--esp-6); }
+.rdv-crayons span { display: inline-flex; align-items: center; gap: var(--esp-1); }
