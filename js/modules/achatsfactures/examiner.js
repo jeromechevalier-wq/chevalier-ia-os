@@ -40,7 +40,7 @@ import { GENRE_CHANTIER, GENRE_ENTREPRISE, favorisEnTete } from '../achatscommun
 import { chargerFavoris, estFavori, marqueFavori } from '../achatscommun/favoris-partages.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
-import { dessinerEtatAcces } from './ecran.js';
+import { dessinerEtatAcces, PHRASE_TEST_PAR_FOURNISSEUR, TEXTE_CONFIRMER_TEST, TEXTE_CONFIRMER_PLUS_TEST } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
 import { euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, DUREE_MESSAGE, DUREE_ANNULATION, BULLES_FACTURE, lecturePasFinie } from './logique.js';
@@ -129,9 +129,6 @@ export const VUE_APRES_REJET = 'a-controler';
 // « Marquer comme test » sur la page d'une facture (29/12/2026, seulement en Mode test) : les mots de la liste.
 const TEXTES_TEST = Object.freeze({
   marquer: 'Marquer comme test', demarquer: 'Ce n’est plus un test',
-  horsChiffres: 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.',
-  dansChiffres: 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.',
-  parFournisseur: 'Facture d’un fournisseur de test : ce fournisseur se règle dans Réglages › Mes tests (administrateur seulement).',
   marquee: 'Facture marquée « test »', demarquee: 'Ce n’est plus une facture de test',
 });
 /**
@@ -2119,9 +2116,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!modeTestAllume() || !d?.tests || compteLecteur()) return null;
     const test = d.tests.has(d.f.id);
     const parFournisseur = test && d.tests.get(d.f.id)?.parFournisseur === true;
-    return [h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || parFournisseur, title: parFournisseur ? TEXTES_TEST.parFournisseur : null, dataset: { action: 'marquer-test' }, onclick: () => basculerTest() },
+    return [h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || parFournisseur, title: parFournisseur ? PHRASE_TEST_PAR_FOURNISSEUR : null, dataset: { action: 'marquer-test' }, onclick: () => basculerTest() },
       icone('tag', { taille: 16 }), test ? TEXTES_TEST.demarquer : TEXTES_TEST.marquer),
-    parFournisseur ? h('span', { class: 'aide', dataset: { role: 'raison-test' } }, TEXTES_TEST.parFournisseur) : null];
+    parFournisseur ? h('span', { class: 'aide', dataset: { role: 'raison-test' } }, PHRASE_TEST_PAR_FOURNISSEUR) : null];
   }
   async function basculerTest() {
     if (occupe || !d?.tests) return;
@@ -2129,12 +2126,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const voulu = !d.tests.has(f.id);
     if (f.statut === 'acceptee') {
       const libelle = voulu ? TEXTES_TEST.marquer : TEXTES_TEST.demarquer;
-      if (!(await confirmer(`${libelle} ?`, voulu ? TEXTES_TEST.horsChiffres : TEXTES_TEST.dansChiffres, { libelleOk: libelle })) || !vivant) return;
+      if (!(await confirmer(`${libelle} ?`, voulu ? TEXTE_CONFIRMER_TEST : TEXTE_CONFIRMER_PLUS_TEST, { libelleOk: libelle })) || !vivant) return;
     }
     poserOccupe(true);
     try { await creerDonnees({ client: clientBase, actions: actionsBase }).marquerTest(f.id, voulu); } catch (e) {
       poserOccupe(false);
       toast(e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT, { type: 'erreur' });
+      if (vivant) await charger(true); // comme sur la liste : après un refus, on relit
       return;
     }
     poserOccupe(false);

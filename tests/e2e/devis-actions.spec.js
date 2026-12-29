@@ -193,11 +193,13 @@ test('3 le « … » de l’éditeur et celui de la visualisation proposent les 
   }
 });
 
-test('3 Supprimer depuis l’éditeur : confirmation, puis retour à la liste', async ({ page }) => {
+test('3 Supprimer depuis l’éditeur : confirmation, puis retour à la liste', async ({ page }, info) => {
   await donnees();
   const appels = [];
   await simulerServeur(page, appels);
   await ouvrir(page, 'devis/editeur/dBrouillon', '.page-editeur-devis');
+  await page.locator('[data-zone="suppression-devis"]').scrollIntoViewIfNeeded();
+  await capturer(page, info, '3-supprimer-en-bas');
   await page.locator('[data-zone="suppression-devis"] button').click(); // 29/12/2026 : « Supprimer définitivement », tout en bas du devis
   await expect(page.getByRole('dialog')).toContainText('Supprimer ce brouillon ?');
   await page.getByRole('button', { name: 'Annuler' }).click();
