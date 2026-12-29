@@ -2,14 +2,46 @@
 
 Écrite le 11/11/2026 avec le module « Réseaux sociaux ». Elle regroupe en un seul endroit les règles qui étaient dispersées dans `CLAUDE.md`, `docs/tables.md`, `docs/activer-desactiver-modules.md`, `docs/consignes-ui.md`, `docs/etude-reutilisation-coque.md` et `js/os/registre.js`. Chaque règle cite son fichier : en cas de doute, c'est le fichier qui fait foi. **À mettre à jour quand une règle change.** Aucun secret ici.
 
-Le modèle le plus petit à copier : le module **Veille** (`js/modules/veille/index.js`, léger, et `js/modules/veille/ecrans.js`, ses écrans : voir « index.js léger + ecrans.js » au point 3). Le module **Réseaux sociaux** (`js/modules/reseauxsociaux/`) montre la même structure avec six écrans, chacun chargé à la demande.
+Un module neuf **part du générateur**, jamais d'une copie à la main (27/12/2026). Il recopie le **module témoin** (`js/modules/temoin/`), un petit module d'exemple sans métier, toujours à jour parce que testé. Les sections 1 à 6 disent les règles ; le témoin les montre.
+
+## 0. Première étape : le générateur
+
+```
+node scripts/nouveau-module.mjs <nom> --libelle "<Nom à l'écran>"          # essai : dit ce qui serait écrit, n'écrit rien
+node scripts/nouveau-module.mjs <nom> --libelle "<Nom à l'écran>" --oui    # écrit
+```
+
+`<nom>` : 3 à 16 lettres minuscules, pas encore pris (ni module, ni fichier, ni début de nom de table). `--numero N` choisit le numéro de la migration (utile si une PR ouverte a déjà pris le suivant).
+
+**Ce qu'il écrit :**
+
+| Couche | Fichiers | Modèle du témoin |
+|---|---|---|
+| Écrans | `js/modules/<nom>/`, `css/<nom>.css` | liste, fiche, fenêtre, filtres, export, réglages : `js/modules/temoin/ecran-liste.js`, `js/modules/temoin/fiche.js`, `js/modules/temoin/fenetre.js` |
+| Serveur | `functions/src/base/<nom>-base.js`, une ligne dans `functions/src/index.js` | actions `<nom>_*` de la porte commune de la base : `functions/src/base/temoin-base.js` |
+| Assistant | `functions/src/mcp/outils/<nom>.js`, une ligne dans `functions/src/index.js` | un outil de lecture, un d'écriture : `functions/src/mcp/outils/temoin.js` |
+| Base | la migration, son test et son retour arrière | `outils/base/gabarit/temoin.sql`, essayée par `outils/base/tester-temoin.mjs` |
+| Coque et tests à listes | les lignes posées aux repères `gabarit:<zone>` | `js/os/registre.js`, `js/os/modules.js`, `js/os/postes-coque.js`, `js/os/etat-adresse.js`, `tests/registre.test.js` |
+| Clients | la ligne « absent chez les clients » de `.github/A-FAIRE.md` et de la page Réglages > Déploiement | |
+
+Le module **naît éteint partout** (`seulJerome`, `surReglage`) : on l'allume espace par espace. Attention : chez le propriétaire, `seulJerome` seul ne réserve rien sans le champ `modules_jerome_seul` de la fiche de la maison (voir `.github/A-FAIRE.md`, « Module Échéances, à l'allumage », pour la règle).
+
+**Ce qui reste à la main :**
+
+1. Le rangement dans le menu (`js/os/registre.js`) : un choix d'apparence, à faire valider.
+2. Les textes à l'écran (accords, mots « fiche », « nom », « date », « montant ») et les vrais champs de la table, du service, de l'outil et des écrans.
+3. Le numéro de la migration : vérifier qu'aucune PR ouverte ne l'a pris ; installation selon `outils/base/REGLES.md`.
+4. **Module aux données sensibles** (salaires, argent, santé, accès limité à certaines personnes) : ajouter dans sa migration une règle de sécurité par ligne RESTRICTIVE et la déclarer, nommée, dans `outils/base/tests/01_structure.sql` (modèles dans ce test : `echeances_voies`, `visites_voies`). Le témoin n'en a pas : la règle de l'espace seule ne suffit pas à ces données.
+5. Les droits particuliers, la page d'aide, et les tests à listes que « Tests » signale encore.
+
+**Changer le témoin** (ou une brique) : `tests/gabarit-module.test.js` rejoue le générateur à l'aller et au retour. Une ligne du témoin ajoutée dans un fichier commun se met entre `gabarit:debut <zone>` et `gabarit:<zone>` ; ce qui ne vaut que pour l'exemple, entre `gabarit:verrou-debut` et `gabarit:verrou-fin` (après `gabarit:verrou-sinon`, les lignes en commentaire prennent sa place dans un module neuf) ; un fichier propre à l'exemple commence par `gabarit:propre`.
 
 ## 1. Les règles de fond (à respecter avant d'écrire une ligne)
 
 - **Même code chez Jérôme et chez les clients** : toute nouvelle fonctionnalité existe d'abord chez Jérôme, puis s'ouvre aux clients ; jamais une fonction réservée aux clients, ni l'inverse (`CLAUDE.md:11`). Le module est donc déclaré une seule fois, pour les deux.
 - **Une fonction du serveur existe des deux côtés** : une fonction ajoutée dans `functions/` est branchée dans la même PR dans `functions-plateforme/` (`scripts/preparer-fonctions.js` copie le code commun). Sinon la PR écrit « absent chez les clients » avec la raison, une ligne dans `.github/A-FAIRE.md` et l'entrée de la page Réglages > Déploiement (`CLAUDE.md:13`). Le test `tests/ecarts-fonctions.test.js:26` (`RESERVEES_JEROME`) refuse une fonction exportée d'un seul côté sans sa raison.
 - **Le navigateur n'appelle une fonction du serveur que depuis une liste blanche** : `tests/statique.test.js:277` (`AVEC_FONCTIONS`) liste les fichiers autorisés à contenir `httpsCallable`, et `tests/statique.test.js:292` fige le nom appelé. Un nouvel appel = une ligne dans ce test.
-- **Chaque module a son bouton d'export** : une section « Sauvegarde » dans les Réglages du module (`CLAUDE.md:15` ; modèle : `js/modules/veille/export.js`).
+- **Chaque module a son bouton d'export** : une section « Sauvegarde » dans les Réglages du module (`CLAUDE.md:15` ; modèle : `js/modules/temoin/export.js`).
 - **Chaque module est vendable et utilisable seul** : aucun module n'en exige un autre ; tous s'appuient sur le socle commun (fiches Personnes et Organisations, journal), qui n'est pas un module (`CLAUDE.md:16`, `js/os/registre.js:43`). Un module qui lit les fiches Personnes déclare `socle: true` et `dependances: []`.
 - **Écrans de liste** : une seule barre, `js/modules/crm/barre-liste.js` (`CLAUDE.md:17`, `docs/consignes-ui.md:220`).
 - **Dépôt public** : jamais de secret, de donnée de client ni de nom réel dans le code, les docs ou les tests ; des données fictives partout (`CLAUDE.md:8`).
@@ -41,14 +73,14 @@ Un module absent de la fiche d'un client est invisible pour lui ; un module dont
 
 - **`js/os/modules.js`** : la seule liste du code de chaque module. Ajoute une ligne à `MONTAGES` (`js/os/modules.js:11`) : `reseauxsociaux: () => import('../modules/reseauxsociaux/index.js')`. La coque ne connaît les modules que par ce fichier et par `registre.js` (`docs/etude-reutilisation-coque.md:28`).
 - **Le contrat du module** (`js/modules/<nom>/index.js`) : `demarrer({ compte, cheminBase })`, `arreter()`, `afficher(conteneur, segs)` (rend la fonction qui quitte l'écran), `reglages(page)`, `actionsRapides` (tableau, vide si rien à créer), `rechercher()` (`{ groupes: [] }` si pas de recherche globale). Un seul `demarrer` appelle l'écoute des données : `js/main.js:86` (Jérôme, `cheminBase` vide) et `js/os/espace-modules.js:42` (client, `cheminBase` = `clients/<client>`).
-- **Un module = `index.js` léger + `ecrans.js` (règle du 05/12/2026, étape 4B du temps de chargement)** : la coque charge l'`index.js` de TOUS les modules allumés avant d'afficher l'accueil ; il doit donc rester petit. Il ne garde que ce dont la coque a besoin tout de suite : `demarrer`, `arreter`, la couche données, `actionsRapides` (libellés et icônes), `rechercher`, `ecouterBadge`, `lireCompteurMenu`, `motsCompteurMenu`, `objectifsDepart`, `controlesDeploiement`. **Tout ce qui dessine** (les écrans, `reglages`, les fenêtres) est dans `js/modules/<nom>/ecrans.js`, que le navigateur ne charge qu'à l'ouverture d'un écran du module ou de ses réglages. Le branchement tient en quatre lignes de l'`index.js` : `const E = creerEcransDifferes(() => import('./ecrans.js'));` puis `export const afficher = E.afficher;`, `export const reglages = E.reglages;` et `export const preparerReglages = E.preparerReglages;` (`js/os/ecrans-differes.js` ; un module sans réglages n'exporte que `afficher`). `ecrans.js` exporte `afficher(conteneur, segs, ctx)`, `reglages(page, ctx)` (s'il y en a) et `arreterEcrans()` ; `arreter()` de l'`index.js` appelle `E.charges()?.arreterEcrans()`. Une action du « + » qui ouvre une fenêtre passe par `E.action((ecrans) => ecrans.ouvrir…())` : elle fait venir les écrans puis agit. **Interdit dans `index.js`** : importer un fichier d'écran (`ecran.js`, `fiche-….js`, `reglages.js`, `export.js`…) ; le test `tests/chargement-ecrans.test.js` le refuse, et `tests/e2e/chargement-accueil.spec.js` plafonne le nombre de fichiers chargés avant l'accueil. Modèle le plus petit : `js/modules/veille/index.js` et `js/modules/veille/ecrans.js`.
+- **Un module = `index.js` léger + `ecrans.js` (règle du 05/12/2026, étape 4B du temps de chargement)** : la coque charge l'`index.js` de TOUS les modules allumés avant d'afficher l'accueil ; il doit donc rester petit. Il ne garde que ce dont la coque a besoin tout de suite : `demarrer`, `arreter`, la couche données, `actionsRapides` (libellés et icônes), `rechercher`, `ecouterBadge`, `lireCompteurMenu`, `motsCompteurMenu`, `objectifsDepart`, `controlesDeploiement`. **Tout ce qui dessine** (les écrans, `reglages`, les fenêtres) est dans `js/modules/<nom>/ecrans.js`, que le navigateur ne charge qu'à l'ouverture d'un écran du module ou de ses réglages. Le branchement tient en quatre lignes de l'`index.js` : `const E = creerEcransDifferes(() => import('./ecrans.js'));` puis `export const afficher = E.afficher;`, `export const reglages = E.reglages;` et `export const preparerReglages = E.preparerReglages;` (`js/os/ecrans-differes.js` ; un module sans réglages n'exporte que `afficher`). `ecrans.js` exporte `afficher(conteneur, segs, ctx)`, `reglages(page, ctx)` (s'il y en a) et `arreterEcrans()` ; `arreter()` de l'`index.js` appelle `E.charges()?.arreterEcrans()`. Une action du « + » qui ouvre une fenêtre passe par `E.action((ecrans) => ecrans.ouvrir…())` : elle fait venir les écrans puis agit. **Interdit dans `index.js`** : importer un fichier d'écran (`ecran.js`, `fiche-….js`, `reglages.js`, `export.js`…) ; le test `tests/chargement-ecrans.test.js` le refuse, et `tests/e2e/chargement-accueil.spec.js` plafonne le nombre de fichiers chargés avant l'accueil. Modèle : `js/modules/temoin/index.js` et `js/modules/temoin/ecrans.js`.
 - **Une ligne dans `js/main.js:129` et une dans `js/os/espace.js:137`** : à la déconnexion, la coque appelle `oublierFiltres()` du module pour remettre à zéro les filtres mémorisés (un autre compte ne doit pas hériter de ceux du précédent).
 - **Le journal commun** : toute écriture passe par `executer` de `js/os/journal-donnees.js:58` (la donnée, sa ligne `crm_audit` et sa copie `crm_audit_avant` dans le même lot), jamais par `setDoc` direct. Pour que le Journal nomme tes tables, déclare leurs libellés dans `demarrer` avec `declarerLibellesJournal` (`js/os/journal.js:29`) ; sinon il affiche le nom brut de la collection.
-- **Une feuille de style propre au module** (`css/<nom>.css`) se charge au premier affichage, comme dans `js/modules/veille/ecrans.js`. Tout fichier CSS touché impose `npm run test:module look-compact` : jamais de taille ni de poids de texte en dur, toujours les variables de `css/tokens.css`.
+- **Une feuille de style propre au module** (`css/<nom>.css`) se charge au premier affichage, comme dans `js/modules/temoin/ecrans.js`. Tout fichier CSS touché impose `npm run test:module look-compact` : jamais de taille ni de poids de texte en dur, toujours les variables de `css/tokens.css`.
 
 ## 4. Les tables (collections)
 
-- **Nom de table = `module_table`** (`reseauxsociaux_posts`, `veille_sources`) : un module emporte ses tables sans collision (`docs/etude-reutilisation-coque.md:31`). Les tables du module sont déclarées dans `collections` du registre.
+- **Nom de table = `module_table`** (`reseauxsociaux_posts`, `temoin_fiches`) : un module emporte ses tables sans collision (`docs/etude-reutilisation-coque.md:31`). Les tables du module sont déclarées dans `collections` du registre.
 - **Une table n'existe qu'à la première écriture** : l'écran doit donc accepter une table absente (afficher « vide », pas une erreur).
 - **Chez un client** : les mêmes noms sous `clients/<client>/…` (`cheminCollection`, `js/os/chemins.js:26`) ; ne jamais écrire un chemin à la main.
 - **Pas de règle Firestore à écrire** pour une table de module : le joker de `firestore.rules:172` (base de Jérôme) et la règle générique de `firestore.plateforme.rules:182` (base des clients) les couvrent. **Exception** : une table écrite et lue par le serveur seulement (par exemple `pilotage_parametres`, module Pilotage) a son propre `match` avec `allow read, write: if false;` dans `firestore.rules` et son nom dans la liste d'exclusion du joker. Toucher un fichier de règles fait passer la PR au palier complet de tests et la met sur la liste d'arrêt.
@@ -95,7 +127,7 @@ Chaque module dit dès sa conception **ce qu'on veut mesurer** : les chiffres ut
 
 ## 7. La liste de contrôle (à cocher avant d'ouvrir la PR)
 
-1. Dossier `js/modules/<nom>/` avec `index.js` (contrat du §3), `donnees.js`, `logique.js` (règles pures, sans Firebase, testables par Node), `export.js`.
+1. Module créé par le générateur (§ 0). Dossier `js/modules/<nom>/` avec `index.js` (contrat du §3), `donnees.js`, `logique.js` (règles pures, sans Firebase, testables par Node), `export.js`.
 2. Déclaration dans `js/os/registre.js` (§2) et ligne dans `js/os/modules.js` (§3).
 3. Une ligne `oublierFiltres` dans `js/main.js` et dans `js/os/espace.js` (§3).
 4. Tables dans `COLLECTIONS_CRM` (§4).
@@ -104,4 +136,5 @@ Chaque module dit dès sa conception **ce qu'on veut mesurer** : les chiffres ut
 7. Docs : cette fiche si une règle a changé, `docs/tables.md`, `docs/activer-desactiver-modules.md`, puis la nouvelle page dans `scripts/wiki/sommaire.json` et `node scripts/wiki/construire.js` (le test `tests/wiki.test.js:76` exige que `wiki/` soit identique à `docs/`).
 8. Mode test : les neuf points du § 6 bis (repère `test`, pastille, exclu des chiffres, aucun effet réel, menu « … », Mes tests, MCP, tests).
 9. Statistiques : le § 6 ter (ce qu'on mesure, le coût s'il y en a, les tests exclus).
-10. Avant la PR : `npm run test:module <préfixe>`, `npm run test:rapide` (`test:smoke` : joué par GitHub) ; jamais la suite complète en session.
+10. La PR donne le tableau de `node outils/mesure-module.mjs <nom>` (fichiers et lignes), pour voir la courbe baisser de module en module.
+11. Avant la PR : `npm run test:module <préfixe>`, `npm run test:rapide` (`test:smoke` : joué par GitHub) ; jamais la suite complète en session.

@@ -65,7 +65,7 @@ async function demarrer({ ecran = { modules: ['temoin'] }, essai = () => true, b
   const reservations = [];
   const compte = { ...limiteur, requete: (...a) => limiteur.requete(...a), reserver: async (...a) => { reservations.push(a); return limiteur.reserver(...a); }, suppressionsRestantes: (...a) => limiteur.suppressionsRestantes(...a) };
   const gestionnaire = creerGestionnaire({
-    magasin, donnees, oauth, limiteur: compte, outilsTemoin, ...(branche ? { temoin: () => service } : {}), ...(essai ? { enEssaiGabarit: essai } : {}),
+    magasin, donnees, oauth, limiteur: compte, ...(branche ? { modulesNeufs: () => [{ id: 'temoin', outils: outilsTemoin, service }] } : {}), ...(essai ? { enEssaiGabarit: essai } : {}),
     comptesTitulaires: [TITULAIRE], baseLien: 'https://site.exemple.test', maintenant: () => MAINTENANT.getTime(), journal: () => {},
   });
   const serveur = createServer((req, res) => {
@@ -96,11 +96,12 @@ async function demarrer({ ecran = { modules: ['temoin'] }, essai = () => true, b
 }
 const temoins = (liste) => liste.filter((n) => NOMS.includes(n));
 
+// gabarit:verrou-debut
 describe('C2.6 hors du mode d’essai, l’assistant ne voit jamais les outils du témoin', () => {
   test('C2.6 le catalogue est identique octet pour octet, avec ou sans le branchement du témoin, module nommé ou non', async () => {
     for (const modules of [['temoin', 'affaires'], ['affaires'], ['temoin']]) {
       for (const bearer of [BUREAU, CHEF, LECTEUR, STATIQUE]) {
-        const sans = await (await demarrer({ ecran: { modules }, outilsTemoin: [], branche: false, essai: null })).catalogue(bearer);
+        const sans = await (await demarrer({ ecran: { modules }, branche: false, essai: null })).catalogue(bearer);
         // Branché sans signal, ou avec un signal qui n'est pas exactement `true`, ou qui plante : fermé.
         for (const essai of [null, () => false, () => 'true', () => 1, () => { throw new Error('illisible'); }]) {
           assert.equal(await (await demarrer({ ecran: { modules }, essai })).catalogue(bearer), sans, `${modules} ${essai}`);
@@ -122,6 +123,7 @@ describe('C2.6 hors du mode d’essai, l’assistant ne voit jamais les outils d
     assert.deepEqual(vus, ['functions/src/index.js enEssaiGabarit: () => enModeEssai()']);
   });
 });
+// gabarit:verrou-fin
 
 describe('2D en mode d’essai : qui voit les deux outils', () => {
   test('2D un outil de lecture et un outil d’écriture, à une connexion avec e-mail et module listé seulement', async () => {
@@ -140,7 +142,7 @@ describe('2D en mode d’essai : qui voit les deux outils', () => {
     assert.equal((await m.appeler('lister_fiches_temoin', {}, CHEF)).r.total, 3);
   });
   test('2D sans le champ `modules` (le CRM) : la liste de base, telle quelle', () => {
-    const tous = { outils: OUTILS, outilsTemoin: OUTILS_TEMOIN, personne: true, essaiGabarit: true };
+    const tous = { outils: OUTILS, modulesNeufs: [{ id: 'temoin', outils: OUTILS_TEMOIN }], personne: true, essaiGabarit: true };
     assert.equal(outilsDeLaMaison({ ...tous, reglage: { etat: 'absent' } }), OUTILS);
     assert.equal(outilsDeLaMaison({ ...tous, reglage: null }), OUTILS);
   });
@@ -216,7 +218,7 @@ describe('2D écrire : rien sans « confirme », par la même porte que l’écr
     assert.doesNotMatch(panne.texte, /secret/);
     assert.match(panne.texte, /La base a un souci/);
     const [lecture] = OUTILS_TEMOIN;
-    await assert.rejects(lecture.executer({ args: {}, temoin: () => null }), { message: MESSAGE_TEMOIN_PAS_BRANCHE });
-    await assert.rejects(lecture.executer({ args: {}, temoin: () => ({ executer: async () => { throw new TypeError('secret'); } }) }), { message: MESSAGE_TEMOIN_SOUCI });
+    await assert.rejects(lecture.executer({ args: {}, moduleNeuf: () => null }), { message: MESSAGE_TEMOIN_PAS_BRANCHE });
+    await assert.rejects(lecture.executer({ args: {}, moduleNeuf: () => ({ executer: async () => { throw new TypeError('secret'); } }) }), { message: MESSAGE_TEMOIN_SOUCI });
   });
 });
