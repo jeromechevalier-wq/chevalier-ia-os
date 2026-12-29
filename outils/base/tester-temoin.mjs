@@ -100,6 +100,17 @@ try {
     assert.equal((await appeler('temoin_retirer', { fiche_id: id, confirme: true })).inchange, true);
     assert.equal(compter(), 1);
   });
+  await verifier('les deux outils de l\'assistant, sur la vraie base : rien sans « confirme », puis écrit (voie Claude) et relu', async () => {
+    const { OUTILS_TEMOIN } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/mcp/outils/temoin.js')));
+    const [lister, ajouter] = OUTILS_TEMOIN;
+    const contexte = (args) => ({ acteur: 'claude-ai-essai', email: QUI, profil: 'ecriture', args, temoin: () => porte });
+    const avant = compter();
+    assert.equal((await ajouter.executer(contexte(saisie))).previsualisation, true);
+    assert.equal(compter(), avant);
+    const { id } = await ajouter.executer(contexte({ ...saisie, confirme: true }));
+    assert.deepEqual((await lister.executer(contexte({}))).fiches, [{ id, ...saisie, etat: 'a_faire' }]);
+    assert.equal(sql(service, `select cree_par || ' ' || par_ou from public.temoin_fiches where id = '${id}'`), `${QUI} assistant:claude`);
+  });
   await pool.end();
 
   await verifier('retour arrière puis remise : rejouables, aucune ligne perdue', () => {
