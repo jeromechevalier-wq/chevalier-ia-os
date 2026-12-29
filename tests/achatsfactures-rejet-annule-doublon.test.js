@@ -10,8 +10,8 @@ test('250-3 : le code de la base a sa phrase, sans code technique', () => {
   assert.match(sql, /detail = 'rejet_annule_doublon'/);
   const [statut, phrase] = REFUS_REJET.rejet_annule_doublon;
   assert.equal(statut, 409);
-  assert.match(phrase, /autre copie de cette facture/);
-  assert.match(phrase, /compte déjà/);
+  assert.equal(phrase, 'Une autre facture de ce fournisseur, avec le même numéro, compte déjà : ce rejet reste. Si son numéro est mal lu, corrige-le, puis recommence.');
+  assert.doesNotMatch(phrase, /deux factures différentes/);   // ce bouton n'existe pas sur un doublon ordinaire
   assert.doesNotMatch(phrase, /_/);
 });
 

@@ -30,3 +30,4 @@ begin
 end $$;
 drop function if exists public.liberer_numeros_rejetees(boolean);
 drop function if exists public.liberer_numero_rejetee(uuid, text, uuid);
+drop function if exists public.donner_numero_a_la_saisie(uuid, text, uuid);

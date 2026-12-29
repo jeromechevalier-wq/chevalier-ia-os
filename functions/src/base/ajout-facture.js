@@ -53,7 +53,7 @@ export const REFUS_JOINDRE = Object.freeze({
 const refusJoindre = (code, details = null) => new ErreurPorte(REFUS_JOINDRE[code][0], code, REFUS_JOINDRE[code][1], details);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
+const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee, exists (select 1 from public.factures r where r.id = s.facture_id and r.statut = \'refusee\') as rejetee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
 const SQL_SAISIE_MAIN = 'select public.factures_saisir_main($1::uuid, $2::numeric, $3::date, $4::uuid, $5::numeric) as r';
 const SQL_AJOUT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ($1, $2, $3, $4, $5) returning id, facture_id';
 
@@ -81,6 +81,9 @@ export function referenceAjout(octets) {
 function referenceDEmpreinte(h) {
   return `${ORIGINE_AJOUT_DIRECT}/${uuidDEmpreinte(h)}`;
 }
+/** 250 : le même fichier renvoyé après un rejet a sa propre référence (elle est unique) : la n-ième ne dépend que du fichier et de n, deux envois au même instant ont donc la même. */
+const referenceRenvoi = (h, n) => (n === 0 ? referenceDEmpreinte(h) : referenceDEmpreinte(createHash('sha256').update(`${h}/${n}`).digest('hex')));
+const RENVOIS_MAX = 50;
 
 /** Les contrôles du fichier (les mêmes qu'à l'écran), refaits par le serveur. */
 export function verifierPdf(octets) {
@@ -121,36 +124,46 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
 
   // 206 : une facture supprimée n'est plus dans la vue factures : on le dit, pour proposer de la remettre.
   const doublonDe = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le), ...(s.supprimee === true ? { supprimee: true } : {}) });
-  const chercheur = (config, ref, fichier) => async (cx) => (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
-    ?? await factureDuMemeFichier(cx, { stockage, bucket: config.bucket, ...fichier });
+  /** Rend { deja (le scan de la facture qui a déjà ce fichier, ou null), ref (la référence libre pour l'ajouter) }. 250 : une facture REJETÉE ne retient pas son fichier ; supprimée, si. */
+  const chercheur = (config, empreinte, fichier) => async (cx) => {
+    let ref = null;
+    for (let n = 0; ; n += 1) {
+      ref = referenceRenvoi(empreinte, n);
+      const s = (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0];
+      if (!s) break;
+      if (s.rejetee !== true || n >= RENVOIS_MAX) return { deja: s, ref };
+    }
+    return { deja: await factureDuMemeFichier(cx, { stockage, bucket: config.bucket, ...fichier, sansRejetees: true }), ref };
+  };
 
   /** La QUESTION posée avant d'envoyer le fichier (sans son contenu) : { etat: 'doublon' … } ou { etat: 'notre_code' }. Rien n'est écrit. */
   async function interroger({ appelant, taille, empreinte }) {
     const config = await lireConfiguration();
     exigerStockage();
     let deja = null;
-    try { deja = await acces.dansTransaction(config, appelant, true, chercheur(config, referenceDEmpreinte(empreinte), { taille, empreinte })); } catch { journal({ action: 'ajout_direct', statut: 'erreur', code: 'doublon_non_verifie' }); }
+    try { ({ deja } = await acces.dansTransaction(config, appelant, true, chercheur(config, empreinte, { taille, empreinte }))); } catch { journal({ action: 'ajout_direct', statut: 'erreur', code: 'doublon_non_verifie' }); }
     return deja ? doublonDe(deja) : { etat: 'notre_code' };
   }
 
   async function ajouter({ appelant, octets, nom, saisie = null }) {
     verifierPdf(octets);
     const config = await lireConfiguration();
-    const ref = referenceAjout(octets);
-    const relatif = `courrier/${ref}`;
+    let ref = null;   // choisie par la première recherche
     const doublon = doublonDe;
-    const chercher = chercheur(config, ref, { contenu: octets });
+    const chercher = chercheur(config, createHash('sha256').update(octets).digest('hex'), { contenu: octets });
 
     exigerStockage();
     // Le plafond AVANT de ranger quoi que ce soit ; un fichier déjà présent reste annoncé comme tel.
     const plafond = await plafondDuJour();
     const bloque = await acces.dansTransaction(config, appelant, true, async (cx) => {
-      const deja = await chercher(cx);
-      if (deja) return doublon(deja);
+      const trouve = await chercher(cx);
+      if (trouve.deja) return doublon(trouve.deja);
+      ref = trouve.ref;
       await verifierPlafonds(cx, appelant.utilisateur, plafond);
       return null;
     });
     if (bloque) return bloque;
+    const relatif = `courrier/${ref}`;
     // Le fichier d'abord (jamais de fiche sans fichier), sans remplacer : « existe déjà » = un essai précédent l'avait rangé.
     try {
       await stockage.ecrire(config.bucket, `factures/${relatif}`, octets, { contentType: 'application/pdf', remplacer: false });
@@ -159,8 +172,9 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     }
     try {
       return await acces.dansTransaction(config, appelant, false, async (cx) => {
-        const deja = await chercher(cx);
-        if (deja) return doublon(deja);
+        const trouve = await chercher(cx);
+        if (trouve.deja) return doublon(trouve.deja);
+        if (trouve.ref !== ref) throw refus(500, 'enregistrement_impossible');   // rejetée entre les deux recherches : le fichier n'est pas rangé sous cette référence, la personne recommence
         // « lecture non branchée » : le même repère que Courrier ; la routine ajoute ensuite le scan lu.
         const s = (await cx.interroger(SQL_AJOUT, [SOURCE_NOM_COURRIER, ref, relatif, nomPropre(nom), 'lecture non branchée'])).rows[0];
         // R1 (migration 104) : les cases attendues de la facture, dans la même transaction ; l'ajout n'échoue jamais pour cela (rattrapage par la routine de lecture).

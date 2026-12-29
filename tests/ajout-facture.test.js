@@ -38,7 +38,7 @@ function monter({ moteur = 'notre_code', cle = 'cle-fausse', compte = { heure: 0
         scans.push(s); return { rows: [s] };
       }
       if (sql.includes('s.source_ref = $2')) return { rows: scans.filter((s) => s.source_nom === v[0] && s.source_ref === v[1]) };
-      if (sql.includes('s.fichier_path = any')) return { rows: scans.filter((s) => v[0].includes(s.fichier_path)) };
+      if (sql.includes('s.fichier_path = any')) return { rows: scans.filter((s) => v[0].includes(s.fichier_path) && !(s.rejetee && sql.includes("r.statut = 'refusee'"))) };
       return { rows: [] };
     },
     liberer() {},
@@ -62,6 +62,21 @@ describe('Ajout direct : rangé tout de suite, lu plus tard', () => {
     await m.service.executer(APPELANT, demande());
     const r = await m.service.executer(APPELANT, demande());
     assert.deepEqual([r.doublon, r.facture_id, m.scans.length], [true, ID(1), 1]);
+  });
+
+  test('250 le même fichier renvoyé après un rejet : une facture neuve, avec sa propre référence et son fichier ; renvoyé encore, il la retrouve', async () => {
+    const m = monter();
+    await m.service.executer(APPELANT, demande());
+    m.scans[0].rejetee = true;
+    const question = { action: 'achats_ajouter_facture', taille: PDF.length, empreinte: createHash('sha256').update(PDF).digest('hex') };
+    assert.equal((await m.service.executer(APPELANT, question)).doublon, undefined, 'la question d\'avant l\'envoi ne l\'arrête pas');
+    const r = await m.service.executer(APPELANT, demande());
+    assert.deepEqual([r.doublon, r.facture_id, m.scans.length], [undefined, ID(2), 2]);
+    assert.notEqual(m.scans[1].source_ref, m.scans[0].source_ref);
+    assert.equal(m.scans[1].fichier_path, `courrier/${m.scans[1].source_ref}`);
+    assert.ok(m.fichiers.has(`factures/${m.scans[1].fichier_path}`));
+    const encore = await m.service.executer(APPELANT, demande());
+    assert.deepEqual([encore.doublon, encore.facture_id, m.scans.length], [true, ID(2), 2]);
   });
 
   test('le même fichier arrivé par une AUTRE voie (n8n, Courrier) : refusé, avec ou sans notre moteur', async () => {

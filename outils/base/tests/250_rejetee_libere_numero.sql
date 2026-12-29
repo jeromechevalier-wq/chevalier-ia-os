@@ -1,6 +1,6 @@
 -- 250 : UNE FACTURE REJETÉE LIBÈRE TOUJOURS SON NUMÉRO, ET JAMAIS DEUX COPIES QUI COMPTENT APRÈS UN REJET (migration 250). Données INVENTÉES seulement (espaces espace-a et
 -- espace-b, adresses en exemple.fr, « Fournisseur Libre », factures à 100 €). Chaque message commence par le numéro du point : 1 (libéré au rejet), 2 (l'autre copie compte),
--- 3 (annuler le rejet refusé), 4 (annuler le rejet permis), 5 (jamais deux copies), 6 (les rejetées d'avant), 7 (droits, espaces, rejeu, retour arrière).
+-- 3 (annuler le rejet refusé), 4 (annuler le rejet permis), 5 (jamais deux copies), 6 (les rejetées d'avant), 7 (droits, espaces, rejeu, retour arrière), 8 (parties risquées), 9 (« Oui, c'est la même facture »).
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
@@ -262,6 +262,57 @@ rollback;
 set role porte;
 select pg_temp.devant('espace-a');
 
+-- ------------------------------------------------------------------ 9 : « Oui, c'est la même facture » : la saisie prend le numéro du PDF, qu'elle compte ou non
+create or replace function pg_temp.rattacher(p_nom text, p_numero text, p_compte boolean, p_ttc numeric) returns void language plpgsql as $$
+declare m uuid; a uuid; v_four uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_ref text := gen_random_uuid()::text || '/' || gen_random_uuid()::text;
+begin
+  select e.fournisseur_id into v_four from public.etablissements_fournisseur e where e.id = pg_temp.id('AG');
+  m := (public.factures_saisir_main(v_four, p_ttc, current_date - 3, null, p_ttc) ->> 'facture_id')::uuid;
+  if p_compte then perform pg_temp.accepter(m); end if;
+  insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur)
+  values ('courriel:courrier', v_ref, 'courrier/' || v_ref, 'essai.pdf', 'lecture non branchée') returning facture_id into a;
+  perform set_config('app.par_ou', '', false);
+  perform pg_temp.robot('n8n');
+  insert into public.factures_scans (facture_id, source_nom, source_ref, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+  values (a, 'depot', gen_random_uuid()::text, 'Fournisseur Libre', p_numero, current_date - 3, p_ttc, 0, p_ttc,
+          jsonb_build_object('numero', p_numero, 'fournisseur', jsonb_build_object('siren', pg_temp.siren_espace())));
+  perform pg_temp.redevenir(v_role, v_qui);
+  perform set_config('app.par_ou', 'ecran', false);
+  perform pg_temp.garder(p_nom || '-m', m); perform pg_temp.garder(p_nom || '-a', a);
+end $$;
+grant execute on function pg_temp.rattacher(text, text, boolean, numeric) to public;
+do $$
+declare m uuid; a uuid; b uuid; c record;
+begin
+  perform public.regler_lecture_factures_moteur('notre_code', current_setting('app.utilisateur'));
+  for c in select * from (values ('9-compte', 'L-90', true, 9100), ('9-traiter', 'L-91', false, 9200)) as x(nom, numero, compte, ttc) loop
+    perform pg_temp.rattacher(c.nom, c.numero, c.compte, c.ttc);
+    m := pg_temp.id(c.nom || '-m'); a := pg_temp.id(c.nom || '-a');
+    perform pg_temp.egal(pg_temp.cle(m) || '/' || pg_temp.cle(a), '-/' || c.numero, '9 : ' || c.nom || ' : avant');
+    perform public.factures_confirmer_meme(m, a);
+    perform pg_temp.egal(pg_temp.statut(m) || '/' || pg_temp.statut(a), case when c.compte then 'acceptee' else 'a_valider' end || '/refusee', '9 : ' || c.nom || ' : la copie reçue est rejetée');
+    perform pg_temp.egal(pg_temp.cle(m) || '/' || pg_temp.cle(a), c.numero || '/-', '9 : ' || c.nom || ' : la saisie a pris le numéro du PDF');
+    perform pg_temp.egal(pg_temp.traces(a) || ' | ' || pg_temp.traces(m), 'personne1@exemple.fr : clé du numéro donnée à la facture saisie à la main : ' || c.numero || ' > - | personne1@exemple.fr : clé du numéro reçue d''une facture rejetée : - > ' || c.numero, '9 : ' || c.nom || ' : une trace sur chaque fiche');
+  end loop;
+  -- La saisie qui compte : une autre copie du même numéro ne peut pas compter, le rejet de la reçue ne s'annule pas (le numéro n'est pourtant pas encore affiché sur la saisie).
+  m := pg_temp.id('9-compte-m'); a := pg_temp.id('9-compte-a');
+  perform pg_temp.egal((select numero from public.factures where id = m), null, '9 : le numéro ne s''affiche qu''à la lecture du PDF');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.annuler(%L)', a)), 'rejet_annule_doublon', '9 : après un « Oui », annuler le rejet referait un doublon : refusé');
+  perform pg_temp.egal(pg_temp.statut(a) || '/' || pg_temp.cle(m), 'refusee/L-90', '9 : rien n''a bougé');
+  b := pg_temp.lue_sans_siren('9-b', 'L-90');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.accepter(%L)', b)) <> 'ok', true, '9 : une autre copie du même numéro ne compte pas');
+  -- La saisie rejetée : le rejet de la reçue s'annule, elle reprend son numéro ; elle compte : le rejet de la saisie reste.
+  perform pg_temp.rejeter(m, null, 'erreur');
+  perform pg_temp.egal(pg_temp.annuler(a) ->> 'retour', 'a_traiter', '9 : la saisie rejetée : l''annulation passe');
+  perform pg_temp.egal(pg_temp.cle(m) || '/' || pg_temp.cle(a), '-/L-90', '9 : la reçue a repris son numéro');
+  perform pg_temp.accepter(a);
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.annuler(%L)', m)), 'rejet_annule_doublon', '9 : dans l''autre sens aussi');
+  -- « Ce sont deux factures différentes » : la saisie rend le numéro, la reçue le reprend.
+  m := pg_temp.id('9-traiter-m'); a := pg_temp.id('9-traiter-a');
+  perform public.factures_defaire_meme(m, a);
+  perform pg_temp.egal(pg_temp.cle(m) || '/' || pg_temp.cle(a) || '/' || pg_temp.statut(a), '-/L-91/a_valider', '9 : deux factures différentes : chacune son numéro');
+end $$;
+
 -- ------------------------------------------------------------------ 6 : les factures rejetées avant 250
 reset role;
 alter table public.factures_decisions disable trigger zx_cle_numero;
@@ -308,6 +359,7 @@ begin
 end $$;
 \ir ../scripts/250-revenir.sql
 do $$ begin
+  perform pg_temp.egal(to_regprocedure('public.donner_numero_a_la_saisie(uuid, text, uuid)') is null, true, '7 : retour arrière : ni celle du « Oui »');
   perform pg_temp.egal(to_regprocedure('public.liberer_numero_rejetee(uuid, text, uuid)') is null, true, '7 : retour arrière : la fonction n''est plus là');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'zy_pas_deux_copies'), 0, '7 : retour arrière : le déclencheur non plus');
 end $$;

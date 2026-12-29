@@ -318,6 +318,16 @@ begin
   perform pg_temp.egal(pg_temp.statut(a), 'a_valider', 'R2 a : une seule compte');
 end $$;
 
+-- Le code du refus d'annuler un rejet (250), ou « ok ».
+create or replace function pg_temp.rejet_refuse(p_f uuid, p_qui text) returns text language plpgsql as $$
+declare v_d text;
+begin
+  perform public.annuler_rejet_facture(p_f, 'Essai du test', p_qui);
+  return 'ok';
+exception when raise_exception then
+  get stacked diagnostics v_d = pg_exception_detail;
+  return v_d;
+end $$;
 -- ------------------------------------------------------------------ R2 a bis : après un « Oui », annuler le rejet de la facture reçue, puis celui de la saisie : une seule compte
 do $$
 declare m uuid; a uuid; ch uuid := pg_temp.id('CH2'); s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test'; r jsonb; e0 numeric;
@@ -330,21 +340,20 @@ begin
   m := (pg_temp.saisir(pg_temp.id('F1'), 1440, 1200, ch) ->> 'facture_id')::uuid;
   perform pg_temp.egal((public.factures_confirmer_meme(m, a) ->> 'compte')::boolean, true, 'R2 a bis : « Oui »');
   perform pg_temp.egal((select j.apres ->> 'origine' from public.journal_modifications j where j.enregistrement_id = m and j.apres ->> 'quoi' = 'comptage'), 'oui_meme_facture', 'R2 a bis : le journal dit que c''est le « Oui »');
-  r := public.annuler_rejet_facture(a, 'Essai du test', q);
-  perform pg_temp.egal(r, '{"retour": "a_traiter", "raison": "meme_facture_confirmee"}'::jsonb, 'R2 a bis : la facture reçue ne revient pas compter à côté de la saisie');
-  perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q), '{"comptee": false, "deja": false, "raison": "meme_facture_confirmee"}'::jsonb, 'R2 a bis : ni par son agence');
+  -- 250 (décision du 29/12/2026) : après un « Oui », annuler un rejet qui referait un doublon est refusé (avant : elle revenait « à traiter » sans pouvoir compter).
+  perform pg_temp.egal(pg_temp.rejet_refuse(a, q), 'rejet_annule_doublon', 'R2 a bis : la facture reçue ne revient pas à côté de la saisie');
+  perform pg_temp.egal(pg_temp.statut(a), 'refusee', 'R2 a bis : son rejet reste');
   perform pg_temp.egal(pg_temp.engage(ch) - e0, 1200::numeric, 'R2 a bis : une seule fois le montant');
-  -- La saisie rejetée laisse la place ; puis son rejet annulé ne la fait pas revenir à côté.
+  -- La saisie rejetée laisse la place (le rejet de l'autre s'annule alors) ; puis son rejet annulé ne la fait pas revenir à côté.
   perform public.rejeter_facture(m, 'erreur', 'Essai du test', null, 'acceptee', q, null);
-  perform pg_temp.egal((public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'comptee')::boolean, true, 'R2 a bis : la saisie rejetée, la facture reçue peut compter');
-  perform pg_temp.egal(public.annuler_rejet_facture(m, 'Essai du test', q) ->> 'raison', 'meme_facture_confirmee', 'R2 a bis : la saisie ne revient pas compter à côté');
-  perform pg_temp.egal(public.factures_compter(m, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', 'R2 a bis : ni par son agence');
+  perform pg_temp.egal(public.annuler_rejet_facture(a, 'Essai du test', q) ->> 'retour', 'acceptee', 'R2 a bis : la saisie rejetée, la facture reçue compte de nouveau');
+  perform pg_temp.egal(pg_temp.rejet_refuse(m, q), 'rejet_annule_doublon', 'R2 a bis : la saisie ne revient pas à côté');
+  perform pg_temp.egal(pg_temp.statut(m), 'refusee', 'R2 a bis : son rejet reste');
   perform pg_temp.egal(pg_temp.engage(ch) - e0, 1200::numeric, 'R2 a bis : toujours une seule fois');
-  -- Une arrivée qui n'avait jamais compté : son rejet annulé, elle revient « à traiter », et ne peut pas compter.
+  -- Une arrivée qui n'avait jamais compté. (La saisie qui ne compte pas encore : test 193, R9b-B17, FA-B17b.)
   m := (pg_temp.saisir(pg_temp.id('F1'), 1560, 1300) ->> 'facture_id')::uuid; a := pg_temp.arrivee(s, 1560, 1300, 'FA-1560');
   perform public.factures_confirmer_meme(m, a);
-  perform pg_temp.egal(public.annuler_rejet_facture(a, 'Essai du test', q) ->> 'retour', 'a_traiter', 'R2 a bis : à traiter');
-  perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', 'R2 a bis : elle ne compte pas');
+  perform pg_temp.egal(pg_temp.rejet_refuse(a, q), 'rejet_annule_doublon', 'R2 a bis : la saisie compte : le rejet reste');
 end $$;
 
 -- ------------------------------------------------------------------ R2 b : le TTC corrigé après coup : la question naît, « Oui » remet un seul comptage

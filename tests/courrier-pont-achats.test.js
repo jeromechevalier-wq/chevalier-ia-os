@@ -431,3 +431,23 @@ describe('Bons en double : le même fichier reçu deux fois', () => {
     assert.ok(!lignes.some((l) => l.includes('détail')), 'jamais le message');
   });
 });
+
+// 250 (décision du 29/12/2026) : le même PDF reçu par un autre e-mail après un rejet fait une facture neuve ; pas rejetée, on désigne celle qui existe.
+describe('250 Courrier : un PDF renvoyé après un rejet', () => {
+  const F1 = '00000000-0000-4000-8000-000000000001', F2 = '00000000-0000-4000-8000-000000000002';
+  const piece = { id: '11111111-1111-4111-8111-111111111111', courriel_id: '22222222-2222-4222-8222-222222222222', nom_fichier: 'x.pdf', type_mime: 'application/pdf', fichier_path: 'courrier/a/b', recu_le: '2026-12-25T08:00:00Z' };
+  const stockage = { lire: async () => ({ contenu: Buffer.from('%PDF-1.7 essai') }), ecrire: async () => {}, memeContenu: async () => ['factures/ancien.pdf'] };
+  const cx = (rejetee, ecrits) => ({ async interroger(sql) {
+    if (sql.startsWith('insert into public.factures_scans')) { ecrits.push(sql); return { rows: [{ id: 's2', facture_id: F2 }] }; }
+    if (sql.includes('s.fichier_path = any')) return { rows: rejetee && sql.includes("r.statut = 'refusee'") ? [] : [{ id: 's1', facture_id: F1, supprimee: false }] };
+    return { rows: [] };
+  } });
+  test('250-a rejetée : une fiche neuve ; pas rejetée : aucune seconde fiche', async () => {
+    const { recevoirPieceCourrier } = await import('../functions/src/base/achats-pont-courrier.js');
+    for (const [rejetee, fiche, n] of [[true, F2, 1], [false, F1, 0]]) {
+      const ecrits = [];
+      const r = await recevoirPieceCourrier(cx(rejetee, ecrits), { stockage, bucket: 'b', piece, etiquette: 'facture' });
+      assert.deepEqual([r.fiche_id, ecrits.length], [fiche, n]);
+    }
+  });
+});

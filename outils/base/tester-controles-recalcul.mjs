@@ -194,9 +194,10 @@ try {
   await unGeste('refuser_meme', ['facture:meme_facture:M', 'facture:meme_facture:R1'], () => agir('refuser_meme_facture', { manuelle_id: m, autre_id: r1 }));
   let m2; const s = await agir('saisir_facture_main', { fournisseur_id: four, montant_ttc: 700, date_facture: '2026-06-01' }); m2 = s.facture_id; noms.set(m2, 'M2');
   const r2 = await facturee('R2', 'G-10', { ttc: 700, date: '2026-06-03' });
+  // 250 : la saisie prend le numéro de la facture reçue : les deux fiches changent.
   // Le PDF reçu vient de Courrier : posé par l'administrateur (déclencheurs coupés), ce que la porte fait à l'arrivée d'une pièce jointe.
   admin(`set session_replication_role = replica; update public.factures_scans set source_nom = 'courriel:courrier', piece_jointe = 'essai-r2' where facture_id = '${r2}'`);
-  await unGeste('confirmer_meme', ['facture:correction:M2', 'facture:decision:R2', 'facture:facture:R2', 'facture:meme_facture:M2', 'facture:meme_facture:R2', 'facture:scan:M2'], () => agir('confirmer_meme_facture', { manuelle_id: m2, autre_id: r2 }));
+  await unGeste('confirmer_meme', ['facture:correction:M2', 'facture:decision:R2', 'facture:facture:M2', 'facture:facture:R2', 'facture:meme_facture:M2', 'facture:meme_facture:R2', 'facture:scan:M2'], () => agir('confirmer_meme_facture', { manuelle_id: m2, autre_id: r2 }));
   // La lecture du PDF trouve une autre date que la saisie : un écart à trancher (ce que fait le robot de lecture).
   admin(`set session_replication_role = replica; insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ttc, type_document, extraction) select 'lecture:courrier', id || '/1', facture_id, fichier_path, piece_jointe, 'Fournisseur lu', 'G-10', date '2026-06-09', 700, 'facture', '{"numero":"G-10"}'::jsonb from public.factures_scans where facture_id = '${m2}' limit 1`);
   await unGeste('trancher', ['facture:correction:M2', 'facture:facture:M2'], () => agir('trancher_ecart_saisie_facture', { facture_id: m2, champ: 'date_facture', choix: 'pdf' }));
