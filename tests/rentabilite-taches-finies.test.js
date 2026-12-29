@@ -122,8 +122,8 @@ describe('lire les tâches : l’écran seulement', () => {
     assert.deepEqual(await demander(NAV, false), { statut: 403, lu: 0 });
     assert.deepEqual(await demander({ 'x-porte-cle': 'n'.repeat(64) }), { statut: 403, lu: 0 });
   });
-  test('ni l’assistant', () => {
+  test('et l’assistant d’une personne (L5-B : il choisit la tâche d’une facture)', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_taches_tiers'));
-    assert.ok(!LECTURES_ASSISTANT.includes('v_taches_tiers'));
+    assert.ok(LECTURES_ASSISTANT.includes('v_taches_tiers'));
   });
 });

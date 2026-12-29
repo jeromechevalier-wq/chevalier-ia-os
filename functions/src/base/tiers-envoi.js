@@ -1,7 +1,8 @@
 // Rentabilité (L5-A) : « Envoyer les achats » vers le logiciel de chantier : la PARTIE COMMUNE (préfixe `envois_`, écran seulement). Elle ne connaît aucun logiciel : un connecteur d'envoi (voir
 // connecteurs/envoi-factice.js pour l'interface) sait numéroter, fabriquer la charge, écrire, relire et comparer. En production le registre est VIDE : « pas branché » partout.
 // Règles : rien ne part sans le clic d'une personne dont l'empreinte est égale au contenu ; un seul appel d'écriture par envoi, après la validation de sa trace ; jamais un appel sortant pendant
-// qu'une transaction est ouverte ; aucun renvoi automatique ; la base (migration 209) fait foi.
+// qu'une transaction est ouverte (seule exception : le verrou vide du renouvellement d'un accès) ; aucun renvoi automatique ; la base (migration 209) fait foi.
+// La tâche d'une part (migration 249) est posée par la base : le serveur la lit, la met dans la charge et refuse le lot si elle a changé entre les deux.
 import { createHash } from 'node:crypto';
 import { creerAccesBase, UTILISATEUR_ROBOT_TIERS } from './porte-base.js';
 import { ErreurPorte, relationChantiers } from './porte-requetes.js';
@@ -9,13 +10,16 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { creerNettoyeur, jourDeParis } from './tiers-outils.js';
 
 export const PREFIXE_ENVOIS = 'envois_';
-export const ACTIONS_ENVOIS = Object.freeze(['envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart']);
+export const ACTIONS_ENVOIS = Object.freeze(['envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart', 'envois_connexion', 'envois_connecter']);
 export const MODULE_ENVOIS = 'rentabilite';
-/** Code → connecteur d'envoi. VIDE tant que le vrai connecteur n'existe pas (tranche suivante) : aucun réglage, secret ni demande ne peut en choisir un. */
+/** Registre fixe de connecteurs, vide en production : le vrai connecteur est fabriqué par espace (tiers-envoi-branchement.js), à partir de son réglage. */
 export const CONNECTEURS_ENVOI = Object.freeze({});
 export const BUDGET_LOT_MS = 90_000;
 export const MESSAGE_ENVOIS_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base (migration 209).';
 export const MESSAGE_PAS_BRANCHE = 'Le logiciel de chantier n’est pas branché pour les envois.';
+export const MESSAGE_CONNEXION_COUPEE = 'La connexion au logiciel de chantier est coupée : reconnecte-le dans les Réglages de la rentabilité.';
+export const MESSAGE_CONNEXION_RESERVEE = 'La connexion au logiciel de chantier est réservée à l’administrateur de l’appli.';
+export const MESSAGE_CONNEXION_ECHEC = 'La connexion au logiciel de chantier n’a pas pu se faire. Recommence.';
 export const MESSAGE_CONTENU_CHANGE = 'Les achats ont changé depuis le récapitulatif : relis-le.';
 export const MESSAGE_DEPART_RESERVE = 'La date de départ des envois est réservée à l’administrateur de l’appli.';
 
@@ -43,6 +47,14 @@ const SQL_LOT = 'select public.envois_creer_lot($1, $2, $3, $4, $5) as id';
 const SQL_NOTER = 'select public.envois_noter($1, $2, $3) as id';
 const SQL_DATE = 'select public.regler_date_envois($1, $2) as resultat';
 
+const SQL_TACHES_LA = 'select to_regprocedure(\'public.envois_tache_de(uuid,uuid,uuid)\') is not null as ok';
+const SQL_A_ENVOYER_TACHE = `select e.*, t.tache_ref, t.tache_nom, t.retiree as tache_retiree from (${SQL_A_ENVOYER.replace(/ order by [^]*$/, '')}) e
+  left join lateral public.envois_tache_de(e.objet_id, e.ligne_id, e.cible_id) t on true order by e.cible_code, e.date_objet, e.numero, e.objet_id, e.cle`;
+const SQL_PARTS_TACHE = 'select envoi_id, cle, tache_ref, tache_nom from public.envois_tiers_parts where envoi_id = any ($1::uuid[])';
+// La tâche EN VIGUEUR des parts d'un envoi à réessayer : la base repose celle du moment à l'insertion, pas celle de l'ancien envoi.
+const SQL_TACHES_DU_MOMENT = `select p.cle, t.tache_ref, t.tache_nom from public.envois_tiers_parts p join public.envois_tiers e on e.espace_id = p.espace_id and e.id = p.envoi_id
+  left join lateral public.envois_tache_de(e.objet_id, p.ligne_id, p.cible_id) t on true where p.envoi_id = $1`;
+const SQL_VERROU_ACCES = 'select pg_advisory_xact_lock(hashtextextended(\'acces-logiciel:\' || public.espace_obligatoire(), 0))';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -51,7 +63,15 @@ const demande = () => new ErreurPorte(400, 'demande_invalide', 'Demande invalide
 const nombre = (v) => (v === null || v === undefined ? null : Number(v));
 const lignesDe = async (cx, sql, valeurs) => (await cx.interroger(sql, valeurs)).rows;
 /** Les parts d'envois, avec le nom en vigueur de leur chantier (221). `valeurs` : [les identifiants]. */
-const partsDe = async (cx, valeurs) => lignesDe(cx, sqlParts(await relationChantiers(cx)), valeurs);
+const tachesInstallees = async (cx) => (await lignesDe(cx, SQL_TACHES_LA))[0]?.ok === true;
+const partsDe = async (cx, valeurs) => {
+  const parts = await lignesDe(cx, sqlParts(await relationChantiers(cx)), valeurs);
+  if (!parts.length || !(await tachesInstallees(cx))) return parts;
+  const taches = new Map((await lignesDe(cx, SQL_PARTS_TACHE, valeurs)).map((t) => [`${t.envoi_id}|${t.cle}`, t]));
+  return parts.map((p) => ({ ...p, tache_ref: taches.get(`${p.envoi_id}|${p.cle}`)?.tache_ref ?? null, tache_nom: taches.get(`${p.envoi_id}|${p.cle}`)?.tache_nom ?? null }));
+};
+/** La tâche n'apparaît dans une part que si elle en a une. */
+const avecTache = (p) => (p.tache_ref ? { tache_ref: p.tache_ref, tache_nom: p.tache_nom } : {});
 
 /** Texte canonique (clés triées) : la même chose pour le récapitulatif et pour le clic. */
 const canonique = (v) => (Array.isArray(v) ? `[${v.map(canonique).join(',')}]`
@@ -60,7 +80,7 @@ const canonique = (v) => (Array.isArray(v) ? `[${v.map(canonique).join(',')}]`
 export function empreinteDe(code, envois) {
   const contenu = [...envois].sort((a, b) => String(a.objet_id).localeCompare(String(b.objet_id))).map((e) => ({
     objet: e.objet_id, fournisseur: e.fournisseur_nom, numero: e.numero_envoye, date: e.date_objet, remplace: e.remplace_id ?? null,
-    parts: [...e.parts].sort((a, b) => a.cle.localeCompare(b.cle)).map((p) => ({ cle: p.cle, cible_ref: p.cible_ref, categorie: p.categorie, designation: p.designation, quantite: nombre(p.quantite), montant_ht: nombre(p.montant_ht) })),
+    parts: [...e.parts].sort((a, b) => a.cle.localeCompare(b.cle)).map((p) => ({ cle: p.cle, cible_ref: p.cible_ref, categorie: p.categorie, designation: p.designation, quantite: nombre(p.quantite), montant_ht: nombre(p.montant_ht), ...(p.tache_ref ? { tache: p.tache_ref } : {}) })),
   }));
   return createHash('sha256').update(canonique([code, contenu])).digest('hex');
 }
@@ -81,20 +101,26 @@ const raisonDe = (e) => (RAISONS_ECHANGE.has(e?.raison) ? e.raison : 'autre');
  * connecteurs (code → connecteur ; le premier sert). Rend { executer, actions, prefixe, ecranSeulement }.
  */
 export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireModulesActifs, estCompteAutorise, comptesTitulaires = [], maintenant = Date.now,
-  attendre = (ms) => new Promise((r) => setTimeout(r, ms)), journal = () => {}, connecteurs = CONNECTEURS_ENVOI, budgetMs = BUDGET_LOT_MS }) {
+  attendre = (ms) => new Promise((r) => setTimeout(r, ms)), journal = () => {}, connecteurs = CONNECTEURS_ENVOI, budgetMs = BUDGET_LOT_MS, branchement = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
-  const connecteur = Object.values(connecteurs)[0] ?? null;
+  const fixe = Object.values(connecteurs)[0] ?? null;
   const robot = (config, travail) => acces.dansTransaction(config, { voie: 'robot_tiers', utilisateur: UTILISATEUR_ROBOT_TIERS }, false, async (cx) => {
     await cx.interroger(SQL_ENTRER);
     return travail(cx);
   });
   const evenement = (cx, envoi, type, detail = {}) => cx.interroger(SQL_EVENEMENT, [envoi, type, JSON.stringify(detail)]);
   const nettoyer = creerNettoyeur({ cle: '', adresse: '' });
+  /** Un seul renouvellement d'accès à la fois par espace : un verrou en base, tenu par une transaction qui ne touche à rien d'autre. */
+  const sousVerrou = (config) => (travail) => robot(config, async (cx) => { await cx.interroger(SQL_VERROU_ACCES); return travail(); });
+
+  /** Tout ce qui se fait avec UN connecteur (celui de l'espace, ou celui des tests) : rien n'est gardé d'une demande à l'autre. */
+  function atelier(connecteur, branche) {
   const exigerConnecteur = () => { if (!connecteur) throw new ErreurPorte(409, 'pas_branche', MESSAGE_PAS_BRANCHE); return connecteur; };
 
   /** Les parts à envoyer, et les raisons que seule la partie commune connaît (numéro déjà servi, trop de lignes). */
   async function lireParts(cx) {
-    const lignes = (await lignesDe(cx, SQL_A_ENVOYER)).map((l) => ({ ...l, quantite: nombre(l.quantite), montant_ht: nombre(l.montant_ht), montant_objet: nombre(l.montant_objet) }));
+    const sql = (await tachesInstallees(cx)) ? SQL_A_ENVOYER_TACHE : SQL_A_ENVOYER;
+    const lignes = (await lignesDe(cx, sql)).map((l) => ({ ...l, raison: l.raison ?? (l.tache_retiree ? 'tache_retiree' : null), quantite: nombre(l.quantite), montant_ht: nombre(l.montant_ht), montant_objet: nombre(l.montant_objet) }));
     if (!connecteur) return lignes.map((l) => ({ ...l, numero_envoye: l.numero }));
     const servis = new Set((await lignesDe(cx, SQL_NUMEROS)).map((n) => `${n.connecteur}|${n.fournisseur_id}|${n.numero_envoye}`));
     const figes = new Map((await lignesDe(cx, SQL_NOMS, [connecteur.code])).map((n) => [n.fournisseur_id, n.fournisseur_nom]));
@@ -109,7 +135,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
     });
   }
 
-  const versPart = (p) => ({ cle: p.cle, ligne_id: p.ligne_id, cible_id: p.cible_id, cible_ref: p.cible_ref, categorie: p.categorie, designation: p.designation, quantite: nombre(p.quantite), montant_ht: nombre(p.montant_ht) });
+  const versPart = (p) => ({ cle: p.cle, ligne_id: p.ligne_id, cible_id: p.cible_id, cible_ref: p.cible_ref, categorie: p.categorie, designation: p.designation, quantite: nombre(p.quantite), montant_ht: nombre(p.montant_ht), ...avecTache(p) });
 
   /** Le contenu exact d'un envoi : des parts cochées, ou d'un envoi à réessayer (mêmes parts, même numéro). */
   async function composer(cx, d) {
@@ -120,7 +146,11 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       if (!UUID.test(String(d.remplace))) throw demande();
       const [ancien] = await lignesDe(cx, SQL_ENVOI, [d.remplace]);
       if (!ancien) throw new ErreurPorte(409, 'reessai_refuse', 'Cet envoi ne peut pas être réessayé.');
-      const parts = await partsDe(cx, [[d.remplace]]);
+      let parts = await partsDe(cx, [[d.remplace]]);
+      if (await tachesInstallees(cx)) {
+        const duMoment = new Map((await lignesDe(cx, SQL_TACHES_DU_MOMENT, [d.remplace])).map((t) => [t.cle, t]));
+        parts = parts.map((p) => ({ ...p, tache_ref: duMoment.get(p.cle)?.tache_ref ?? null, tache_nom: duMoment.get(p.cle)?.tache_nom ?? null }));
+      }
       for (const p of parts) noms.set(p.cible_id, p);
       envois = [{ objet_id: ancien.objet_id, numero_origine: ancien.numero_origine, numero_envoye: ancien.numero_envoye, fournisseur_id: ancien.fournisseur_id, fournisseur_nom: ancien.fournisseur_nom,
         date_objet: ancien.date_objet, remplace_id: ancien.envoi_id, parts: parts.map(versPart) }];
@@ -181,7 +211,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       await conclure(config, id, debut, { resultat: 'partiel', raison: 'refus_du_logiciel', detail: { ...detail, message: nettoyer(r.refus.message) } }, e.envoi_id, 'refuse', { raison: r.refus.code ?? null, message: phrase });
       return false;
     }
-    await conclure(config, id, debut, { nombres: { nb_ajoutes: e.nb_parts }, detail }, e.envoi_id, 'parti', { ids: r?.ids ?? [], ecart_total: nombre(r?.ecart_total) ?? 0 });
+    await conclure(config, id, debut, { nombres: { nb_ajoutes: e.nb_parts }, detail }, e.envoi_id, 'parti', { ids: r?.ids ?? [], ecart_total: nombre(r?.ecart_total) ?? 0, ...(r?.nb_stock === undefined ? {} : { nb_stock: r.nb_stock }) });
     return true;
   }
 
@@ -192,7 +222,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
     const connus = e.detail_parti ?? {};
     let vu;
     try {
-      vu = await borner(connecteur.relire({ charge: e.contenu, ids: connus.ids ?? [], numero: e.numero_envoye }), connecteur.limites.delaiRelectureMs);
+      vu = await borner(connecteur.relire({ charge: e.contenu, ids: connus.ids ?? [], numero: e.numero_envoye, ...(connus.nb_stock === undefined ? {} : { nbStock: connus.nb_stock }) }), connecteur.limites.delaiRelectureMs);
     } catch (err) {
       await conclure(config, id, debut, { resultat: 'echec', raison: raisonDe(err), detail: { ...detail, message: nettoyer(err?.message) } }, e.envoi_id, 'a_verifier', { sans_reponse: true });
       return;
@@ -208,9 +238,22 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
     await conclure(config, id, debut, { nombres, detail }, e.envoi_id, ecart ? 'a_verifier' : 'envoye_verifie', ecart ? { ecart: nettoyer(ecart) } : {});
   }
 
+  /** L'accès est vérifié AVANT de créer le lot : une connexion coupée ne laisse rien derrière elle, qu'une ligne d'historique. */
+  async function preparer(config, qui) {
+    if (!connecteur.preparer) return;
+    const debut = maintenant();
+    try {
+      if ((await connecteur.preparer())?.renouvele) await conclure(config, await echange(config, 'renouvellement', qui), debut, { detail: { appel: 'renouvellement' } });
+    } catch (err) {
+      await conclure(config, await echange(config, 'renouvellement', qui), debut, { resultat: 'echec', raison: raisonDe(err), detail: { appel: 'renouvellement', message: nettoyer(err?.message) } });
+      throw new ErreurPorte(409, 'connexion_coupee', MESSAGE_CONNEXION_COUPEE);
+    }
+  }
+
   async function lancer(config, d, qui, ecran, debut) {
     exigerConnecteur();
     if (typeof d.empreinte !== 'string') throw demande();
+    await preparer(config, qui);
     // 1. Une seule transaction, verrou pris avant de lire.
     const { lot, envois, mots, parts } = await ecran(false, async (cx) => {
       await cx.interroger(SQL_VERROU);
@@ -219,6 +262,10 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       const id = (await cx.interroger(SQL_LOT, [connecteur.code, p.empreinte, p.mots, JSON.stringify(p.envois), qui])).rows[0].id;
       const crees = await lignesDe(cx, SQL_DU_LOT, [id]);
       const sesParts = await partsDe(cx, [crees.map((e) => e.envoi_id)]);
+      // La base a posé la tâche de chaque part : la même que celle mise dans la charge, sinon tout est annulé.
+      const voulues = new Map(p.envois.flatMap((e) => e.parts.map((x) => [`${e.objet_id}|${x.cle}`, x.tache_ref ?? null])));
+      const objets = new Map(crees.map((e) => [e.envoi_id, e.objet_id]));
+      if (sesParts.some((x) => (x.tache_ref ?? null) !== voulues.get(`${objets.get(x.envoi_id)}|${x.cle}`))) throw new ErreurPorte(409, 'contenu_change', MESSAGE_CONTENU_CHANGE);
       return { lot: id, envois: crees, mots: p.mots, parts: sesParts };
     });
     // 2. L'envoi des données, l'une après l'autre. Au-delà du budget, plus aucune écriture : ce qui n'est pas parti le dit.
@@ -283,6 +330,15 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
   async function agir(action, d, qui, config, debut) {
     const ecran = (lectureSeule, travail) => acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, lectureSeule, travail);
     const titulaire = comptesTitulaires.map((c) => String(c).toLowerCase()).includes(qui);
+    if (action === 'envois_connexion') return { reglee: branche?.reglee === true, connectee: branche?.connectee === true, peut_connecter: titulaire };
+    if (action === 'envois_connecter') {
+      if (!titulaire) throw new ErreurPorte(403, 'connexion_reservee', MESSAGE_CONNEXION_RESERVEE);
+      if (!branche?.demarrer) throw new ErreurPorte(409, 'pas_branche', MESSAGE_PAS_BRANCHE);
+      try { return { adresse_connexion: await branche.demarrer(qui) }; } catch (e) {
+        journal({ evenement: 'envois_panne', code: typeof e?.raison === 'string' ? e.raison : 'autre' });
+        throw new ErreurPorte(502, 'connexion_echec', MESSAGE_CONNEXION_ECHEC);
+      }
+    }
     if (action === 'envois_lire') {
       return ecran(true, async (cx) => {
         const mode = (await lignesDe(cx, SQL_MODE, [jourDeParis(maintenant())]))[0]?.mode ?? 'autonome';
@@ -323,6 +379,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       const [e] = await ecran(true, (cx) => lignesDe(cx, SQL_ENVOI, [d.envoi_id]));
       if (!e || e.etat !== 'a_verifier') throw new ErreurPorte(409, 'envoi_etat', 'Cet envoi n’est pas à vérifier.');
       const parts = await ecran(true, (cx) => partsDe(cx, [[e.envoi_id]]));
+      await preparer(config, qui);
       await relireUn(config, e, parts, qui);
       return ecran(true, async (cx) => ({ envoi: versEnvoi((await lignesDe(cx, SQL_ENVOI, [e.envoi_id]))[0]) }));
     }
@@ -341,6 +398,39 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
     if (!titulaire) throw new ErreurPorte(403, 'depart_reserve', MESSAGE_DEPART_RESERVE);
     if (!JOUR.test(String(d.depuis_le))) throw demande();
     return ecran(false, async (cx) => ({ resultat: (await cx.interroger(SQL_DATE, [d.depuis_le, qui])).rows[0].resultat }));
+  }
+
+  return { agir, echange, conclure };
+  }
+
+  /** Le connecteur de la demande : celui du registre fixe (tests), sinon celui que le réglage de l'espace désigne. Une panne de réglage = « pas branché ». */
+  async function ouvrir(config) {
+    if (fixe || !branchement) return { connecteur: fixe, branche: null };
+    try {
+      const branche = await branchement(config, sousVerrou(config));
+      return { connecteur: branche?.connecteur ?? null, branche };
+    } catch (e) {
+      journal({ evenement: 'envois_reglage_illisible', code: typeof e?.code === 'string' ? e.code : 'autre' });
+      return { connecteur: null, branche: null };
+    }
+  }
+
+  /** Le retour de la page de connexion du logiciel de chantier (aucune personne connectée ici : l'état à usage unique la désigne). Rend true si c'est fait. */
+  async function terminerConnexion(etat, code) {
+    const debut = maintenant();
+    let ok = false;
+    try {
+      const config = await lireConfiguration();
+      const { branche } = await ouvrir(config);
+      if (!branche?.terminer) return false;
+      const qui = await branche.terminer(etat, code);
+      ok = true;
+      const a = atelier(branche.client, branche);
+      await a.conclure(config, await a.echange(config, 'connexion', qui), debut, { detail: { appel: 'connexion' } });
+    } catch (e) {
+      journal({ evenement: 'envois_connexion', statut: ok ? 'sans_historique' : 'echec', code: typeof e?.raison === 'string' ? e.raison : 'autre' });
+    }
+    return ok;
   }
 
   function traduire(e) {
@@ -372,10 +462,13 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
     let config;
     try { config = await lireConfiguration(); } catch { refuser(new ErreurPorte(503, 'porte_non_branchee', 'La base n’est pas branchée.')); }
     let reponse;
-    try { reponse = await agir(action, d, qui, config, debut); } catch (e) { refuser(traduire(e)); }
+    try {
+      const { connecteur, branche } = await ouvrir(config);
+      reponse = await atelier(connecteur, branche).agir(action, d, qui, config, debut);
+    } catch (e) { refuser(traduire(e)); }
     noter('ok');
     return reponse;
   }
 
-  return { executer, actions: ACTIONS_ENVOIS, prefixe: PREFIXE_ENVOIS, ecranSeulement: true };
+  return { executer, terminerConnexion, actions: ACTIONS_ENVOIS, prefixe: PREFIXE_ENVOIS, ecranSeulement: true };
 }

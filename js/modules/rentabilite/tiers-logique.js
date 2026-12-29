@@ -37,6 +37,13 @@ export const TEXTES_TIERS = Object.freeze({
   derniereTitre: 'Dernière copie',
   auto: 'Copie automatique',
   chaqueNuit: 'chaque nuit',
+  envoiTitre: 'Envoi des achats',
+  envoiConnecte: 'connecté',
+  envoiPasConnecte: 'pas connecté',
+  envoiConnecter: 'Connecter',
+  envoiReconnecter: 'Reconnecter',
+  envoiOuvrir: 'Ouvrir la page de connexion du logiciel de chantier',
+  envoiEchec: 'La connexion n’a pas pu être préparée. Réessaie.',
   seulesValidees: 'Seules les heures validées dans le logiciel de chantier arrivent ici.',
 
   relierTitre: 'Chantiers à relier',

@@ -55,7 +55,7 @@ import {
 } from './achats-correction.js';
 import {
   QUESTIONS_AFFECTATION, NIVEAUX_AFFECTATION, REPONSES_AFFECTATION, DESTINATIONS_PART, PARTS_MIN, PARTS_MAX, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE,
-  REPONSES_TACHE, MESSAGES_TACHE, MESSAGE_TACHE_PAS_INSTALLEE, MESSAGE_TACHE_PAR_ECRAN,
+  REPONSES_TACHE, MESSAGES_TACHE, MESSAGE_TACHE_PAS_INSTALLEE,
 } from '../../partage/achats-affectation-mots.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -1076,9 +1076,9 @@ const DEFINITIONS = Object.freeze({
       p_parts: Array.isArray(d.parts) ? d.parts.map((x) => ({ ...x })) : null, p_ordre_vu: d.ordre_vu ?? null, p_chantier_id_vu: d.chantier_id_vu ?? null,
     }),
   }),
-  // 245 : la tâche d'une facture (toute la facture, un bon, une ligne). Une personne, à l'écran seulement (l'assistant viendra plus tard) ; la base contrôle que la tâche est du chantier.
+  // 245 : la tâche d'une facture (toute la facture, un bon, une ligne). Une personne (écran ou assistant), jamais n8n ; la base contrôle que la tâche est du chantier.
   affecter_tache: Object.freeze({
-    fonction: 'affecter_tache', personne: true, ecranSeulement: true, messageEcran: MESSAGE_TACHE_PAR_ECRAN, rendTache: true, pasInstalle: MESSAGE_TACHE_PAS_INSTALLEE,
+    fonction: 'affecter_tache', personne: true, rendTache: true, pasInstalle: MESSAGE_TACHE_PAS_INSTALLEE,
     repere: 'select to_regprocedure(\'public.affectation_chantier_de(uuid, text, text, uuid)\') is not null as ok',
     cles: Object.freeze({ facture_id: 'uuid', niveau: 'niveau_affectation', bon_numero: 'court?', ligne_id: 'uuid?', ligne_position: 'entier_positif?', reponse: 'reponse_tache', tache_ref: 'court?', ordre_vu: 'entier_positif?' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_niveau: d.niveau, p_bon_numero: d.bon_numero ?? null, p_ligne_id: d.ligne_id ?? null, p_ligne_position: d.ligne_position ?? null,

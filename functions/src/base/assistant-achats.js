@@ -1824,10 +1824,19 @@ export function creerAssistantAchats({
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
-      return { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes };
+      // 245 : la tâche, seulement si ses deux vues sont là : ce qui est posé, et les tâches à choisir sur les chantiers de cette facture.
+      let taches = null;
+      if (aVue(lire, 'v_affectation_taches', 'facture_id') && aVue(lire, 'v_taches_tiers', 'tache_ref')) {
+        const posees = (await lire('v_affectation_taches', { colonnes: ['facture_id', 'niveau', 'bon_numero', 'ligne_id', 'ordre', 'reponse', 'tache_ref', 'tache_nom'], filtres: filtre, tri: ['niveau', 'bon_numero', 'ligne_id'], limite: LIMITE_AFFECTATION_ENDROITS })).lignes;
+        const offertes = ids.size
+          ? (await lire('v_taches_tiers', { colonnes: ['chantier_id', 'tache_ref', 'nom'], filtres: [['chantier_id', `in.(${[...ids].join(',')})`]], tri: ['chantier_id', 'nom', 'tache_ref'], limite: LIMITE_REFERENTIEL })).lignes
+          : [];
+        if (posees.length || offertes.length) taches = { posees, offertes };
+      }
+      return { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes, taches };
     });
     if (l === null) return { etat: 'absent', message: MESSAGE_AFFECTATION_PAS_INSTALLEE };
-    const { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes } = l;
+    const { f, endroits, lignes, detail, chantiers, lus, luFacture, personnes, taches } = l;
     const noms = new Map(chantiers.map((c) => [String(c.id).toLowerCase(), c.nom ?? null]));
     const chantierDe = (id) => {
       if (!id) return null;
@@ -1849,7 +1858,7 @@ export function creerAssistantAchats({
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
 
-    // 245 : la tâche n'est pas encore dite par l'assistant (prévu plus tard) : ses réponses ne sont pas rendues.
+    // 245 : les réponses « tâche » sortent à part (`taches`), pas dans les endroits du chantier et de la catégorie.
     const endroitsRendus = endroits.lignes.filter((x) => x.question !== 'tache').map((x) => {
       const ordre = entierSur(x.ordre);
       return {
@@ -1923,6 +1932,11 @@ export function creerAssistantAchats({
       categories: CATEGORIES_AFFECTATION.map((c) => ({ code: c.code, mot: c.mot })),
       ...(bons.length ? { bons } : {}),
       endroits: endroitsRendus,
+      ...(taches ? { taches: {
+        posees: taches.posees.map((x) => ({ niveau: x.niveau, ...(x.niveau === 'bon' ? { bonNumero: x.bon_numero ?? null } : {}), ...(x.niveau === 'ligne' ? { ligneId: x.ligne_id ?? null } : {}),
+          reponse: x.reponse, ...(x.reponse === 'tache' ? { tacheRef: x.tache_ref, nom: x.tache_nom } : {}), ordre: entierSur(x.ordre) })),
+        aChoisir: [...new Set(taches.offertes.map((t) => t.chantier_id))].map((id) => ({ chantier: chantierDe(id), taches: taches.offertes.filter((t) => t.chantier_id === id).map((t) => ({ tacheRef: t.tache_ref, nom: t.nom })) })),
+      } } : {}),
       lignes: lignesRendues,
       ...(resteNonReparti ? { resteNonReparti } : {}),
       reste: { ouAChoisir: nbAChoisir, categoriesAChoisir: nbCategories },
@@ -1942,12 +1956,15 @@ export function creerAssistantAchats({
     const endroit = (g) => `${g.question}|${g.niveau}|${g.niveau === 'bon' ? String(g.bonNumero ?? '').trim() : g.niveau === 'ligne' ? String(g.ligneId ?? '').toLowerCase() : ''}`;
     if (new Set(gestes.map(endroit)).size !== gestes.length) throw new ErreurAchats(MESSAGES_AFFECTATION_ASSISTANT.gestes_en_double, 'gestes_en_double');
     const sansVide = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
-    const demande = (g) => sansVide({
+    const demande = (g) => (g.question === 'tache' ? sansVide({
+      action: 'affecter_tache', facture_id: factureId, niveau: g.niveau, bon_numero: g.bonNumero, ligne_id: g.ligneId, ligne_position: g.lignePosition,
+      reponse: g.reponse, tache_ref: g.tacheRef, ordre_vu: g.ordreVu,
+    }) : sansVide({
       action: 'affecter_facture', facture_id: factureId, question: g.question, niveau: g.niveau, bon_numero: g.bonNumero, ligne_id: g.ligneId, ligne_position: g.lignePosition,
       reponse: g.reponse, chantier_id: g.chantierId, categorie: g.categorie,
       parts: Array.isArray(g.parts) ? g.parts.map((p) => sansVide({ ou: p.ou, chantier_id: p.chantierId, quantite: p.quantite })) : undefined,
       ordre_vu: g.ordreVu, chantier_id_vu: g.chantierCadreVu,
-    });
+    }));
     await refuserAvantControles(e, factureId); // 145 : rien n'est tenté tant qu'un point reste
     const resultats = gestes.map((g, i) => sansVide({ rang: i + 1, question: g.question, niveau: g.niveau, bonNumero: g.niveau === 'bon' ? g.bonNumero : undefined, ligneId: g.niveau === 'ligne' ? g.ligneId : undefined, etat: 'pas_tente' }));
     const ACCEPTES = ['ecrit', 'deja_pose', 'comme_au_dessus'];
