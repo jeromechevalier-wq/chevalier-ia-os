@@ -374,7 +374,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   /** La poubelle de la ligne, toujours visible (29/12/2026) ; absente quand la suppression n'est pas disponible (pas installée, compte lecteur). */
   function boutonSupprimer(f) {
     if (supprimes === null || compteLecteur()) return null;
-    return boutonCorbeille({ nom: nomPrecis(f), action: 'supprimer-facture', disabled: occupe, onclick: () => { void supprimerLigne(f); } });
+    return boutonCorbeille({ nom: nomPrecis(f), action: 'supprimer-facture', disabled: occupe, onclick: () => supprimerLigne(f) });
   }
 
   const pastilleDe = (f) => pastilleControles(pastilles[f.id] ?? PASTILLE_INCONNUE);

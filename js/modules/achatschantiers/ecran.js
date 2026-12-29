@@ -248,7 +248,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const verbe = archiverLe ? 'Archiver' : 'Désarchiver';
     return h('button', {
       type: 'button', class: 'bouton-icone', title: verbe, 'aria-label': `${verbe} « ${libelleChantier(c)} »`, disabled: occupe, dataset: { action: 'archiver-chantier' },
-      onclick: (e) => { e.stopPropagation(); void archiver(c); },
+      onclick: (e) => { e.stopPropagation(); return archiver(c); },
     }, icone(archiverLe ? 'archive' : 'archive-restore', { taille: 16 }));
   }
   /**
