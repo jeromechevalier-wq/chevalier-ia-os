@@ -15,6 +15,7 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
   let etat = 'chargement'; // chargement | ok | absente | erreur
   let comptes = [];
   let rangees = [];
+  let revenir = null; // 248 : les endroits où la liste propose « Revenir à la proposition » ; null : base sans la vue, la liste garde « À choisir »
   let factureId = null;
   let numero = 0;
   let sansVue = false;
@@ -32,12 +33,12 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
   async function charger(id, { discret = false } = {}) {
     if (sansVue || !donnees()) return; // base sans la migration 181 : une seule question par fiche ouverte
     const n = ++numero;
-    const avant = JSON.stringify([factureId === id ? etat : 'chargement', rangees]);
-    if (id !== factureId) { factureId = id; etat = 'chargement'; comptes = []; rangees = []; erreur = ''; deplie = false; montrees = new Set(); etoiles.mettre(null, { nouvelle: true }); }
+    const avant = JSON.stringify([factureId === id ? etat : 'chargement', rangees, revenir]);
+    if (id !== factureId) { factureId = id; etat = 'chargement'; comptes = []; rangees = []; revenir = null; erreur = ''; deplie = false; montrees = new Set(); etoiles.mettre(null, { nouvelle: true }); }
     try {
       const r = await donnees().lireComptesFacture(id);
       if (n !== numero) return;
-      sansVue = r.absente; comptes = r.comptes; rangees = r.rangees;
+      sansVue = r.absente; comptes = r.comptes; rangees = r.rangees; revenir = r.revenir ?? null;
       etat = comptes.length && rangees.length ? 'ok' : 'absente';
       etoiles.mettre(etat === 'ok' ? liensDesComptes(rangees, comptes) : null);
     } catch (e) {
@@ -45,7 +46,7 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
       console.warn('Facture : comptes illisibles', e?.code ?? e?.message);
       etat = 'erreur';
     }
-    if (discret && (etat === 'absente' && sansVue || JSON.stringify([etat, rangees]) === avant)) return;
+    if (discret && (etat === 'absente' && sansVue || JSON.stringify([etat, rangees, revenir]) === avant)) return;
     redessiner();
   }
   const relire = () => (factureId === null ? null : charger(factureId));
@@ -90,7 +91,9 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
     const liste = ouvrirListe(zone, {
       libelle: r.ligne_id ? `Compte : ${r.designation || M.sansNom}` : M.compteFacture, recherche: { texte: M.chercher, role: 'chercher-compte' }, aucun: M.aucun,
       pied: comptes.some((c) => !c.utile && !c.archive) ? bouton : null,
-      aChoisir: r.reponse === 'compte' ? () => poser(r, { reponse: 'a_choisir' }) : null,
+      // 248 : « Revenir à la proposition » remplace « À choisir » (même place), là où la base dit qu'il y a quelque chose à oublier.
+      ...(revenir === null ? { aChoisir: r.reponse === 'compte' ? () => poser(r, { reponse: 'a_choisir' }) : null }
+        : { aChoisir: revenir.includes(r.endroit) ? () => poser(r, { reponse: 'revenir' }) : null, entreeVider: { texte: M.revenir, role: 'entree-revenir' } }),
       entrees: (saisie) => {
         const m = comptesDuMenu(comptes, { saisie, proposeId: r.etat === 'propose' ? r.compte_id : null, tous });
         return [m.propose ? entree(m.propose, 'entree-proposee', { marque: marqueProposition(r.source) }) : null,
