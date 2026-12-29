@@ -667,8 +667,8 @@ export const CRITERES_TRI = Object.freeze([
 export const TRI_DEFAUT = Object.freeze({ critere: 'date', sens: 'desc' });
 const ORDRE_STATUT = { a_valider: 0, acceptee: 1, refusee: 2 };
 
-/** Rang de la pastille des contrôles pour le tri (croissant = les anomalies d'abord) : anomalie, à vérifier, rien de spécial, tout va bien. */
-const rangControles = (p) => (!p ? null : p.niveau === 'danger' ? (p.rouge ? 0 : 1) : p.niveau === 'ok' ? 3 : 2);
+/** Rang de la pastille des contrôles pour le tri (croissant = les anomalies d'abord) : anomalie, à vérifier, agence à valider (à faire), rien de spécial, tout va bien. */
+const rangControles = (p) => (!p ? null : p.niveau === 'danger' ? (p.rouge ? 0 : 1) : p.agenceAValider ? 1.5 : p.niveau === 'ok' ? 3 : 2);
 
 /** Valeur de tri d'un critère : texte (sans accents), nombre ou null (valeur absente, toujours rangée en dernier quel que soit le sens). */
 function cleDeTri(f, critere, contexte) {
