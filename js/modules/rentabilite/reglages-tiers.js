@@ -70,7 +70,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
         remplir(zone, h('a', { href: r.adresse_connexion, target: '_blank', rel: 'noopener noreferrer', class: 'bouton bouton-principal' }, T.envoiOuvrir));
       } catch (e) { remplir(zone, h('span', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert' }, e?.message || T.envoiEchec)); }
     } }, envoi.connectee ? T.envoiReconnecter : T.envoiConnecter) : null;
-    return rangee(T.envoiTitre, h('span', { class: `rentabilite-pastille${envoi.connectee ? ' rentabilite-pastille-relie' : ''}`, dataset: { role: 'etat-envoi' } }, envoi.connectee ? T.envoiConnecte : T.envoiPasConnecte), [bouton, zone]);
+    return rangee(T.envoiTitre, h('span', { class: `rentabilite-pastille${envoi.connectee ? ' rentabilite-pastille-relie' : ''}`, dataset: { role: 'etat-envoi' } }, envoi.connectee ? T.envoiConnecte : T.envoiPasConnecte), h('div', { class: 'rentabilite-rangee-valeur' }, bouton, zone));
   }
 
   function dessinerConnexion(etat, aRelier, envoi) {
