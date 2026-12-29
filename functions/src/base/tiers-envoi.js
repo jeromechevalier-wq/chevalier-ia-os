@@ -51,6 +51,9 @@ const SQL_TACHES_LA = 'select to_regprocedure(\'public.envois_tache_de(uuid,uuid
 const SQL_A_ENVOYER_TACHE = `select e.*, t.tache_ref, t.tache_nom, t.retiree as tache_retiree from (${SQL_A_ENVOYER.replace(/ order by [^]*$/, '')}) e
   left join lateral public.envois_tache_de(e.objet_id, e.ligne_id, e.cible_id) t on true order by e.cible_code, e.date_objet, e.numero, e.objet_id, e.cle`;
 const SQL_PARTS_TACHE = 'select envoi_id, cle, tache_ref, tache_nom from public.envois_tiers_parts where envoi_id = any ($1::uuid[])';
+// La tâche EN VIGUEUR des parts d'un envoi à réessayer : la base repose celle du moment à l'insertion, pas celle de l'ancien envoi.
+const SQL_TACHES_DU_MOMENT = `select p.cle, t.tache_ref, t.tache_nom from public.envois_tiers_parts p join public.envois_tiers e on e.espace_id = p.espace_id and e.id = p.envoi_id
+  left join lateral public.envois_tache_de(e.objet_id, p.ligne_id, p.cible_id) t on true where p.envoi_id = $1`;
 const SQL_VERROU_ACCES = 'select pg_advisory_xact_lock(hashtextextended(\'acces-logiciel:\' || public.espace_obligatoire(), 0))';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
@@ -143,7 +146,11 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       if (!UUID.test(String(d.remplace))) throw demande();
       const [ancien] = await lignesDe(cx, SQL_ENVOI, [d.remplace]);
       if (!ancien) throw new ErreurPorte(409, 'reessai_refuse', 'Cet envoi ne peut pas être réessayé.');
-      const parts = await partsDe(cx, [[d.remplace]]);
+      let parts = await partsDe(cx, [[d.remplace]]);
+      if (await tachesInstallees(cx)) {
+        const duMoment = new Map((await lignesDe(cx, SQL_TACHES_DU_MOMENT, [d.remplace])).map((t) => [t.cle, t]));
+        parts = parts.map((p) => ({ ...p, tache_ref: duMoment.get(p.cle)?.tache_ref ?? null, tache_nom: duMoment.get(p.cle)?.tache_nom ?? null }));
+      }
       for (const p of parts) noms.set(p.cible_id, p);
       envois = [{ objet_id: ancien.objet_id, numero_origine: ancien.numero_origine, numero_envoye: ancien.numero_envoye, fournisseur_id: ancien.fournisseur_id, fournisseur_nom: ancien.fournisseur_nom,
         date_objet: ancien.date_objet, remplace_id: ancien.envoi_id, parts: parts.map(versPart) }];

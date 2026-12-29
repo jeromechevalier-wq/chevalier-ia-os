@@ -60,6 +60,13 @@ export function codeRefus(message) {
   return 'autre';
 }
 
+/** Vrai seulement si le logiciel dit CLAIREMENT que l'achat demandé n'existe pas. Une autre erreur (droits, panne, « chantier introuvable »…) ne prouve rien. */
+export function ditIntrouvable(message) {
+  const m = String(message ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  return /^((erreur|error) ?: ?)?(introuvable|not[ _]found) ?\.?$/.test(m)
+    || /\bachat([ _]affecte)?( [\w-]*\d[\w-]*)? (est )?(introuvable|inexistant|n'existe pas|not found)\b/.test(m);
+}
+
 /** `appelerOutil` : le transport (transport-mcp.js) ; `jeton()` : un accès en cours de validité ; `jeton(true)` : renouvelé après un refus. */
 export function creerConnecteurMcp({ appelerOutil, jeton, limites = {} }) {
   const l = Object.freeze({ facturesParLot: 50, lignesParFacture: 200, pauseMs: 500, delaiEcritureMs: 30_000, delaiRelectureMs: 20_000, ...limites });
@@ -80,7 +87,12 @@ export function creerConnecteurMcp({ appelerOutil, jeton, limites = {} }) {
 
   async function detail(id) {
     const r = await lire(OUTIL_DETAIL, { achat_affecte: id });
-    if (r.erreur) return null; // introuvable là-bas
+    const message = r.donnees?.error;
+    if (r.erreur || (typeof message === 'string' && message)) {
+      if (ditIntrouvable(message || r.texte)) return null;
+      // Toute autre erreur : on ne sait pas. Jamais « introuvable », qui finirait par offrir de renvoyer un achat qui existe.
+      throw new ErreurAppel('reponse_illisible', { appel: OUTIL_DETAIL, message: String(message || r.texte || '').slice(0, 300) });
+    }
     if (!r.donnees || !('achat_affecte' in r.donnees)) throw new ErreurAppel('reponse_illisible', { appel: OUTIL_DETAIL });
     return r.donnees.achat_affecte;
   }

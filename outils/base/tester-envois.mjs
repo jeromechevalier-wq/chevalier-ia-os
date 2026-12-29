@@ -168,11 +168,16 @@ try {
     await appeler('envois_verifier', { envoi_id: e.envoi_id });
     assert.equal((await dernier('F-7')).reessayable, true);
     jeu = {};
+    // 249 : une tâche choisie APRÈS le premier envoi : le réessai part avec celle du moment (sans quoi « Les achats ont changé » en boucle).
+    sql(`set role porte; set app.utilisateur = 'alice@exemple.test'; set app.par_ou = 'ecran'; select public.affecter_tache('${e.objet_id}', 'facture', null, null, null, 'tache', 't1', null, 'alice@exemple.test')`);
     const recap = await appeler('envois_recapitulatif', { remplace: e.envoi_id });
+    assert.ok(recap.factures[0].parts.every((p) => p.tache_nom === 'Pose'));
     await appeler('envois_lancer', { remplace: e.envoi_id, empreinte: recap.empreinte, mots: recap.mots });
     const apres = await dernier('F-7');
     assert.equal(apres.etat, 'envoye_verifie');
     assert.equal(apres.numero_envoye, 'F-7');
+    assert.ok(apres.parts.every((p) => p.tache_nom === 'Pose'));
+    assert.ok(factice.ecritures.at(-1).charge.lignes.every((l) => l.tache === 't1'));
   });
   await essai('L5-19 sans réponse à l’écriture : la relecture tranche (créé = envoyé ; rien = introuvable)', async () => {
     // Des factures neuves pour ce cas.

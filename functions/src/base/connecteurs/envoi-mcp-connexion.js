@@ -23,7 +23,8 @@ export function lireReglageEnvoi(texte, codes) {
 }
 
 /**
- * `lire()` rend le réglage à jour (ou null), `ecrire(reglage)` le range ; `sousVerrou(travail)` : un seul renouvellement à la fois par espace (verrou en base) ;
+ * `lire()` rend le réglage à jour (ou null), `ecrire(reglage)` le range ; `sousVerrou(travail)` : un seul à la fois par espace (verrou en base) pour TOUTE écriture du réglage
+ * (renouvellement, demande de connexion, retour) : il est relu sous ce verrou, pour ne jamais écraser un jeton de renouvellement plus neuf ;
  * `cache` : un objet gardé entre deux demandes d'une même instance ({ acces, expire }).
  */
 export function creerConnexionLogiciel({ lire, ecrire, sousVerrou = (t) => t(), fetchImpl = fetch, maintenant = Date.now, cache = {} }) {
@@ -64,15 +65,20 @@ export function creerConnexionLogiciel({ lire, ecrire, sousVerrou = (t) => t(), 
   async function demarrer(qui, retour) {
     let reglage = await exiger();
     const p = await points(reglage);
+    let inscrite = {};
     if (!reglage.client_id || reglage.retour !== retour) {
       const c = await demander(p.inscription, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ client_name: 'Envoi des achats', redirect_uris: [retour], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }) }, 'inscription');
       if (typeof c.client_id !== 'string' || !c.client_id) throw new ErreurAppel('reponse_illisible', { appel: 'inscription' });
-      reglage = { ...reglage, client_id: c.client_id, retour };
+      inscrite = { client_id: c.client_id, retour };
     }
     const etat = b64(randomBytes(32));
     const verificateur = b64(randomBytes(48));
-    await ecrire({ ...reglage, attente: { etat, verificateur, qui, jusqua: maintenant() + DUREE_ATTENTE_MS } });
+    reglage = await sousVerrou(async () => {
+      const neuf = { ...(await exiger()), ...inscrite, attente: { etat, verificateur, qui, jusqua: maintenant() + DUREE_ATTENTE_MS } };
+      await ecrire(neuf);
+      return neuf;
+    });
     const url = new URL(p.autorisation);
     for (const [k, v] of Object.entries({ response_type: 'code', client_id: reglage.client_id, redirect_uri: retour, state: etat,
       code_challenge: b64(createHash('sha256').update(verificateur).digest()), code_challenge_method: 'S256', resource: reglage.adresse })) url.searchParams.set(k, v);
@@ -81,16 +87,22 @@ export function creerConnexionLogiciel({ lire, ecrire, sousVerrou = (t) => t(), 
 
   /** Le retour de leur page : état à usage unique, puis échange du code. Rend la personne qui avait demandé la connexion. */
   async function terminer(etat, code) {
-    const reglage = await exiger();
+    const reglage = await sousVerrou(async () => {
+      const lu = await exiger();
+      const a = lu.attente;
+      if (!a || !egaux(a.etat, etat) || maintenant() > a.jusqua || typeof code !== 'string' || !code) throw new ErreurAppel('cle_refusee_ou_introuvable', { appel: 'retour' });
+      const { attente: _, ...sans } = lu;
+      await ecrire(sans); // usage unique : retiré avant l'échange
+      return lu;
+    });
     const a = reglage.attente;
-    if (!a || !egaux(a.etat, etat) || maintenant() > a.jusqua || typeof code !== 'string' || !code) throw new ErreurAppel('cle_refusee_ou_introuvable', { appel: 'retour' });
     const p = await points(reglage);
-    const { attente: _, ...sans } = reglage;
-    await ecrire(sans); // usage unique : retiré avant l'échange
     const c = await jetons(p.jeton, { grant_type: 'authorization_code', code, redirect_uri: reglage.retour, client_id: reglage.client_id, code_verifier: a.verificateur, resource: reglage.adresse }, 'connexion');
     if (typeof c.refresh_token !== 'string' || !c.refresh_token) throw new ErreurAppel('reponse_illisible', { appel: 'connexion' });
-    await ecrire({ ...sans, renouvellement: c.refresh_token });
-    garder(c);
+    await sousVerrou(async () => {
+      await ecrire({ ...(await exiger()), client_id: reglage.client_id, retour: reglage.retour, renouvellement: c.refresh_token });
+      garder(c);
+    });
     return a.qui;
   }
 

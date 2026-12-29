@@ -120,6 +120,22 @@ test('L5-B relecture sans identifiants : retrouvée au numéro envoyé ; un acha
   await assert.rejects(sans([], [PARTS[1]]), { raison: 'reponse_illisible' });
 });
 
+test('L5-B relecture : seule une réponse claire « n’existe pas » vaut introuvable ; toute autre erreur de l’outil reste « à vérifier »', async () => {
+  const relire = (reponse) => {
+    const c = creerConnecteurMcp({ appelerOutil: async () => reponse, jeton: async () => 'acces' });
+    return c.relire({ charge: c.fabriquer({ ...ENVOI, parts: [PARTS[0]] }), ids: ['a1'], numero: 'F-1', nbStock: 0 });
+  };
+  const erreur = (texte) => ({ erreur: true, donnees: undefined, texte });
+  for (const texte of ['Achat affecté introuvable', 'L’achat affecté 42 n’existe pas.', 'Not found', 'Erreur : introuvable']) {
+    assert.deepEqual(await relire(erreur(texte)), { trouve: false }, texte);
+  }
+  assert.deepEqual(await relire({ erreur: false, donnees: { achat_affecte: null } }), { trouve: false });
+  for (const reponse of [erreur('Erreur interne du serveur'), erreur('Droits insuffisants'), erreur('Chantier introuvable'), erreur('Utilisateur introuvable pour cet achat'), erreur(''),
+    { erreur: false, donnees: { error: 'Droits insuffisants', achat_affecte: null } }]) {
+    await assert.rejects(relire(reponse), { raison: 'reponse_illisible' }, JSON.stringify(reponse));
+  }
+});
+
 test('L5-24 liste fermée : trois outils, aucun autre nom dans le connecteur', async () => {
   assert.deepEqual([...OUTILS], ['import-facture', 'get-achat-affecte', 'list-achats-affectes']);
 });
@@ -167,6 +183,38 @@ test('L5-B connexion : points de connexion ailleurs que chez le logiciel = refus
   const c = coffre(g);
   c.valeur.renouvellement = TEMOIN;
   await assert.rejects(c.connexion().jeton(), (e) => e.raison === 'cle_refusee_ou_introuvable' && !`${e.message}${JSON.stringify(e)}`.includes(TEMOIN));
+});
+
+test('L5-B connexion : demander ou finir une connexion n’écrase jamais un jeton de renouvellement plus neuf (même verrou que le renouvellement)', async () => {
+  for (const geste of ['demarrer', 'terminer']) {
+    const f = fauxLogiciel();
+    const c = coffre(f);
+    let file = Promise.resolve();
+    const sousVerrou = (travail) => { const r = file.then(travail); file = r.catch(() => {}); return r; };
+    // La première lecture des points de connexion attend : le renouvellement passe pendant ce temps.
+    let retenir = false;
+    let lacher;
+    const porte = new Promise((r) => { lacher = r; });
+    const fetchImpl = async (url, o) => {
+      if (retenir && String(url).includes('.well-known')) { retenir = false; await porte; }
+      return f.fetch(url, o);
+    };
+    const k = () => creerConnexionLogiciel({ lire: async () => c.valeur, ecrire: async (v) => { c.valeur = v; }, sousVerrou, fetchImpl, cache: {} });
+    const retour = 'https://nous.exemple.test/retour';
+    const url = new URL(await k().demarrer('lea@exemple.fr', retour));
+    f.defi = url.searchParams.get('code_challenge');
+    c.valeur = { ...c.valeur, renouvellement: 'ancien' };
+    retenir = true;
+    const lent = geste === 'demarrer' ? k().demarrer('lea@exemple.fr', retour) : k().terminer(url.searchParams.get('state'), 'code');
+    await new Promise((r) => setImmediate(r));
+    await k().jeton();
+    const neuf = c.valeur.renouvellement;
+    assert.notEqual(neuf, 'ancien');
+    if (geste === 'terminer') f.defi = 'autre'; // l’échange échoue : le jeton rangé par le renouvellement doit survivre
+    lacher();
+    if (geste === 'demarrer') { await lent; assert.ok(c.valeur.attente); } else await assert.rejects(lent, { raison: 'cle_refusee_ou_introuvable' });
+    assert.equal(c.valeur.renouvellement, neuf, geste);
+  }
 });
 
 test('L5-B le branchement est par espace : sans réglage, rien ; réglé sans connexion, pas de connecteur ; la page de retour ne recopie rien', async () => {
