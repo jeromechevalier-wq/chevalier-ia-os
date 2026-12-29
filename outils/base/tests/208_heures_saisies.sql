@@ -11,6 +11,8 @@ reset role;
 \ir ../scripts/219-revenir.sql
 -- 209 (envois) perd des droits au rejeu de 187 et 207 (« rejouer 209 ») : même raison, on l'enlève d'abord ; 209 a son propre test de rejeu.
 \ir ../scripts/209-revenir.sql
+-- 208 compare le texte des règles après rejeu : se teste sans 240 (le test 240 prouve ce qu'elle ajoute).
+\ir ../scripts/240-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

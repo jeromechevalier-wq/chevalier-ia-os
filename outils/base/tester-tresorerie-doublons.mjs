@@ -85,7 +85,8 @@ try {
   const coupe = source.indexOf(REPERE);
   if (coupe < 0) throw new Error('Repère introuvable dans 99b : la mise en place a changé de forme');
   const miseEnPlace = path.join(racine, 'mise-en-place.sql');
-  fs.writeFileSync(miseEnPlace, source.slice(0, coupe).replace('\\ir aides.inc', `\\i '${path.join(tests, 'aides.inc')}'`) + CAS_DE_BORD);
+  fs.writeFileSync(miseEnPlace, source.slice(0, coupe).replace('\\ir aides.inc', `\\i '${path.join(tests, 'aides.inc')}'`)
+      .replace('\\ir ../scripts/240-revenir.sql', '') + CAS_DE_BORD);   // ici la base reste telle qu'installée, 240 comprise
   r = psql('plan', ['-f', miseEnPlace]);
   if (r.status) throw new Error(`mise en place : ${r.stderr}`);
 
