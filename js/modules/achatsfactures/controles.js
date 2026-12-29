@@ -28,7 +28,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
 // 15 : « Destinataire », le nom écrit autrement (suite d'une liste fermée) à l'adresse de Mon espace (28/12/2026).
 // 16 : « SIRET du fournisseur », SIREN déjà connu repris quand le SIRET lu est faux à la fin ou relu sur l'image (28/12/2026).
-export const VERSION_REGLE = 17;
+export const VERSION_REGLE = 18;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -225,6 +225,7 @@ export const PHRASE_SIREN_NON_REPRIS_ILLISIBLE = 'SIREN connu non repris : IBAN 
  * Le SIREN lu sur `f` est-il déjà connu, sans rien qui fasse douter ? `{ preuveId }` : oui (une facture qui compte, du même SIREN, au nom cohérent) ; sinon
  * `{ refus: 'panne' | 'aucune_preuve' | 'nom' | 'iban' }` (`illisible: true` : IBAN présent mais pas lisible en entier). Une facture de test ou un avoir ne prouve rien, une facture
  * « à valider » ou rejetée non plus. IBAN : absent, masqué « prélèvement », ou valide et déjà porté par une preuve ou reconnu pour ce fournisseur.
+ * Une preuve dont le point « IBAN » est acquitté (ou illisible) prouve encore le SIREN, jamais l'IBAN (`marquerIbanAcquittes`).
  */
 export function sirenDejaConnu(f, x, memeFournisseur, ibansReconnus = []) {
   if (!Array.isArray(memeFournisseur)) return { refus: 'panne' };
@@ -241,7 +242,7 @@ export function sirenDejaConnu(f, x, memeFournisseur, ibansReconnus = []) {
   const iban = ibanFacture({ iban_normalise: f.iban_normalise, extraction: x });
   if ((!brut && !iban) || (iban && ibanMasque(iban))) return { preuveId: preuve.id };
   if (!iban || ibanEtoile(brut) || !ibanValide(iban)) return { refus: 'iban', illisible: true };
-  const porte = preuves.some((a) => normaliserIban(a.iban_normalise) === iban) || (Array.isArray(ibansReconnus) ? ibansReconnus : []).some((r) => r && normaliserIban(r.iban) === iban);
+  const porte = preuves.some((a) => !a.iban_acquitte && a.iban_acquitte !== null && normaliserIban(a.iban_normalise) === iban) || (Array.isArray(ibansReconnus) ? ibansReconnus : []).some((r) => r && normaliserIban(r.iban) === iban);
   return porte ? { preuveId: preuve.id } : { refus: 'iban' };
 }
 // ---- Fournisseur reconnu au seul nom (décision du 28/12/2026) : ni SIREN ni RIB lu : orange, jamais vert. Aucun numéro n'est repris ni rangé.
@@ -939,6 +940,8 @@ export function ibanValide(brut) {
 
 const ibanFacture = (f) => f.iban_normalise ?? normaliserIban(f.extraction?.iban);
 const aucunIban = 'Aucun IBAN lu';
+/** La facture a-t-elle un fournisseur identifié et un IBAN ? Sinon les acquittements d'IBAN des autres ne servent pas (pas de lecture). */
+export const aUnIbanAComparer = (f) => !!ibanFacture(f) && !!(f.fournisseur_siren ?? sirenDe(f.extraction) ?? tvaUeDe(f.extraction));
 
 // ---------- IBAN masqué et IBAN connu par l'historique (décision du 11/12/2026) ----------
 /** Le mot d'un IBAN masqué par le fournisseur (des X à la place de chiffres : facture payée par prélèvement). */
@@ -989,6 +992,19 @@ const estAvoirDocIban = (x) => x?.type_document === 'avoir';
 /** Deux lignes de la base qui sont le même document : même n° normalisé, ou (sans n° commun) même date de facture et même TTC. */
 const memeDocument = (x, y) => (!!x.numero_normalise && x.numero_normalise === y.numero_normalise)
   || (x.date_facture != null && x.montant_ttc != null && x.date_facture === y.date_facture && Number(x.montant_ttc) === Number(y.montant_ttc));
+// ---------- IBAN acquitté, jamais appris (décision du 29/12/2026) ----------
+/**
+ * Les factures dont le point « IBAN » est acquitté ne prouvent jamais leur IBAN, même quand elles comptent, et quel que soit le constat recalculé : seul « Je reconnais ce nouvel
+ * IBAN » déclare un IBAN bon. `lignes` : les acquittements EN VIGUEUR (v_factures_points_acquittes) ; chaque facture concernée est marquée `iban_acquitte: true`.
+ * `lignes` null (lecture en échec) : on ne sait pas, toutes sont marquées `iban_acquitte: null` (jamais un faux vert) ; undefined (base sans la vue) : aucun acquittement possible.
+ */
+export function marquerIbanAcquittes(factures, lignes) {
+  if (!Array.isArray(factures) || lignes === undefined) return factures;
+  if (!Array.isArray(lignes)) return factures.map((a) => ({ ...a, iban_acquitte: null }));
+  const ids = new Set(lignes.filter((l) => l?.controle === 'iban').map((l) => l.facture_id));
+  return ids.size ? factures.map((a) => (ids.has(a.id) ? { ...a, iban_acquitte: true } : a)) : factures;
+}
+
 // ---------- IBAN reconnu par une personne (A2-2, 15/12/2026) : option interne du contrôle, rien d'autre ne change ----------
 /** Phrase du vert « reconnu » : SANS personne (fonction pure copiée au serveur) ; l'écran ajoute « par … » avec les mêmes mots que les autres écrans (A2-3). */
 export const phraseIbanReconnu = (quand) => `IBAN reconnu le ${dateFr(quand)}`;
@@ -1033,7 +1049,11 @@ export const ibansReconnusDe = (index, f) => { const cle = cleReconnaissance(f);
  * `phrase` reste la constante d'avant ; le détail est dans des champs à part, que l'écran met en forme (ibanHabituelMasque, ibanFactureMasque, nbFacturesMemeIban, reconnaissable, reconnuLe…).
  */
 export function controleIban(f, memeFournisseur = [], options = {}) {
-  const c = controleIbanSansMarque(f, memeFournisseur, options ?? {});
+  let c = controleIbanSansMarque(f, memeFournisseur, options ?? {});
+  // Acquittements illisibles : une alerte et un IBAN reconnu restent ; tout le reste (vert ou gris « vu une fois ») n'est pas prouvé : contrôle non fait.
+  if (c.etat !== 'alerte' && !c.reconnaissanceId && !c.reconnuLe && ibanValide(ibanFacture(f)) && memeFournisseur?.some((a) => a.id !== f.id && a.iban_acquitte === null && a.statut === 'acceptee' && a.iban_normalise)) {
+    c = { id: c.id, titre: c.titre, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_PANNE };
+  }
   return c.reconnaissable === true ? c : { ...c, reconnaissable: false };
 }
 function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
@@ -1055,7 +1075,8 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
   // comparaison sur l'IBAN normalisé (espaces, casse). Le « 2 » compte des factures DISTINCTES : ni avoir, ni facture de test, et une copie (même n° normalisé, ou même date et même TTC) ne compte qu'une fois.
   const compte = (a) => a.statut === 'acceptee' && !estAvoirDocIban(a) && a.test !== true;
   const acceptees = memeFournisseur.filter((a) => a.id !== f.id && compte(a) && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
-  const utiles = acceptees.map((a) => ({ a, iban: normaliserIban(a.iban_normalise) })).filter((x) => !!x.iban && !ibanMasque(x.iban) && !ibanPartiel(x.iban));
+  // Point « IBAN » acquitté : jamais une preuve (29/12/2026).
+  const utiles = acceptees.filter((a) => a.iban_acquitte !== true).map((a) => ({ a, iban: normaliserIban(a.iban_normalise) })).filter((x) => !!x.iban && !ibanMasque(x.iban) && !ibanPartiel(x.iban));
   if (utiles.length === 0) return reconnu ? vertReconnu() : { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
   const distinctes = (liste) => {
     const gardees = [];
@@ -1064,6 +1085,8 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
   };
   const nombre = distinctes(utiles.filter((x) => x.iban === iban));
   const soi = f.statut === 'acceptee' && compte(f);
+  // Acquittements illisibles : l'historique ne prouve rien, mais un IBAN reconnu par une personne le reste.
+  if (reconnu && utiles.some((x) => x.a.iban_acquitte === null)) return vertReconnu();
   if (nombre >= IBAN_CONNU_A_PARTIR_DE) return { ...base, etat: 'ok', phrase: phraseIbanConnu(nombre, soi) };
   if (reconnu) return vertReconnu();
   // Les deux états orange « différent » : le détail est rangé à part (la phrase ne change pas) et le geste « Je reconnais ce nouvel IBAN » est possible.
@@ -1074,7 +1097,7 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
     const habituel = [...parIban.entries()].map(([i, l]) => ({ i, n: distinctes(l), d: l.map((x) => String(x.a.date_facture ?? '')).sort().pop() ?? '' }))
       .sort((p, q) => q.n - p.n || q.d.localeCompare(p.d))[0];
     // Nombre de factures acceptées avec un IBAN : documents distincts, hors avoir, SANS le critère « test » (non calculable à l'écran : le même nombre des deux côtés).
-    const sansTest = (i) => distinctes(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && !estAvoirDocIban(a) && normaliserIban(a.iban_normalise) === i && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => ({ a })));
+    const sansTest = (i) => distinctes(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && a.iban_acquitte !== true && !estAvoirDocIban(a) && normaliserIban(a.iban_normalise) === i && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => ({ a })));
     // Le geste n'est jamais ouvert sur une facture refusée, de test ou un avoir (la base le refuserait : facture_refusee, facture_de_test, facture_avoir).
     const geste = f.statut !== 'refusee' && f.test !== true && !estAvoirDocIban(f);
     return { reconnaissable: geste, ibanHabituelMasque: masquerIban(habituel?.i), ibanFactureMasque: masquerIban(iban), nbFacturesMemeIban: sansTest(iban), nbFacturesIbanHabituel: habituel ? sansTest(habituel.i) : 0,
@@ -1460,6 +1483,7 @@ export function appliquerAcquittements(controles, pointsAcquittes) {
 
 /** Les acquittements de tout l'espace (une lecture par chargement) rangés par facture : Map(identifiant → lignes). Lecture absente ou en échec : null. */
 export function indexerPointsAcquittes(lignes) {
+  if (lignes === undefined) return undefined; // base sans la vue : aucun acquittement possible (null : lecture en échec)
   if (!Array.isArray(lignes)) return null;
   const index = new Map();
   for (const l of lignes) if (l?.facture_id) (index.get(l.facture_id) ?? index.set(l.facture_id, []).get(l.facture_id)).push(l);

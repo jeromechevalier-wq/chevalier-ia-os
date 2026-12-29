@@ -20,7 +20,7 @@ import { creerCadreJoindre } from './joindre-pdf.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison, saisieSansNumero } from './controles.js';
+import { marquerIbanAcquittes, aUnIbanAComparer, controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison, saisieSansNumero } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -505,7 +505,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // 179 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
       typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined),
       // 198 : le bandeau « Cette facture ne compte pas » (seulement pour une facture qui ne compte pas) ; ne lève jamais.
-      f.statut !== 'acceptee' && typeof dn.lireMemeConfirmee === 'function' ? dn.lireMemeConfirmee(f.id) : Promise.resolve(null)]);
+      f.statut !== 'acceptee' && typeof dn.lireMemeConfirmee === 'function' ? dn.lireMemeConfirmee(f.id) : Promise.resolve(null),
+      // 29/12/2026 : les factures au point « IBAN » acquitté (elles ne prouvent pas leur IBAN) ; seulement quand cette facture a un IBAN à comparer.
+      typeof dn.lireIbansAcquittes === 'function' && aUnIbanAComparer(f) ? dn.lireIbansAcquittes() : Promise.resolve(undefined)]);
     // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : le contrôle du prix se range donc derrière les lectures ci-dessus, mais SANS attendre leurs réponses (R4 :
     // une seule lecture lente ne doit pas retarder l'alerte de prix). Historique et bons de livraison passent APRÈS tout ce que la page attend ; tout de suite si les réponses sont déjà en
     // réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
@@ -524,7 +526,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       void etapeBons.charger(f);
     };
     if (attendrePrix || rapide.servie()) lancerLaSuite();
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia, ba, mm] = await essentielles;
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia, ba, mm, ia] = await essentielles;
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -536,7 +538,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // M16 : `toutesLignes` = ce que la fiche montre (lignes vides et ajoutées comprises) ; `lignes` = celles qui comptent (sans les lignes vides), pour les contrôles.
     const toutesLignes = correction?.lignes ?? val(li);
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
-    let voisinesLues = val(me);
+    let voisinesLues = marquerIbanAcquittes(val(me), ia.status === 'fulfilled' ? ia.value : null);
     let testsIllisibles = false; // liste des factures de test illisible : aucun SIREN repris sur une preuve (contrôle « SIRET du fournisseur »)
     if (aMarquer(voisinesLues)) {
       const testsEnLecture = lireTestsTous().catch(() => null);
