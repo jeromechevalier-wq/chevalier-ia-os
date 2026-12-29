@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import {
   test, expect, connecter, attendreCalme, estTelephone, ecrireDocument, lireDocument, listerDocuments,
   cocherFiltre,
+  exporterDepuisReglages,
 } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-vocabulaire/', import.meta.url));
@@ -269,9 +270,8 @@ test('E8 « Exporter le vocabulaire (CSV) » télécharge un fichier lisible par
   await mot('prise_double', { expression: 'prise "double"', articleLibelle: 'Prise double, 16 A', confirmations: 3, derniereUtilisationLe: '2026-10-20' });
   await mot('cable', { expression: '=cable\nrigide', origine: 'manuelle', confirmations: 0 });
   await ouvrir(page);
-  await page.locator('[data-action="menu-vocabulaire"]').click();
-  await capturer(page, info, 'E8-menu-export');
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), entreeMenu(page, 'Exporter le vocabulaire (CSV)').click()]);
+  await expect(page.locator('[data-action="menu-vocabulaire"]')).toHaveCount(0); // lot C : l'export est dans les Réglages
+  const telechargement = await exporterDepuisReglages(page, 'Devis', 'exporter-vocabulaire');
   expect(telechargement.suggestedFilename()).toMatch(/^chevalier-ia-vocabulaire-\d{4}-\d{2}-\d{2}\.csv$/);
   const octets = await readFile(await telechargement.path());
   expect([...octets.subarray(0, 3)]).toEqual([0xEF, 0xBB, 0xBF]); // BOM UTF-8
@@ -281,14 +281,16 @@ test('E8 « Exporter le vocabulaire (CSV) » télécharge un fichier lisible par
   await expect(page.locator('.toast')).toContainText('Fichier téléchargé');
 });
 
-test('E9 cas vide : la phrase qui explique et « + Ajouter » ; filtre sans résultat : « Tout effacer » ; l’export est grisé sans mot', async ({ page }, info) => {
+test('E9 cas vide : la phrase qui explique et « + Ajouter » ; filtre sans résultat : « Tout effacer » ; dans les Réglages l’export est grisé sans mot', async ({ page }, info) => {
   await ouvrir(page);
   await expect(page.locator('.etat-vide')).toHaveText('Aucun mot appris pour l’instant. Les mots apparaissent quand ChatGPT te pose une question, ou ajoute-en un ici.');
   await expect(page.locator('[data-action="ajouter-mot"]')).toBeVisible();
   await expect(page.locator('[data-role="phrase-etat"]')).toHaveText('0 mot appris actif');
-  await page.locator('[data-action="menu-vocabulaire"]').click();
-  await expect(entreeMenu(page, 'Exporter le vocabulaire (CSV)')).toBeDisabled();
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-action="menu-vocabulaire"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/reglages/devis'; });
+  await expect(page.locator('[data-action="exporter-vocabulaire"]')).toBeDisabled();
+  await expect(page.locator('[data-role="raison-vocabulaire"]')).toHaveText('Aucun mot à exporter pour l’instant.');
+  await page.evaluate(() => { location.hash = '#/devis/vocabulaire'; });
   await capturer(page, info, 'E9-vide');
   await capturerTelephone(page, info, 'E9-vide');
   await mot('prise_double');

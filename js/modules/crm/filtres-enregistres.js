@@ -2,7 +2,7 @@
 // Contenu : « Aucun filtre », les filtres enregistrés de la personne (chacun avec son menu « ⋯ » : Modifier les critères, Renommer, Supprimer),
 // puis « + Enregistrer le filtre actuel… ». Composant commun : Personnes, Organisations, Affaires (barreFiltres) et Projets.
 // Stockage inchangé (crm_parametres/filtres) ; un filtre créé ici porte `proprietaire` (facultatif) : voir filtres-enregistres-logique.js.
-import { h, icone, remplir, demanderTexte, ouvrirMenu, toast } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, demanderTexte, ouvrirMenu, toast } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import * as D from './donnees.js';
 import { idAleatoire } from './logique.js';
@@ -83,14 +83,13 @@ export function choixFiltreEnregistre({ liste, lireCriteres, appliquer, complete
     maj();
   }
 
-  function menuDuFiltre(f) {
-    ouvrirMenu(element, [
-      { texte: f.nom },
-      { libelle: 'Modifier les critères', icone: 'funnel', action: () => modifierCriteres(f) },
-      { libelle: 'Renommer', icone: 'pencil', action: () => renommer(f) },
-      { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => supprimer(f) },
-    ]);
-  }
+  const entreesDuFiltre = (f) => [
+    { texte: f.nom },
+    { libelle: 'Modifier les critères', icone: 'funnel', action: () => modifierCriteres(f) },
+    { libelle: 'Renommer', icone: 'pencil', action: () => renommer(f) },
+    { libelle: 'Supprimer', icone: 'trash-2', danger: true, action: () => supprimer(f) },
+  ];
+  function menuDuFiltre(f) { ouvrirMenu(element, entreesDuFiltre(f)); }
 
   function ouvrirListe() {
     const c = lireCriteres();
@@ -103,8 +102,8 @@ export function choixFiltreEnregistre({ liste, lireCriteres, appliquer, complete
         h('button', { type: 'button', role: 'menuitem', class: 'menu-pop-entree', 'aria-current': actif ? 'true' : null,
           onclick: () => { fermer(); appliquer(completer(f.criteres || {})); maj(); } },
         icone(actif ? 'check' : 'bookmark', { taille: 16 }), f.nom),
-        h('button', { type: 'button', class: 'bouton-icone choix-filtre-plus', 'aria-label': `Options du filtre ${f.nom}`, title: 'Modifier les critères, renommer, supprimer', 'data-action': 'options-filtre',
-          onclick: () => { fermer(); menuDuFiltre(f); } }, icone('ellipsis', { taille: 16 }))) };
+        annoncerMenu(h('button', { type: 'button', class: 'bouton-icone choix-filtre-plus', 'aria-label': `Options du filtre ${f.nom}`, 'data-action': 'options-filtre',
+          onclick: () => { fermer(); menuDuFiltre(f); } }, icone('ellipsis', { taille: 16 })), () => entreesDuFiltre(f))) };
     });
     fermer = ouvrirMenu(element, [
       { libelle: 'Aucun filtre', desactive: !aDesFiltres(c), titreInfo: aDesFiltres(c) ? null : 'Aucun filtre n’est posé.',

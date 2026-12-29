@@ -42,7 +42,7 @@ import { pastilleEtat } from '../achatscommun/pastille-etat.js';
 import {
   TYPE_LISTE, VUE_TOUS, VUES_ARTICLES, vueArticles, COLONNES_ARTICLES, TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTE_NEGOCIATIONS_EN_LECTURE, vueEtStatutsDAvant,
   BULLE_SANS_STATUT, CLASSES_STATUT, criteresDeTri, triConnu, triApresClic, statutsParArticle, filtrerNegociation, pastillesNegociation,
-  retirerPastilleNegociation, trierAvecNegociation, TEXTE_FILTRE_ETAT_NON_APPLIQUE, bulleSansNouvelles, cellulesExport, avoirArticle, celluleExportAvoir, recentArticle, celluleExportRecent, filtresDeVue, etatValide,
+  retirerPastilleNegociation, TEXTE_FILTRE_ETAT_NON_APPLIQUE, bulleSansNouvelles, avoirArticle, recentArticle, filtresDeVue, etatValide,
 } from './vue-negociations.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
@@ -58,7 +58,7 @@ import { euros } from './formats.js';
 import { libelleAchete } from '../achatscommun/periode.js';
 import { avecUnite, prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
-import { TEXTE_COUT_EN_LECTURE, TITRE_COUT, anneeDeCout, anneesDesCouts, anneesManquantes, avecAutresDates, completerColonnes, coutArticle, coutGroupe, estCout, infoCoutArticle, triRetire, valeurCout } from '../achatscommun/cout-hausses-liste.js';
+import { TEXTE_COUT_EN_LECTURE, TITRE_COUT, anneeDeCout, anneesManquantes, completerColonnes, coutArticle, coutGroupe, estCout, infoCoutArticle, triRetire, valeurCout } from '../achatscommun/cout-hausses-liste.js';
 import { lireAnneesCouts, lireCoutsArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
 import { bandeauCout, celluleCout, sousTitreCout } from '../achatscommun/cout-hausses-liste-vue.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
@@ -74,8 +74,7 @@ import { chargeurUnitesBase } from '../achatscommun/menu-unite.js';
 import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
 import { estLienValide, TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
-import { construireArbre, estSuggere, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
-import { exporterListe } from './export.js';
+import { construireArbre, estSuggere, groupesDe, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
 import { TEXTES_AVOIR, lireAvoirsListe, celluleAvoirListe } from '../achatscommun/negociation-fournisseur-avoir.js';
 import { TEXTES_COUT_RECENT, celluleCoutRecent, lireAnnuelsListe, suiviADecider } from '../achatscommun/negociation-cout-recent.js';
 import { ecritDansListe, ecritHorsListe, ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
@@ -242,7 +241,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
   const assurerAvoirs = () => lectureAvoirs ?? lancerAvoirs();
   const valeurAvoirArticle = (x) => (avoirs && statuts instanceof Map ? avoirArticle(statuts, avoirs, x).total : null);
-  // « Coût de la hausse récente » : les carnets des négociations ouvertes et les coûts des hausses « à décider », lus seulement quand la colonne, le tri ou l'export en ont besoin.
+  // « Coût de la hausse récente » : les carnets des négociations ouvertes et les coûts des hausses « à décider », lus seulement quand la colonne ou le tri en ont besoin.
   const suivi = suiviADecider({ lire: lireLesAnnuels, surLu: () => { if (vivant) maj(); } });
   const assurerRecents = () => (statuts instanceof Map ? suivi.assurer(statuts, [...statuts].filter(([, s]) => s.statut === 'a_decider').map(([id]) => id)) : Promise.resolve());
   const recentLu = () => suivi.lus() !== undefined;
@@ -339,26 +338,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
-  const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
-  async function exporter() {
-    if (statuts instanceof Map && (avoirs === undefined || !suivi.aJour(statuts))) { boutonExporter.disabled = true; await Promise.all([assurerAvoirs(), assurerRecents()]); if (!vivant) return; boutonExporter.disabled = false; }
-    // Le fichier porte toutes les dates connues, même les colonnes cachées : celles qui ne sont pas à l'écran se lisent maintenant.
-    let tous = couts;
-    const autres = anneesManquantes(couts, anneesDesCouts(couts));
-    if (autres.length) {
-      boutonExporter.disabled = true;
-      let r = null;
-      try { r = await lireLesCouts(autres); } catch { r = null; }
-      if (!vivant) return;
-      boutonExporter.disabled = false;
-      tous = avecAutresDates(tous, r);
-    }
-    exporterListe(affiches(), { couts: { annees: anneesDesCouts(tous), coutDe: (x, annee) => coutArticle(tous, x.article.id, annee) }, negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x), recentDe: (x) => celluleExportRecent(statuts, suivi.ouverts(), suivi.lus(), x) });
-  }
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => demander() }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
   const zoneTitre = h('div', { class: 'titre-avec-aide zone-titre-vue' });
-  const entete = enteteListe({ titre: zoneTitre, compteur, actions: [boutonExporter, boutonSuggestions] });
+  const entete = enteteListe({ titre: zoneTitre, compteur, actions: [boutonSuggestions] });
   const zoneStatuts = h('div', { class: 'bandeau-surcout', role: 'status', hidden: true, dataset: { role: 'negociations-panne' } });
   const texteAttente = h('span', { dataset: { role: 'attente-ia' } }, PHRASE_ATTENTE_DEBUT);
   const boutonArreter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'arreter-ia' }, hidden: true, onclick: () => { arretDemande = true; boutonArreter.disabled = true; texteAttente.textContent = 'Arrêt demandé : l’étape en cours se termine d’abord.'; } }, 'Arrêter');
@@ -428,13 +411,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
-  /** Les articles que l'écran retient, à plat (l'export) : les lignes du tableau qui ne sont pas grisées « hors filtre ». */
-  function affiches() {
-    const toute = liste();
-    if (seul !== null) return toute.filter((x) => String(x.article.id) === String(seul));
-    const ids = idsDansLeFiltre(arbre(toute));
-    return trierAvecNegociation(toute.filter((x) => ids.has(x.article.id)), tri, statuts, valeurCoutArticle, valeurAvoirArticle, valeurRecentArticle);
-  }
   /** « Mes favoris » : l'article du fournisseur est en favori, ou l'article interne auquel il est relié (lien validé). */
   const articleEnFavori = (x) => estFavori(GENRE_ARTICLE, x.article.id) || Boolean(x.reference && estLienValide(x, x.reference.id) && estFavori(GENRE_ARTICLE_INTERNE, x.reference.id));
   /** Les lignes de premier niveau du tableau à déplier. « Rapprochés » : les lignes retenues sont celles de lignesAssociations (mêmes règles de filtre qu'avant). */
@@ -467,7 +443,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); }
     synchroniserAdresse();
     const avecDonnees = prete && toute.length > 0;
-    boutonExporter.disabled = !avecDonnees;
     boutonSuggestions.disabled = suggestionsEnCours || !!passeAilleurs || chargement || !!erreur || !donnees;
     boutonSuggestions.setAttribute('aria-busy', suggestionsEnCours ? 'true' : 'false');
     remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours || passeAilleurs ? TEXTE_BOUTON_EN_COURS : 'Demander des suggestions à l’IA');

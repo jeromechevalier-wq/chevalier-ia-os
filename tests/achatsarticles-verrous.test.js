@@ -93,9 +93,10 @@ describe('V4 déclaration, réglages et export', () => {
     assert.match(i, /reglagesExportArticles/);
     assert.match(lire(`${DOSSIER}/export.js`), /id: 'reglages-export-achatsarticles'/);
   });
-  test('V4 le bouton « Exporter » est sur l’écran', () => {
-    assert.match(lire(`${DOSSIER}/ecran.js`), /'Exporter'/);
-    assert.match(lire(`${DOSSIER}/ecran.js`), /exporter-articles/);
+  test('V4 lot C : plus de bouton « Exporter » sur l’écran, l’export est dans les Réglages', () => {
+    assert.doesNotMatch(lire(`${DOSSIER}/ecran.js`), /'Exporter'/);
+    assert.doesNotMatch(lire(`${DOSSIER}/ecran.js`), /exporter-articles/);
+    assert.match(lire(`${DOSSIER}/export.js`), /exporter-achatsarticles/);
   });
 });
 

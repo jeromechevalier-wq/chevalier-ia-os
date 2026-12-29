@@ -8,7 +8,7 @@ import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS } from './ecran.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { memoireFournisseurs } from './memoire.js';
-import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
+import { reglagesExportFournisseurs, fichierFournisseurs, fichierDetailNegociations } from './export.js';
 export { creerFournisseur } from './nouveau-fournisseur-geste.js'; // « + Nouveau › Fournisseur » (index.js)
 import { sectionFournisseursTest } from '../achatscommun/fournisseurs-test-reglage.js';
 import { donneesFiche } from './donnees.js';
@@ -33,7 +33,9 @@ function ajouterFeuille() {
 
 /** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
 export function reglages(page, ctx) {
-  reglagesExportFournisseurs(zoneSauvegardesAchats(page, { module: 'achatsfournisseurs', table: 'Fournisseurs', fabriquer: () => fichierFournisseurs() }, ctx));
+  const zone = zoneSauvegardesAchats(page, { module: 'achatsfournisseurs', table: 'Fournisseurs', fabriquer: () => fichierFournisseurs() }, ctx);
+  zoneSauvegardesAchats(page, { module: 'achatsfournisseurs', table: 'Détail des négociations', fabriquer: () => fichierDetailNegociations() }, ctx);
+  reglagesExportFournisseurs(zone);
 }
 
 /** Réglages › Mes tests : les fournisseurs de test (porte existante `modifier_fournisseur`, par les données de la fiche). */

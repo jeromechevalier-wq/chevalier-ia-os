@@ -12,9 +12,8 @@ import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
 import { estFournisseurFavori } from '../achatscommun/favoris-partages.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
-import { FILTRES_ETAT, comparerDerniersPrix, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
+import { FILTRES_ETAT, comparerDerniersPrix, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { detailAVerifier, marquerArticles, pastilleAVerifier } from '../achatscommun/a-verifier.js';
-import { fichierArticles } from './csv.js';
 import { zoneDecision, confirmerDecision, envoyerDecision, noterDecision, allerContacter, CODES_PERIMES } from './hausses.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { piedCarte } from './carte-article.js';
@@ -449,7 +448,6 @@ export function rendrePrix(ctx, donnees, filtres) {
   }
   const majPhrase = () => { membresMemo = null; remplir(zonePhrase, phraseDeLaVue(groupesAffiches)); };
   if (tous.length === 0) {
-    ctx.exporter(null);
     if (vues) {
       // Aucun achat : aucun filtre ne peut rien cacher ; l'état gardé est vidé avant la phrase (jamais un « ✕ » qui appelle dessiner avant son initialisation).
       etat.locaux = {}; etat.hausses = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; etat.recherche = '';
@@ -771,8 +769,6 @@ export function rendrePrix(ctx, donnees, filtres) {
     remplir(zoneAvisPoids, pl.etat === 'ok' && pl.tronque ? alerte(TEXTE_POIDS_TRONQUE) : null);
     const groupes = calculer();
     groupesAffiches = groupes;
-    // Fable 6 : l'export garde ce qu'il exportait avant (un article par ligne, mêmes filtres, plus grosse dépense d'abord).
-    ctx.exporter(fichierArticles(trierArticles(garderNegocies(filtrerArticles(baseFiltree(), filtresLocaux()), (a) => [a.article_fournisseur_id]), TRI_DEFAUT)));
     const pages = Math.max(1, Math.ceil(groupes.length / PAR_PAGE));
     etat.page = Math.min(etat.page, pages - 1);
     if (etat.choisi && !groupes.some((g) => g.cle === etat.choisi)) etat.choisi = null; // le détail se ferme si son groupe n'est plus dans la liste

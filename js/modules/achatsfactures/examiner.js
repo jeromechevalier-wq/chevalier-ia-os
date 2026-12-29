@@ -60,6 +60,8 @@ import { creerGestesDoublon } from './doublon-gestes.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { creerContactLu } from './contact-lu-vue.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { alerteComptee } from './pastilles.js';
+import { dessinerBandeauControles } from './bandeau-controles.js';
 import { direNonRelie, preparerCaseClient } from '../achatscommun/chantier-client.js';
 import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
@@ -1189,9 +1191,21 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function majControles() {
     if (!vivant || lecture !== 'ok' || !d) return;
     racine.querySelector('#nos-controles')?.replaceWith(blocControles(controlesDe()));
+    racine.querySelector('[data-role="zone-controle-allume"]')?.replaceWith(bandeauControles());
     const ronds = racine.querySelector('[data-role="etape-ronds"]');
     const neufs = ronds ? etape.ronds(d) : null;
     if (neufs) ronds.replaceWith(neufs);
+  }
+
+  /** 29/12/2026 (dessin validé) : « Cette facture compte, mais un contrôle est allumé. » en haut de la fiche. Lignes illisibles, ou base qui dit « ne compte pas » : aucun bandeau. */
+  function bandeauControles() {
+    const lisible = Array.isArray(d.lignes) && !(d.comptage?.etat === 'ok' && d.comptage.comptee !== true);
+    // « Rejeter la facture » : les mêmes conditions que le bouton existant (blocDejaDecidee) ; compte lecteur : aucun geste d'écriture.
+    const rejetable = !donnees().estSupabase() && !compteLecteur();
+    return dessinerBandeauControles(lisible ? alerteComptee(d.f, controlesDe()) : null, {
+      voir: () => { onglet = 'verifications'; etape.voirControles(); },
+      rejeter: rejetable ? () => rejeter() : null, occupe, nomRejeter: rejetable ? nomCompletFacture(TEXTES_REJET.titre) : '',
+    });
   }
 
   /** A4 (dessin page 02) : « Cette facture compte dans les prix et les budgets depuis le JJ/MM/AAAA. » ; ne compte pas : la phrase courte ; vue illisible ou absente : « Depuis le – ⓘ ». */
@@ -2102,7 +2116,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
       relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPage.haut, etape.ronds(d), bandeauMeme(), onglets, grille);
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauControles(), bandeauxPage.haut, etape.ronds(d), bandeauMeme(), onglets, grille);
     zoneBl?.retablirPosition();
     zonePdf?.retablirPosition();   // A9 (D6) : la feuille du PDF reposée dans la grille neuve garde sa page, son zoom et sa position
     corrections.apresDessin(racine);

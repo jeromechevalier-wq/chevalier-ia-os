@@ -1,5 +1,6 @@
 -- 230 : suite de 226, MÊMES RÉSULTATS, plus vite (26/12/2026). Trois vues et une fonction refaites (« create or replace ») : aucune table, colonne,
--- index, droit ni donnée. PLAN : PAS ENCORE INSTALLÉE. À installer APRÈS 052, 181, 222 et 226 (avec ou sans 221 et 227).
+-- index, droit ni donnée. INSTALLÉE le 27/12/2026 dans les deux maisons qui ont Achats ; son SQL ne change plus.
+-- S'installe APRÈS 052, 181, 222 et 226 (avec ou sans 221 et 227).
 -- 227 réécrit aussi v_bl_facture (version lente, phrase « Aucun BL ») : après une installation, un rejeu ou un retour arrière de 227, REJOUER 230.
 --   1. v_negociations (052 mot pour mot, plus deux « where exists ») : sans aucune négociation, le surcoût n'est plus calculé du tout ;
 --   2. bons_de_facture (226) : une seule requête au lieu de deux (rien ne peut changer entre la lecture de l'analyse et celle des lignes) ;

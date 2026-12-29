@@ -10,7 +10,7 @@
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
 import { surFactureRemise } from './suite-factures.js';
-import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -39,7 +39,7 @@ import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoir
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
-import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
+import { calculerPastilles, idsDesComptees, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
 import { agenceRetenue } from './agences.js';
 import { indexerIbansReconnus, indexerPointsAcquittes, indexerBonsAilleurs, reconnusValables, texteAcquittes } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -301,17 +301,23 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     } else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
   }
 
+  // Les triangles des factures qui comptent : le dernier balayage réussi (`empreinte` = ce qui l'a nourri), celui en cours, et son numéro (un autre numéro = périmé).
+  let balayage = null;
+  let balayageEnCours = null;
+  let tourBalayage = 0;
+
   /** Range le dernier état lu de la liste dans la mémoire du module (PERF1 · P1). */
   let epoqueLecture; // l'époque des écritures au départ de la lecture (relecture Fable : une lecture partie avant une écriture n'est jamais rangée)
   function garderInstantane() {
     if (lecture !== 'ok' || etatAcces !== 'connecte') return;
-    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes,
+    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes, balayage,
       prefs: prefs.instantane() ?? instantane?.valeur?.prefs ?? null }, { epoque: epoqueLecture, lueA: luA });
   }
 
   /** Lit les factures (obligatoire), puis le nombre de lignes et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture. */
   async function charger(silencieux, arrierePlan = false) {
     const numero = ++numeroLecture;
+    if (!arrierePlan) { tourBalayage += 1; balayage = null; balayageEnCours = null; } // après une écriture ou à la demande : le balayage est refait
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const d = donnees();
     const ep = memoire?.epoque();
@@ -347,8 +353,17 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
     // A2-2 : les IBAN reconnus (lus UNE fois pour l'espace, jugés avec les statuts de la liste déjà chargée) ; lecture en échec ou vue absente : aucun, comme avant.
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
+    const connues = analysesLues ? toutes.filter((f) => f.statut === 'acceptee' && pastilles[f.id]?.niveau === 'danger').map((f) => [f.id, pastilles[f.id]]) : []; // les triangles déjà montrés restent le temps de la relecture des lignes ; analyses illisibles : aucun
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus);
     if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
+    const base = pastilles;
+    const calculer = (liste, comptees) => calculerPastilles(liste, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus, comptees); // le même calcul, pour les seules factures qui comptent
+    // Tout ce qui nourrit le balayage (`ep` change à chaque écriture de l'écran) : les mêmes données ne sont jamais relues deux fois (coût de la liste).
+    const empreinte = [ep, toutes, complete, analysesLues, testsLus, allume, essais, lue.agences ?? null, agenceRetenue, ...[nb, qui, ct, ir, pa, ba].map((r) => (r.status === 'fulfilled' ? r.value : null))];
+    const dejaFait = balayage !== null && memesDonnees(balayage.empreinte, empreinte);
+    const dejaLance = balayageEnCours !== null && memesDonnees(balayageEnCours, empreinte);
+    pastilles = { ...base, ...(dejaFait ? balayage.triangles : Object.fromEntries(connues)) };
+    const completer = () => { if (!dejaFait && !dejaLance) completerComptees(empreinte, d, base, calculer).catch((e) => console.warn('Factures : triangles des factures qui comptent', e?.message)); };
     supprimes = su.status === 'fulfilled' ? su.value : supprimes; // une panne ne fait pas disparaître les boutons
     majBoutonSupprimes();
     favorisDispo = fa.status === 'fulfilled';
@@ -360,8 +375,30 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const aExaminer = nombreAExaminer(toutes, complete);
     if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
     // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
-    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes])) return;
+    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes])) { completer(); return; }
     rendre();
+    completer();
+  }
+  /** 29/12/2026 : le triangle des factures qui comptent avec un contrôle allumé. Leur analyse et leurs VRAIES lignes sont lues APRÈS l'affichage de la liste (elle ne les attend pas) ; en échec : aucun triangle. */
+  async function completerComptees(empreinte, d, base, calculer) {
+    const tour = ++tourBalayage;
+    const perime = () => !vivant || tour !== tourBalayage;
+    if (typeof d.chargerAnalysesComptees !== 'function' || !analysesLues || !toutes.some((f) => f.statut === 'acceptee')) { balayage = null; balayageEnCours = null; return; }
+    balayageEnCours = empreinte;
+    let triangles = null;
+    try {
+      const liste = await d.chargerAnalysesComptees(toutes, perime);
+      const lignes = liste && !perime() ? await d.chargerLignesComptees(idsDesComptees(liste), perime) : null;
+      if (lignes) triangles = calculer(liste, lignes);
+    } catch (e) { console.warn('Factures : triangles des factures qui comptent', e?.message); }
+    if (perime()) return;
+    balayageEnCours = null;
+    balayage = triangles ? { empreinte, triangles } : null; // en échec : rien de retenu, la prochaine relecture réessaie
+    const suite = { ...base, ...triangles };
+    const change = !memesDonnees(pastilles, suite);
+    pastilles = suite;
+    garderInstantane();
+    if (change) rendre();
   }
 
   // ------------------------------------------------------------ dessin
@@ -376,18 +413,16 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
 
   function boutonMenu(f) {
     const titre = nomPrecis(f);
-    return h('button', {
+    const entrees = () => [
+      { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
+      ...entreesTest(f),
+      ...(supprimes === null || compteLecteur() ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
+    ];
+    return annoncerMenu(h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
-      onclick: (e) => {
-        e.stopPropagation();
-        ouvrirMenu(e.currentTarget, [
-          { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
-          ...entreesTest(f),
-          ...(supprimes === null || compteLecteur() ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
-        ]);
-      },
+      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entrees()); },
       onkeydown: (e) => e.stopPropagation(),
-    }, icone('ellipsis', { taille: 16 }));
+    }, icone('ellipsis', { taille: 16 })), entrees);
   }
 
   /**
@@ -645,7 +680,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   if (instantane?.valeur) {
     const v = instantane.valeur;
     toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
-    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true; supprimes = v.supprimes ?? null;
+    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true; supprimes = v.supprimes ?? null; balayage = v.balayage ?? null;
     majBoutonSupprimes();
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
