@@ -27,9 +27,6 @@ const AVANT_OS = Object.freeze({
   tresorerieCopieControle: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 8 : contrôle de la copie de nuit), compte déjà existant
   tresorerieCourrielLundi: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 9 : e-mail du lundi), compte déjà existant
   echeancesCourrielHebdo: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 26/12/2026 (Échéances E4 : rappel par e-mail, interrupteur éteint), compte déjà existant
-  sauvegardeClientSuite: "sauvegarde-client@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 29/12/2026 (sauvegarde du client : reprises d'un envoi), même compte
-  sauvegardeClientMensuelle: "sauvegarde-client@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 29/12/2026 (sauvegarde du client C2, éteinte sans ses secrets), compte réservé à la sauvegarde (à créer avant la mise en ligne)
-  sauvegardeClientAccord: "sauvegarde-client@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 29/12/2026 (sauvegarde du client C2), compte réservé à la sauvegarde
   tresorerieSauvegardeDrive: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 15/12/2026 (Trésorerie T1b : copie de nuit vers le dossier Drive), compte déjà existant
   automatisationsDecider: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsInterneHoraire: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",

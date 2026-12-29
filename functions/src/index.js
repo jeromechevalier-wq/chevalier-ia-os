@@ -4,7 +4,6 @@
 // avec compteDeService (projet courant, posé par firebase-tools à la découverte) ; comptes, adresse de n8n et projet lié sont dans la fiche reglages_maison/maison (securite/reglages-maison.js). L'invocation est publique côté Google : la porte est le jeton « cia_… » (securite/jetons.js) ou la connexion Google (oauth/).
 import { onRequest, onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { defineSecret } from 'firebase-functions/params';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -78,6 +77,7 @@ import { PLANNING_SAUVEGARDE } from './base/tresorerie-sauvegarde-rotation.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { creerServiceSauvegardeClient, DELAI_FONCTION_SECONDES as DELAI_SAUVEGARDE_CLIENT } from './sauvegarde-client/depot.js';
 import { creerServiceAccord } from './sauvegarde-client/accord.js';
+import { maisonPreparee } from './sauvegarde-client/maisons-preparees.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
 import { getAuth } from 'firebase-admin/auth';
@@ -672,8 +672,10 @@ export const tresorerieSauvegardeDrive = onSchedule(
 );
 // Sauvegarde mensuelle du client dans SON Google Drive (spec « sauvegardes et restauration », C2) : UNE FOIS PAR JOUR, la nuit ; ne fait rien tant que le mois est fait. ÉTEINTE tant que
 // les trois secrets ne sont pas là (BASE_SAUVEGARDE, `<ESPACE>_SAUVEGARDE_CLIENT`, et l'accord `…_ACCORD` donné par le client) : voir sauvegarde-client/branchement.js.
-// Un envoi long se fait par paquets : `sauvegardeClientSuite` (file Cloud Tasks) reprend aussitôt ; elle porte aussi le contrôle des 12 heures. Réservées à la maison qui a la base
-// (RESERVEES_JEROME, .github/A-FAIRE.md). Compte de service réservé à la sauvegarde : `sauvegarde-client` (à créer dans la maison AVANT la mise en ligne).
+// Un envoi long se fait par paquets : `sauvegardeClientSuite`, toutes les 10 minutes, reprend un envoi ouvert (sinon une seule lecture) et porte la coupure des 12 heures ; un verrou interdit deux passages à la fois. Réservées à la maison qui a la base
+// (RESERVEES_JEROME, .github/A-FAIRE.md). Compte de service réservé à la sauvegarde : `sauvegarde-client`.
+// DÉCLARÉES SEULEMENT dans une maison préparée (sauvegarde-client/maisons-preparees.js) : ailleurs, rien n'est publié et ce compte n'est pas exigé (absent, il ferait échouer la publication).
+const SAUVEGARDE_CLIENT_EN_SERVICE = maisonPreparee();
 async function passerSauvegardeClient(quoi) {
   const { getStorage } = await import('firebase-admin/storage');
   if (!getApps().length) initializeApp();
@@ -686,24 +688,19 @@ async function passerSauvegardeClient(quoi) {
     coffreParDefaut: () => reserveParDefaut(),
     journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
     envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),   // l'e-mail mensuel au client, par la boîte d'envoi de l'espace
-    relancer: async ({ dans, donnees }) => {
-      const { getFunctions } = await import('firebase-admin/functions');
-      await getFunctions().taskQueue('locations/europe-west9/functions/sauvegardeClientSuite').enqueue(donnees, { scheduleDelaySeconds: dans, dispatchDeadlineSeconds: DELAI_SAUVEGARDE_CLIENT });
-    },
   }).passage(quoi);
 }
-export const sauvegardeClientMensuelle = onSchedule(
+export const sauvegardeClientMensuelle = SAUVEGARDE_CLIENT_EN_SERVICE ? onSchedule(
   { region: 'europe-west9', schedule: '23 2 * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('sauvegarde-client') },
   () => passerSauvegardeClient(),
-);
-// Aucune répétition automatique de la file (maxAttempts 1) : les reprises sont décidées par depot.js, et bornées.
-export const sauvegardeClientSuite = onTaskDispatched(
-  { region: 'europe-west9', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, retryConfig: { maxAttempts: 1 }, rateLimits: { maxConcurrentDispatches: 1 }, serviceAccount: compteDeService('sauvegarde-client') },
-  (requete) => passerSauvegardeClient({ suite: requete.data?.suite === true, garde: typeof requete.data?.garde === 'string' ? requete.data.garde : null }),
-);
+) : undefined;
+export const sauvegardeClientSuite = SAUVEGARDE_CLIENT_EN_SERVICE ? onSchedule(
+  { region: 'europe-west9', schedule: '*/10 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('sauvegarde-client') },
+  () => passerSauvegardeClient({ suite: true }),
+) : undefined;
 // L'accord « Autoriser » de cette sauvegarde : un lien signé mène à la page de Google, le retour range l'accord dans Secret Manager. Publique (Google y renvoie la
 // personne) : la porte est le lien signé ET le compte écrit dans le réglage. Sans réglage : 404.
-export const sauvegardeClientAccord = onRequest(
+export const sauvegardeClientAccord = SAUVEGARDE_CLIENT_EN_SERVICE ? onRequest(
   { region: 'europe-west9', invoker: 'public', memory: '256MiB', maxInstances: 2, serviceAccount: compteDeService('sauvegarde-client') },
   async (req, res) => {
     const r = await creerServiceAccord({
@@ -717,7 +714,7 @@ export const sauvegardeClientAccord = onRequest(
     if (r.adresse) res.redirect(r.statut, r.adresse);
     else res.status(r.statut).type('text/plain; charset=utf-8').send(r.texte);
   },
-);
+) : undefined;
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
 // messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
 // Sans base, sans les tables ou sans boîte : elle finit sans erreur. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).

@@ -7,10 +7,9 @@ export const PHRASE_RETARD = 'La sauvegarde a pris du retard, on s’en occupe.'
 
 const NOUVEAU_LIEN = 'Demande un nouveau lien « Autoriser » à la personne qui s’occupe de ton logiciel, puis clique dessus.';
 const LIBERER = (combien) => `Libère ${combien} dans ton Google Drive (gros fichiers, vieux e-mails avec pièces jointes, photos, puis vide les corbeilles), ou prends plus de place chez Google (Google One).`;
-const ON_S_EN_OCCUPE = 'Tu n’as rien à faire : la personne qui s’occupe de ton logiciel est prévenue.';
 
-/** Pourquoi et quoi faire, selon la cause (liste fermée). */
-function explication({ cause, place, sautes }) {
+/** Pourquoi et quoi faire : seulement les causes où le client a un geste à faire. */
+function explication({ cause, place }) {
   if (cause === 'drive_trop_plein') {
     return {
       pourquoi: [
@@ -24,23 +23,21 @@ function explication({ cause, place, sautes }) {
   }
   if (cause === 'drive_plein') return { pourquoi: ['Ton Google Drive est plein.'], quoiFaire: LIBERER('de la place') };
   if (cause === 'accord_retire') return { pourquoi: ['L’accès à ton Google Drive a été retiré, ou il a expiré.'], quoiFaire: NOUVEAU_LIEN };
-  if (cause === 'acces_refuse') return { pourquoi: ['Google a refusé l’accès à ton Drive.'], quoiFaire: NOUVEAU_LIEN };
-  if (cause === 'fichiers_sautes') return { pourquoi: [`Des fichiers n’ont pas pu être copiés (${sautes}). Elle n’est donc pas complète.`], quoiFaire: ON_S_EN_OCCUPE };
-  return { pourquoi: ['Un problème technique l’a arrêtée.'], quoiFaire: ON_S_EN_OCCUPE };
+  return { pourquoi: ['Google a refusé l’accès à ton Drive.'], quoiFaire: NOUVEAU_LIEN };
 }
 
 const html = (lignes) => lignes.map((l) => `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/https:\/\/\S+/g, (u) => `<a href="${u}">${u}</a>`)}</p>`).join('\n');
 
-/** { mois: 'AAAA-MM', ok, cause?, place?, sautes?, dossier? (identifiant Drive) } → { objet, texte, html }. `cause: 'retard'` : un envoi coupé, une seule phrase. */
+/** { mois: 'AAAA-MM', ok, cause?, place?, sautes?, dossier? (identifiant Drive) } → { objet, texte, html }. `cause: 'retard'` : une cause technique, une seule phrase. */
 export function composerCourriel(message) {
   const quand = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${message.mois}-15T00:00:00Z`));
   let objet;
   let lignes;
   if (message.ok) {
-    objet = `Ta sauvegarde est faite (${quand})`;
+    objet = message.sautes ? `Ta sauvegarde est faite, mais pas complète (${quand})` : `Ta sauvegarde est faite (${quand})`;
     lignes = [
       'Bonjour,',
-      `Ta sauvegarde est faite. Elle est dans ton Google Drive : ${lienDossier(message.dossier)}`,
+      `Ta sauvegarde est faite${message.sautes ? ', mais pas complète' : ''}. Elle est dans ton Google Drive : ${lienDossier(message.dossier)}`,
       ...(message.sautes ? [`Attention : des fichiers de plus de 200 Mo n’ont pas été copiés (${message.sautes}).`] : []),
       'Tu n’as rien à faire.',
     ];

@@ -1,10 +1,11 @@
 // Sauvegarde du client (spec « sauvegardes et restauration », partie C, PR C2) : le dépôt de chaque mois dans le Drive du client.
 //   Sauvegarde Chevalier IA / Fichiers/…            chaque fichier une seule fois ; un fichier changé est déposé À CÔTÉ de l'ancien
 //   Sauvegarde Chevalier IA / Données AAAA-MM/…     fabriqué par fabriquer.js (C1) ; « Liste des fichiers.csv » part en dernier : sa présence dit que les données sont entières
-// La fonction passe une fois par jour, la nuit, et ne fait rien tant que le mois est fait. Un envoi pas fini se relance aussitôt (tâche Cloud Tasks) ; il est COUPÉ après 12 heures, ou après
-// deux reprises de suite sans un fichier de plus, et repart le lendemain. La vérité est le Drive : à chaque passage on relit ce qui y est, on n'ajoute que ce qui manque
+// Un passage par jour, la nuit, ne fait rien tant que le mois est fait. Un envoi pas fini reste « ouvert » : un second passage planifié, toutes les 10 minutes, le reprend (et sort tout de suite
+// s'il n'y en a pas). Il est COUPÉ après 12 heures, ou après deux reprises de suite sans un fichier de plus, et repart le lendemain. Un verrou dans l'état empêche deux passages à la fois. La vérité est le Drive : à chaque passage on relit ce qui y est, on n'ajoute que ce qui manque
 // (reprise après un arrêt, aucun doublon). Rien n'est effacé ni réécrit. L'état gardé dans Firestore ne sert qu'à ne pas recommencer un mois fini, à borner un envoi, à alerter et à
-// ne pas redire au client. Le client reçoit UN e-mail par mois (courriel.js), et un de plus si la sauvegarde réussit après un échec ou un retard annoncé.
+// ne pas redire au client. Le client reçoit par mois (courriel.js) : au plus une phrase de retard (cause technique, pas avant le 3e échec de suite), au plus un message qui lui demande un geste,
+// et le « c'est fait ».
 import { createHash } from 'node:crypto';
 import { fabriquerSauvegarde, moisDeParis, DOSSIER_FICHIERS } from './fabriquer.js';
 import { jetonDAcces, creerDrive, md5, ErreurDrive } from './drive.js';
@@ -32,11 +33,15 @@ export const SEUIL_ENVOI = 0.9;
 export const DUREE_MAX_ENVOI_MS = 12 * 3_600_000;
 /** Autant de reprises de suite sans un fichier de plus : l'envoi est coupé. */
 export const REPRISES_SANS_PROGRES = 2;
-/** Après une panne de réseau, la reprise attend un peu (sinon les deux reprises tombent dans la même coupure). */
-export const ATTENTE_RESEAU_S = 600;
-/** Après un échec, pas de nouvel essai avant ce temps : celui de la nuit suivante passe, pas un second dans la journée. */
+/** Une alerte de retard et un essai d'e-mail par jour. */
 const FREIN_MS = 12 * 3_600_000;
-/** Autant de passages coupés net de suite avant d'alerter. */
+/** Après un échec ou un passage coupé net, pas de nouvel essai avant ce temps. Plus court que FREIN_MS : un envoi coupé au bout de 12 heures ne fait pas sauter la nuit suivante. */
+const FREIN_APRES_ECHEC_MS = 6 * 3_600_000;
+/** Le verrou d'un passage : un peu plus que la durée maximale de la fonction, pour qu'un passage tué ne bloque pas les suivants. */
+export const VERROU_MS = (DELAI_FONCTION_SECONDES + 60) * 1000;
+/** Les échecs où le client a un geste à faire : eux seuls lui sont expliqués. */
+export const CAUSES_A_GESTE = Object.freeze(['drive_trop_plein', 'drive_plein', 'accord_retire', 'acces_refuse']);
+/** Autant d'échecs techniques de suite avant de le dire au client, et autant de passages coupés net avant d'alerter. */
 export const ESSAIS_AVANT_ALERTE = 3;
 export const MESSAGE_ALERTE_ECHEC = 'sauvegarde du client en échec';
 export const MESSAGE_ALERTE_RETARD = 'sauvegarde du client sans réussite depuis plus de 35 jours';
@@ -154,17 +159,31 @@ export function nomDeVersion(chemin, jour) {
 
 /**
  * Tout est injecté : projet, lireSecret, ouvrirConnexion(config), firestore, storage (Cloud Storage), coffreParDefaut() (ou null), fetch, maintenant, journal,
- * envoyer (le fichier d'envoi des e-mails ; absent : aucun e-mail au client), relancer({ dans (secondes), donnees }) (la file de tâches).
- * `passage()` (la nuit), `passage({ suite: true })` (reprise) et `passage({ garde: début })` (contrôle des 12 heures) rendent { motif, … } et ne lèvent jamais.
+ * envoyer (le fichier d'envoi des e-mails ; absent : aucun e-mail au client).
+ * `passage()` (la nuit) et `passage({ suite: true })` (toutes les 10 minutes : seulement un envoi ouvert) rendent { motif, … } et ne lèvent jamais.
  */
-export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexion, firestore, storage, coffreParDefaut = () => null, fetch = globalThis.fetch, maintenant = Date.now, journal = () => {}, envoyer = null, relancer = async () => {} }) {
-  async function passage({ suite = false, garde = null } = {}) {
+export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexion, firestore, storage, coffreParDefaut = () => null, fetch = globalThis.fetch, maintenant = Date.now, journal = () => {}, envoyer = null }) {
+  async function passage({ suite = false } = {}) {
     const debut = maintenant();
     const date = new Date(debut);
     const jour = new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
     const dire = (motif, severity = 'INFO', plus = {}, message = `sauvegarde du client : ${motif}`, auJournal = {}) => {
       journal({ severity, message, evenement: 'sauvegarde_client', motif, dureeMs: maintenant() - debut, ...plus, ...auJournal });
       return { motif, ...plus };
+    };
+
+    // Le passage rapproché : une seule lecture, rien d'autre et aucune ligne de journal s'il n'y a pas d'envoi ouvert.
+    let aSuivre = null;
+    if (suite) {
+      try { aSuivre = (await firestore.doc(DOCUMENT_ETAT).get()).data()?.envoi ?? null; } catch { return dire('panne', 'ERROR', {}, MESSAGE_ALERTE_ECHEC, { categorie: 'firestore' }); }
+      if (!aSuivre?.debut) return { motif: 'rien_a_suivre' };
+    }
+    // Pas branchée en cours de route : le passage rapproché ne crie pas toutes les 10 minutes. Au bout de 12 heures, l'envoi est fermé et dit une fois.
+    const arreter = async (motif, severity = 'INFO', message) => {
+      if (!suite) return dire(motif, severity, {}, message);
+      if (debut - Date.parse(aSuivre.debut) < DUREE_MAX_ENVOI_MS) return dire(motif);
+      try { await firestore.doc(DOCUMENT_ETAT).set({ envoi: null }, { merge: true }); } catch { /* le passage suivant reprendra */ }
+      return dire(motif, 'ERROR', {}, MESSAGE_ALERTE_ECHEC);
     };
 
     // a. Branchée ? Sans les trois secrets, rien n'est lu ni envoyé.
@@ -177,18 +196,27 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
     } catch (e) {
       // Sans le secret de base, « pas le droit » veut aussi dire « pas créé ». La base lue, seul un secret vraiment absent se tait.
       const tu = config ? secretInexistant(e) : secretAbsent(e);
-      return tu ? dire('pas_branchee') : dire('reglage_illisible', 'ERROR', {}, MESSAGE_ALERTE_ECHEC);
+      return tu ? arreter('pas_branchee') : arreter('reglage_illisible', 'ERROR', MESSAGE_ALERTE_ECHEC);
     }
-    if (!reglage) return dire('reglage_illisible', 'ERROR', {}, MESSAGE_ALERTE_ECHEC);
+    if (!reglage) return arreter('reglage_illisible', 'ERROR', MESSAGE_ALERTE_ECHEC);
     try {
       accord = lireAccord(await lireSecret(nomSecretAccord(config.espace)));
     } catch (e) {
-      return secretInexistant(e) ? dire('sans_accord') : dire('accord_illisible', 'ERROR', {}, MESSAGE_ALERTE_ECHEC);
+      return secretInexistant(e) ? arreter('sans_accord') : arreter('accord_illisible', 'ERROR', MESSAGE_ALERTE_ECHEC);
     }
-    if (!accord || accord.compte !== reglage.compte) return dire('sans_accord', 'WARNING');
+    if (!accord || accord.compte !== reglage.compte) return arreter('sans_accord', 'WARNING');
 
+    let verrou = null;
     try {
       const ref = firestore.doc(DOCUMENT_ETAT);
+      // Jamais deux passages à la fois (celui de la nuit et le rapproché sont deux fonctions) : le verrou est pris d'un bloc, avant de lire l'état.
+      const pris = await firestore.runTransaction(async (t) => {
+        if (Date.parse((await t.get(ref)).data()?.verrou_jusqua) > maintenant()) return false;
+        t.set(ref, { verrou_jusqua: new Date(maintenant() + VERROU_MS).toISOString() }, { merge: true });
+        return true;
+      });
+      if (!pris) return dire('deja_en_cours');
+      verrou = ref;
       const etat = (await ref.get()).data() ?? {};
       const noter = (champs) => ref.set(champs, { merge: true });
 
@@ -202,47 +230,51 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
         const avant = fait;
         try {
           // Noté AVANT l'envoi : un passage coupé au mauvais moment ne fait pas partir le message deux fois.
-          await retenir({ mois: m.mois, ok: m.ok }, null);
+          await retenir({ mois: m.mois, ok: m.ok, geste: m.geste === true }, null);
           let parti = false;
           try {
             const boite = await lireSecret(nomSecretCourrielApp(config.espace)).catch((e) => { throw Object.assign(e, { avantContenu: true }); });
-            await envoyer({ reglage: boite, a: [reglage.compte], ...composerCourriel(m), jour, marque: `sauvegarde${m.ok ? 'faite' : 'non'}${config.espace}` });
+            await envoyer({ reglage: boite, a: [reglage.compte], ...composerCourriel(m), jour, marque: `sauvegarde${m.ok ? 'faite' : (m.geste ? 'non' : 'retard')}${config.espace}` });
             parti = true;
             journal({ severity: 'INFO', message: 'sauvegarde du client : courriel_parti', evenement: 'sauvegarde_client', motif: 'courriel_parti' });
           } catch (e) {
             // Rien n'est parti à coup sûr : à refaire demain. Un doute : pas de second envoi.
             if (!parti && (e?.avantContenu || e?.sansConnexion)) await retenir(avant, { ...m, essaye_le: date.toISOString() });
-            journal({ severity: m.essaye_le ? 'INFO' : 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'sauvegarde_client', motif: 'courriel_non_parti' });
+            // L'alerte suit le texte de la ligne, quelle que soit sa gravité : les essais suivants en portent un autre.
+            journal({ severity: m.essaye_le ? 'INFO' : 'ERROR', message: m.essaye_le ? 'sauvegarde du client : e-mail toujours en attente' : MESSAGE_ALERTE_COURRIEL, evenement: 'sauvegarde_client', motif: 'courriel_non_parti' });
           }
         } catch { journal({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'sauvegarde_client', motif: 'courriel_non_parti' }); }
       };
       const annoncer = async (message) => {
-        const m = { mois: moisDeParis(date), ...message };
-        // Déjà dit ce mois-ci : seul un « c'est fait » après un « pas fait » repart. Un « c'est fait » en attente n'est pas remplacé par un échec.
-        if (!envoyer || (fait?.mois === m.mois && (fait.ok || !m.ok)) || (attente?.ok && !m.ok && attente.mois === m.mois)) return;
-        try { await retenir(fait, { ...m, ...(attente?.essaye_le && attente.ok === m.ok ? { essaye_le: attente.essaye_le } : {}) }); } catch { return; }
+        const m = { mois: moisDeParis(date), ...message, geste: CAUSES_A_GESTE.includes(message.cause) };
+        // Ce mois-ci : après « c'est fait », plus rien ; après un « pas fait », un « c'est fait » repart, et un message qui demande un geste passe après la phrase de retard.
+        const couvert = (deja) => deja?.mois === m.mois && (deja.ok || (!m.ok && (deja.geste === true || !m.geste)));
+        // Un message en attente n'est remplacé que par un message qui compte davantage.
+        if (!envoyer || couvert(fait) || (!m.ok && attente?.mois === m.mois && (attente.ok || (attente.geste && !m.geste)))) return;
+        const memeGenre = attente?.ok === m.ok && attente?.geste === m.geste && attente?.mois === m.mois;
+        try { await retenir(fait, { ...m, ...(memeGenre && attente.essaye_le ? { essaye_le: attente.essaye_le } : {}) }); } catch { return; }
         await expedier();
       };
+      // Une cause technique : le client ne reçoit que la phrase de retard, et pas avant le 3e échec de suite.
+      const retardTechnique = async () => {
+        const n = Number(etat.echecs_suite ?? 0) + 1;
+        await noter({ echecs_suite: n });
+        if (n >= ESSAIS_AVANT_ALERTE) await annoncer({ ok: false, cause: 'retard' });
+      };
 
-      // Couper : le propriétaire est alerté (le détail est dans la ligne de journal), le client reçoit au plus une phrase ; nouvel essai la nuit suivante.
+      // Couper : le propriétaire est alerté (le détail est dans la ligne de journal) ; nouvel essai la nuit suivante.
       const couper = async (coupure, plus = {}, auJournal = {}) => {
         const r = dire('echec', 'ERROR', { code: 'coupee', coupure, ...plus }, MESSAGE_ALERTE_ECHEC, auJournal);
-        await noter({ envoi: null, essais: 0, reseau: 0, echec_le: new Date(maintenant()).toISOString(), echec_code: `coupee_${coupure}` });
-        await annoncer({ ok: false, cause: 'retard' });
+        await noter({ envoi: null, essais: 0, echec_le: new Date(maintenant()).toISOString(), echec_code: `coupee_${coupure}` });
+        await retardTechnique();
         return r;
-      };
-      // Demander la suite. Impossible : dit au propriétaire, et la nuit suivante reprend (le Drive dit ce qui est déjà là).
-      const demanderSuite = async (dans, donnees) => {
-        try { await relancer({ dans, donnees }); return true; } catch { dire('relance_impossible', 'ERROR', {}, MESSAGE_ALERTE_ECHEC); return false; }
       };
 
       // Jamais dans un projet qui sert plusieurs espaces : Firestore et les fichiers y sont lus en entier.
       if (!config.seulEspace || (await firestore.listCollections()).some((c) => COLLECTIONS_PARTAGEES.includes(c.id))) return dire('projet_partage', 'ERROR', {}, MESSAGE_ALERTE_ECHEC);
 
-      // Le contrôle des 12 heures ne vaut que pour l'envoi qui l'a demandé ; une reprise sans envoi en cours ne fait rien (aucune boucle possible).
       const ouvert = etat.envoi?.debut ? etat.envoi : null;
-      if (garde) return ouvert?.debut === garde ? couper('douze_heures') : dire('rien_a_suivre');
-      if (suite && !ouvert) return dire('rien_a_suivre');
+      if (suite && !ouvert) return { motif: 'rien_a_suivre' };
 
       // b. Trop vieux ? Une alerte par jour, même si les passages se terminent mal ou pas du tout.
       const reference = Date.parse(etat.reussie_le ?? accord.le);
@@ -259,15 +291,13 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
       const demande = DATE.test(etat.demande ?? '') ? etat.demande : null;
       if (!demande && !ouvert && etat.mois_fait === mois) return dire('deja_fait');
       // Après un échec : un seul essai par jour (pas une alerte par heure). Un nouvel accord fait repartir tout de suite.
-      if (!ouvert && debut - Date.parse(etat.echec_le) < FREIN_MS && !(Date.parse(accord.le) > Date.parse(etat.echec_le))) return dire('attente_apres_echec');
+      if (!ouvert && debut - Date.parse(etat.echec_le) < FREIN_APRES_ECHEC_MS && !(Date.parse(accord.le) > Date.parse(etat.echec_le))) return dire('attente_apres_echec');
       const coupes = Number(etat.essais ?? 0);
       // Passage coupé net (fonction tuée : `essais` n'a pas été remis à zéro) : même frein d'un essai par jour.
-      if (coupes > 0 && debut - Date.parse(etat.commence_le) < FREIN_MS && !(Date.parse(accord.le) > Date.parse(etat.commence_le))) return dire('attente_apres_coupure');
+      if (coupes > 0 && debut - Date.parse(etat.commence_le) < FREIN_APRES_ECHEC_MS && !(Date.parse(accord.le) > Date.parse(etat.commence_le))) return dire('attente_apres_coupure');
       if (coupes >= ESSAIS_AVANT_ALERTE) dire('passages_coupes', 'ERROR', { essais: coupes }, MESSAGE_ALERTE_ECHEC);
       const envoi = ouvert ?? { debut: date.toISOString(), sans_progres: 0 };
       await noter({ essais: coupes + 1, commence_le: date.toISOString(), envoi });
-      // Le contrôle des 12 heures est posé au début : il passe même si l'envoi meurt en route.
-      if (!ouvert) await demanderSuite(DUREE_MAX_ENVOI_MS / 1000, { garde: envoi.debut });
 
       let envoyes = 0;
       let octets = 0;
@@ -327,7 +357,7 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
           const aDire = etat.plein_dit !== quoi;
           const r = dire('drive_trop_plein', aDire ? 'ERROR' : 'INFO', { code: 'drive_plein', envoyes: 0 }, aDire ? MESSAGE_ALERTE_PAS_ENVOYEE : undefined, place);
           categorie = 'firestore';
-          await noter({ envoi: null, essais: 0, reseau: 0, plein_dit: quoi, echec_le: new Date(maintenant()).toISOString(), echec_code: 'drive_trop_plein', echec_categorie: 'drive' });
+          await noter({ envoi: null, essais: 0, plein_dit: quoi, echec_le: new Date(maintenant()).toISOString(), echec_code: 'drive_trop_plein', echec_categorie: 'drive' });
           await annoncer({ ok: false, cause: 'drive_trop_plein', place });
           return r;
         }
@@ -352,15 +382,15 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
         // Une demande posée pendant ce passage reste à faire.
         categorie = 'firestore';
         const demandeAuBout = (await ref.get()).data()?.demande;
-        const bilan = { fichiers: liste.length, fichiers_sautes: sautes.slice(0, SAUTES_GARDES), octets_envoyes: octets + Number(etat.octets_en_cours ?? 0), octets_en_cours: 0, essais: 0, reseau: 0, plein_dit: null, envoi: null };
+        const bilan = { fichiers: liste.length, fichiers_sautes: sautes.slice(0, SAUTES_GARDES), octets_envoyes: octets + Number(etat.octets_en_cours ?? 0), octets_en_cours: 0, essais: 0, plein_dit: null, envoi: null };
         const refuse = sautes.find((x) => x.cause !== 'trop_gros');
         if (refuse) {
           // Refusé : le mois n'est pas fait, nouvel essai demain.
           await noter({ ...bilan, echec_le: new Date(maintenant()).toISOString(), echec_code: 'fichiers_sautes', echec_categorie: refuse.cause });
-          await annoncer({ ok: false, cause: 'fichiers_sautes', sautes: sautes.length });
+          await retardTechnique();
           return dire('incomplet', 'ERROR', { sautes: sautes.length, envoyes }, MESSAGE_ALERTE_ECHEC, { categorie: refuse.cause });
         }
-        await noter({ ...bilan, mois_fait: mois, reussie_le: new Date(maintenant()).toISOString(), echec_le: null, ...(demandeAuBout === etat.demande ? { demande: null } : {}) });
+        await noter({ ...bilan, mois_fait: mois, reussie_le: new Date(maintenant()).toISOString(), echec_le: null, echecs_suite: 0, ...(demandeAuBout === etat.demande ? { demande: null } : {}) });
         await annoncer({ ok: true, dossier: racine, sautes: sautes.length });
         categorie = 'drive';
         const apres = await drive.compte().catch(() => null);
@@ -373,21 +403,23 @@ export function creerServiceSauvegardeClient({ projet, lireSecret, ouvrirConnexi
         const repris = e instanceof AReprendre;
         const code = repris ? null : (e instanceof ErreurDrive || e?.code === 'regles_a_rejouer' ? e.code : 'autre');
         const ou = e instanceof ErreurDrive ? 'drive' : (e?.categorie ?? categorie);
-        // Pas fini (limite de temps) ou réseau : la suite est demandée, sauf si l'envoi doit être coupé.
+        // Pas fini (limite de temps) ou réseau : l'envoi reste ouvert pour le passage rapproché, sauf s'il doit être coupé.
         if (repris || code === 'connexion') {
           const sansProgres = envoyes > 0 ? 0 : Number(envoi.sans_progres ?? 0) + (ouvert ? 1 : 0);
           const coupure = sansProgres >= REPRISES_SANS_PROGRES ? 'sans_progres' : (maintenant() - Date.parse(envoi.debut) >= DUREE_MAX_ENVOI_MS ? 'douze_heures' : null);
-          await noter({ essais: 0, reseau: 0, octets_en_cours: octetsEnCours, envoi: { debut: envoi.debut, sans_progres: sansProgres } });
+          await noter({ essais: 0, octets_en_cours: octetsEnCours, envoi: { debut: envoi.debut, sans_progres: sansProgres } });
           if (coupure) return couper(coupure, { envoyes }, repris ? {} : { categorie: ou });
-          if (!(await demanderSuite(repris ? 0 : ATTENTE_RESEAU_S, { suite: true }))) await noter({ envoi: null });
           return repris ? dire('a_reprendre', 'INFO', { envoyes, octets }) : dire('a_reprendre', 'WARNING', { envoyes, code }, undefined, { categorie: ou });
         }
-        await noter({ envoi: null, essais: 0, reseau: 0, octets_en_cours: octetsEnCours, echec_le: new Date(maintenant()).toISOString(), echec_code: code, echec_categorie: ou });
-        await annoncer({ ok: false, cause: code });
+        await noter({ envoi: null, essais: 0, octets_en_cours: octetsEnCours, echec_le: new Date(maintenant()).toISOString(), echec_code: code, echec_categorie: ou });
+        if (CAUSES_A_GESTE.includes(code)) await annoncer({ ok: false, cause: code });
+        else await retardTechnique();
         return dire('echec', 'ERROR', { code, envoyes }, MESSAGE_ALERTE_ECHEC, { categorie: ou });
       }
     } catch {
       return dire('panne', 'ERROR', {}, MESSAGE_ALERTE_ECHEC, { categorie: 'firestore' });
+    } finally {
+      try { await verrou?.set({ verrou_jusqua: null }, { merge: true }); } catch { /* le verrou expire tout seul */ }
     }
   }
   return { passage };

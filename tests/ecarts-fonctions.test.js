@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const exports_ = (source) => new Set([...source.matchAll(/^export const ([A-Za-z_]\w*)\s*=\s*(.*)$/gm)]
-  .filter(([, , reste]) => /^(onCall|onRequest|onSchedule|onTaskDispatched|onDocument\w+|appel\w+|\w+\s*\?\s*(onCall|onRequest|onSchedule))/.test(reste.trim()))
+  .filter(([, , reste]) => /^(onCall|onRequest|onSchedule|onDocument\w+|appel\w+|\w+\s*\?\s*(onCall|onRequest|onSchedule))/.test(reste.trim()))
   .map(([, nom]) => nom));
 
 const jerome = exports_(lire('functions/src/index.js'));
