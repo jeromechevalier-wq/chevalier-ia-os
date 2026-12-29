@@ -1,10 +1,11 @@
 // Fiche d'une affaire : barre des étapes, résumé, détails ; à droite : activité, notes et documents (onglets), points clés, historique.
-import { annoncerMenu, h, icone, remplir, ouvrirMenu, toast, dialogue, confirmer } from '../../os/ui.js';
+import { h, icone, remplir, toast, dialogue, confirmer, zoneSuppression } from '../../os/ui.js';
+import { surModeTest } from '../../os/mode-test.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 import {
   liensEntete, afficherSelecteur, sectionRepliable, champPropriete, selecteurPersonne, selecteurOrganisation, titreEditable, selectProprietaire, gabaritFiche,
-  lienRetour, saisieEnCours, pastilleStatut, etatVide, planifier, iconeInfo, EXPLICATION_STATUT_AFFAIRE, pastillesExternes, badgeTest, entreeMarquerTest
+  lienRetour, saisieEnCours, pastilleStatut, etatVide, planifier, iconeInfo, EXPLICATION_STATUT_AFFAIRE, pastillesExternes, badgeTest, boutonMarquerTest, boutonArchiver
 } from './composants.js';
 import { surChangementPastilles, ongletsDeAffaire, actionDeAffaire, etatDevisDeAffaire } from './pastilles-externes.js';
 import { panneauActivite } from './activites.js';
@@ -94,14 +95,6 @@ export function rendreFicheAffaire(conteneur, id) {
       if (avec) montantEl.prepend(libelleEl); else libelleEl.remove();
     }
     majLibelleMontant(a.montant ?? '');
-    const entreesMenu = () => [
-        ...(a.statut === 'perdue' ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrirAffaire(a) }] : []),
-        entreeMarquerTest(a, (patch) => D.majAffaire(a.id, patch)),
-        { libelle: a.archive ? 'Désarchiver' : 'Archiver', icone: a.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveAffaire(a) },
-        { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionAffaire(a) },
-      ];
-    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     // Action d'un module (ex. « Créer un devis ») : le bouton jaune de la page tant que l'affaire est ouverte ; gagnée (« Créer le projet » est jaune) ou perdue (« Rouvrir » est jaune), l'action reste en contour.
     const externe = actionDeAffaire(a.id);
     const boutonExterne = externe ? h('button', { type: 'button', class: `bouton ${L.statutAffiche(a) === 'ouverte' ? 'bouton-principal' : 'bouton-secondaire'}`, 'data-action': 'action-module', onclick: () => externe.action() }, externe.icone ? icone(externe.icone, { taille: 16 }) : null, externe.libelle) : null;
@@ -125,7 +118,7 @@ export function rendreFicheAffaire(conteneur, id) {
         // Le montant et les boutons forment une seule zone : même axe vertical, même espace entre voisins.
         h('div', { class: 'fiche-tete-droite' },
           montantEl,
-          h('div', { class: 'fiche-actions' }, actionsStatut, menu))),
+          h('div', { class: 'fiche-actions' }, actionsStatut, boutonMarquerTest(a, (patch) => D.majAffaire(a.id, patch)), boutonArchiver(a.archive, () => basculerArchiveAffaire(a))))),
       (barreEtapes = barreDesEtapes(a)));
 
     // ---- Résumé
@@ -201,7 +194,7 @@ export function rendreFicheAffaire(conteneur, id) {
     if (!panneau) panneau = panneauActivite({ lien: { affaireId: a.id }, liensCreation: () => L.liensAffaire(D.affaire(a.id) || a), avecDocuments: true, ongletsExternes: () => [...ongletsDeAffaire(a.id), fichiers.onglet()] });
     panneau.majDocuments(documents);
     panneau.majOngletsExternes();
-    remplir(racine, gabaritFiche({ entete, gauche: [resume.element, sectionProjet?.element, details.element].filter(Boolean), droite: panneau.element }));
+    remplir(racine, gabaritFiche({ entete, gauche: [resume.element, sectionProjet?.element, details.element].filter(Boolean), droite: panneau.element, pied: zoneSuppression({ surClic: () => demanderSuppressionAffaire(a) }) }));
   }
 
   function reconstruire() {
@@ -224,7 +217,7 @@ export function rendreFicheAffaire(conteneur, id) {
     majLiens?.(); // une saisie est en cours (le choix dans le Résumé garde le focus) : la fiche n'est pas refaite, mais les liens du haut suivent
   });
   reconstruire();
-  const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir), surChangementPastilles(rafraichir)];
+  const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir), surChangementPastilles(rafraichir), surModeTest(rafraichir)];
   return () => { arrets.forEach((f) => f()); panneau?.arreter(); fichiers.arreter(); };
 }
 

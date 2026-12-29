@@ -727,7 +727,10 @@ test('C19 export : JSON complet de toutes les collections, contacts .vcf ; le ra
   await ecrireDocument('reseauxsociaux_mesures/m1', { semaine: '2026-12-21', vues: 120 }); // relevé écrit par le serveur seul : Buffer ne le redonne pas
   await connecter(page);
   await expect(page.locator('.rappel-export')).toBeVisible();
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('.rappel-export [data-action="exporter-tout"]').click()]);
+  const [telechargement] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await page.locator('.rappel-export [data-action="ouvrir-sauvegarde"]').click(); // lot C : le rappel mène à la sauvegarde
+    await page.locator('#reglages-export [data-action="exporter-tout"]').click();
+  })()]);
   expect(telechargement.suggestedFilename()).toMatch(/^chevalier-ia-os-\d{4}-\d{2}-\d{2}\.json$/);
   const json = JSON.parse(await readFile(await telechargement.path(), 'utf8'));
   expect(json.version).toBe('2.0.0');
@@ -736,11 +739,12 @@ test('C19 export : JSON complet de toutes les collections, contacts .vcf ; le ra
   expect(json.collections.crm_notes).toHaveLength(1);
   expect(json.collections.reseauxsociaux_mesures.map((m) => m.id)).toEqual(['m1']);
   expect(json.collections.crm_affaires[0].id).toBe('a1');
+  await allerA(page, 'Accueil');
   await expect(page.locator('.rappel-export')).toHaveCount(0);
   await expect.poll(async () => (await lireDocument('crm_parametres/reglages'))?.dernierExport ?? null).not.toBeNull();
   // Contacts pour le téléphone (.vcf) : tout au premier export (la fenêtre et ses cas : tests/e2e/personnes-export.spec.js)
-  await allerA(page, 'Personnes');
-  await page.locator('[data-action="exporter-personnes"]').click();
+  await page.evaluate(() => { location.hash = '#/reglages/crm'; });
+  await page.locator('[data-action="exporter-contacts"]').click();
   const [vcf] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Exporter tout', exact: true }).click()]);
   expect(vcf.suggestedFilename()).toMatch(/^chevalier-ia-contacts-\d{4}-\d{2}-\d{2}\.vcf$/);
   const texte = await readFile(await vcf.path(), 'utf8');
@@ -788,8 +792,7 @@ test('C20 supprimer définitivement une personne : nom exigé, sort de ses affai
   await creerActivite('x1', { titre: 'Activité liée à la personne seule', personneId: 'p1' });
   await connecter(page);
   await aller(page, '#/crm/personnes/p1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await expect(dialogue(page)).toContainText('Ses 1 affaire');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click(); // nom non tapé : refusé
   await expect(dialogue(page)).toBeVisible();
@@ -810,8 +813,7 @@ test('C20 supprimer une personne avec « supprimer aussi ses affaires »', async
   await creerActivite('x1', { titre: 'Activité de l’affaire', affaireId: 'a1', personneId: 'p1' });
   await connecter(page);
   await aller(page, '#/crm/personnes/p1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel('Les supprimer aussi, avec leurs activités et notes').check();
   await dialogue(page).getByLabel(/Tape « Éric Léon »/).fill('Éric Léon');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
@@ -826,16 +828,14 @@ test('C20 supprimer une organisation qui a des personnes est refusé (archivage 
   await creerPersonne('p1', { nom: 'Marie Durand', organisationId: 'o1' });
   await connecter(page);
   await aller(page, '#/crm/organisations/o1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await expect(dialogue(page)).toContainText('Suppression impossible');
   await expect(dialogue(page)).toContainText('1 personne');
   await dialogue(page).getByRole('button', { name: 'Archiver' }).click();
   await champDoc('crm_organisations', 'o1', 'archive', true);
   expect(await lireDocument('crm_organisations/o1')).not.toBeNull();
   await aller(page, '#/crm/organisations/o2');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Vide SARL »/).fill('vide sarl');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => await lireDocument('crm_organisations/o2')).toBeNull();
@@ -846,12 +846,10 @@ test('C20 supprimer définitivement une affaire : titre exigé ; annuler conserv
   await creerAffaire('a1', { titre: 'Atelier IA' });
   await connecter(page);
   await aller(page, '#/crm/affaires/a1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByRole('button', { name: 'Annuler' }).click();
   expect(await lireDocument('crm_affaires/a1')).not.toBeNull();
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Atelier IA »/).fill('atelier ia');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => await lireDocument('crm_affaires/a1')).toBeNull();
@@ -1264,8 +1262,7 @@ test('C27 audit de l’écran : créer puis supprimer une personne laisse des li
 
   // suppression : une ligne « supprimer » par document, avec la copie du document supprimé
   await aller(page, `#/crm/personnes/${p.id}`);
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Zoé Audit »/).fill('zoe audit');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect(dialogue(page)).toHaveCount(0);
@@ -1313,8 +1310,7 @@ test('C28 Journal : ce que je fais dans l’appli y apparaît avec la copie avan
   await expect(dialogue(page)).toHaveCount(0);
   const p = await attendre(page, 'crm_personnes', (d) => d.nom === 'Zoé Journal');
   await aller(page, `#/crm/personnes/${p.id}`);
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Zoé Journal »/).fill('zoe journal');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect(dialogue(page)).toHaveCount(0);

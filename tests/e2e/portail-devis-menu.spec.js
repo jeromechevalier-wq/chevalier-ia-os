@@ -187,9 +187,8 @@ test.describe('chez un client Devis seul (sans Affaires)', () => {
     await expect(page.getByRole('textbox', { name: 'Nom' })).toHaveValue('Camille Martin');
     await expect(page.getByRole('link', { name: 'Clients' }).first()).toBeVisible(); // lien retour
     await expect(page.locator('[data-action="choisir-etiquettes"]')).toHaveCount(0);
-    await page.locator('[data-action="menu-fiche"]').click();
-    await expect(page.getByRole('menuitem', { name: /Supprimer définitivement/ })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-action="basculer-archive"]')).toBeVisible();
+    await expect(page.locator('[data-action="supprimer-fiche"]')).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#/espace/devisseul/portail-devis/crm/organisations/o1'; });
     await expect(page.getByRole('textbox', { name: 'Nom' })).toHaveValue('Atelier Martin');
     await expect(page.locator('[data-action="choisir-etiquettes"]')).toHaveCount(0);

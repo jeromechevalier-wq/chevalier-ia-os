@@ -143,8 +143,7 @@ test('X7 une ancienne extraction (nature « extraction », avec source et affair
   expect([apres.nature, apres.projetSourceId, apres.affaireId, apres.modeleId, apres.raisonPerdue]).toEqual([avant.nature, avant.projetSourceId, avant.affaireId, avant.modeleId, avant.raisonPerdue]);
   // supprimer le projet source ne touche pas à l'ancienne extraction
   await aller(page, '#/projets/projets/pr9');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Projet source »/).fill('Projet source');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => await lireDocument('projets_projets/pr9')).toBeNull();

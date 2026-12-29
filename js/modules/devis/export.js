@@ -4,6 +4,8 @@ import { h, icone, toast } from '../../os/ui.js';
 import { telecharger } from '../crm/composants.js';
 import * as L from '../crm/logique.js';
 import * as D from './donnees.js';
+import { fichierVocabulaire } from './vocabulaire-ecran.js';
+import { devisSansAffaires } from '../../os/registre.js';
 import { aDesSourcesExport, messageApresExport, messageEchecExport } from '../../os/sources-export.js';
 
 /**
@@ -28,11 +30,38 @@ export async function exporterDevis({ lire = D.lireToutPourExport } = {}) {
   }
 }
 
-/** La section « Sauvegarde » de Réglages > Devis : un seul bouton, secondaire (le jaune reste à « Enregistrer »). */
-export function reglagesExportDevis(page) {
+const MOTS_PAS_LUS = 'Les mots appris ne sont pas encore lus.';
+const AUCUN_MOT = 'Aucun mot à exporter pour l’instant.';
+
+/** Télécharge le vocabulaire appris (CSV). `fabriquer` et `telechargerFichier` se remplacent dans les tests. Renvoie true si le fichier est parti. */
+export function exporterVocabulaire({ fabriquer = fichierVocabulaire, telechargerFichier = telecharger } = {}) {
+  const { nom, contenu, nombre } = fabriquer();
+  if (!nombre) { toast(AUCUN_MOT); return false; }
+  telechargerFichier(nom, contenu, 'text/csv;charset=utf-8');
+  toast('Fichier téléchargé');
+  return true;
+}
+
+/** La section « Sauvegarde » de Réglages > Devis (boutons secondaires : le jaune reste à « Enregistrer »). Renvoie de quoi arrêter le suivi des mots appris. */
+export function reglagesExportDevis(page, ctx = {}) {
+  const bouton = (action, libelle, onclick, attributs = {}) => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action, ...attributs }, onclick }, icone('download', { taille: 16 }), libelle);
+  const vocabulaire = bouton('exporter-vocabulaire', 'Exporter le vocabulaire (CSV)', () => { exporterVocabulaire(); }, { lecteurPermis: '' });
+  const raison = h('p', { class: 'aide', dataset: { role: 'raison-vocabulaire' } });
+  const majVocabulaire = () => {
+    const texte = !D.estPretVocabulaire() || D.etat.erreurLectureVocabulaire ? MOTS_PAS_LUS : D.etat.vocabulaire.length ? '' : AUCUN_MOT;
+    vocabulaire.disabled = Boolean(texte);
+    vocabulaire.title = texte;
+    raison.textContent = texte;
+    raison.hidden = !texte;
+  };
+  majVocabulaire();
+  const arret = D.surChangement(majVocabulaire);
+  // Espace Devis sans Affaires : la page Réglages du CRM n'existe pas, l'export des contacts est ici.
+  const contacts = devisSansAffaires(ctx.actifs) ? bouton('exporter-contacts', 'Exporter les contacts', async () => (await import('../crm/export-contacts.js')).ouvrirExportContacts(), { lecteurPermis: '' }) : null;
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-devis' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde'),
     h('p', { class: 'aide' }, 'Télécharge tes données de devis (devis, catalogue, familles, réglages, informations de ton entreprise) et tes fiches clients (personnes, organisations et leur historique) dans un fichier.'),
-    h('div', { class: 'ligne-boutons' },
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-devis' }, onclick: () => exporterDevis() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
+    h('div', { class: 'ligne-boutons' }, bouton('exporter-devis', 'Exporter mes données', () => exporterDevis()), vocabulaire, contacts),
+    raison));
+  return arret;
 }

@@ -4,6 +4,8 @@
 -- La recherche des paires elle-même (requête du serveur) est essayée sur une vraie base par outils/base/tester-tresorerie-doublons.mjs.
 -- Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
+-- Ce test lit le texte des règles d'accès : il se joue sans 240 (le test 240 prouve ce qu'elle ajoute, et rien d'autre).
+\ir ../scripts/240-revenir.sql
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
 begin

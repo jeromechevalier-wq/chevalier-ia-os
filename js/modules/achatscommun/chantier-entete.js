@@ -1,6 +1,6 @@
 // L'en-tête commun aux deux volets de l'onglet d'un chantier, « Fiche chantier » et « Rentabilité » (L6, 25/12/2026) : initiales, nom, statut en vigueur, « Archivé », « Favori »,
-// « … », et les stylos du nom et du statut (CL-A, 26/12/2026 : plus de bouton « Modifier »). DOM seulement : les gestes sont donnés par l'écran (chantier-gestes.js).
-import { annoncerMenu, h, icone, iconeInfo, ouvrirMenu, remplir } from '../../os/ui.js';
+// « Archiver », et les stylos du nom et du statut (CL-A, 26/12/2026 : plus de bouton « Modifier »). DOM seulement : les gestes sont donnés par l'écran (chantier-gestes.js).
+import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
 import { initiales } from './fiche-fournisseur-logique.js';
 import { actionArchivageChantier, estArchive, libelleStatutChantier, COULEUR_STATUT_CHANTIER, STATUTS_CHANTIER, MESSAGE_ERREUR_PAR_DEFAUT, mentionAJour } from './chantiers-logique.js';
 import { crayonGrise } from './crayon.js';
@@ -33,7 +33,7 @@ const STYLOS = { nom: 'Nom du chantier', statut: 'Statut' };
 
 /**
  * Les stylos de l'en-tête (nom et statut). La saisie en cours est gardée ici : elle survit à un nouveau dessin de l'en-tête. `enregistrer(saisie)` reçoit { nom } ou { statut } et lève un refus
- * (message sous le champ). L'écran garde un seul objet pendant toute sa vie. `autreSaisie()` : une autre saisie est ouverte sur l'écran (les stylos du titre et « … » sont grisés) ;
+ * (message sous le champ). L'écran garde un seul objet pendant toute sa vie. `autreSaisie()` : une autre saisie est ouverte sur l'écran (les stylos du titre et « Archiver » sont grisés) ;
  * `surSaisie()` : appelé après chaque dessin du titre, pour que l'écran grise ses autres stylos.
  */
 export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surSaisie = () => {} } = {}) {
@@ -41,7 +41,7 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
   let repeindre = () => {};
 
   /** Le contenu du titre `h2` : le nom et le statut, chacun en lecture avec son stylo, ou en saisie. */
-  function monter(h2, c, { menu = null, occupe = false } = {}) {
+  function monter(h2, c, { archiver = null, occupe = false } = {}) {
     const viser = (selecteur) => { h2.querySelector(selecteur)?.focus(); };
     const ouvrir = (champ) => {
       saisie = { champ, valeur: champ === 'nom' ? c.nom ?? '' : c.statut, erreur: null, occupe: false };
@@ -90,7 +90,7 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
           c.vient_de === 'logiciel' // le statut vient du logiciel : stylo grisé, avec la bulle
             ? crayonGrise(c.archive_la_bas ? BULLE_ARCHIVE_LA_BAS : BULLE_STATUT_LOGICIEL, `Modifier : ${STYLOS.statut}`, { champ: 'statut' })
             : stylo('statut')]);
-      if (menu) menu.disabled = occupe || saisie !== null || autreSaisie();
+      if (archiver) archiver.disabled = occupe || saisie !== null || autreSaisie();
       surSaisie();
     }
     repeindre = peindre;
@@ -100,15 +100,14 @@ export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surS
 }
 
 /**
- * `sousTitre` : « Fiche chantier » ou « Rentabilité · … » ; `barre` : les boutons (Favori) ; `lecteur` : ni stylo ni « … » ; `stylos` : ceux de `creerStylosEntete` (jamais sur un chantier archivé) ; `surArchiver` : le geste du menu.
+ * `sousTitre` : « Fiche chantier » ou « Rentabilité · … » ; `barre` : les boutons (Favori) ; `lecteur` : ni stylo ni « Archiver » ; `stylos` : ceux de `creerStylosEntete` (jamais sur un chantier archivé) ; `surArchiver` : le geste du bouton.
  */
 export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = false, surArchiver, stylos = null }) {
-  const a = actionArchivageChantier(c);
-  const entrees = () => [{ libelle: a.libelle, icone: 'archive', action: surArchiver }];
-  const menu = lecteur ? null : annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-fiche' },
-    onclick: (e) => { ouvrirMenu(e.currentTarget, entrees()); } }, icone('ellipsis', { taille: 20 })), entrees);
+  const { archive: aArchiver } = actionArchivageChantier(c);
+  const bouton = lecteur ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'basculer-archive' }, onclick: () => surArchiver() },
+    icone(aArchiver ? 'archive' : 'archive-restore', { taille: 16 }), aArchiver ? 'Archiver' : 'Désarchiver');
   const h2 = h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } });
-  if (stylos && !lecteur && !estArchive(c)) stylos.monter(h2, c, { menu, occupe });
+  if (stylos && !lecteur && !estArchive(c)) stylos.monter(h2, c, { archiver: bouton, occupe });
   else remplir(h2, nomDeChantier(c), ' ',
     h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut)),
     infoStatut(c) ? [' ', infoStatut(c)] : null,
@@ -119,5 +118,5 @@ export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = 
       h2,
       h('p', { class: 'aide' }, sousTitre, estArchive(c) ? h('span', { dataset: { role: 'mention-archive' } }, ` · ${MENTION_ARCHIVE}`) : null),
       mentionAJour(c) ? h('p', { class: 'aide', dataset: { role: 'a-jour-au' } }, mentionAJour(c)) : null),
-    h('div', { class: 'ff-actions' }, barre, menu));
+    h('div', { class: 'ff-actions' }, barre, bouton));
 }

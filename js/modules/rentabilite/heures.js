@@ -1,14 +1,12 @@
 // « Heures de la semaine » (rentabilite/heures, L2-B), mode autonome seulement : une grille ordinaire avec des champs. Une ligne = une personne sur un chantier, une case
 // par jour. « Enregistrer la semaine » envoie les seules cases changées puis relit la grille. Un refus du serveur garde tout ce qui est tapé.
-import { h, icone, iconeInfo, remplir, dialogue, toast, ecrirePreference } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, dialogue, ecrirePreference } from '../../os/ui.js';
 import { naviguer, lien, ajouterGardeSortie } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { chargement } from '../../os/outils-ecran.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { DUREE_MESSAGE } from '../achatscommun/dates.js';
-import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { ouvrirListe, fermerListe, caseChoix } from '../regles/liste-choix.js';
 import { correspondSaisie } from '../crm/recherche-texte.js';
@@ -17,8 +15,8 @@ import { ONGLETS, TEXTES_LISTE, compteursOnglets } from './liste-logique.js';
 import { euros, heures as heuresFr } from './fiche-logique.js';
 import { ID_TAUX } from './taux-logique.js';
 import {
-  TEXTES_HEURES as T, aDesChangements, aDesHeures, aUneErreur, casesChangees, decaler, estFinDeSemaine, etatCase, heuresCsv, inserer, joursDe, lignesDeLaSemaine, lireChantier, lireOuvrier,
-  lireSaisie, lundiDe, nomFichierHeures, nomJour, nouvelleLigne, phraseNonRecopiees, recopier, tauxFr, titreSemaine, totaux, cle,
+  TEXTES_HEURES as T, aDesChangements, aDesHeures, aUneErreur, casesChangees, decaler, estFinDeSemaine, etatCase, inserer, joursDe, lignesDeLaSemaine, lireChantier, lireOuvrier,
+  lireSaisie, lundiDe, nomJour, nouvelleLigne, phraseNonRecopiees, recopier, tauxFr, titreSemaine, totaux, cle,
 } from './heures-logique.js';
 
 const jourDeParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -45,11 +43,10 @@ export function rendreHeures(conteneur) {
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
   const lecteur = compteLecteur();
 
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-heures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const titre = h('div', { class: 'rentabilite-titre' }, h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
   const zoneOnglets = h('div', { class: 'onglets', role: 'tablist', 'aria-label': 'Chantiers et heures' });
   const zone = h('div', { class: 'rentabilite-liste-zone', dataset: { role: 'rentabilite-heures-zone' } });
-  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-heures' } }, enteteListe({ titre, actions: [boutonExport] }), zoneOnglets, zone));
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-heures' } }, enteteListe({ titre, actions: [] }), zoneOnglets, zone));
 
   const retirerGarde = ajouterGardeSortie(() => vivant && etat === 'ok' && aDesChangements(lignes, jours), { message: T.quitter, enregistrer: () => enregistrer() });
 
@@ -138,11 +135,6 @@ export function rendreHeures(conteneur) {
     jours = joursDe(lundi);
     lignes = []; refus = ''; note = ''; enregistreA = '';
     await charger();
-  }
-
-  function exporter() {
-    telechargerCsv(nomFichierHeures(lundi), heuresCsv(lignes, jours, nomPersonne, nomChantier));
-    toast(T.exporte, { duree: DUREE_MESSAGE });
   }
 
   // ------------------------------------------------------------ ajouter une ligne
@@ -286,16 +278,11 @@ export function rendreHeures(conteneur) {
     if (!vivant) return;
     fermerListe();
     majChiffres = () => {};
-    boutonExport.disabled = true;
-    boutonExport.title = T.rienAExporter;
     dessinerOnglets();
     if (etat === 'chargement') { remplir(zone, chargement({ texte: TEXTE_CHARGEMENT })); return; }
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', T.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', T.pasInstalle)); return; }
-    const enregistrees = lignes.some((l) => jours.some((j) => (l.enregistre[j]?.heures ?? 0) > 0));
-    boutonExport.disabled = !enregistrees;
-    boutonExport.title = enregistrees ? 'Télécharger les heures enregistrées de la semaine (fichier pour tableur)' : T.rienAExporter;
     const barre = barreSemaine();
     if (!ouvriers.size && !lignes.length) {
       remplir(zone, barre.element, etatPlein('aucun-salarie', T.aucunSalarie, h('a', { class: 'bouton bouton-secondaire', href: lien(`reglages/rentabilite/${ID_TAUX}`) }, T.ouvrirReglages)));

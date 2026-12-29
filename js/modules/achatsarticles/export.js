@@ -1,11 +1,18 @@
 // Export des données du module Articles (règle du 27/10/2026 : chaque module a son bouton) : un fichier CSV lisible dans Excel en français
-// (séparateur « ; », UTF-8 avec marque d'ordre, dates JJ/MM/AAAA, nombres avec virgule). Le bouton de l'écran exporte ce qui est affiché ; le bouton de Réglages > Articles > Sauvegarde exporte tous les articles.
-// Fonctions pures + un petit téléchargement : aucun appel réseau ici.
+// (séparateur « ; », UTF-8 avec marque d'ordre, dates JJ/MM/AAAA, nombres avec virgule). Plus de bouton sur l'écran : Réglages > Achats > « Sauvegarde des articles » (et le .zip)
+// exporte TOUS les articles avec toutes les colonnes de l'écran (les lectures en plus sont remplaçables dans les tests ; chacune peut échouer sans faire échouer la sauvegarde).
 import { h, icone, toast } from '../../os/ui.js';
 import { construireListe, libelleEtat, statistiquesLignes } from './logique.js';
 import { dateFr } from './formats.js';
 import { contenuAffiche } from './contenu.js';
-import { entetesCout, exportCout } from '../achatscommun/cout-hausses-liste.js';
+import { anneesDesCouts, coutArticle, entetesCout, exportCout } from '../achatscommun/cout-hausses-liste.js';
+import { lireAnneesCouts, lireCoutsArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
+import { lireStatutsFournisseurs } from '../achatscommun/statuts-fournisseurs.js';
+import { lireAvoirsListe } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { lireAnnuelsListe, suiviADecider } from '../achatscommun/negociation-cout-recent.js';
+import { lireCarnetsOuverts } from '../achatscommun/negociation-carnets-ouverts.js';
+import { MOTS_POIDS } from '../../os/poids-euros.js';
+import { statutsParArticle, cellulesExport, celluleExportAvoir, celluleExportRecent } from './vue-negociations.js';
 
 export const BOM = '\uFEFF';
 export const SEPARATEUR = ';';
@@ -34,13 +41,13 @@ export function ligneCsv(x) {
     x.rapprochement ? contenuAffiche(x.rapprochement.coefficient) : null, // C3-2b : le contenu (1 ÷ coefficient), la colonne brute du coefficient reste
   ];
 }
-/** `couts` (facultatif, bouton de l'écran seulement) : { annees, coutDe(x, annee) } ; ajoute « Coût de la hausse depuis le 01/01/.. (€) » et « (%) » pour chaque date (vides s'ils manquent) et « Remarque coût de la hausse » (pourquoi). */
+/** `couts` (facultatif) : { annees, coutDe(x, annee) } ; ajoute « Coût de la hausse depuis le 01/01/.. (€) » et « (%) » pour chaque date (vides s'ils manquent) et « Remarque coût de la hausse » (pourquoi). */
 export const ENTETE_REMARQUE_COUT = 'Remarque coût de la hausse';
 export const ENTETES_NEGOCIATION = ['État', 'Sans nouvelles depuis (jours)'];
-/** `negociationDe` (facultatif, bouton de l'écran) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
+/** `negociationDe` (facultatif) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
 export const ENTETES_AVOIR = ['Avoir envisageable (€)', 'Remarque avoir'];
 export const ENTETES_RECENT = ['Coût de la hausse récente (€)', 'Remarque coût de la hausse récente'];
-/** `recentDe` : pareil pour « Coût de la hausse récente », tout à la fin. `avoirDe` (facultatif, bouton de l'écran) : x → { valeur, remarque } ; deux colonnes à la fin. `poidsDe` : x → « Fort » | « Moyen » | « Faible » | '' (avant le coût des hausses). */
+/** `recentDe` : pareil pour « Coût de la hausse récente », tout à la fin. `avoirDe` (facultatif) : x → { valeur, remarque } ; deux colonnes à la fin. `poidsDe` : x → « Fort » | « Moyen » | « Faible » | '' (avant le coût des hausses). */
 export const articlesCsv = (liste, couts = null, negociationDe = null, avoirDe = null, poidsDe = null, recentDe = null) => construireCsv(
   [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(poidsDe ? ['Poids'] : []), ...(couts ? [...entetesCout(couts.annees), ENTETE_REMARQUE_COUT] : []), ...(avoirDe ? ENTETES_AVOIR : []), ...(recentDe ? ENTETES_RECENT : [])],
   liste.map((x) => {
@@ -63,35 +70,57 @@ export function telechargerCsv(nom, contenu) {
 }
 
 /** Liste complète à partir de ce qui a été lu (même construction que l'écran). */
-export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes));
+export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.poids);
 
+const LECTURES = Object.freeze({
+  lireStatuts: () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }),
+  lireAnnees: () => lireAnneesCouts(),
+  lireCouts: (annees) => lireCoutsArticles(annees),
+  lireAvoirs: () => lireAvoirsListe(),
+  lireOuverts: () => lireCarnetsOuverts(),
+  lireAnnuels: (ids) => lireAnnuelsListe(ids),
+});
 
-/** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
-export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, couts = null, negociationDe = null, avoirDe = null, poidsDe = null, recentDe = null } = {}) {
-  try {
-    telecharger(nomFichier(maintenant), articlesCsv(liste, couts, negociationDe, avoirDe, poidsDe, recentDe));
-    prevenir(`${liste.length} article${liste.length > 1 ? 's' : ''} exporté${liste.length > 1 ? 's' : ''}`);
-    return true;
-  } catch (e) {
-    console.warn(e);
-    prevenir('Export impossible', { type: 'erreur' });
-    return false;
-  }
+/** Les colonnes que l'écran montre en plus (état, sans nouvelles, poids, coût des hausses, avoir, coût récent), lues pour TOUS les articles. Une lecture en échec laisse les cases vides, « Remarque » le dit. */
+async function colonnesDeLEcran(donnees, lectures) {
+  const l = { ...LECTURES, ...lectures };
+  const essayer = async (lire, sinon) => { try { return await lire(); } catch (e) { console.warn('Sauvegarde des articles : une lecture a échoué', e?.code ?? e?.message); return sinon; } };
+  const statuts = statutsParArticle((await essayer(l.lireStatuts, null)) ?? null);
+  const annees = (await essayer(l.lireAnnees, [])) ?? [];
+  const lus = (await essayer(() => l.lireCouts(anneesDesCouts({ annees })), null)) ?? { lecture: 'panne', lignes: [] };
+  const couts = { ...lus, annees };
+  const avoirs = (await essayer(l.lireAvoirs, null)) ?? { lecture: 'panne' };
+  const suivi = suiviADecider({ lire: l.lireAnnuels, lireOuverts: l.lireOuverts, surLu: () => {} });
+  if (statuts) await suivi.assurer(statuts, [...statuts].filter(([, s]) => s.statut === 'a_decider').map(([id]) => id));
+  return {
+    couts: { annees: anneesDesCouts(couts), coutDe: (x, annee) => coutArticle(couts, x.article.id, annee) },
+    negociationDe: (x) => cellulesExport(statuts, x),
+    poidsDe: (x) => (donnees.poids ? MOTS_POIDS[x.poids?.classe] ?? '' : 'non lu'),
+    avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x),
+    recentDe: (x) => celluleExportRecent(statuts, suivi.ouverts(), suivi.lus(), x),
+  };
 }
 
-/** Lit tous les articles et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message }. Lève l'erreur de lecture.
- *  Sert à la sauvegarde complète des achats (.zip) : même contenu et mêmes colonnes que le bouton ci-dessous. */
-export async function fichierArticles({ lire, maintenant = new Date() } = {}) {
+
+const TEXTE_TRONQUE = 'La liste des articles est trop longue pour être lue en entier : le fichier est incomplet.';
+
+/** Lit tous les articles et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture des articles.
+ *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes. */
+export async function fichierArticles({ lire, lectures = {}, maintenant = new Date() } = {}) {
   const donnees = await lire();
-  return { nom: nomFichier(maintenant), contenu: articlesCsv(listeDepuisDonnees(donnees)), message: donnees.tronque ? 'La liste des articles est trop longue pour être lue en entier : le fichier est incomplet.' : '' };
+  const liste = listeDepuisDonnees(donnees);
+  const c = await colonnesDeLEcran(donnees, lectures);
+  return { nom: nomFichier(maintenant), contenu: articlesCsv(liste, c.couts, c.negociationDe, c.avoirDe, c.poidsDe, c.recentDe), message: donnees.tronque ? TEXTE_TRONQUE : '', nombre: liste.length };
 }
 
-/** Réglages > Articles > « Sauvegarde » : relit tous les articles puis les exporte. `lire` se remplace dans les tests. */
-export async function exporterTout({ lire, telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast } = {}) {
+/** Réglages > Achats > « Sauvegarde des articles » : relit tous les articles puis les exporte. `lire` et `lectures` se remplacent dans les tests. */
+export async function exporterTout({ lire, lectures = {}, telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast } = {}) {
   try {
-    const donnees = await lire();
-    if (donnees.tronque) prevenir('La liste est trop longue pour être lue en entier : le fichier est incomplet.', { type: 'erreur', duree: 6000 });
-    return exporterListe(listeDepuisDonnees(donnees), { telecharger, maintenant, prevenir });
+    const f = await fichierArticles({ lire, lectures, maintenant });
+    if (f.message) prevenir('La liste est trop longue pour être lue en entier : le fichier est incomplet.', { type: 'erreur', duree: 6000 });
+    telecharger(f.nom, f.contenu);
+    prevenir(`${f.nombre} article${f.nombre > 1 ? 's' : ''} exporté${f.nombre > 1 ? 's' : ''}`);
+    return true;
   } catch (e) {
     console.warn(e);
     prevenir('Export impossible : vérifie ta connexion à la base, puis réessaie.', { type: 'erreur' });
@@ -102,7 +131,7 @@ export async function exporterTout({ lire, telecharger = telechargerCsv, mainten
 export function reglagesExportArticles(page, { lire }) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsarticles' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des articles'),
-    h('p', { class: 'aide' }, 'Télécharge tous les articles, avec leur rapprochement, leur contenu et leur coefficient, dans un fichier lisible dans Excel.'),
+    h('p', { class: 'aide' }, 'Télécharge tous les articles, avec leur rapprochement, leur contenu, leur état de négociation, leur poids, le coût des hausses et l’avoir envisageable, dans un fichier lisible dans Excel.'),
     h('div', { class: 'ligne-boutons' },
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsarticles' }, onclick: () => exporterTout({ lire }) }, icone('download', { taille: 16 }), 'Exporter mes données'))));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsarticles', lecteurPermis: '' }, onclick: () => exporterTout({ lire }) }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }

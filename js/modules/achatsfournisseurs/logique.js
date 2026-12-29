@@ -283,7 +283,6 @@ export const TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES = 'Les négociations ne sont pas
 export const TEXTE_NEGOCIATIONS_ECHEC = 'Les négociations n’ont pas pu être lues : le filtre « Statut » ne peut pas s’appliquer.';
 export const TEXTE_VIDE_NEGOCIATION = 'Aucun fournisseur à décider, à négocier ou en négociation.';
 export const TEXTE_VOIR_TOUS = 'Voir tous les fournisseurs';
-export const TEXTE_EXPORT_ATTENTE_NEGOCIATIONS = 'Les négociations sont en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_NEGOCIATIONS_EN_LECTURE = 'Négociations en cours de lecture';
 export const TEXTE_INFO_NEGOCIATION = 'Articles de ce fournisseur par statut : à décider (hausse de prix sans décision, articles au poids « Fort » seulement), à négocier, en négociation (fournisseur contacté) ou terminé.';
 export const BULLES_NEGOCIATION = Object.freeze({
@@ -296,8 +295,6 @@ export const BULLES_NEGOCIATION = Object.freeze({
 export const BULLES_FERMETURE = Object.freeze({ inconnue: 'Date de fermeture inconnue : le jour où la négociation s’est fermée n’a pas pu être lu.' });
 export const TEXTE_OUVRIR_HAUSSES = 'Ouvrir les hausses de prix';
 export const ROUTE_HAUSSES = 'tableauachats/prix-en-hausse';
-export const TEXTE_EXPORT_LISTE = 'Exporter la liste';
-export const TEXTE_EXPORT_DETAIL = 'Exporter le détail par article (toutes les négociations)'; // ignore la recherche et les filtres
 export const LIBELLE_OU = 'Où on en est';
 export const BULLE_OU_ILLISIBLE = 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.';
 /** « 02/12 » d'un jour AAAA-MM-JJ. */

@@ -5,7 +5,7 @@
 // Un devis qui n'est plus un brouillon s'ouvre en LECTURE SEULE : les champs restent lisibles et copiables, les boutons de modification sont grisés (aria-disabled, jamais retirés), et le moindre essai
 // de modification affiche « Ce devis est … : il ne se modifie plus » avec « Créer une nouvelle version ». Un brouillon reste modifiable, même ouvert par « Voir le devis ».
 // Routes : devis/editeur/<id> s'ouvre sur l'onglet Édition, devis/voir/<id> sur l'onglet Prévisualisation (c'est le même écran).
-import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, champIntelligent } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, champIntelligent, zoneSuppression } from '../../os/ui.js';
 import { naviguer, ajouterGardeSortie, routeCourante, lien } from '../../os/router.js';
 import { lienRetour, retourner, routeRetour, ROUTE_LISTE } from './origine.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
@@ -439,7 +439,8 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     optionsOuvertes?.fermer({ rendreFocus: false });
     historiqueOuvert?.fermer({ rendreFocus: false });
     racine.classList.toggle('devis-lecture-seule', lecture);
-    remplir(racine, entete, ref.sentinelle, ref.barre, lecture ? h('p', { class: 'bandeau-lecture-seule', dataset: { valeur: 'lecture-seule' } }, messageLectureSeule(d)) : ref.bandeauConflit, ref.erreurEnreg, ref.panneauEdition, ref.panneauApercu);
+    ref.piedSuppression = h('div', { dataset: { zone: 'suppression-devis' } });
+    remplir(racine, entete, ref.sentinelle, ref.barre, lecture ? h('p', { class: 'bandeau-lecture-seule', dataset: { valeur: 'lecture-seule' } }, messageLectureSeule(d)) : ref.bandeauConflit, ref.erreurEnreg, ref.panneauEdition, ref.panneauApercu, ref.piedSuppression);
     rendreLignes(); majResultats();
     verrouiller(ref.panneauEdition);
     arretGarde();
@@ -523,19 +524,39 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     // Le « … » ne répète jamais un bouton visible (entete-boutons.js, clesMenuDejaVisibles).
     if (!menu.dejaVisibles.includes('preparer-email')) entrees.push(...entreePreparerEmail());
     entrees.push({ separateur: true });
+    // La suppression n'est pas dans ce menu : elle est tout en bas du devis (majSuppression).
+    entrees.push(...entreesDuDevis(d, ['preparer_email', ...menu.dejaVisibles, 'editer', 'voir', 'supprimer']));
+    while (entrees.at(-1)?.separateur) entrees.pop();
+    return entrees;
+  }
+  /** Les actions communes avec la liste, avec les surcharges de l'éditeur (la saisie en cours est enregistrée avant). */
+  function entreesDuDevis(d, exclure) {
     const apresSuppression = () => { verrou = true; clearTimeout(minuteur); if (travail) enregistre = structuredClone(travail); naviguer('devis/liste'); };
-    entrees.push(...entreesMenuDevis(d, {
+    return entreesMenuDevis(d, {
       // « Préparer l'e-mail » est ajouté plus haut (une seule entrée) ; ce qu'un bouton visible fait déjà n'est pas répété.
       // « Éditer le devis » et « Voir le devis » ne sont pas proposés ici : les onglets « Édition » et « Prévisualisation », toujours visibles, font la même chose (décision de Jérôme du 26/10/2026).
-      exclure: [...new Set(['preparer_email', ...menu.dejaVisibles, 'editer', 'voir'])],
+      exclure: [...new Set(exclure)],
       apresSuppression,
       surcharges: {
         supprimer: async (x) => { if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le brouillon n’a pas été supprimé.`, { type: 'erreur', duree: 8000 }); return; } supprimerBrouillon(x, apresSuppression); }, // attend l'écriture en cours avant de supprimer
         dupliquer: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { depart }); },
         dupliquer_prix_du_jour: async (x) => { const depart = routeCourante(); if (!lecture && !(await sauver())) { toast(`${messageEnreg || ERREUR_ECRITURE} Le devis n’a pas été dupliqué.`, { type: 'erreur', duree: 8000 }); return; } dupliquerDevis(D.devisParId(x.id) ?? x, { prixDuJour: true, depart }); },
       },
-    }));
-    return entrees;
+    });
+  }
+  /** « Supprimer définitivement », tout en bas du devis : la même action que la liste ; impossible, le bouton est grisé avec sa raison. */
+  function majSuppression() {
+    if (!ref.piedSuppression) return;
+    const trouver = () => {
+      const tout = entreesDuDevis(devisCourant() ?? travail, []);
+      const i = tout.findIndex((x) => x.cle === 'supprimer');
+      return i < 0 ? null : { ...tout[i], raison: tout[i].desactive ? tout[i + 1]?.texte ?? null : null };
+    };
+    const e = trouver();
+    const vu = JSON.stringify(e && [e.desactive, e.raison]);
+    if (ref.piedSuppression.dataset.vu === vu) return; // majEntete passe à chaque frappe : le bouton n'est redessiné que s'il change
+    ref.piedSuppression.dataset.vu = vu;
+    remplir(ref.piedSuppression, e ? zoneSuppression({ surClic: () => trouver()?.action(), desactive: e.desactive, raison: e.raison }) : null);
   }
 
   // Barre d'actions : Catalogue, Options, Historique (panneaux collés à droite), Envoyer (bouton à menu), « … » (autres actions). Pas de bouton Enregistrer : l'enregistrement est automatique.
@@ -633,8 +654,8 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
         { separateur: true }, { titre: 'Clients' },
         { noeud: c('Afficher le téléphone', 'afficherTelephone') }, { noeud: c('Afficher l’e-mail', 'afficherEmail') },
         { noeud: c('Afficher le numéro de TVA', 'afficherNumeroTva') }, { noeud: c('Afficher le SIREN', 'afficherSiren') },
-        { separateur: true }, { titre: 'Import / Export' },
-        { libelle: 'Importer un devis', bientot: true, cle: 'importer' }, { libelle: 'Exporter des lignes', bientot: true, cle: 'exporter' },
+        { separateur: true }, { titre: 'Import' },
+        { libelle: 'Importer un devis', bientot: true, cle: 'importer' },
       ], fermer);
     };
     optionsOuvertes = ouvrirPanneauLateral(racine, {
@@ -765,6 +786,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   /** `travail.test` garde la valeur du chargement : on lit l'instantané Firestore, qui suit « Marquer comme test » sans recharger. */
   const majBadgeTest = () => { if (ref.badgeTest) ref.badgeTest.hidden = (devisCourant() ?? travail)?.test !== true; };
   function majEntete() {
+    majSuppression();
     if (!ref.titre) return;
     const d = travail;
     majBadgeTest();

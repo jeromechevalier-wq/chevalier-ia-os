@@ -274,6 +274,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 181 (23/12/2026) : l'étape « Comptes » (le compte de la facture et de chaque ligne, la liste des comptes), le carnet des Réglages et le tableau à télécharger. Pas pour l'assistant ; jamais n8n.
   // Base sans 181, ou sans comptes chargés : « Comptes » reste gris.
   'v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants',
+  'v_comptes_revenir', // 248 : la liste des comptes propose-t-elle « Revenir à la proposition » ? Base sans 248 : « À choisir », comme avant. Jamais n8n.
   // 190 (24/12/2026) : la catégorie suggérée d'après l'habitude (fiche d'une facture) et la mémoire des catégories (Réglages). Pas pour l'assistant ; jamais n8n. Base sans 190 : l'étape sans suggestion.
   'v_categories_facture', 'v_carnet_categories',
   'v_bl_auto', // 227 : une ligne quand « Aucun BL » se pose seul (l'écran le dit). Jamais n8n.
@@ -437,6 +438,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'dire_personne_lue', 'personne_compter', 'personnes_lues_de_facture', 'personne_chantiers_du_jour', // 220 : les personnes des heures, jamais n8n (la base le refuse aussi)
   'regler_mode_choix_ia', 'poser_agence_facture_proposee', 'retenir_choix_ia', 'noter_verdict_choix', // 177 : la mémoire des propositions, gestes d'une personne ; fermées aussi à n8n par la base
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_retenir', 'carnet_noter_verdict', 'carnet_noter_facture', // 181 et 186 : les comptes, gestes d'une personne ou passe du serveur ; fermées aussi à n8n par la base
+  'carnet_oublier_article', 'carnet_oublier_facture', // 248 : « Revenir à la proposition », appelées par affecter_compte seulement
   'regler_mode_categorie', 'supprimer_lien_categorie', 'retenir_categorie_du_geste', 'carnet_categories_retenir', 'carnet_categories_noter', 'categories_de_facture', // 190 : la mémoire des catégories, gestes d'une personne ; fermées aussi à n8n par la base
   'regler_mode_pas_de_bl', 'supprimer_lien_pas_de_bl', 'retenir_pas_de_bl', 'carnet_pas_de_bl_noter', 'habitudes_bl_de_facture', // 225 : la mémoire de « Aucun BL », gestes d'une personne ; fermées aussi à n8n par la base
   'valider_pas_de_bl_auto', 'valider_pas_de_bl_auto_facture', 'pas_de_bl_auto_lignes', 'pas_de_bl_auto_defait', // 227 : passe du robot des règles ; fermées aussi à n8n par la base
@@ -502,6 +504,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
   'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', 'v_liens_ia_facture', // 177, 178 : la mémoire des propositions, ses compteurs, ses verdicts et les liens d'une facture
   'v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants', 'comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures', // 181 : les comptes et leur carnet
+  'v_comptes_revenir', // 248
   'v_categories_facture', 'v_carnet_categories', 'carnet_categories', 'carnet_categories_verdicts', // 190 : la mémoire des catégories
   'v_categories_auto', // 197
   'v_bl_habitudes_facture', 'v_carnet_pas_de_bl', 'carnet_pas_de_bl', 'carnet_pas_de_bl_verdicts', // 225

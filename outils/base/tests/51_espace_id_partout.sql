@@ -11,6 +11,8 @@
 -- E6 : les scripts : photo avant, retour arrière REFUSÉ si un espace diffère du modèle, retour arrière (tables sans espace, mêmes lignes du
 --      modèle, mêmes identifiants), puis l'installation (050 puis le rejeu de TOUTES les migrations), comparaison après dans chaque espace.
 \ir aides.inc
+-- E1 lit les règles d'accès mot pour mot : on les prouve ici sans 240 (qui y ajoute la lecture du compte de sauvegarde) ; le test 240 prouve ce qu'elle ajoute, et rien d'autre.
+\ir ../scripts/240-revenir.sql
 
 -- md5 du contenu d'une table de structure pour un espace (sans identifiant, espace, ni « qui, quand, par où » ; l'archivage par oui / non).
 create or replace function pg_temp.contenu(p_table text, p_espace text) returns text language plpgsql as $$
@@ -386,6 +388,8 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/050_espace_id_partout.sql
 \i :toutes_migrations
 \ir aides.inc
+-- 240 vient d'être rejouée avec les autres : même retrait qu'au début.
+\ir ../scripts/240-revenir.sql
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
 declare v_t text;

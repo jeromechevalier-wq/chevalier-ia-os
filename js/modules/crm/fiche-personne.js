@@ -1,12 +1,13 @@
 // Fiche d'une personne : colonne de gauche en sections repliables, colonne de droite (activité, notes, historique).
 import { retirerAvecAnnulation } from '../../os/retrait.js';
-import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, toast, zoneSuppression } from '../../os/ui.js';
+import { surModeTest } from '../../os/mode-test.js';
 import { naviguer } from '../../os/router.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 import {
   avatar, lienOrganisation, sectionRepliable, champPropriete, selecteurOrganisation, selecteurEtiquettes, champContacts, champAdresses, titreEditable, selectProprietaire,
-  telecharger, gabaritFiche, lienRetour, saisieEnCours, carteAffaireMini, fournisseurVilles, etatVide, planifier, badgeTest, entreeMarquerTest
+  gabaritFiche, lienRetour, saisieEnCours, carteAffaireMini, fournisseurVilles, etatVide, planifier, badgeTest, boutonMarquerTest, boutonArchiver
 } from './composants.js';
 import { panneauActivite } from './activites.js';
 import { ouvrirCreationAffaire } from './affaires.js';
@@ -65,18 +66,6 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
 
     // ---- en tête
     const nom = titreEditable({ valeur: p.nom, libelle: 'Nom', surEnregistrer: (v) => D.majPersonne(p.id, L.patchNomAffiche(v)) });
-    const exporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-label': 'Exporter ce contact', title: 'Exporter ce contact', 'data-action': 'exporter-contact',
-      onclick: () => {
-        telecharger(L.nomFichierExport(new Date(), 'contacts'), L.vcardPersonnes([p], { organisations: D.etat.organisations }), 'text/vcard;charset=utf-8');
-        toast('Contact exporté');
-      } }, icone('download', { taille: 16 }), h('span', { class: 'libelle-bouton' }, 'Exporter'));
-    const entreesMenu = () => [
-        entreeMarquerTest(p, (patch) => D.majPersonne(p.id, patch)),
-        { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => D.majPersonne(p.id, { archive: !p.archive }) },
-        ...(D.estNoyau() ? [] : [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionPersonne(p) }]), // Devis seul : la suppression d'une fiche passe par les affaires, elle n'existe pas sans elles
-      ];
-    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/crm/personnes', clients ? 'Clients' : 'Personnes'),
       h('div', { class: 'fiche-tete-ligne' },
@@ -84,9 +73,9 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
         h('div', { class: 'fiche-titre' }, nom,
           h('div', { class: 'fiche-sous' }, badgeTest(p), p.archive ? h('span', { class: 'badge-archive' }, 'Archivée') : null, p.oppositionProspection ? h('span', { class: 'badge-opposition' }, 'Opposition à la prospection') : null)),
         h('div', { class: 'fiche-actions' },
-          exporter,
           D.estNoyau() ? null : h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-affaire', onclick: () => ouvrirCreationAffaire({ personneId: p.id }) }, icone('plus', { taille: 16 }), 'Affaire'), // Devis seul (socle seul) : ni affaires ni activités
-          menu)));
+          boutonMarquerTest(p, (patch) => D.majPersonne(p.id, patch)),
+          boutonArchiver(p.archive, () => D.majPersonne(p.id, { archive: !p.archive })))));
 
     // ---- Résumé
     const etiquettes = D.estNoyau() ? null : selecteurEtiquettes({ valeurIds: p.etiquettes || [], surChoix: (liste) => D.majPersonne(p.id, { etiquettes: liste.map((e) => e.id) }) });
@@ -174,6 +163,7 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
       entete,
       gauche: [resume.element, details.element, sectionOrg.element, D.estNoyau() ? null : sectionAffaires.element, sectionProjets?.element].filter(Boolean),
       droite: panneau?.element ?? null,
+      pied: D.estNoyau() ? null : zoneSuppression({ surClic: () => demanderSuppressionPersonne(p) }), // Devis seul : la suppression d'une fiche passe par les affaires, elle n'existe pas sans elles
     });
     // Le panneau de droite garde son état : on ne le recrée pas.
     remplir(racine, gabarit);
@@ -191,6 +181,6 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
     reconstruire();
   });
   reconstruire();
-  const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir)];
+  const arrets = [D.surChangement(rafraichir), PD.surChangement(rafraichir), surModeTest(rafraichir)];
   return () => { arrets.forEach((f) => f()); panneau?.arreter(); };
 }

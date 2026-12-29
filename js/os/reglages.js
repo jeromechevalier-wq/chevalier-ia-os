@@ -344,6 +344,21 @@ function raccourcis(item, zone) {
   return { barre, arreter: () => observateur?.disconnect() };
 }
 
+const LECTEUR_PERMIS = '[data-lecteur-permis]';
+
+/** Lecteur : tout ce qui n'est pas un téléchargement permis est verrouillé, bloc par bloc (un `fieldset` désactivé n'a pas d'exception). Le titre d'un bloc replié reste ouvrable. */
+function verrouillerSauf(parent) {
+  for (const el of [...parent.children]) {
+    if (el.matches(LECTEUR_PERMIS) || el.tagName === 'SUMMARY') continue;
+    if (['H2', 'H3', 'P'].includes(el.tagName) && !el.querySelector('input, select, textarea, button')) continue; // un titre ou un texte seul n'a rien à verrouiller
+    if (el.querySelector(LECTEUR_PERMIS)) { verrouillerSauf(el); continue; }
+    const verrou = h('fieldset', { class: 'reglages-verrou', disabled: true });
+    el.replaceWith(verrou);
+    verrou.append(el);
+  }
+  return parent;
+}
+
 function contenuModule(item, ctx, arrets) {
   const elements = sectionsDuModule(item, ctx, arrets);
   const enTete = h('header', { class: 'page-tete' }, h('div', {},
@@ -354,7 +369,9 @@ function contenuModule(item, ctx, arrets) {
       h('p', { class: 'aide', dataset: { role: 'aucun-reglage' } }, item.resume || 'Ce module n’a pas de réglage pour l’instant.'),
       item.ouvrir ? h('a', { class: 'bouton bouton-secondaire', href: lien(item.ouvrir) }, icone('chevron-right', { taille: 16 }), `Ouvrir ${item.libelle}`) : null)];
   }
-  const zone = h('fieldset', { class: 'reglages-sections', disabled: !ctx.editeur }, ...elements); // fieldset désactivé = lecteur : tout est consultable, rien ne se modifie
+  // fieldset désactivé = lecteur : tout est consultable, rien ne se modifie. Seule exception : les téléchargements marqués `data-lecteur-permis` (ils étaient sur les écrans, où un lecteur les avait).
+  const permis = !ctx.editeur && elements.some((el) => el.matches(LECTEUR_PERMIS) || el.querySelector(LECTEUR_PERMIS));
+  const zone = permis ? verrouillerSauf(h('div', { class: 'reglages-sections' }, ...elements)) : h('fieldset', { class: 'reglages-sections', disabled: !ctx.editeur }, ...elements);
   const avis = ctx.editeur ? null : h('p', { class: 'aide reglages-lecture', role: 'status' }, icone('info', { taille: 14 }), 'Tu es lecteur de cet espace : tu peux consulter ces réglages, pas les modifier.');
   const r = raccourcis(item, zone);
   arrets.push(r.arreter);

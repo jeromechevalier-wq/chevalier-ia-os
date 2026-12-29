@@ -8,7 +8,6 @@ import * as L from './logique.js';
 import * as B from './blocs.js';
 import * as FL from './filtres-logique.js';
 import { creerBarreFiltres } from './filtres-ecran.js';
-import { exporterTableauCsv } from './export.js';
 import { creerGraphique, lireCouleursNommees } from './habillage.js';
 import { appliquerReperes } from './reperes.js';
 import { optionArbre, totalPartiel } from './arbre.js';
@@ -115,7 +114,7 @@ export function rendreEcran(conteneur, { lire = D.lireTableau, charger = charger
     else if (c.genre === 'vide') corps.append(h('p', { class: 'aide' }, L.MESSAGE_TUILE_VIDE));
     else if (c.genre === 'graphique' || c.genre === 'arbre') { corps.classList.add('pilotage-graphique'); aDessiner = true; }
     else if (c.genre === 'chiffre') corps.append(B.rendreChiffre(t));
-    else if (c.genre === 'tableau') corps.append(B.rendreTableau(t, { exporter: (colonnes, lignes) => exporterTableauCsv(t.id, colonnes, lignes) }));
+    else if (c.genre === 'tableau') corps.append(B.rendreTableau(t));
     else if (c.genre === 'phrases') corps.append(B.rendrePhrases(t));
     else if (c.genre === 'texte') corps.append(B.rendreTexte(t));
     const aide = t?.aide ? iconeInfo(t.aide, c.titre) : null;

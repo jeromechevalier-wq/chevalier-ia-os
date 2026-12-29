@@ -14,7 +14,7 @@ test('aide : chaque image citée existe, chaque image du dossier sert, et elles 
   assert.deepEqual(Object.keys(IMAGES).sort(), fichiers);
   const tailles = fichiers.map((f) => statSync(`${DOSSIER}${f}.webp`).size);
   assert.ok(Math.max(...tailles) <= 60_000, 'une image dépasse 60 Ko');
-  assert.ok(tailles.reduce((a, b) => a + b, 0) <= 800_000, 'toutes les images dépassent 800 Ko');
+  assert.ok(tailles.reduce((a, b) => a + b, 0) <= 850_000, 'toutes les images dépassent 850 Ko');
 });
 
 test('aide : identifiants uniques, sections connues, articles liés existants, aucun article vide', () => {
@@ -54,7 +54,7 @@ test('aide : la saisie à la main seulement si la fonction est là ; le Courrier
 test('aide : Fournisseurs, Articles et Tableau de bord suivent leur module ; la section de l’échéancier s’appelle « Comptabilité »', () => {
   const ids = (m) => articlesVisibles(m).map((a) => a.id);
   assert.deepEqual(ids(['tableauachats']), ['lire-le-tableau-de-bord']);
-  assert.deepEqual(ids(['achatsfournisseurs']), ['retrouver-un-fournisseur', 'lire-la-fiche-fournisseur']);
+  assert.deepEqual(ids(['achatsfournisseurs']), ['retrouver-un-fournisseur', 'lire-la-fiche-fournisseur', 'envoyer-un-email-au-fournisseur', 'brancher-la-boite-denvoi']);
   assert.deepEqual(ids(['achatsarticles']), ['suivre-le-prix-dun-article', 'rapprocher-des-articles']);
   assert.equal(SECTIONS.find((s) => s.id === 'tresorerie').titre, 'Comptabilité');
 });

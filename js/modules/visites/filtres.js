@@ -1,7 +1,7 @@
 // Module « Visites » : la fenêtre « Filtres » (un groupe par colonne).
 import { h, dialogue } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe } from '../../os/filtres-colonnes.js';
-import { FILTRES_VIDES, ETATS, bornesDe, periodeDeDates } from './logique.js';
+import { FILTRES_VIDES, bornesDe, periodeDeDates } from './logique.js';
 
 const cases = (cle, libelle, options, choisis, surChange) => h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: cle, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, libelle),
   h('div', { class: 'cases' }, options.length ? options.map(([v, t]) => h('label', { class: 'case' }, h('input', { type: 'checkbox', checked: choisis().includes(v), dataset: { cle, valeur: v },
@@ -9,7 +9,7 @@ const cases = (cle, libelle, options, choisis, surChange) => h('fieldset', { cla
 
 /** Rend les filtres choisis, ou null si la fenêtre est fermée sans appliquer. `auteurs` : les noms « Faite par » de la liste lue. */
 export async function fenetreFiltres(filtres, { auteurs = [], groupe = null } = {}) {
-  let b = { ...filtres, faitePar: [...filtres.faitePar], etat: [...filtres.etat] };
+  let b = { ...filtres, faitePar: [...filtres.faitePar] };
   const depart = bornesDe(filtres);
   let dates = { ...depart };
   const poser = (c) => { b = { ...b, ...c }; };
@@ -19,8 +19,7 @@ export async function fenetreFiltres(filtres, { auteurs = [], groupe = null } = 
     groupeContient({ cle: 'adresse', libelle: 'Adresse', valeur: b.adresse, surChange: (v) => poser({ adresse: v }) }),
     groupeContient({ cle: 'numero', libelle: 'Visite (numéro)', valeur: b.numero, surChange: (v) => poser({ numero: v }) }),
     cases('faite_par', 'Faite par', [...new Set([...auteurs, ...b.faitePar])].sort((x, y) => x.localeCompare(y, 'fr')).map((n) => [n, n]), () => b.faitePar, (v) => poser({ faitePar: v })),
-    groupeOuiNon({ cle: 'contenu', libelle: 'Contenu', valeur: b.photos, choix: [['', 'Tous'], ['oui', 'Avec photos'], ['non', 'Sans photo']], surChange: (v) => poser({ photos: v }) }),
-    cases('etat', 'État', Object.entries(ETATS), () => b.etat, (v) => poser({ etat: v })));
+    groupeOuiNon({ cle: 'contenu', libelle: 'Contenu', valeur: b.photos, choix: [['', 'Tous'], ['oui', 'Avec photos'], ['non', 'Sans photo']], surChange: (v) => poser({ photos: v }) }));
   const r = await dialogue({ titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
     auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined });

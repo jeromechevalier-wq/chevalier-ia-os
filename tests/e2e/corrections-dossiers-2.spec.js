@@ -420,8 +420,7 @@ test('P2 « Supprimé · Annuler » : une TÂCHE TYPE et un MODÈLE DE PROJET su
   await expect.poll(async () => (await lireDocument('projets_modeles/audit')).taches).toEqual(avant.taches);
   // Le modèle lui-même (état relu : la restauration des tâches types a mis à jour sa date de modification)
   const avantModele = await lireDocument('projets_modeles/audit');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await expect(dialogue(page)).toContainText('Supprimer ce modèle');
   await confirmer(page, 'Supprimer');
   await expect.poll(async () => await lireDocument('projets_modeles/audit')).toBeNull();

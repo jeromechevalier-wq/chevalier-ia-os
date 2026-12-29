@@ -41,15 +41,14 @@ test('VB-3 réserve : l’écran et le serveur disent la même chose (`visites` 
   assert.deepEqual(modulesReservesEffectifs(['affaires'], ['devis']), ['affaires'], 'Visites éteintes : rien de plus');
 });
 
-const v = (n, x = {}) => ({ visite_id: `v${n}`, jour: '2026-12-10', numero: n, client_nom: `Client ${n}`, adresse: null, auteur: 'Personne A', nb_photos: n, nb_textes: 1, nb_localisations: 0, etat: 'a_relire', ...x });
+const v = (n, x = {}) => ({ visite_id: `v${n}`, jour: '2026-12-10', numero: n, client_nom: `Client ${n}`, adresse: null, auteur: 'Personne A', nb_photos: n, nb_textes: 1, nb_localisations: 0, ...x });
 
 test('VB-5 recherche, filtres, tri et période', () => {
-  const l = [v(1, { client_nom: 'Société Étoile', adresse: '2 rue du Test' }), v(2, { etat: 'relue', nb_photos: 0, auteur: 'Personne B' })];
+  const l = [v(1, { client_nom: 'Société Étoile', adresse: '2 rue du Test' }), v(2, { nb_photos: 0, auteur: 'Personne B' })];
   assert.deepEqual(filtrer(l, FILTRES_VIDES, 'etoile').map((x) => x.numero), [1]);
   assert.deepEqual(filtrer(l, FILTRES_VIDES, 'rue du test').map((x) => x.numero), [1]);
-  assert.deepEqual(filtrer(l, { ...FILTRES_VIDES, etat: ['relue'] }).map((x) => x.numero), [2]);
   assert.deepEqual(filtrer(l, { ...FILTRES_VIDES, faitePar: ['Personne B'], photos: 'non', numero: 'n° 2' }).map((x) => x.numero), [2]);
-  for (const critere of ['jour', 'client', 'adresse', 'numero', 'faite_par', 'contenu', 'etat']) assert.equal(trier(l, { critere, sens: 'asc' }).length, 2);
+  for (const critere of ['jour', 'client', 'adresse', 'numero', 'faite_par', 'contenu']) assert.equal(trier(l, { critere, sens: 'asc' }).length, 2);
   assert.deepEqual(trier(l, { critere: 'numero', sens: 'desc' }).map((x) => x.numero), [2, 1]);
   assert.deepEqual(trier([v(1, { jour: '2026-12-01' }), v(2)], TRI_DEPART).map((x) => x.numero), [2, 1]);
   const le = new Date(2026, 11, 26, 12);
@@ -57,7 +56,7 @@ test('VB-5 recherche, filtres, tri et période', () => {
   assert.deepEqual(bornesDe({ ...FILTRES_VIDES, periode: 'tout' }, le), { du: '', au: '' });
   assert.deepEqual(periodeDeDates('2026-12-01', '2026-12-31', le), { periode: 'mois', du: '', au: '' });
   assert.deepEqual(periodeDeDates('2026-12-02', '', le), { periode: 'perso', du: '2026-12-02', au: '' });
-  const etat = { filtres: { ...FILTRES_VIDES, periode: 'perso', du: '2026-01-01', etat: ['relue'] }, tri: { critere: 'client', sens: 'asc' }, recherche: 'a' };
+  const etat = { filtres: { ...FILTRES_VIDES, periode: 'perso', du: '2026-01-01', faitePar: ['Personne B'] }, tri: { critere: 'client', sens: 'asc' }, recherche: 'a' };
   assert.deepEqual(etatDeRequete(requeteDeEtat(etat)), etat);
   assert.equal(requeteDeEtat({ filtres: FILTRES_VIDES, tri: TRI_DEPART, recherche: '' }), '');
 });

@@ -110,7 +110,7 @@ async function entreesMenu(page) {
 }
 const PASSAGES = /^Passer à « /;
 
-test('3 brouillon : le « … » ne propose pas « Passer à « Finalisé » » (le bouton est visible) mais garde « Préparer l’e-mail » (« Envoyer » grisé n’ouvre aucun menu) ; PDF, impression et Supprimer restent', async ({ page }, info) => {
+test('3 brouillon : le « … » ne propose pas « Passer à « Finalisé » » (le bouton est visible) mais garde « Préparer l’e-mail » (« Envoyer » grisé n’ouvre aucun menu) ; PDF et impression restent, la suppression est en bas', async ({ page }, info) => {
   await donnees();
   await ouvrir(page, 'devis/editeur/dBrouillon');
   await expect(page.locator('.page-editeur-devis [data-action="finaliser"]')).toBeVisible();
@@ -122,7 +122,9 @@ test('3 brouillon : le « … » ne propose pas « Passer à « Finalisé » » 
   // Le faux serveur répond « pas branché » par défaut (outils.js) : l'entrée reste là, grisée, avec la raison (27/10/2026).
   await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Préparer l’e-mail' })).toBeDisabled();
   await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Préparer l’e-mail' })).toHaveAttribute('title', /pas encore branchée/);
-  for (const nom of ['Télécharger le PDF', 'Imprimer', 'Dupliquer', 'Supprimer']) expect(l).toContain(nom);
+  for (const nom of ['Télécharger le PDF', 'Imprimer', 'Dupliquer']) expect(l).toContain(nom);
+  expect(l.filter((t) => t.startsWith('Supprimer'))).toEqual([]); // 29/12/2026 : la suppression est tout en bas du devis
+  await expect(page.locator('[data-zone="suppression-devis"] button')).toHaveText('Supprimer définitivement');
   expect(l).not.toContain('Voir le devis'); // l'onglet « Prévisualisation » le fait déjà (écran unique)
   await capturer(page, info, '3-menu-brouillon');
   await page.keyboard.press('Escape');

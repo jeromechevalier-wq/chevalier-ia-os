@@ -4,16 +4,15 @@ import { calculerPeriode, PERIODES } from '../../os/periodes.js';
 
 export const COLONNES = Object.freeze([
   { id: 'jour', libelle: 'Date' }, { id: 'client', libelle: 'Client' }, { id: 'adresse', libelle: 'Adresse' }, { id: 'numero', libelle: 'Visite' },
-  { id: 'faite_par', libelle: 'Faite par' }, { id: 'contenu', libelle: 'Contenu' }, { id: 'etat', libelle: 'État' },
+  { id: 'faite_par', libelle: 'Faite par' }, { id: 'contenu', libelle: 'Contenu' },
 ]);
 export const TRI_DEPART = Object.freeze({ critere: 'jour', sens: 'desc' });
-export const ETATS = Object.freeze({ a_relire: 'À relire', relue: 'Relue' });
 export const ETATS_DEMANDE = Object.freeze({ en_cours: 'En cours', acceptee: 'Acceptée', sans_suite: 'Sans suite' });
 
 /** Les périodes du bouton « Période » (défaut : ce mois). « perso » : les deux dates posées dans « Filtres ». */
 const libelleDe = (cle) => PERIODES.find((p) => p.cle === cle).libelle;
 export const PERIODES_VISITES = Object.freeze({ ...Object.fromEntries(['mois', 'mois_precedent', 'douze_mois', 'annee'].map((c) => [c, libelleDe(c)])), tout: 'Toutes' });
-export const FILTRES_VIDES = Object.freeze({ periode: 'mois', du: '', au: '', client: '', adresse: '', numero: '', faitePar: [], photos: '', etat: [] });
+export const FILTRES_VIDES = Object.freeze({ periode: 'mois', du: '', au: '', client: '', adresse: '', numero: '', faitePar: [], photos: '' });
 
 /** Les bornes { du, au } envoyées au serveur ('' = sans borne). */
 export function bornesDe(filtres, maintenant = new Date()) {
@@ -47,12 +46,11 @@ export function filtrer(lignes, filtres, recherche = '') {
     && correspondSaisie(filtres.adresse, [l.adresse ?? ''])
     && (!filtres.numero.trim() || String(l.numero) === filtres.numero.replace(/\D/g, ''))
     && (!filtres.faitePar.length || filtres.faitePar.includes(l.auteur))
-    && (!filtres.photos || (filtres.photos === 'oui') === (l.nb_photos > 0))
-    && (!filtres.etat.length || filtres.etat.includes(l.etat)));
+    && (!filtres.photos || (filtres.photos === 'oui') === (l.nb_photos > 0)));
 }
 
 const VALEURS = {
-  jour: (l) => l.jour, client: (l) => l.client_nom, adresse: (l) => l.adresse ?? '', numero: (l) => l.numero, faite_par: (l) => l.auteur, contenu: (l) => l.nb_photos, etat: (l) => ETATS[l.etat] ?? '',
+  jour: (l) => l.jour, client: (l) => l.client_nom, adresse: (l) => l.adresse ?? '', numero: (l) => l.numero, faite_par: (l) => l.auteur, contenu: (l) => l.nb_photos,
 };
 /** Tri stable : à valeur égale, l'ordre du serveur (la plus récente d'abord) reste. */
 export function trier(lignes, { critere, sens }) {
@@ -64,9 +62,9 @@ export function trier(lignes, { critere, sens }) {
   });
 }
 
-export const nombreFiltres = (f) => ['client', 'adresse', 'numero', 'photos'].filter((c) => String(f[c] ?? '').trim()).length + (f.faitePar.length ? 1 : 0) + (f.etat.length ? 1 : 0) + (f.periode === 'perso' ? 1 : 0);
+export const nombreFiltres = (f) => ['client', 'adresse', 'numero', 'photos'].filter((c) => String(f[c] ?? '').trim()).length + (f.faitePar.length ? 1 : 0) + (f.periode === 'perso' ? 1 : 0);
 export function colonnesFiltrees(f) {
-  return [['jour', f.periode === 'perso'], ['client', f.client], ['adresse', f.adresse], ['numero', f.numero], ['faite_par', f.faitePar.length], ['contenu', f.photos], ['etat', f.etat.length]].filter(([, x]) => x).map(([id]) => id);
+  return [['jour', f.periode === 'perso'], ['client', f.client], ['adresse', f.adresse], ['numero', f.numero], ['faite_par', f.faitePar.length], ['contenu', f.photos]].filter(([, x]) => x).map(([id]) => id);
 }
 
 /**
@@ -105,7 +103,7 @@ export function libelleBloc({ photos, texte }) {
 
 // ———————————————————— la lecture page par page (sans réseau : l'appel est donné)
 
-export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'lire_texte_origine', 'corriger_texte', 'marquer_relue', 'modifier_demande', 'retirer_element', 'lister_clients', 'lister_demandes', 'changer_demande']);
+export const ACTIONS_APPELEES = Object.freeze(['lister_visites', 'lire_visite', 'lire_photo', 'lire_texte_origine', 'corriger_texte', 'modifier_demande', 'retirer_element', 'lister_clients', 'lister_demandes', 'changer_demande']);
 /** En plus, depuis l'écran de saisie (téléphone et tablette). */
 export const ACTIONS_SAISIE = Object.freeze(['envoyer']);
 export const PAGE_VISITES = 200; // le plafond du serveur
