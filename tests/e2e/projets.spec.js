@@ -300,12 +300,10 @@ test('C29 supprimer un projet : titre exigé ; ses notes et événements partent
   await connecter(page);
   // projet : annuler conserve, le bon titre supprime
   await aller(page, '#/projets/projets/pr1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByRole('button', { name: 'Annuler' }).click();
   expect(await lireDocument('projets_projets/pr1')).not.toBeNull();
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Atelier IA »/).fill('mauvais titre');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect(dialogue(page)).toBeVisible();
@@ -319,8 +317,7 @@ test('C29 supprimer un projet : titre exigé ; ses notes et événements partent
   await champDoc('crm_affaires', 'a1', 'projetId', null);
   // affaire : sa suppression ne supprime pas son projet, seul le lien est vidé ; le fil du projet reste
   await aller(page, '#/crm/affaires/a2');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « Site vitrine »/).fill('Site vitrine');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => await lireDocument('crm_affaires/a2')).toBeNull();
@@ -869,8 +866,7 @@ test('C31 supprimer un projet supprime ses tâches et pas celles des autres', as
   await creerTacheProjet('t3', { titre: 'Tâche 3', projetId: 'pr2' });
   await connecter(page);
   await aller(page, '#/projets/projets/pr1');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByLabel(/Tape « À supprimer »/).fill('à supprimer');
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => (await listerDocuments('projets_taches')).map((t) => t.id)).toEqual(['t3']);
@@ -949,12 +945,10 @@ test('C32 Modèles de projets (dans les Réglages, plus dans le menu) : la liste
   await page.locator('[data-action="basculer-actif"]').click();
   await champDoc('projets_modeles', m.id, 'actif', true);
   // suppression : annuler garde, confirmer supprime et revient à la liste
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByRole('button', { name: 'Annuler' }).click();
   expect(await lireDocument(`projets_modeles/${m.id}`)).not.toBeNull();
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => await lireDocument(`projets_modeles/${m.id}`)).toBeNull();
   await expect(page).toHaveURL(/#\/reglages\/crm$/); // la suppression ramène aux Réglages
@@ -1107,8 +1101,7 @@ test('C32 un modèle inactif n’est plus proposé ; supprimer un modèle ne tou
   await expect.poll(async () => (await listerDocuments('projets_taches')).filter((t) => t.projetId === p.id).length).toBe(1);
   // suppression du modèle : le projet garde ses tâches, la fiche dit « Modèle supprimé »
   await aller(page, '#/projets/modeles/accompagnement');
-  await page.locator('[data-action="menu-fiche"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Supprimer définitivement/ }).click();
+  await page.locator('[data-action="supprimer-fiche"]').click();
   await dialogue(page).getByRole('button', { name: 'Supprimer' }).click();
   await expect.poll(async () => await lireDocument('projets_modeles/accompagnement')).toBeNull();
   await expect(page).toHaveURL(/#\/reglages\/crm$/); // l'appli revient aux Réglages après la suppression

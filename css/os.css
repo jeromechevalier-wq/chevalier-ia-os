@@ -63,6 +63,8 @@ img { max-width: 100%; }
 .bouton-discret:hover:not(:disabled) { color: var(--texte); background: var(--survol); }
 .bouton-danger { background: transparent; border-color: var(--retard); color: var(--retard); }
 .bouton-danger:hover:not(:disabled) { background: var(--retard-fond); }
+/* La suppression d'une fiche : tout en bas, après un trait */
+.zone-suppression { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); margin-top: var(--esp-6); padding-top: var(--esp-4); border-top: 1px solid var(--bordure); }
 .bouton-petit { min-height: var(--h-ctrl-petit); padding: 4px var(--esp-5); font-size: var(--fs-menu); }
 /* « Déplier ▾ / Replier ▴ » (js/os/bouton-deplier.js) : même largeur ouvert ou fermé, rien ne glisse. */
 .bouton.bouton-deplier { flex: none; width: 84px; padding-inline: 0; justify-content: center; white-space: nowrap; }

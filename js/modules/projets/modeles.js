@@ -1,6 +1,6 @@
 // Modèles de projet : la liste (dans les Réglages, section « Modèles de projets ») et la fiche d'un modèle (ses livrables types par phase).
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
-import { annoncerMenu, h, icone, remplir, dialogue, confirmer, demanderTexte, ouvrirMenu, toast, boutonSelonTexte } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, confirmer, demanderTexte, ouvrirMenu, toast, boutonSelonTexte, zoneSuppression } from '../../os/ui.js';
 import { naviguer, routeCourante, lien } from '../../os/router.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import * as CRM from '../crm/donnees.js';
@@ -133,17 +133,13 @@ export function rendreFicheModele(conteneur, id) {
   function construire(m) {
     const actif = m.actif !== false;
 
-    const entreesMenu = () => [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => supprimer(m) }];
-    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/reglages/crm', 'Réglages'),
       h('div', { class: 'fiche-tete-ligne' },
         h('div', { class: 'fiche-titre' }, titreEditable({ valeur: m.nom, libelle: 'Nom du modèle', surEnregistrer: (v) => D.majModele(m.id, { nom: v }) }),
           h('div', { class: 'fiche-sous' }, actif ? h('span', { class: 'pastille-statut', style: { '--couleur': '#3fbf7f' } }, 'Actif') : h('span', { class: 'badge-pause' }, 'Inactif'))),
         h('div', { class: 'fiche-actions' },
-          h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'basculer-actif', onclick: () => ou(() => D.majModele(m.id, { actif: !actif }), 'Enregistrement impossible') }, actif ? 'Désactiver' : 'Activer'),
-          menu)));
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'basculer-actif', onclick: () => ou(() => D.majModele(m.id, { actif: !actif }), 'Enregistrement impossible') }, actif ? 'Désactiver' : 'Activer'))));
 
     const offres = CRM.etat.offres.filter((o) => o.actif !== false || o.id === m.offreId);
     const parametres = sectionRepliable({
@@ -197,7 +193,7 @@ export function rendreFicheModele(conteneur, id) {
     rendreGroupes();
     majTaches = rendreGroupes;
 
-    remplir(racine, h('div', { class: 'page fiche fiche-modele' }, entete, h('div', { class: 'fiche-gauche fiche-pleine' }, parametres.element, taches.element)));
+    remplir(racine, h('div', { class: 'page fiche fiche-modele' }, entete, h('div', { class: 'fiche-gauche fiche-pleine' }, parametres.element, taches.element), zoneSuppression({ surClic: () => supprimer(m) })));
   }
 
   async function supprimer(m) {

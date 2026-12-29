@@ -1,11 +1,11 @@
 // Fiche d'un rendez-vous : l'objet et l'adresse, le tableau « qui peut quand » (coche verte, croix rouge, point d'interrogation, triangle rouge), les bandeaux,
 // les boutons (Confirmer, Proposer d'autres créneaux, Annuler, Prévenir de la pluie) et l'historique des SMS en bulles.
 // Aucune règle métier ici (logique.js) ; les écritures sont dans donnees.js. Rien ne part par SMS tant que l'envoi n'est pas branché (PR 4) : les fenêtres de SMS gardent « Envoyer » grisé.
-import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, toast } from '../../os/ui.js';
 import * as L from '../crm/logique.js';
 import { naviguer } from '../../os/router.js';
 import * as CRM from '../crm/donnees.js';
-import { planifier, badgeTest } from '../crm/composants.js';
+import { planifier, badgeTest, boutonArchiver, saisieEnCours } from '../crm/composants.js';
 import * as D from './donnees.js';
 import * as R from './logique.js';
 import { bulleSms, compteurSms, infoTelephone } from './composants.js';
@@ -134,91 +134,98 @@ function champDepuisCreneau(iso) {
 }
 
 /**
- * « Modifier le rendez-vous » (C1) : objet et adresse toujours ; participants et créneaux seulement avant le premier envoi (ensuite : lecture seule, avec « Proposer d'autres créneaux »).
- * Rend 'autres' si la professionnelle choisit de proposer d'autres créneaux, true si enregistré.
+ * La saisie sur place d'une information du rendez-vous (C1, 29/12/2026 : un crayon par information, plus de fenêtre « Modifier le rendez-vous »).
+ * `champ` : 'objet' | 'adresse' | 'participants' | 'creneaux'. L'objet et l'adresse se changent toujours ; participants et créneaux seulement avant le premier envoi (pas de crayon après).
+ * Les autres informations partent telles qu'elles sont AUJOURD'HUI dans la base. `fermer(enregistre)` : la saisie est finie. Rend le bloc à poser à la place de la valeur.
  */
-async function modifierLeRendezVous(rdv, parts) {
+function saisieSurPlace(rdv, parts, champ, fermer) {
   const avantEnvoi = !rdv.envoiDemandeLe;
-  const objet = h('input', { class: 'champ', type: 'text', autocomplete: 'off', 'aria-label': 'Objet de la visite', value: rdv.objet || '' });
-  const adresse = h('textarea', { class: 'champ rdv-champ-multiligne', rows: '3', 'aria-label': 'Adresse du rendez-vous' });
-  adresse.value = rdv.adresse || '';
   const erreur = h('p', { class: 'erreur', role: 'alert' });
-  const lignes = [];
-  const zone = h('div', { class: 'pile rdv-participants' });
-  const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'ajouter-personne', onclick: () => { ligne({}); majAjout(); } }, icone('plus', { taille: 16 }), 'Ajouter une personne');
-  const majAjout = () => { ajouter.disabled = lignes.length >= R.MAX_PARTICIPANTS; };
-  function ligne(depart) {
-    const nom = h('input', { class: 'champ', type: 'text', autocomplete: 'off', 'aria-label': 'Nom', value: depart.nom || '' });
-    const tel = h('input', { class: 'champ', type: 'tel', autocomplete: 'off', 'aria-label': 'Téléphone mobile', placeholder: '06 00 00 00 00', value: depart.telephone ? R.afficherTelephone(depart.telephone) : '' });
-    const role = h('select', { class: 'champ', 'aria-label': 'Rôle' }, h('option', { value: '' }, 'Rôle…'),
-      [...new Set([...D.parametres().roles, depart.role].filter(Boolean))].map((r) => h('option', { value: r, selected: r === depart.role }, r)));
-    if (depart.id) nom.readOnly = true; // le nom vient de la fiche Personne : il ne se change pas ici
-    const contacte = !!depart.id && R.participantContacte(depart, D.messagesDe(rdv.id)); // il a déjà reçu un SMS : ni retrait, ni nouveau numéro
-    if (contacte) tel.readOnly = true;
-    const retirer = contacte ? null : h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Retirer ce participant', onclick: () => { el.remove(); lignes.splice(lignes.indexOf(l), 1); majAjout(); } }, icone('trash-2', { taille: 16 }));
-    const el = h('div', { class: 'rdv-ligne-participant', dataset: { role: 'participant' } },
-      h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom'), nom), h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Téléphone'), tel),
-      h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Rôle'), role), retirer);
-    const l = { lire: () => ({ id: depart.id, personneId: depart.personneId || null, nom: nom.value, telephone: tel.value, role: role.value }) };
-    lignes.push(l);
-    zone.append(el);
+  const aides = [];
+  let corps;
+  let lire; // () => ce qui change dans la cible de planModifierRendezVous
+  if (champ === 'objet') {
+    const objet = h('input', { class: 'champ', type: 'text', autocomplete: 'off', 'aria-label': 'Objet de la visite', value: rdv.objet || '' });
+    corps = objet;
+    lire = () => ({ objet: objet.value });
+  } else if (champ === 'adresse') {
+    const adresse = h('textarea', { class: 'champ rdv-champ-multiligne', rows: '3', 'aria-label': 'Adresse du rendez-vous' });
+    adresse.value = rdv.adresse || '';
+    corps = adresse;
+    lire = () => ({ adresse: adresse.value });
+  } else if (champ === 'participants') {
+    const lignes = [];
+    const zone = h('div', { class: 'pile rdv-participants' });
+    const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'ajouter-personne', onclick: () => { ligne({}); majAjout(); } }, icone('plus', { taille: 16 }), 'Ajouter une personne');
+    const majAjout = () => { ajouter.disabled = lignes.length >= R.MAX_PARTICIPANTS; };
+    function ligne(depart) {
+      const nom = h('input', { class: 'champ', type: 'text', autocomplete: 'off', 'aria-label': 'Nom', value: depart.nom || '' });
+      const tel = h('input', { class: 'champ', type: 'tel', autocomplete: 'off', 'aria-label': 'Téléphone mobile', placeholder: '06 00 00 00 00', value: depart.telephone ? R.afficherTelephone(depart.telephone) : '' });
+      const role = h('select', { class: 'champ', 'aria-label': 'Rôle' }, h('option', { value: '' }, 'Rôle…'),
+        [...new Set([...D.parametres().roles, depart.role].filter(Boolean))].map((r) => h('option', { value: r, selected: r === depart.role }, r)));
+      if (depart.id) nom.readOnly = true; // le nom vient de la fiche Personne : il ne se change pas ici
+      const contacte = !!depart.id && R.participantContacte(depart, D.messagesDe(rdv.id)); // il a déjà reçu un SMS : ni retrait, ni nouveau numéro
+      if (contacte) tel.readOnly = true;
+      const retirer = contacte ? null : h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Retirer ce participant', title: 'Retirer ce participant', onclick: () => { el.remove(); lignes.splice(lignes.indexOf(l), 1); majAjout(); } }, icone('trash-2', { taille: 16 }));
+      const el = h('div', { class: 'rdv-ligne-participant', dataset: { role: 'participant' } },
+        h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom'), nom), h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Téléphone'), tel),
+        h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Rôle'), role), retirer);
+      const l = { lire: () => ({ id: depart.id, personneId: depart.personneId || null, nom: nom.value, telephone: tel.value, role: role.value }) };
+      lignes.push(l);
+      zone.append(el);
+    }
+    parts.forEach((p) => ligne(p));
+    majAjout();
+    if (parts.some((p) => R.participantContacte(p, D.messagesDe(rdv.id)))) aides.push(h('p', { class: 'aide', dataset: { role: 'deja-contactes' } }, R.MESSAGE_PARTICIPANT_DEJA_CONTACTE));
+    corps = h('div', { class: 'pile' }, zone, ajouter);
+    lire = () => ({ participants: lignes.map((l) => l.lire()).map((x) => {
+      const nom = L.nettoyerEspaces(x.nom);
+      // Un nom tapé qui est exactement celui d'une fiche existante : on prend cette fiche (pas de doublon), comme à la création.
+      const existante = !x.id && !x.personneId && nom ? L.trouverDoublonsPersonne(CRM.etat.personnes.filter((q) => !q.archive), { nom })[0] : null;
+      return { ...x, nom: existante?.nom || nom, personneId: x.personneId || existante?.id || null };
+    }) });
+  } else {
+    const champs = [0, 1, 2].map((i) => h('input', { class: 'champ', type: 'datetime-local', 'aria-label': `Créneau ${i + 1}`, value: champDepuisCreneau((rdv.creneaux || [])[i]) }));
+    if (parts.some((p) => p.etatReponse && p.etatReponse !== 'attente')) aides.push(h('p', { class: 'aide', dataset: { role: 'reponses-a-zero' } }, R.MESSAGE_REPONSES_REMISES_A_ZERO));
+    corps = h('div', { class: 'pile' }, champs.map((c, i) => h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, `Créneau ${i + 1}`), c)));
+    lire = () => ({ creneaux: champs.map((c) => creneauDepuisChamp(c.value)).filter(Boolean) });
   }
-  parts.forEach((p) => ligne(p));
-  majAjout();
-  const champsCreneaux = [0, 1, 2].map((i) => h('input', { class: 'champ', type: 'datetime-local', 'aria-label': `Créneau ${i + 1}`, value: champDepuisCreneau((rdv.creneaux || [])[i]) }));
-  const deLaReponse = parts.some((p) => p.etatReponse && p.etatReponse !== 'attente');
-  const dejaContactes = parts.some((p) => R.participantContacte(p, D.messagesDe(rdv.id)));
-  const apresEnvoi = h('div', { class: 'pile', dataset: { role: 'modifier-apres-envoi' } },
-    h('p', { class: 'aide' }, R.MESSAGE_PARTICIPANTS_APRES_ENVOI),
-    h('ul', { class: 'aide' }, parts.map((p) => h('li', {}, `${p.nom || 'Sans nom'} · ${R.afficherTelephone(p.telephone)}`))),
-    h('p', { class: 'aide' }, R.MESSAGE_CRENEAUX_APRES_ENVOI),
-    h('ul', { class: 'aide' }, (rdv.creneaux || []).map((c, i) => h('li', {}, R.libelleCreneau(i, c)))),
+  if (!avantEnvoi) aides.push(h('p', { class: 'aide' }, R.MESSAGE_PARTICIPANTS_APRES_ENVOI), h('p', { class: 'aide' }, R.MESSAGE_CRENEAUX_APRES_ENVOI),
     h('p', { class: 'aide', dataset: { role: 'ancien-texte' } }, 'Les personnes ont déjà reçu l’ancienne adresse et l’ancien objet : changer ici ne leur renvoie rien, et renvoyer un SMS garde l’ancien texte.'));
+  let annulee = false;
   let enCours = false; // un double clic sur « Enregistrer » n'écrit qu'une fois
-  let boutonEnregistrer = null;
-  const r = await dialogue({
-    titre: 'Modifier le rendez-vous', classe: 'dialogue-formulaire',
-    auMontage: ({ boutons: elements }) => { boutonEnregistrer = elements.at(-1); },
-    contenu: h('div', { class: 'pile', dataset: { role: 'modifier-rdv' } },
-      h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Objet de la visite'), objet),
-      h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Adresse du rendez-vous'), adresse),
-      avantEnvoi ? h('div', { class: 'pile' }, h('h3', {}, 'Participants'), dejaContactes ? h('p', { class: 'aide', dataset: { role: 'deja-contactes' } }, R.MESSAGE_PARTICIPANT_DEJA_CONTACTE) : null, zone, ajouter, h('h3', {}, 'Créneaux (1 à 3)'),
-        deLaReponse ? h('p', { class: 'aide', dataset: { role: 'reponses-a-zero' } }, R.MESSAGE_REPONSES_REMISES_A_ZERO) : null,
-        ...champsCreneaux.map((c, i) => h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, `Créneau ${i + 1}`), c))) : apresEnvoi,
-      erreur),
-    boutons: [{ libelle: 'Annuler', valeur: false }, ...(avantEnvoi ? [] : [{ libelle: 'Proposer d’autres créneaux', valeur: 'autres' }]), {
-      libelle: 'Enregistrer', valeur: true, style: 'principal',
-      avantFermeture: async () => {
-        if (enCours) return false;
+  const annuler = () => { if (enCours) return; annulee = true; fermer(false); };
+  const enregistrer = async () => {
+    if (enCours) return;
+    enCours = true;
+    valider.disabled = true;
+    erreur.textContent = '';
+    try {
+      // Les contacts ne sont pas encore lus sur le serveur (connexion lente ou coupée) : on les attend, sinon un nom déjà connu créerait une seconde fiche.
+      if (champ === 'participants' && !CRM.etat.personnesLues) {
+        enCours = false; // « Annuler » reste possible pendant l'attente
+        const lus = await attendreContacts();
+        if (annulee || !bloc.isConnected) return; // saisie abandonnée ou page quittée pendant l'attente : rien n'est écrit
+        if (!lus) { erreur.textContent = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.'; return; }
         enCours = true;
-        if (boutonEnregistrer) boutonEnregistrer.disabled = true;
-        // Les contacts ne sont pas encore lus sur le serveur (connexion lente ou coupée) : on les attend, sinon un nom déjà connu créerait une seconde fiche.
-        if (avantEnvoi && !CRM.etat.personnesLues) {
-          erreur.textContent = '';
-          const lus = await attendreContacts();
-          const fermee = !objet.isConnected; // fenêtre fermée pendant l'attente : rien n'est écrit
-          if (fermee || !lus) {
-            if (!fermee) erreur.textContent = 'Enregistrement impossible. Vérifie ta connexion, puis réessaie.';
-            enCours = false;
-            if (boutonEnregistrer) boutonEnregistrer.disabled = false;
-            return false;
-          }
-        }
-        const cible = { objet: objet.value, adresse: adresse.value };
-        if (avantEnvoi) {
-          cible.creneaux = champsCreneaux.map((c) => creneauDepuisChamp(c.value)).filter(Boolean);
-          cible.participants = lignes.map((l) => l.lire()).map((x) => {
-            const nom = L.nettoyerEspaces(x.nom);
-            // Un nom tapé qui est exactement celui d'une fiche existante : on prend cette fiche (pas de doublon), comme à la création.
-            const existante = !x.id && !x.personneId && nom ? L.trouverDoublonsPersonne(CRM.etat.personnes.filter((q) => !q.archive), { nom })[0] : null;
-            return { ...x, nom: existante?.nom || nom, personneId: x.personneId || existante?.id || null };
-          });
-        }
-        try { await D.modifierRendezVous(rdv.id, cible); toast('Rendez-vous modifié'); return true; } catch (e) { console.warn(e); erreur.textContent = D.messageErreur(e, 'Enregistrement impossible, réessaie.'); return false; } finally { enCours = false; if (boutonEnregistrer) boutonEnregistrer.disabled = false; }
-      },
-    }],
-  });
-  return r;
+      }
+      const courant = D.rendezVous(rdv.id) ?? rdv;
+      await D.modifierRendezVous(rdv.id, { objet: courant.objet || '', adresse: courant.adresse || '', ...lire() });
+      toast('Rendez-vous modifié');
+      fermer(true);
+    } catch (e) {
+      console.warn(e);
+      erreur.textContent = D.messageErreur(e, 'Enregistrement impossible, réessaie.');
+    } finally { enCours = false; valider.disabled = false; }
+  };
+  const valider = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-fiche' }, occupe: false, onclick: () => enregistrer() }, 'Enregistrer');
+  const bloc = h('div', { class: 'pile rdv-saisie', dataset: { role: 'edition-rdv', champ }, 'data-saisie': '',
+    onkeydown: (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); annuler(); } else if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT') { e.preventDefault(); void enregistrer(); }
+    } },
+    corps, ...aides, erreur,
+    h('div', { class: 'ligne-boutons' }, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'), valider));
+  return bloc;
 }
 
 /** « Renvoyer le SMS » (C2) : demande confirmation, puis le serveur refait partir le SMS abandonné (mêmes mots, un seul participant). */
@@ -333,6 +340,19 @@ export function rendreFiche(conteneur, id) {
   const zone = h('div', { class: 'pile' });
   conteneur.append(h('div', { class: 'page page-rdv page-rdv-fiche' }, h('a', { class: 'lien-retour', href: '#/rdv/liste' }, icone('chevron-left', { taille: 16 }), 'Rendez-vous'), zone));
 
+  let saisie = null; // { champ, element } : la seule saisie sur place ouverte ; le bloc garde ce qui est tapé quand la fiche est redessinée
+  const viser = (selecteur) => zone.querySelector(selecteur)?.focus();
+  function ouvrirSaisie(champ) {
+    const r = D.rendezVous(id);
+    if (!r || saisie) return;
+    saisie = { champ, element: saisieSurPlace(r, D.participantsDe(id), champ, () => { saisie = null; rendre(); viser(`[data-action="modifier-champ"][data-champ="${champ}"]`); }) };
+    rendre();
+    saisie.element.querySelector('input:not([readonly]), textarea, select')?.focus();
+  }
+  const NOMS_CHAMPS = { objet: 'Objet de la visite', adresse: 'Adresse du rendez-vous', participants: 'Participants', creneaux: 'Créneaux' };
+  const crayon = (champ) => h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Modifier : ${NOMS_CHAMPS[champ]}`, title: `Modifier : ${NOMS_CHAMPS[champ]}`,
+    disabled: saisie !== null, dataset: { action: 'modifier-champ', champ }, onclick: () => ouvrirSaisie(champ) }, icone('pencil', { taille: 14 }));
+
   // `communs` : les numéros des créneaux (à venir) qui conviennent à tout le monde ; leur colonne est mise en évidence (en-tête, étiquette « Pour tous » et fond de colonne).
   function tableau(r, parts, ouvert, communs = []) {
     const estCommun = (i) => communs.includes(i + 1);
@@ -403,11 +423,13 @@ export function rendreFiche(conteneur, id) {
     const propose = choix.length === 1 ? choix[0] : null; // un seul créneau à proposer : le bouton le nomme ; plusieurs créneaux communs : on choisit dans une fenêtre
     const modifiable = !r.annule && !r.archive;
 
-    const entreesMenu = () => [
-      ...(ouvert ? [{ libelle: 'Modifier le rendez-vous', icone: 'pencil', action: async () => { if ((await modifierLeRendezVous(r, parts)) === 'autres') proposerAutresCreneaux(r); } }] : []),
-      { libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive', action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (err) { console.warn(err); toast(D.messageErreur(err, 'Action impossible'), { type: 'erreur' }); } } },
-    ];
-    const menu = r.annule ? null : annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Actions du rendez-vous', onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 18 })), entreesMenu);
+    // La saisie n'a plus lieu d'être : rendez-vous fermé entre-temps, ou propositions parties pendant une saisie des participants ou des créneaux.
+    if (saisie && (!ouvert || (r.envoiDemandeLe && ['participants', 'creneaux'].includes(saisie.champ)))) saisie = null;
+    const archiver = r.annule ? null : boutonArchiver(r.archive, async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (err) { console.warn(err); toast(D.messageErreur(err, 'Action impossible'), { type: 'erreur' }); } });
+    const enSaisie = (champ) => (saisie?.champ === champ ? saisie.element : null);
+    // Avant le premier envoi : participants et créneaux ont leur crayon ; ensuite, lecture seule (« Proposer d'autres créneaux » reste un bouton).
+    const crayonsListes = ouvert && !r.envoiDemandeLe ? h('div', { class: 'ligne-boutons rdv-crayons' },
+      h('span', {}, 'Participants', crayon('participants')), h('span', {}, 'Créneaux (1 à 3)', crayon('creneaux'))) : null;
 
     const boutons = [];
     const nonEnvoye = ouvert && !r.envoiDemandeLe && parts.length > 0;
@@ -438,20 +460,21 @@ export function rendreFiche(conteneur, id) {
 
     remplir(zone,
       h('header', { class: 'page-tete' }, h('div', {}, h('h1', {}, [r.client || 'Rendez-vous', r.commune].filter(Boolean).join(' · '), badgeTest(r)),
-        h('p', { class: 'rdv-adresse', dataset: { role: 'adresse' } }, r.adresse || 'Pas d’adresse'), r.objet ? h('p', { class: 'aide' }, r.objet) : null),
-      h('div', { class: 'page-actions' }, h('span', { class: `pastille-statut rdv-etat-${etat === 'annule' ? 'a_reprendre' : etat}`, dataset: { role: 'etat' } }, nomEtat(r)), menu)),
+        enSaisie('adresse') ?? h('p', { class: 'rdv-adresse', dataset: { role: 'adresse' } }, r.adresse || 'Pas d’adresse', ouvert ? crayon('adresse') : null),
+        enSaisie('objet') ?? (r.objet || ouvert ? h('p', { class: 'aide', dataset: { role: 'objet' } }, r.objet || 'Pas d’objet', ouvert ? crayon('objet') : null) : null)),
+      h('div', { class: 'page-actions' }, h('span', { class: `pastille-statut rdv-etat-${etat === 'annule' ? 'a_reprendre' : etat}`, dataset: { role: 'etat' } }, nomEtat(r)), archiver)),
       confirme ? h('div', { class: 'rdv-bandeau rdv-bandeau-confirme', dataset: { role: 'bandeau-confirme' } }, `Rendez-vous confirmé : ${R.formaterCreneau(r.creneauChoisi)}.`) : null,
       bilan.ambigus ? h('div', { class: 'rdv-bandeau rdv-bandeau-rouge', role: 'alert', dataset: { role: 'bandeau-numero-en-double' } }, icone('triangle-alert', { taille: 18 }), bilan.ambigus > 1 ? R.TEXTE_NUMEROS_EN_DOUBLE : R.TEXTE_NUMERO_EN_DOUBLE) : null,
       bilan.incomprises - bilan.ambigus > 0 ? h('div', { class: 'rdv-bandeau rdv-bandeau-rouge', role: 'alert', dataset: { role: 'bandeau-incompris' } }, icone('triangle-alert', { taille: 18 }), bilan.incomprises - bilan.ambigus > 1 ? R.TEXTE_REPONSES_INCOMPRISES : R.TEXTE_REPONSE_INCOMPRISE) : null,
       bilan.desinscrits ? h('div', { class: 'rdv-bandeau rdv-bandeau-rouge', role: 'alert', dataset: { role: 'bandeau-desinscrit' } }, icone('circle-x', { taille: 18 }), bilan.desinscrits > 1 ? R.TEXTE_DESINSCRITS : R.TEXTE_DESINSCRIT) : null,
       bandeau ? h('div', { class: 'rdv-bandeau rdv-bandeau-violet', role: 'status', dataset: { role: 'bandeau-creneau', type: bandeau.type } }, bandeau.texte) : null,
-      h('section', { class: 'carte-section' }, h('h2', {}, 'Qui peut quand'), parts.length ? tableau(r, parts, ouvert, ouvert ? R.creneauxCommunsAVenir(bilan, options) : []) : h('p', { class: 'aide' }, 'Aucun participant.'), legende()),
+      h('section', { class: 'carte-section' }, h('h2', {}, 'Qui peut quand'), crayonsListes, enSaisie('participants'), enSaisie('creneaux'), parts.length ? tableau(r, parts, ouvert, ouvert ? R.creneauxCommunsAVenir(bilan, options) : []) : h('p', { class: 'aide' }, 'Aucun participant.'), legende()),
       h('div', { class: 'ligne-boutons rdv-boutons-fiche' }, boutons),
       phraseConfirmer ? h('p', { class: 'aide rdv-avant-confirmer', dataset: { role: 'avant-confirmer' } }, phraseConfirmer) : null,
       h('section', { class: 'carte-section' }, h('h2', {}, 'Historique des SMS'), smsPrevus(r, parts), historique(r, parts)));
   }
 
-  const planifie = planifier(rendre);
+  const planifie = planifier(() => { if (!saisie || !saisieEnCours(zone)) rendre(); });
   rendre();
   const arrets = [D.surChangement(planifie), CRM.surChangement(planifie)];
   return () => arrets.forEach((f) => f());
