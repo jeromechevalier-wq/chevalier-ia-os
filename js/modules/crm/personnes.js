@@ -1,5 +1,5 @@
 // Liste des personnes et fenêtre "Ajouter une personne".
-import { h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
@@ -115,8 +115,8 @@ export function rendrePersonnes(conteneur, { clients = false } = {}) { // client
     const corps = lignes.map((p) => h('tr', { class: 'ligne-liste', dataset: { id: p.id },
       onclick: (e) => { if (!e.target.closest('a, button')) naviguer(`crm/personnes/${p.id}`); } },
     visibles.map((c) => h('td', { dataset: { colonne: c.id, libelle: c.libelle } }, cellule(c.id, p))),
-    h('td', { class: 'col-actions' }, h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${p.nom}`,
-      onclick: (e) => ouvrirMenu(e.currentTarget, menuPersonne(p)) }, icone('ellipsis', { taille: 18 })))));
+    h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${p.nom}`,
+      onclick: (e) => ouvrirMenu(e.currentTarget, menuPersonne(p)) }, icone('ellipsis', { taille: 18 })), () => menuPersonne(p)))));
     remplir(zoneTableau, h('table', { class: 'tableau tableau-personnes' }, h('thead', {}, entete), h('tbody', {}, corps)));
   }
 

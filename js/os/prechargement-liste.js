@@ -308,6 +308,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/ajout-bon.js',
     'js/modules/achatsfactures/ajout-facture.js',
     'js/modules/achatsfactures/ajout-messages.js',
+    'js/modules/achatsfactures/bandeau-controles.js',
     'js/modules/achatsfactures/bandeau-prix.js',
     'js/modules/achatsfactures/bl-donnees.js',
     'js/modules/achatsfactures/bl-etape.js',

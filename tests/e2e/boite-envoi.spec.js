@@ -25,8 +25,9 @@ async function poserFauxBoite(page, options = {}) {
       window.__appels.push({ action: nom, corps });
       const r = o.refus?.[nom];
       if (r) return rep({ code: r.code, message: r.message }, r.statut);
+      if (nom === 'courriel_etat' && o.sansEtat) throw new TypeError('réseau coupé');
       if (nom === 'courriel_etat') return rep({ ok: true, branche: o.etat.branche, de: o.etat.de, restant_aujourd_hui: o.etat.branche ? 50 : null, ...(corps?.reglage === true ? { branche_le: o.etat.branche_le, type: o.etat.type, numero: o.etat.numero } : {}) });
-      if (nom === 'courriel_regler') { o.etat = { branche: true, de: corps.adresse, branche_le: '2026-12-27T10:15:00.000Z', type: corps.type, numero: corps.numero }; return rep({ ok: true, ...o.etat, essai: o.essai }); }
+      if (nom === 'courriel_regler') { if (o.perdue !== 'avant') o.etat = { branche: true, de: corps.adresse, branche_le: '2026-12-27T10:15:00.000Z', type: corps.type, numero: corps.numero }; if (o.perdue) { if (o.etatIllisible) o.sansEtat = true; throw new TypeError('réponse perdue'); } return rep({ ok: true, ...o.etat, essai: o.essai }); }
       if (nom === 'courriel_debrancher') { o.etat = { branche: false, de: null, branche_le: null }; return rep({ ok: true, ...o.etat }); }
       return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
     };
@@ -152,6 +153,12 @@ test('E4-5 refus : OVH refuse le mot de passe → la phrase sous le champ, rien 
   await expect(b.bloc.locator('[data-erreur="mot-de-passe-boite"]')).toBeHidden();
   await expect(b.etat).toHaveText('Pas encore branchée.');
   await expect(b.motDePasse).toHaveValue('');
+  // Base sans la migration 231 : l'écran dit que ce n'est pas installé.
+  await page.evaluate(() => { window.__faux.refus.courriel_regler = { statut: 409, code: 'pas_installe', message: '' }; });
+  await b.motDePasse.fill(MOT_DE_PASSE);
+  await b.tester.click();
+  await expect(page.locator('.toast-erreur').filter({ hasText: 'L’envoi d’e-mails n’est pas encore installé dans cet espace. Rien n’a été enregistré.' })).toBeVisible();
+  await expect(b.etat).toHaveText('Pas encore branchée.');
 });
 
 test('E4-6 la boîte est branchée mais l’e-mail d’essai n’est pas parti : une phrase orange le dit, la boîte reste branchée', async ({ page }) => {
@@ -192,4 +199,25 @@ test('E4-9 déjà branchée : « Type de boîte » et le numéro du serveur réa
   await expect(b.numero).toHaveValue('3');
   await cadrer(b);
   await capturer(page, 'E4-9-type-reaffiche');
+});
+
+test('E4-10 la réponse se perd pendant « Tester et enregistrer » : jamais « Rien n’a été enregistré », l’état est relu', async ({ page }) => {
+  const b = await ouvrir(page, { perdue: 'apres' });
+  const envoyer = async () => { await b.adresse.fill(BOITE); await b.motDePasse.fill(MOT_DE_PASSE); await b.tester.click(); };
+  const message = page.locator('.toast-erreur').filter({ hasText: 'La réponse du serveur ne nous est pas arrivée : on ne sait pas si la boîte a été enregistrée.' });
+  // Le serveur a enregistré : l'état relu le montre.
+  await envoyer();
+  await expect(message).toContainText('L’état vient d’être relu');
+  await expect(b.etat).toContainText(`Branchée : ${BOITE}`);
+  await expect(b.motDePasse).toHaveValue('');
+  await expect(page.locator('.toast').filter({ hasText: 'Rien n’a été enregistré' })).toHaveCount(0);
+  expect(await appels(page, 'courriel_regler')).toHaveLength(1);
+  expect(await appels(page, 'courriel_etat')).toHaveLength(2);
+  // Panne du serveur (500) et état illisible ensuite : le message le dit, sans rien affirmer.
+  await message.getByRole('button', { name: 'Fermer' }).click();
+  await page.evaluate(() => { window.__faux.refus.courriel_regler = { statut: 500, code: 'erreur_interne', message: '' }; window.__faux.sansEtat = true; });
+  await envoyer();
+  await expect(message).toContainText('L’état n’a pas pu être relu');
+  await expect(page.locator('.toast').filter({ hasText: 'Rien n’a été enregistré' })).toHaveCount(0);
+  await expect(b.motDePasse).toHaveValue('');
 });

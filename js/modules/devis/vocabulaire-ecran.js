@@ -1,7 +1,7 @@
 // Écran « Vocabulaire » du module Devis (docs/proposition-dictionnaire-vocabulaire.md, section 8) : les mots appris par l'assistant (« prises doubles » -> l'article du catalogue),
 // la revue (activer, désactiver, changer l'article, noter, ajouter à la main), l'essai d'une phrase et l'export CSV.
 // Aucune règle ici : les plans d'écriture, les filtres, le tri et le CSV sont dans vocabulaire-plans.js (pur), exécutés par donnees.js ; la correspondance est le moteur vocabulaire.js.
-import { h, icone, remplir, dialogue, toast, ouvrirMenu, iconeInfo } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu, iconeInfo } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { lien } from '../../os/router.js';
 import { boutonFiltres as boutonFiltresCommun, fenetreFiltres } from '../crm/filtres.js';
@@ -272,13 +272,14 @@ export function rendreVocabulaire(conteneur) {
   const choixTri = selecteurTri({ options: V.CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = { critere: t.critere, sens: t.sens }; rendre(); } });
   const barre = barreListe({ recherche: { placeholder: 'Rechercher un mot appris', valeur: recherche, surSaisie: (v) => { recherche = v; rendre(); } }, elements: { filtres: filtres.element }, tri: choixTri.element });
   const boutonRetour = h('a', { class: 'lien-retour', href: lien('devis/liste'), dataset: { action: 'retour-devis' } }, icone('chevron-left', { taille: 16 }), 'Devis');
-  const boutonMenu = h('button', {
+  const entreesVocabulaire = () => [{
+    libelle: 'Exporter le vocabulaire (CSV)', icone: 'download', desactive: !D.etat.vocabulaire.length, titreInfo: D.etat.vocabulaire.length ? null : 'Aucun mot à exporter pour l’instant.',
+    action: () => { telecharger(nomFichierExport(new Date(), 'vocabulaire'), V.construireCsv(D.etat.vocabulaire.map(motPourExport)), 'text/csv;charset=utf-8'); toast('Fichier téléchargé'); },
+  }];
+  const boutonMenu = annoncerMenu(h('button', {
     type: 'button', class: 'bouton-icone', 'aria-label': 'Autres actions', 'aria-haspopup': 'menu', dataset: { action: 'menu-vocabulaire' },
-    onclick: (e) => ouvrirMenu(e.currentTarget, [{
-      libelle: 'Exporter le vocabulaire (CSV)', icone: 'download', desactive: !D.etat.vocabulaire.length, titreInfo: D.etat.vocabulaire.length ? null : 'Aucun mot à exporter pour l’instant.',
-      action: () => { telecharger(nomFichierExport(new Date(), 'vocabulaire'), V.construireCsv(D.etat.vocabulaire.map(motPourExport)), 'text/csv;charset=utf-8'); toast('Fichier téléchargé'); },
-    }]),
-  }, icone('ellipsis', { taille: 20 }));
+    onclick: (e) => ouvrirMenu(e.currentTarget, entreesVocabulaire()),
+  }, icone('ellipsis', { taille: 20 })), entreesVocabulaire);
   const ajout = ligneAjouter({ libelle: 'Mot appris', libelleAria: 'Ajouter un mot appris', action: 'ajouter-mot', surClic: async () => {
     const r = await ouvrirCreation();
     if (r?.modifier) await (designeDe(r.modifier).multiple ? ouvrirChangerCibles : ouvrirChangerArticle)(r.modifier); // un mot à plusieurs articles s'ouvre avec ses puces, jamais remplacé en silence par un seul article
@@ -413,7 +414,7 @@ export function rendreVocabulaire(conteneur) {
         pastille(statut?.libelle ?? V.libelleStatut(r.statut), statut?.couleur ?? '#8d8993', { dataset: { role: 'statut' } }),
         V.estATrancher(r) ? pastille('À trancher', '#e5484d', { dataset: { role: 'a-trancher' } }) : null,
         validation && validation.id !== 'a_valider' ? h('p', { class: 'mot-validation discret', dataset: { role: 'validation', validation: validation.id } }, validation.libelle) : null),
-      h('td', { class: 'col-actions' }, h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${r.expression ?? r.cle}`, 'aria-haspopup': 'menu', dataset: { action: 'menu-mot' }, onclick: (e) => ouvrirMenu(e.currentTarget, menuMot(r)) }, icone('ellipsis', { taille: 18 }))));
+      h('td', { class: 'col-actions' }, annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions : ${r.expression ?? r.cle}`, 'aria-haspopup': 'menu', dataset: { action: 'menu-mot' }, onclick: (e) => ouvrirMenu(e.currentTarget, menuMot(r)) }, icone('ellipsis', { taille: 18 })), () => menuMot(r))));
   }
 
   function rendre() {
@@ -421,6 +422,7 @@ export function rendreVocabulaire(conteneur) {
     const tous = D.etat.vocabulaire;
     filtres.majCompte(V.nombreFiltres(criteres));
     choixTri.maj(V.CRITERES_TRI, tri.critere, tri.sens);
+    boutonMenu.majAnnonce();
     const enErreur = D.etat.erreurLectureVocabulaire;
     remplir(avis, enErreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lecture' } }, ERREUR_LECTURE) : null,
       enErreur ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => D.relancerVocabulaire() }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);

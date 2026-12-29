@@ -1,7 +1,7 @@
 // Fiche d'un rendez-vous : l'objet et l'adresse, le tableau « qui peut quand » (coche verte, croix rouge, point d'interrogation, triangle rouge), les bandeaux,
 // les boutons (Confirmer, Proposer d'autres créneaux, Annuler, Prévenir de la pluie) et l'historique des SMS en bulles.
 // Aucune règle métier ici (logique.js) ; les écritures sont dans donnees.js. Rien ne part par SMS tant que l'envoi n'est pas branché (PR 4) : les fenêtres de SMS gardent « Envoyer » grisé.
-import { h, icone, remplir, dialogue, toast, ouvrirMenu } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu } from '../../os/ui.js';
 import * as L from '../crm/logique.js';
 import { naviguer } from '../../os/router.js';
 import * as CRM from '../crm/donnees.js';
@@ -403,10 +403,11 @@ export function rendreFiche(conteneur, id) {
     const propose = choix.length === 1 ? choix[0] : null; // un seul créneau à proposer : le bouton le nomme ; plusieurs créneaux communs : on choisit dans une fenêtre
     const modifiable = !r.annule && !r.archive;
 
-    const menu = r.annule ? null : h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Actions du rendez-vous', onclick: (e) => ouvrirMenu(e.currentTarget, [
+    const entreesMenu = () => [
       ...(ouvert ? [{ libelle: 'Modifier le rendez-vous', icone: 'pencil', action: async () => { if ((await modifierLeRendezVous(r, parts)) === 'autres') proposerAutresCreneaux(r); } }] : []),
       { libelle: r.archive ? 'Désarchiver' : 'Archiver', icone: r.archive ? 'archive-restore' : 'archive', action: async () => { try { await D.archiver(r.id, !r.archive); toast(r.archive ? 'Rendez-vous désarchivé' : 'Rendez-vous archivé'); } catch (err) { console.warn(err); toast(D.messageErreur(err, 'Action impossible'), { type: 'erreur' }); } } },
-    ]) }, icone('ellipsis', { taille: 18 }));
+    ];
+    const menu = r.annule ? null : annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Actions du rendez-vous', onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 18 })), entreesMenu);
 
     const boutons = [];
     const nonEnvoye = ouvert && !r.envoiDemandeLe && parts.length > 0;
