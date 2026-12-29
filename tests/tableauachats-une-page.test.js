@@ -1,5 +1,5 @@
 // Tableau de bord des achats « une page » (23/12/2026) : les calculs des cinq cases, les adresses du dernier clic, les options des graphiques, et les verrous
-// (aucun rouge, ECharts seulement, l'ancien tableau de bord à onglets n'est plus branché, les cinq exports de sauvegarde restent). Données fictives, exemples à partir de 100 €.
+// (aucun rouge, ECharts seulement, l'ancien tableau de bord à onglets n'est plus branché, les exports de sauvegarde restent (six depuis le lot C)). Données fictives, exemples à partir de 100 €.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -336,7 +336,7 @@ test('T31-4 comptes éteints (false ou absent) : la ligne est marquée éteinte'
 });
 
 // (le montant des achats sans chantier : vérifié à l'écran, tests/e2e/tableauachats-une-page.spec.js P1)
-test('11 l’ancien tableau de bord est supprimé : `tableau` ouvre la page, plus aucun des cinq onglets ; les cinq exports de sauvegarde restent', () => {
+test('11 l’ancien tableau de bord est supprimé : `tableau` ouvre la page, plus aucun des cinq onglets ; les exports de sauvegarde restent (six depuis le lot C)', () => {
   const ecrans = sansComm(lire('js/modules/tableauachats/ecrans.js'));
   assert.match(ecrans, /montee = rendreTableauDeBord\(conteneur, \{ caseId \}\)/);
   const ecran = sansComm(lire('js/modules/tableauachats/ecran.js'));
@@ -345,8 +345,8 @@ test('11 l’ancien tableau de bord est supprimé : `tableau` ouvre la page, plu
     assert.equal(existe(`js/modules/tableauachats/${nom}.js`), false, nom);
     assert.equal(existe(`outils/a-retirer/js/modules/tableauachats/${nom}.js.to-be-removed`), true, nom); // rangé, jamais supprimé
   }
-  assert.equal((ecrans.match(/zoneSauvegardesAchats\(page, \{ module: 'tableauachats'/g) ?? []).length, 5);
-  for (const table of ['Tableau de bord', 'Décisions sur les hausses', 'Résultats des négociations', 'Contestations', 'Résultats des contestations']) assert.match(ecrans, new RegExp(`table: '${table}'`));
+  assert.equal((ecrans.match(/zoneSauvegardesAchats\(page, \{ module: 'tableauachats'/g) ?? []).length, 6); // lot C : + les prix en hausse
+  for (const table of ['Tableau de bord', 'Prix en hausse', 'Décisions sur les hausses', 'Résultats des négociations', 'Contestations', 'Résultats des contestations']) assert.match(ecrans, new RegExp(`table: '${table}'`));
   // Les liens qui dépendaient de l'ancien module sont rebranchés : la fiche d'un article ouvre « Prix en hausse », « Prix et hausses » garde ses adresses.
   assert.match(lire('js/modules/achatsarticles/fiche-article.js'), /lien\('tableauachats\/prix-en-hausse\/tous'\), dataset: \{ action: 'voir-prix-hausses' \}/);
   assert.match(ecrans, /segs\[1\] === FILTRE_HAUSSES \|\| \(segs\[1\] === SEGMENT_PRIX && segs\.length === 2\)/);

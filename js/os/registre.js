@@ -557,7 +557,7 @@ export const MODULES_DECLARES = geler([
     seulJerome: true,
     surReglage: true,
     reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-taux', libelle: 'Personnes et taux horaires' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
-      { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] },
+      { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }, { id: 'reglages-rentabilite-sauvegarde', libelle: 'Sauvegarde' }] },
     entreeMenu: 'rentabilite/liste',
     ecrans: [
       { route: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' },

@@ -18,6 +18,7 @@ export const MOTS_COMPTES = Object.freeze({
   toute: 'Toute la facture',
   compteFacture: 'Compte de la facture',
   aChoisir: 'À choisir',
+  revenir: '↺ Revenir à la proposition',
   commeFacture: 'Comme toute la facture',
   parLigne: 'Chaque ligne a son compte',
   chercher: 'Chercher un numéro ou un nom',

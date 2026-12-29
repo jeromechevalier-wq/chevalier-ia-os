@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer as creerParNouveau } from './outils.js';
+import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, creer as creerParNouveau, exporterDepuisReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxRentabilite, CHANTIERS, idDe, ligne, couleurTheme } from './_faux-rentabilite.js';
 
@@ -204,7 +204,7 @@ test('RC3-E8 « + Chantier » : la grande fenêtre (L6), les seuls champs rempli
   await capturer(page, '7-fiche-apres-creation');
 });
 
-test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; espace relié : le titre et la phrase, rien d’autre', async ({ page }) => {
+test('RC3-E9 compte lecteur : pas de « + Chantier », pas d’export sur la liste (Réglages) ; espace relié : le titre et la phrase, rien d’autre', async ({ page }) => {
   await ouvrir(page);
   await expect(rangees(page)).toHaveCount(5); // la liste est montée avant de la remonter en lecteur
   await expect(page.locator('[data-action="nouveau-chantier"]')).toHaveCount(0); // liste remplie : créer par « + Nouveau »
@@ -214,7 +214,7 @@ test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; es
   });
   await expect(rangees(page)).toHaveCount(5);
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeHidden();
-  await expect(page.locator('[data-action="exporter-chantiers"]')).toBeEnabled();
+  await expect(page.locator('[data-action="exporter-chantiers"]')).toHaveCount(0);
   const tous = await page.evaluate(async () => {
     const gardes = window.__faux.chantiers;
     window.__faux.chantiers = [];
@@ -235,23 +235,23 @@ test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; es
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeHidden();
 });
 
-test('RC3-E10 export : les chantiers affichés, dans l’ordre affiché ; rien à exporter : bouton grisé', async ({ page }) => {
+test('RC3-E10 sauvegarde (Réglages) : tous les chantiers, sans le filtre ni la recherche de la liste', async ({ page }) => {
   await ouvrir(page);
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-chantiers"]').click()]);
-  expect(fichier.suggestedFilename()).toMatch(/^rentabilite-chantiers-\d{4}-\d{2}-\d{2}\.csv$/);
-  const lignes = readFileSync(await fichier.path(), 'utf8').replace(/^\ufeff/, '').trimEnd().split('\r\n');
-  expect(lignes).toHaveLength(6);
-  expect(lignes[1]).toBe('CH-0004;Chantier D;Client 4;En cours;21000,00;22750,00;0,00;-1750,00;-8,3');
+  await expect(page.locator('[data-action="exporter-chantiers"]')).toHaveCount(0); // lot C
   await page.getByRole('searchbox').fill('zzz');
   await expect(r(page, 'rentabilite-zone')).toContainText('Aucun chantier ne correspond.');
-  await expect(page.locator('[data-action="exporter-chantiers"]')).toBeDisabled();
+  const fichier = await exporterDepuisReglages(page, 'Chantier', 'exporter-rentabilite');
+  expect(fichier.suggestedFilename()).toMatch(/^rentabilite-chantiers-\d{4}-\d{2}-\d{2}\.csv$/);
+  const lignes = readFileSync(await fichier.path(), 'utf8').replace(/^\ufeff/, '').trimEnd().split('\r\n');
+  expect(lignes.length).toBeGreaterThanOrEqual(6);
+  expect(lignes.find((l) => l.startsWith('CH-0004;'))).toMatch(/^CH-0004;Chantier D;Client 4;En cours;21000,00;22750,00;0,00;-1750,00;-8,3;/);
 });
 
 test('RC3-E11 cas vide : aucun chantier, onglet vide', async ({ page }) => {
   await ouvrir(page, { chantiers: [] });
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun chantier pour l\'instant. Crée le premier avec « + Nouveau », à gauche.');
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeEnabled();
-  await expect(page.locator('[data-action="exporter-chantiers"]')).toBeDisabled();
+  await expect(page.locator('[data-action="exporter-chantiers"]')).toHaveCount(0);
   await expect(page.locator('[data-onglet]:visible')).toHaveCount(0);
   await capturer(page, '8-cas-vide');
   await page.evaluate((x) => { window.__faux.chantiers = [x]; location.hash = '#/rentabilite/chantier/abc'; }, ligne(1));

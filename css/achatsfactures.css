@@ -564,6 +564,15 @@ html body .examiner-bloc[data-gabarit='lignes'] table.tableau-lignes tr.rang-eta
 .page-achats-factures .badge-a-reclamer { background: color-mix(in srgb, var(--jaune) 28%, transparent); color: var(--texte); }
 
 /* 198 (R9d) : « Ce sont deux factures différentes » : jaune tant que la facture reçue ne compte pas, vert après le clic (jamais de rouge). */
+/* 29/12/2026 (dessin validé) : « Cette facture compte, mais un contrôle est allumé. » ; orange ou rouge selon le point le plus grave. */
+.bandeau-controles { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--attention); border-left-width: 6px; border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 14%, var(--panneau)); color: var(--texte); min-width: 0; }
+.bandeau-controles[data-niveau='rouge'] { border-color: var(--retard); background: color-mix(in srgb, var(--retard) 14%, var(--panneau)); }
+.bandeau-controles > svg { flex: none; color: var(--attention); }
+.bandeau-controles[data-niveau='rouge'] > svg { color: var(--retard); }
+.bandeau-controles p { margin: 0; overflow-wrap: anywhere; }
+.bandeau-controles-texte { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.bandeau-controles-titre { font-weight: var(--poids-moyen); }
+.bandeau-controles .groupe-boutons { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .bandeau-meme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); border: 1px solid; border-radius: var(--rayon); color: var(--texte); min-width: 0; }
 .bandeau-meme p { margin: 0; }
 .bandeau-meme-a-defaire { border-color: var(--jaune); border-left-width: 6px; background: color-mix(in srgb, var(--jaune) 16%, var(--panneau)); }

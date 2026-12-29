@@ -604,15 +604,21 @@ test('MU1b les Réglages : mêmes sections, et les deux noms dans « Modules act
 });
 
 for (const [jeu, modules, route] of [['les deux', LES_DEUX, 'achatschantiers/liste'], ['Chantiers seuls', CHANTIERS_SEULS, 'achatschantiers/liste'], ['Rentabilité seule', RENTA_SEULE, 'rentabilite/liste']]) {
-  test(`B-G1 ${jeu} : « Exporter » tout à droite, plus de bouton « + Chantier » en haut`, async ({ page }) => {
+  test(`B-G1 ${jeu} : plus de bouton « + Chantier » en haut ; « Exporter » quitte « Rentabilité » (lot C : Réglages)`, async ({ page }) => {
     await ouvrir(page, { modules, route });
-    const verifier = async () => {
+    const verifier = async (liste) => {
       const actions = visible(page, '.page-actions button');
-      await expect(actions.last()).toContainText('Exporter');
+      // « Suivi » garde son bouton dans cette PR : c'est le lot B qui le retire.
+      if (liste.startsWith('achatschantiers')) await expect(actions.last()).toContainText('Exporter');
+      else {
+        await expect(page.locator('[data-role="chantiers"]').first()).toBeVisible(); // l'écran est monté avant de constater une absence
+        await expect(actions.filter({ hasText: 'Exporter' })).toHaveCount(0);
+        await expect(page.locator('[data-action="exporter-chantiers"]:visible')).toHaveCount(0);
+      }
       await expect(visible(page, '.page-actions [data-action="nouveau-chantier"]')).toHaveCount(0);
     };
-    await verifier();
-    if (jeu === 'les deux') { await aller(page, 'rentabilite/liste'); await expect(titreVue(page)).toContainText('Rentabilité'); await verifier(); }
+    await verifier(route);
+    if (jeu === 'les deux') { await aller(page, 'rentabilite/liste'); await expect(titreVue(page)).toContainText('Rentabilité'); await verifier('rentabilite/liste'); }
   });
 }
 

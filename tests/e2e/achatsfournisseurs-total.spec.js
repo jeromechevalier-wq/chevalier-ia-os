@@ -6,7 +6,7 @@
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, exporterDepuisReglages } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 import { AN, AVANT, colonneCout, libelleCout } from './_couts-hausses.js';
 
@@ -165,7 +165,7 @@ test('TO4 donnée manquante : « 0,00 € » sans facture, « – ⓘ » et sa r
   await capturer(page, info, '4-montant-illisible');
 });
 
-test('TO4b lecture des factures en échec : chaque case dit « – ⓘ » « Montants non lus : réessaie. », un bouton « Réessayer » relance la lecture, la liste reste entière, l’export part avec la colonne vide', async ({ page }, info) => {
+test('TO4b lecture des factures en échec : chaque case dit « – ⓘ » « Montants non lus : réessaie. », un bouton « Réessayer » relance la lecture, la liste reste entière, la sauvegarde part avec la colonne vide', async ({ page }, info) => {
   await poserBase(page, jeu(), 'panne');
   await ouvrir(page);
   await expect(page.locator('td.col-total [data-role="donnee-manquante"]')).toHaveCount(4);
@@ -178,9 +178,7 @@ test('TO4b lecture des factures en échec : chaque case dit « – ⓘ » « Mon
   await page.locator('[data-action="reessayer-total"]').click();
   await expect.poll(() => page.evaluate(() => window.__lectures.v_td_fournisseurs_factures)).toBe(2);
   await expect(page.locator('td.col-total [data-role="donnee-manquante"]')).toHaveCount(4); // la panne persiste : les cases restent « – ⓘ »
-  const attente = page.waitForEvent('download');
-  await page.locator('[data-action="exporter-fournisseurs"]').click();
-  const contenu = await readFile(await (await attente).path(), 'utf8');
+  const contenu = await readFile(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs')).path(), 'utf8');
   expect(contenu).toContain('Total dépensé HT (€)');
   expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*Total dépensé : pas disponible pour l’instant/);
 });
@@ -193,22 +191,16 @@ test('TO4c plafond de pages atteint : « – ⓘ » « Trop de factures pour cal
   await expect(page.locator('[data-action="reessayer-total"]')).toHaveCount(0);
 });
 
-test('TO5 « Exporter » grisé pendant la lecture (infobulle : « Le total dépensé est en cours de lecture… »), puis le fichier porte la colonne « Total dépensé HT (€) » (montant exact des 12 derniers mois, période écrite dans « Remarque »)', async ({ page }) => {
-  await poserBase(page, jeu(), 'retenue');
+test('TO5 la sauvegarde des Réglages porte la colonne « Total dépensé HT (€) » : montant exact de TOUTES les factures, sans période', async ({ page }) => {
+  await poserBase(page);
   await ouvrir(page);
-  const bouton = page.locator('[data-action="exporter-fournisseurs"]');
-  await expect(bouton).toBeDisabled();
-  await expect(bouton).toHaveAttribute('title', /Le total dépensé est en cours de lecture/);
-  await page.evaluate(() => window.__libererFactures());
-  await expect(bouton).toBeEnabled();
-  const attente = page.waitForEvent('download');
-  await bouton.click();
-  const contenu = await readFile(await (await attente).path(), 'utf8');
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0); // lot C : plus de bouton sur la liste
+  const contenu = await readFile(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs')).path(), 'utf8');
   expect(contenu).toContain(`Dernière facture;Total dépensé HT (€);${libelleCout(AN)} (€)`);
-  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1150,50;/);
   expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;0,00;/);
-  expect(contenu).toMatch(/Béton Démo;[^\r\n]*;60,00;[^\r\n]*Total dépensé : factures des 12 derniers mois/); // même période que l'écran
+  expect(contenu).toMatch(/Béton Démo;[^\r\n]*;100,00;/); // toutes les factures, pas les 12 derniers mois
   expect(contenu).toMatch(/Dalle Fictive;[^\r\n]*Total dépensé : pas disponible pour l’instant/);
+  expect(contenu).not.toMatch(/factures des 12 derniers mois/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
@@ -267,7 +259,7 @@ test('TO8 des dates choisies remplacent le défaut ; revenir à « 12 derniers m
   expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €');
 });
 
-test('TO9 facture sans date lisible : non comptée dans la période, la ligne reste avec « 0,00 € » et un ⓘ qui le dit ; « Toutes les factures » la compte ; le fichier le dit dans « Remarque »', async ({ page }, info) => {
+test('TO9 facture sans date lisible : non comptée dans la période, la ligne reste avec « 0,00 € » et un ⓘ qui le dit ; « Toutes les factures » la compte ; la sauvegarde la compte (tout, sans période)', async ({ page }, info) => {
   const donnees = jeu();
   donnees.factures.push(facture('7', 'f-chaux', null, 75));
   await poserBase(page, donnees);
@@ -278,10 +270,9 @@ test('TO9 facture sans date lisible : non comptée dans la période, la ligne re
   await expect(chaux.locator('[data-role="total-sans-date"] [role="tooltip"]')).toContainText('1 facture de ce fournisseur sans date lisible n’est pas comptée dans cette période');
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
   await capturer(page, info, '9-facture-sans-date');
-  const attente = page.waitForEvent('download');
-  await page.locator('[data-action="exporter-fournisseurs"]').click();
-  const contenu = await readFile(await (await attente).path(), 'utf8');
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;0,00;[^\r\n]*1 facture sans date lisible non comptée/);
+  const contenu = await readFile(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs')).path(), 'utf8');
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;75,00;/);
+  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste'; });
   const fenetre = await ouvrirFiltreTotal(page);
   await fenetre.locator('input[data-mode="toutes"]').check();
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
@@ -305,7 +296,7 @@ test('TO8b dates posées puis « Toutes les factures » : le choix tient (sous-t
   expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('100,00 €');
 });
 
-test('TO10 l’export suit la période de l’écran : « Toutes les factures » exporte 100,00 € pour Béton, sans remarque de période', async ({ page }) => {
+test('TO10 la sauvegarde ne suit pas la période de l’écran : 100,00 € pour Béton (toutes les factures), sans remarque de période', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
@@ -313,9 +304,7 @@ test('TO10 l’export suit la période de l’écran : « Toutes les factures »
   await fenetre.locator('input[data-mode="toutes"]').check();
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
   await expect(sousTitre(page)).toHaveText('toutes les factures');
-  const attente = page.waitForEvent('download');
-  await page.locator('[data-action="exporter-fournisseurs"]').click();
-  const contenu = await readFile(await (await attente).path(), 'utf8');
+  const contenu = await readFile(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs')).path(), 'utf8');
   expect(contenu).toMatch(/Béton Démo;[^\r\n]*;100,00;/);
   expect(contenu).not.toMatch(/factures des 12 derniers mois/);
 });

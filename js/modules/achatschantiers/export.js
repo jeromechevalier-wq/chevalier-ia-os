@@ -43,5 +43,5 @@ export function reglagesExportChantiers(page) {
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des chantiers'),
     h('p', { class: 'aide' }, 'Télécharge tous tes chantiers, archivés compris, dans un fichier pour tableur. Les chantiers sont lus dans la base de l’espace : rien n’est écrit.'),
     h('div', { class: 'ligne-boutons' },
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers-tous' }, onclick: () => exporterChantiers() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers-tous', lecteurPermis: '' }, onclick: () => exporterChantiers() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }

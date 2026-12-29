@@ -43,8 +43,6 @@ export const TEXTES_HEURES = Object.freeze({
   changerTexte: 'Les heures de cette semaine ne sont pas enregistrées.',
   nonEnregistrer: 'Ne pas enregistrer',
   annuler: 'Annuler',
-  exporte: 'Export téléchargé',
-  rienAExporter: 'Rien d\'enregistré à exporter',
 });
 
 const JOURS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];

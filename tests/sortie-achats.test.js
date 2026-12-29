@@ -24,9 +24,6 @@ const ENCORE = {
     'js/modules/achatscommun/calcul-surcout-vue.js',
     'js/modules/achatscommun/cout-hausses-fiche-vue.js',
     'js/modules/achatscommun/surcout-fournisseurs-vue.js',
-    'js/modules/echeances/ecran-liste.js',
-    'js/modules/echeances/ecran-materiel.js',
-    'js/modules/echeances/salaries.js',
     'js/modules/previsionnel/export-logique.js',
     'js/modules/rentabilite/heures-logique.js',
     'js/modules/rentabilite/liste-logique.js',
@@ -38,12 +35,6 @@ const ENCORE = {
     'js/modules/achatscommun/cout-hausses-fiche-vue.js',
     'js/modules/achatscommun/negociation-fournisseur-simple-vue.js',
     'js/modules/achatscommun/surcout-fournisseurs-vue.js',
-    'js/modules/echeances/ecran-liste.js',
-    'js/modules/echeances/ecran-materiel.js',
-    'js/modules/echeances/reglages.js',
-    'js/modules/echeances/salaries.js',
-    'js/modules/rentabilite/heures.js',
-    'js/modules/rentabilite/liste.js',
     'js/modules/tableauachats/export.js',
     'js/modules/tableauachats/rapport.js',
     'js/modules/visites/reglages.js',
@@ -66,7 +57,7 @@ const ENCORE = {
   ],
 };
 // Le nombre de fichiers au départ (27/12/2026) : il ne monte jamais.
-const DEPART = { 'csv.js': 11, 'telecharger-csv.js': 13, 'fenetre-action.js': 14 };
+const DEPART = { 'csv.js': 8, 'telecharger-csv.js': 7, 'fenetre-action.js': 14 };
 
 /** Tous les fichiers .js de js/ (chemins du dépôt, triés). */
 function fichiersDeJs(racine) {

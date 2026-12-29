@@ -10,8 +10,10 @@ import { telechargerTexte } from './composants.js';
 import { lireToutesCorrections } from './corrections-donnees.js';
 import { correctionsCsv, PHRASE_HISTORIQUE_ABSENT } from './corrections-logique.js';
 import { vueAbsente } from '../achatscommun/negociations-donnees.js';
+import { lireInterrupteur } from '../achatscommun/sans-validation.js';
 
-const lireParDefaut = () => creerDonnees({ client: clientBase(), actions: actionsBase() }).chargerFactures();
+// `interrupteur` : les mots d'état (« Comptée »…) sont ceux de la liste quand « plus de validation » est allumé.
+const lireParDefaut = () => creerDonnees({ client: clientBase(), actions: actionsBase() }).chargerFactures({ interrupteur: lireInterrupteur(clientBase()) });
 
 /** Accès pas prêt : message lisible (montré tel quel). */
 class ErreurAcces extends Error { constructor(message) { super(message); this.name = 'ErreurAcces'; this.saisie = true; } }
@@ -21,8 +23,8 @@ class ErreurAcces extends Error { constructor(message) { super(message); this.na
 export async function fichierFactures({ verifier = () => verifierAcces(), lire = lireParDefaut } = {}) {
   const { etat } = await verifier();
   if (etat !== 'connecte') throw new ErreurAcces(texteAcces(etat));
-  const { liste, complete, message } = await lire();
-  return { nom: nomFichierExport(dateJourFichier()), contenu: facturesCsv(liste), message: complete ? '' : (message || 'La liste des factures est peut-être incomplète.') };
+  const { liste, complete, message, allume } = await lire();
+  return { nom: nomFichierExport(dateJourFichier()), contenu: facturesCsv(liste, { allume: allume === true }), message: complete ? '' : (message || 'La liste des factures est peut-être incomplète.') };
 }
 
 /** Lit toutes les factures puis télécharge le fichier. `verifier` et `lire` se remplacent dans les tests. Renvoie true si le fichier est parti. */
@@ -65,6 +67,6 @@ export function reglagesExportFactures(page) {
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des factures'),
     h('p', { class: 'aide' }, 'Télécharge toutes tes factures dans un fichier pour tableur (sans les coordonnées bancaires). Les factures sont lues dans la base de l’espace : rien n’est écrit.'),
     h('div', { class: 'ligne-boutons' },
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures-toutes' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures-toutes', lecteurPermis: '' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'),
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-corrections' }, onclick: () => exporterCorrections() }, icone('download', { taille: 16 }), 'Exporter les corrections'))));
 }

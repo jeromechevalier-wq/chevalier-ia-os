@@ -3,7 +3,7 @@
 // Coût de la hausse récente (lu dans les carnets) : fournisseur un 200 € (100 € d'avoir demandé + 100 € à décider), deux 80 €, trois 100 €, quatre 60 €, cinq « – » (tout est fermé) ; coût depuis le 1er janvier de cette année : trois 900 €, un 150 €.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree, exporterDepuisReglages } from './outils.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { AN, AVANT, avoirNegociation, colonneCout, coutArticle, coutFournisseur } from './_couts-hausses.js';
@@ -255,20 +255,17 @@ test('N4-10 : la colonne « Coût de la hausse » de l’année en cours s’ajo
   await capturer(page, 'N4-10-cout-ajoute-et-trie');
 });
 
-test('N4-11 : « Exporter le détail par article » : une ligne par article, avec « État » et « Sans nouvelles depuis (jours) » ; « Exporter la liste » ajoute « À relancer (jours) »', async ({ page }) => {
+test('N4-11 : Réglages > « Détail des négociations par article » : une ligne par article, avec « État » et « Sans nouvelles depuis (jours) » ; la sauvegarde des fournisseurs ajoute « À relancer (jours) »', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrirListe(page);
-  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeEnabled();
-  await page.locator('[data-action="exporter-fournisseurs"]').click();
-  await expect(page.locator('.menu-pop .menu-pop-entree')).toHaveText(['Exporter la liste', 'Exporter le détail par article (toutes les négociations)']);
-  await capturer(page, 'N4-11-menu-export');
-  const [fichierListe] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click()]);
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0); // lot C : plus de bouton ni de menu sur l'écran
+  const fichierListe = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs');
   const liste = (await readFile(await fichierListe.path(), 'utf8')).split('\r\n').filter(Boolean);
   expect(liste[0].endsWith(';À relancer (jours);Coût de la hausse récente (€)')).toBe(true);
   expect(liste.find((x) => x.startsWith('Fournisseur deux;')).split(';').slice(-2)).toEqual(['7', '80,00']);
   expect(liste.find((x) => x.startsWith('Fournisseur un;')).split(';').slice(-2)).toEqual(['', '200,00']);
-  await page.locator('[data-action="exporter-fournisseurs"]').click();
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter le détail par article' }).click()]);
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-negociations-detail"]').click()]);
+  await capturer(page, 'N4-11-reglages-export');
   expect(fichier.suggestedFilename()).toMatch(/^fournisseurs-negociations-detail-\d{4}-\d{2}-\d{2}\.csv$/);
   const lignes = (await readFile(await fichier.path(), 'utf8')).split('\r\n').filter(Boolean).map((x) => x.split(';'));
   const entetes = lignes[0].map((x) => x.replace('﻿', ''));

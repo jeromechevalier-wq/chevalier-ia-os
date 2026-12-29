@@ -3,7 +3,7 @@
 // Un test par critère (le nom commence par son numéro : B2.1 à B2.10). Captures dans tests/e2e/captures/pilotage/ (jamais commitées), une par point, nommée avec le projet.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme } from './outils.js';
+import { test, expect, connecter, attendreCalme, exporterDepuisReglages } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/pilotage/', import.meta.url));
 const capturer = async (page, info, nom) => { await page.waitForTimeout(900); return page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: true, animations: 'disabled' }); };
@@ -288,23 +288,14 @@ test('B2.7 mention « non filtré par… » discrète dans la carte, repère « 
   await capturer(page, info, 'B2.7-mention');
 });
 
-test('B2.8 export CSV du tableau : point-virgule, BOM UTF-8, guillemets, formule neutralisée, lignes déjà filtrées', async ({ page }, info) => {
+test('B2.8 sauvegarde des tableaux (Réglages) : plus de bouton sur les tuiles, un zip avec toutes les lignes', async ({ page }, info) => {
   await simulerServeur(page, (c) => serveur(c));
   await ouvrir(page);
-  const bouton = page.locator('[data-tuile="liste"] [data-action="exporter-csv"]');
-  await expect(bouton).toHaveText('Exporter en CSV');
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
-  expect(telechargement.suggestedFilename()).toMatch(/^tableau-liste-\d{4}-\d{2}-\d{2}\.csv$/);
-  const contenu = await readFile(await telechargement.path(), 'utf8');
-  expect(contenu.charCodeAt(0)).toBe(0xFEFF);
-  expect(contenu.slice(1)).toBe(['Chantier;Lieu;Montant;Alerte', 'Chantier A;Nord;1500,5;non', '"\'=SOMME(1;2)";Sud;-20;oui', '"Chantier ""C""; suite";Est;300;non', ''].join('\r\n'));
-  // filtré : seules les lignes lues (une fois le filtre posé) sont exportées
-  const f = await ouvrirFenetre(page);
-  await f.locator('select[data-role="oui-non"]').selectOption('oui');
-  await appliquer(page);
-  await expect(page.locator('[data-tuile="liste"] tbody tr')).toHaveCount(1);
-  const [t2] = await Promise.all([page.waitForEvent('download'), page.locator('[data-tuile="liste"] [data-action="exporter-csv"]').click()]);
-  expect((await readFile(await t2.path(), 'utf8')).split('\r\n').length).toBe(3); // en-tête + une ligne + fin de ligne
+  await expect(page.locator('[data-action="exporter-csv"]')).toHaveCount(0); // lot C
+  const telechargement = await exporterDepuisReglages(page, 'Tableau de bord', 'exporter-tableaux-pilotage');
+  expect(telechargement.suggestedFilename()).toMatch(/^pilotage-tableaux-\d{4}-\d{2}-\d{2}\.zip$/);
+  const zip = (await readFile(await telechargement.path())).toString('utf8'); // zip sans compression : les CSV se lisent tels quels
+  expect(zip).toContain(['Chantier;Lieu;Montant;Alerte', 'Chantier A;Nord;1500,5;non', '"\'=SOMME(1;2)";Sud;-20;oui', '"Chantier ""C""; suite";Est;300;non', ''].join('\r\n'));
   await capturer(page, info, 'B2.8-csv');
 });
 
