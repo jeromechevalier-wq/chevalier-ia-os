@@ -262,6 +262,8 @@ export function reconnuAuSeulNom(f, x, memesNom) {
   const memes = memesNom.filter((a) => a.id !== f.id && a.fournisseur_siren && a.test !== true && cleNomFournisseur(a.fournisseur) === nom);
   return new Set(memes.map((a) => a.fournisseur_siren)).size === 1 && memes.some((a) => a.statut === 'acceptee' && a.type_document !== 'avoir');
 }
+/** 500 factures ou plus à ce nom : la première facture qui compte (ni test, ni avoir) parmi les preuves lues, ou undefined. */
+export const preuveNomSeul = (lignes, nom, tests) => lignes.find((a) => a.fournisseur_siren && a.type_document !== 'avoir' && !tests.has(a.id) && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom));
 /** Le rouge « Ni SIREN ni SIRET » passe à l'orange. `phraseConstat` et `etatAccepte` : un point acquitté quand il était rouge le reste. */
 function avecNomSeul(c, x, { f, memesNom }) {
   if (c.etat !== 'anomalie' || !reconnuAuSeulNom(f, x, memesNom)) return c;

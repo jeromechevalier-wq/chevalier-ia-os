@@ -4,7 +4,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { controlerFacture, controleSiret, constatDe, PHRASE_NOM_SEUL } from '../js/modules/achatsfactures/controles.js';
 import { calculerPastilles, passeLesControles } from '../js/modules/achatsfactures/pastilles.js';
-import { lireContenuFiche } from '../js/modules/achatsfactures/donnees-examiner.js';
+import { lireContenuFiche, creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
+import { etapeSuivante, lectureNomPreuves, lectureNomAutres, optionsDe } from '../js/modules/achatsfactures/lectures-page.js';
+import { LIMITE_HISTORIQUE } from '../js/modules/achatsfactures/pastilles.js';
+import { cleDeLecture } from '../js/os/supabase.js';
 import { ciblesDesDemandes } from '../functions/src/base/controles-recalcul.js';
 import { fausseBase, donneesDeBase, service, EMAIL, id, COLONNES_VUE_TEST } from './_achats-essai.js';
 
@@ -90,5 +93,53 @@ describe('SIRET : fournisseur reconnu au seul nom', () => {
     const cibles = ciblesDesDemandes({ liste: [facture(), preuve()], lignes: [], rangees: [] });
     assert.ok(cibles({ portee: 'facture', facture_id: 'p1' }).has('f1'));
     assert.ok(cibles({ portee: 'fournisseur', cle: `s:${SIREN}` }).has('f1'));
+  });
+  // 500 factures ou plus au même nom : la lecture « même nom » est coupée ; la fiche et l'assistant font deux lectures bornées, la liste lit tout. Orange partout.
+  const gros = (o = {}) => Array.from({ length: LIMITE_HISTORIQUE }, (_, i) => preuve({ id: `g${i}`, numero: `G-${i}`, numero_normalise: `G-${i}`, fournisseur: NOM, montant_ht: 500, montant_ttc: 600, ...o }));
+  /* Faux client : filtres appliqués comme la base (`neq` écarte les vides), coupé à 500. */
+  const client = (factures, lues = []) => ({ lire: async (table, { filtres = [] }) => {
+    lues.push(filtres.map((x) => x.slice(0, 2).join(' ')).join(' | '));
+    const garde = factures.filter((a) => table === 'factures' && filtres.every(([col, op, v]) => (op === 'ilike' ? String(a[col]).toLowerCase() === String(v).toLowerCase() : op === 'eq' ? a[col] === v : a[col] !== null && a[col] !== v)));
+    return { lignes: garde.slice(0, LIMITE_HISTORIQUE), tronque: garde.length >= LIMITE_HISTORIQUE };
+  } });
+  const fiche = async (factures, tests = new Set(), lues = []) => {
+    const dn = { ...creerDonneesExaminer({ client: client(factures, lues), actions: {} }), lireTestFacture: async () => tests };
+    const f = facture();
+    return siret(f, undefined, { memesNom: undefined, contenu: await lireContenuFiche(dn, f, [], false) });
+  };
+  test('NS10 500 factures ou plus au même nom : la fiche reste orange, comme la liste', async () => {
+    const factures = gros();
+    assert.deepEqual(vue(await fiche(factures)), ['alerte', ORANGE]);
+    const liste = calculerPastilles([facture(), ...factures.map((a) => ({ ...a, extraction: null }))], { f1: 1 }, true, true, IDENT).f1;
+    assert.equal(liste.points.find((x) => x.message.includes('SIREN')).rouge, false, JSON.stringify(liste));
+  });
+  test('NS11 gros fournisseur : un autre SIREN, ou seulement des tests ou des avoirs : rouge ; un test d’un autre SIREN ne compte pas', async () => {
+    const autre = preuve({ id: 'z', fournisseur: NOM, fournisseur_siren: AUTRE_SIREN, statut: 'a_valider' });
+    assert.deepEqual(vue(await fiche([...gros(), autre])), ['anomalie', ROUGE], 'deux SIREN');
+    assert.deepEqual(vue(await fiche([...gros(), autre], new Set(['z']))), ['alerte', ORANGE], 'l’autre SIREN est un test');
+    assert.deepEqual(vue(await fiche(gros({ type_document: 'avoir' }))), ['anomalie', ROUGE], 'avoirs');
+    assert.deepEqual(vue(await fiche(gros(), new Set(gros().map((a) => a.id)))), ['anomalie', ROUGE], 'tests');
+    assert.deepEqual(vue(await fiche([...gros(), ...gros({ fournisseur_siren: AUTRE_SIREN }).map((a) => ({ ...a, id: `y${a.id}` }))])), ['anomalie', ROUGE], '500 d’un autre SIREN');
+  });
+  test('NS12 gros fournisseur : le plan de la page d’une facture annonce les deux mêmes lectures', async () => {
+    const f = facture();
+    const R = new Map([['facture', { lignes: [f] }], ['etat', { lignes: [] }], ['voisines_nom', { echec: true }], ['nom_preuves', { lignes: gros() }], ['tests_contenu', { lignes: [] }]]);
+    const plan = etapeSuivante('f1', R);
+    for (const [nom, l] of [['nom_preuves', lectureNomPreuves(f, 'f1')], ['nom_autres', lectureNomAutres(f, SIREN, 'f1')]]) {
+      const d = nom === 'nom_autres' ? plan.find((x) => x.nom === nom) : { table: l.table, ...l };
+      assert.ok(d, `${nom} absent du plan`);
+      assert.equal(cleDeLecture(d.table, optionsDe(d)), cleDeLecture(l.table, optionsDe(l)));
+    }
+  });
+  test('NS13 gros fournisseur : l’assistant (lire_facture_achat) reste orange ; un autre SIREN : rouge', async () => {
+    const fac = (n, o) => ({ id: id(n), fournisseur: 'Quincaillerie Exemple', fournisseur_siren: SIREN, numero: `FX-${n}`, numero_normalise: `FX-${n}`, date_facture: '2026-03-30', montant_ht: 500, montant_tva: 100, montant_ttc: 600,
+      statut: 'acceptee', archivee_le: null, type_document: 'facture', chantier_id: null, extraction_erreur: null, iban_normalise: null, created_at: '2026-03-30T10:00:00Z', extraction: { fournisseur: { nom: 'Quincaillerie Exemple' } }, ...o });
+    const factures = [fac(1, { fournisseur_siren: null, statut: 'a_valider', montant_ht: 100, montant_ttc: 120 }), ...Array.from({ length: LIMITE_HISTORIQUE }, (_, i) => fac(2000 + i))];
+    const lire = async (liste) => {
+      const b = fausseBase({ donnees: { ...donneesDeBase(), factures: liste, lignes_facture: [] }, colonnesEnPlus: COLONNES_VUE_TEST });
+      return (await service({ base: b }).s.lireFacture({ email: EMAIL, factureId: id(1) })).controles.find((c) => c.id === 'siret');
+    };
+    assert.deepEqual(vue(await lire(factures)), ['alerte', ORANGE]);
+    assert.deepEqual(vue(await lire([...factures, fac(3, { fournisseur_siren: AUTRE_SIREN })])), ['anomalie', ROUGE]);
   });
 });

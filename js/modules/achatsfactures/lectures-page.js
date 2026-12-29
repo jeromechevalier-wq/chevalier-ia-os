@@ -14,7 +14,7 @@ import {
   VUE_AGENCE_LUE, COLONNES_AGENCE_LUE, VUE_A_RECLAMER, TABLE_MEME_REFUS,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
-import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero, sansNumeroNiRib } from './controles.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero, sansNumeroNiRib, preuveNomSeul } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
@@ -101,6 +101,15 @@ export function memesDoublonLues(lignes, f, vides = []) {
  */
 export const lecturesMemeNumero = (f, fid = f?.id) => numerosSansSiren(f).map((n) => (
   { table: TABLE_FACTURES, colonnes: COLONNES_LIEES, filtres: [['numero_normalise', 'eq', n], ['id', 'neq', String(fid)]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }));
+
+/**
+ * « Fournisseur reconnu au seul nom » quand la lecture « même nom » est coupée (500 factures ou plus) : deux lectures bornées la remplacent, les mêmes pour le plan et pour la fiche.
+ * D'abord les factures acceptées de ce nom qui ont un SIREN (500 suffisent pour trouver une preuve), puis celles de ce nom qui portent un AUTRE SIREN que la preuve.
+ * `neq` écarte aussi les SIREN vides (`neq ''` : tous les SIREN renseignés).
+ */
+const lectureNom = (f, fid, filtres) => ({ table: TABLE_FACTURES, colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ...filtres, ['id', 'neq', String(fid)]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
+export const lectureNomPreuves = (f, fid = f?.id) => lectureNom(f, fid, [['statut', 'eq', 'acceptee'], ['fournisseur_siren', 'neq', '']]);
+export const lectureNomAutres = (f, siren, fid = f?.id) => lectureNom(f, fid, [['fournisseur_siren', 'neq', siren]]);
 
 // ---------------------------------------------------------------- le plan
 const paquets = (liste, taille) => { const r = []; for (let i = 0; i < liste.length; i += taille) r.push(liste.slice(i, i + taille)); return r; };
@@ -264,6 +273,18 @@ export function etapeSuivante(factureId, resultats) {
     voisinesContenu = !v || v.length >= LIMITE_HISTORIQUE ? null : voisinesMemeNom(v, f.fournisseur);
     // Fournisseur reconnu au seul nom (donnees-examiner.js, lireContenuFiche) : les factures de test parmi celles qui ont un SIREN.
     if (voisinesContenu && !testsDemandes && sansNumeroNiRib(f, f.extraction) && v.some((a) => a.fournisseur_siren && a.statut === 'acceptee')) { testsDemandes = true; testsTous('tests_contenu'); }
+    // Lecture coupée (500 ou plus) : les deux lectures bornées (lireContenuFiche).
+    if (!voisinesContenu && sansNumeroNiRib(f, f.extraction)) {
+      const { table, ...preuves } = lectureNomPreuves(f, fid);
+      ajouter('nom_preuves', table, preuves);
+      if (ok('nom_preuves')?.length) {
+        testsDemandes = true;
+        testsTous('tests_contenu');
+        const tests = ok('tests_contenu');
+        const p = tests && preuveNomSeul(ok('nom_preuves'), f.fournisseur, new Set(tests.map((x) => x.facture_id)));
+        if (p) { const { table: t, ...autres } = lectureNomAutres(f, p.fournisseur_siren, fid); ajouter('nom_autres', t, autres); }
+      }
+    }
   }
   if (Array.isArray(voisinesContenu)) {
     const avant = candidatsContenu(f, voisinesContenu);
