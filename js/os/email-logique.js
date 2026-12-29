@@ -88,8 +88,13 @@ export function refusAdresse(cle, adresse, courante = [], autre = []) {
 }
 
 // ---------------------------------------------------------------- objet, message
-/** L'objet tient sur une ligne : un retour à la ligne collé devient un espace, les caractères de contrôle sont retirés. */
-export const objetSurUneLigne = (texte) => String(texte ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '');
+/**
+ * Ce qu'un objet ne contient jamais : un caractère de contrôle (retour à la ligne, tabulation…) ni un séparateur de ligne Unicode. LA règle, écrite une seule fois :
+ * l'écran retire ces caractères, le serveur refuse l'objet qui en garde un (ce fichier est copié dans functions/partage/ par scripts/preparer-fonctions.js).
+ */
+export const CONTROLE_OBJET = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+/** L'objet tient sur une ligne : un retour à la ligne collé devient un espace, les autres caractères refusés sont retirés. */
+export const objetSurUneLigne = (texte) => String(texte ?? '').replace(/[\r\n\t\u2028\u2029]+/g, ' ').replace(new RegExp(CONTROLE_OBJET, 'g'), '');
 const vide = (t) => !/\S/.test(String(t ?? ''));
 
 // ---------------------------------------------------------------- pièces
