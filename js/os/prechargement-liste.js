@@ -547,7 +547,6 @@ export const PRECHARGEMENT = {
     'js/modules/crm/affaires.js',
     'js/modules/crm/dossier-parent.js',
     'js/modules/crm/ecrans.js',
-    'js/modules/crm/export-contacts.js',
     'js/modules/crm/export.js',
     'js/modules/crm/fiche-affaire.js',
     'js/modules/crm/fiche-organisation.js',
@@ -657,7 +656,6 @@ export const PRECHARGEMENT = {
   ], ecrans: [
     'js/modules/crm/activites.js',
     'js/modules/crm/affaires.js',
-    'js/modules/crm/export-contacts.js',
     'js/modules/crm/fiche-personne.js',
     'js/modules/crm/liens-texte.js',
     'js/modules/crm/organisations.js',

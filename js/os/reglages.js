@@ -349,7 +349,8 @@ const LECTEUR_PERMIS = '[data-lecteur-permis]';
 /** Lecteur : tout ce qui n'est pas un téléchargement permis est verrouillé, bloc par bloc (un `fieldset` désactivé n'a pas d'exception). Le titre d'un bloc replié reste ouvrable. */
 function verrouillerSauf(parent) {
   for (const el of [...parent.children]) {
-    if (el.matches(LECTEUR_PERMIS) || ['SUMMARY', 'H2', 'H3', 'P'].includes(el.tagName)) continue; // un titre ou un texte n'a rien à verrouiller
+    if (el.matches(LECTEUR_PERMIS) || el.tagName === 'SUMMARY') continue;
+    if (['H2', 'H3', 'P'].includes(el.tagName) && !el.querySelector('input, select, textarea, button')) continue; // un titre ou un texte seul n'a rien à verrouiller
     if (el.querySelector(LECTEUR_PERMIS)) { verrouillerSauf(el); continue; }
     const verrou = h('fieldset', { class: 'reglages-verrou', disabled: true });
     el.replaceWith(verrou);

@@ -6,7 +6,6 @@ import * as L from '../crm/logique.js';
 import * as D from './donnees.js';
 import { fichierVocabulaire } from './vocabulaire-ecran.js';
 import { devisSansAffaires } from '../../os/registre.js';
-import { ouvrirExportContacts } from '../crm/export-contacts.js';
 import { aDesSourcesExport, messageApresExport, messageEchecExport } from '../../os/sources-export.js';
 
 /**
@@ -58,7 +57,7 @@ export function reglagesExportDevis(page, ctx = {}) {
   majVocabulaire();
   const arret = D.surChangement(majVocabulaire);
   // Espace Devis sans Affaires : la page Réglages du CRM n'existe pas, l'export des contacts est ici.
-  const contacts = devisSansAffaires(ctx.actifs) ? bouton('exporter-contacts', 'Exporter les contacts', () => ouvrirExportContacts(), { lecteurPermis: '' }) : null;
+  const contacts = devisSansAffaires(ctx.actifs) ? bouton('exporter-contacts', 'Exporter les contacts', async () => (await import('../crm/export-contacts.js')).ouvrirExportContacts(), { lecteurPermis: '' }) : null;
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-devis' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde'),
     h('p', { class: 'aide' }, 'Télécharge tes données de devis (devis, catalogue, familles, réglages, informations de ton entreprise) et tes fiches clients (personnes, organisations et leur historique) dans un fichier.'),
