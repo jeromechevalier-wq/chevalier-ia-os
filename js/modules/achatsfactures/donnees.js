@@ -238,11 +238,12 @@ export function creerDonnees({ client, actions }) {
    * Lignes des factures `ids` (celles que `idsAComparerContenu` désigne : les factures à valider qui ont une voisine de même total, et ces voisines), par paquets.
    * Renvoie Map(identifiant → lignes dans l'ordre) ; null si la lecture échoue ou est coupée (le contrôle « même contenu » est alors gris, jamais vert).
    */
-  async function chargerLignesContenu(ids, colonnes = COLONNES_LIGNES_CONTENU) {
+  async function chargerLignesContenu(ids, colonnes = COLONNES_LIGNES_CONTENU, estPerime = null) {
     const liste = [...ids];
     const lues = new Map();
     try {
       for (let i = 0; i < liste.length; i += PAQUET_LIGNES) {
+        if (estPerime?.()) return null; // un balayage périmé ne lit pas le paquet suivant
         const r = await valeur(client).lire(TABLE_LIGNES, { colonnes, filtres: [['facture_id', 'in', liste.slice(i, i + PAQUET_LIGNES)]], tri: ['facture_id', 'position'] });
         if (r.tronque) return null;
         for (const l of r.lignes) (lues.get(l.facture_id) ?? lues.set(l.facture_id, []).get(l.facture_id)).push(l);
@@ -252,18 +253,19 @@ export function creerDonnees({ client, actions }) {
   }
 
   /** Les vraies lignes des factures qui comptent (`idsDesComptees`), avec le taux de TVA (débours hors total HT) ; Map(identifiant → lignes), null si la lecture échoue ou est coupée. */
-  const chargerLignesComptees = (ids) => chargerLignesContenu(ids, [...COLONNES_LIGNES_CONTENU, 'taux_tva']);
+  const chargerLignesComptees = (ids, estPerime = null) => chargerLignesContenu(ids, [...COLONNES_LIGNES_CONTENU, 'taux_tva'], estPerime);
 
   /**
    * La liste ne lit les analyses que des factures à traiter ; pour le triangle des factures qui comptent, celles de ces factures-ci sont lues APRÈS l'affichage.
-   * Rend la liste complétée ; null si la lecture échoue ou est coupée (aucun triangle).
+   * Rend la liste complétée ; null si la lecture échoue, est coupée (aucun triangle) ou n'est plus attendue (`estPerime`).
    */
-  async function chargerAnalysesComptees(liste) {
+  async function chargerAnalysesComptees(liste, estPerime = null) {
     const c = valeur(client);
     try {
       const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'acceptee']], tri: ['id'] });
-      if (a.tronque) return null;
+      if (a.tronque || estPerime?.()) return null;
       const sirens = await import('./corrections-sirens.js').then((m) => m.lireSirensCorriges(c)).catch(() => new Map());
+      if (estPerime?.()) return null;
       const { corrigee } = await poserAnalyses(c, liste.filter((f) => f.statut === 'acceptee'), a.lignes, sirens, 'acceptee');
       const par = new Map(corrigee.map((f) => [f.id, f]));
       return liste.map((f) => par.get(f.id) ?? f);

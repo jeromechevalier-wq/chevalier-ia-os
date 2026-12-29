@@ -100,3 +100,14 @@ test('BC-9 les mots du titre, au singulier et au pluriel', () => {
   assert.equal(titreBandeauControles(1), 'Cette facture compte, mais 1 contrôle est allumé.');
   assert.equal(titreBandeauControles(3), 'Cette facture compte, mais 3 contrôles sont allumés.');
 });
+
+test('BC-10 un balayage périmé ne lit pas le paquet de lignes suivant ; après les analyses, plus rien', async () => {
+  let lectures = 0;
+  const d = creerDonnees({ client: () => ({ lire: async () => { lectures += 1; return { lignes: [], tronque: false }; } }) });
+  const ids = Array.from({ length: 200 }, (_, i) => id(i + 1)); // trois paquets
+  assert.equal(await d.chargerLignesComptees(ids, () => lectures >= 1), null);
+  assert.equal(lectures, 1);
+  lectures = 0;
+  assert.equal(await d.chargerAnalysesComptees([compte()], () => true), null);
+  assert.equal(lectures, 1, 'les analyses parties seulement : ni SIREN corrigés ni le reste');
+});

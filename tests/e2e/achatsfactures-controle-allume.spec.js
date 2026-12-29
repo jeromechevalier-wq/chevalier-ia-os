@@ -1,6 +1,6 @@
 // « Cette facture compte, mais un contrôle est allumé » (29/12/2026, dessin validé) : le bandeau de la fiche et le triangle de la liste. La règle : tests/achatsfactures-controle-allume.test.js.
 // Faux réseau : _faux-reseau-factures-onglets.js. Données INVENTÉES (dépôt public). Captures écrites seulement si CAPTURES_BANDEAU est donné (dossier hors du dépôt).
-import { test, expect, connecter, ecrireDocument, JEROME } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, JEROME } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' };
@@ -47,6 +47,8 @@ async function poser(page, { f = {}, extr = {}, autres = {}, points = [], sans14
       }
       // Le faux réseau ne rend que les analyses à traiter : ici celles du statut demandé (la liste lit ensuite celles des factures qui comptent).
       if (u.pathname === '/rest/v1/factures' && u.searchParams.get('select') === 'id,extraction') {
+        if (u.searchParams.get('statut') === 'eq.acceptee') { window.__lecturesComptees = (window.__lecturesComptees ?? 0) + 1; if (faux.analysesComptesEnPanne) return rep({ code: 'erreur_base', message: 'panne' }, 500); }
+        if (u.searchParams.get('statut') === 'eq.a_valider' && faux.analysesEnPanne) return rep({ code: 'erreur_base', message: 'panne' }, 500);
         const l = faux.factures.filter((x) => `eq.${x.statut}` === u.searchParams.get('statut')).map((x) => ({ id: x.id, extraction: x.extraction }));
         return rep(l, 200, { 'Content-Range': `0-${Math.max(0, l.length - 1)}/${l.length}` });
       }
@@ -150,3 +152,41 @@ test('BC-6 la liste, lignes illisibles : la liste s’affiche, aucun triangle su
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect(page.locator('tr[data-facture="a1"] .pastille-controles')).not.toHaveClass(/pastille-danger/);
 });
+
+const revenir = async (page) => { // quitter la liste puis y revenir : elle s'affiche de mémoire et se relit en arrière-plan
+  await page.evaluate(() => { location.hash = '#/crm/accueil'; });
+  await expect(page.locator('tr[data-facture="a1"]')).toHaveCount(0);
+  const avant = await page.evaluate(() => window.__lecturesPoints);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+  await expect.poll(() => page.evaluate(() => window.__lecturesPoints)).toBeGreaterThan(avant);
+  await attendreCalme(page);
+};
+const lecturesComptees = (page) => page.evaluate(() => window.__lecturesComptees ?? 0);
+
+test('BC-11 la liste relue à l’identique : les factures qui comptent ne sont pas relues, le triangle reste ; des données changées : relues', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await poser(page, { f: ECART });
+  await connecter(page, undefined, { route: 'achatsfactures/liste' });
+  const pastille = page.locator('tr[data-facture="a1"] .pastille-controles');
+  await expect(pastille).toHaveClass(/pastille-danger-rouge/);
+  expect(await lecturesComptees(page)).toBe(1);
+  await revenir(page);
+  await expect(pastille).toHaveClass(/pastille-danger-rouge/);
+  expect(await lecturesComptees(page)).toBe(1);
+  await page.evaluate(() => { window.__faux.factures.find((x) => x.id === 'a1').numero = 'FA-999'; });
+  await revenir(page);
+  await expect.poll(() => lecturesComptees(page)).toBe(2);
+});
+
+for (const [nom, panne] of [['des factures qui comptent', 'analysesComptesEnPanne'], ['de la liste', 'analysesEnPanne']]) {
+  test(`BC-12 analyses ${nom} devenues illisibles : l’ancien triangle disparaît`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await poser(page, { f: ECART });
+    await connecter(page, undefined, { route: 'achatsfactures/liste' });
+    const pastille = page.locator('tr[data-facture="a1"] .pastille-controles');
+    await expect(pastille).toHaveClass(/pastille-danger-rouge/);
+    await page.evaluate((p) => { window.__faux[p] = true; window.__faux.factures.find((x) => x.id === 'a1').numero = 'FA-999'; }, panne);
+    await revenir(page);
+    await expect(pastille).not.toHaveClass(/pastille-danger/);
+  });
+}
