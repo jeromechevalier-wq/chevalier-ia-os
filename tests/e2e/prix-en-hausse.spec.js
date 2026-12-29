@@ -56,7 +56,7 @@ test('PH1 le menu « Prix en hausse » ouvre la liste des articles, sans onglets
   expect(await entetes(page)).toEqual(['Article', 'Dépense', 'Moins cher', 'Plus cher', 'Écart', 'Var.', 'État']);
   for (const nom of ['Période', 'Chantier', 'Fournisseur']) await expect(liste(page).getByRole('button', { name: new RegExp(`^${nom}`) }).first()).toBeVisible();
   await expect(liste(page).locator('[data-filtre="hausses"]')).toBeVisible();
-  await expect(liste(page).locator('[data-action="exporter"]')).toBeEnabled();
+  await expect(liste(page).locator('[data-action="exporter"]')).toHaveCount(0); // lot C
   await expect(liste(page).locator('[data-action="actualiser"]')).toBeVisible();
   await capture(page, 'PH1-liste-1280');
 });

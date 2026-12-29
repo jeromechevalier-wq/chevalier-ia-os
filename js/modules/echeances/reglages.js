@@ -2,12 +2,13 @@
 import { h, icone, remplir, ouvrirMenu, dialogue } from '../../os/ui.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { telechargerBlob } from '../achatscommun/telecharger-csv.js';
+import { telechargerBlob } from '../../os/telecharger-csv.js';
 import { donnees } from './donnees.js';
 import { SORTES, rappelTexte } from './logique.js';
 import { champ, chargement, carteErreur, carteAcces, direErreur, interrupteur } from './commun.js';
 import { fenetreDocument } from './fenetres.js';
 import { blocCourriel } from './reglages-courriel.js';
+import { exporterTableau, fichierEcheances, fichierMateriel, fichierSalaries } from './export.js';
 
 async function fenetreFamille() {
   const nom = h('input', { type: 'text', class: 'champ', maxlength: '100', 'aria-label': 'Nom de la famille', autocomplete: 'off', dataset: { cle: 'nom-famille' } });
@@ -30,7 +31,14 @@ export function sectionsReglages(page) {
       telechargerBlob('echeances.json', new Blob([JSON.stringify(sortie, null, 2)], { type: 'application/json' }));
     } catch (e) { direErreur(e); }
   } }, icone('download', { taille: 16 }), 'Exporter');
-  const sauvegarde = h('section', { class: 'carte-section', id: 'reglages-echeances-sauvegarde' }, h('h2', {}, 'Sauvegarde'), h('p', { class: 'aide' }, 'Toutes les données des échéances, sans le contenu des PDF.'), exporter);
+  // Les trois tableaux des listes (leurs boutons « Exporter » sont ici depuis qu'ils ont quitté les écrans) : permis aussi à un compte lecteur, comme avant.
+  const tableau = (action, libelle, fabriquer) => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action, lecteurPermis: '' }, onclick: () => exporterTableau(fabriquer, { surErreur: direErreur }) },
+    icone('download', { taille: 16 }), libelle);
+  const sauvegarde = h('section', { class: 'carte-section', id: 'reglages-echeances-sauvegarde' }, h('h2', {}, 'Sauvegarde'),
+    h('p', { class: 'aide' }, 'Des tableaux pour Excel, avec tout (rien n’est filtré) :'),
+    h('div', { class: 'ligne-boutons' }, tableau('exporter-echeances-tableau', 'Exporter les échéances', () => fichierEcheances()),
+      tableau('exporter-materiel-tableau', 'Exporter les véhicules et le matériel', () => fichierMateriel()), tableau('exporter-salaries-tableau', 'Exporter les salariés', () => fichierSalaries())),
+    h('p', { class: 'aide' }, 'Toutes les données des échéances, sans le contenu des PDF.'), exporter);
   page.append(familles, blocCourriel(), sauvegarde);
 
   let catalogue = null;

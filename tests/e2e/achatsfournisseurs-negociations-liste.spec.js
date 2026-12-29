@@ -3,7 +3,7 @@
 // Un test par critère (le nom commence par son numéro N1 à N10, N16, N30), une capture par critère. Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs inventés. Ordinateur seulement.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree, exporterDepuisReglages } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences, lignesPreferences } from './_faux-preferences.js';
 import { AN, AVANT, avoirNegociation, colonneCout } from './_couts-hausses.js';
@@ -199,7 +199,7 @@ test('N5-lecture : en lecture « … » et l’avis du filtre ; puis les nombres
   await poserBase(page, 'retenue');
   await ouvrir(page);
   await expect(cellule(page, 'f-a').locator('[data-role="negociation-lecture"]')).toHaveText('…'); // « Tous les fournisseurs » : la colonne « Négociations »
-  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeDisabled();
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0); // lot C : l'export est dans les Réglages
   await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(page.locator('[data-role="texte-sans-resultat"]')).toHaveText('Les négociations ne sont pas encore lues : le filtre s’appliquera dans un instant.');
   await capturer(page, 'N5-en-lecture');
@@ -351,15 +351,11 @@ test('N9-memoire : un filtre IBAN ajouté reste après « Négociations » puis 
 test('N10-export A15-8 : « Articles en négociation » garde ses nombres ; « Articles à décider » et « Articles terminés » à la fin', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, MENU_NEG);
-  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeEnabled();
-  const attente = page.waitForEvent('download');
-  await page.locator('[data-action="exporter-fournisseurs"]').click(); // N4 : dans « Négociations », le bouton ouvre un menu à deux entrées
-  await page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click();
-  const contenu = await readFile(await (await attente).path(), 'utf8');
+  const contenu = await readFile(await (await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs')).path(), 'utf8');
   const rangs = contenu.trim().split('\r\n');
   expect(rangs[0].endsWith(';Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);À relancer (jours);Coût de la hausse récente (€)')).toBe(true);
   const lignesCsv = rangs.slice(1).map((r) => r.split(';').slice(-7, -3).join('|'));
-  expect(lignesCsv).toEqual(['2|37|1|', '1|20||', '||1|', '|||1']); // dans l'ordre du tri « à relancer d'abord » : A, B, D, puis C (« Terminé » est dans la liste au départ)
+  expect(lignesCsv.filter((l) => l !== '|||').sort()).toEqual(['2|37|1|', '1|20||', '||1|', '|||1'].sort()); // lot C : la sauvegarde ne suit plus le tri de l'écran et prend aussi les fournisseurs sans négociation
 });
 
 const nouvelles = (page, id) => ligne(page, id).locator('td.col-nouvelles');
@@ -483,7 +479,7 @@ test('V1 vues : « Vue ▾ » propose les deux vues (et le nombre de fournisseur
   await expect.poll(() => entetes(page)).toEqual(COLONNES_NEG);
   await expect.poll(() => noms(page)).toEqual(['A', 'B', 'D', 'C'].map((x) => `Fournisseur de test ${x}`));
   await expect(page.locator('[data-action="nouveau-fournisseur"]')).toHaveCount(0); // créer : « + Nouveau », à gauche
-  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeVisible();
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0); // lot C
   await capturer(page, 'V1-negociations');
   await choisirVue(page, 'Tous les fournisseurs');
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
@@ -616,8 +612,7 @@ test('AVL-4 base sans le calcul : « – ⓘ », et l’export le dit', async ({
   await montrerAvoir(page);
   await expect(bulle(caseAvoir(page, 'f-b'))).toHaveText('Ce calcul n’est pas encore disponible dans cet espace.');
   await capturer(page, 'AVL-4-sans-calcul');
-  await page.locator('[data-action="exporter-fournisseurs"]').click();
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click()]);
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsfournisseurs');
   expect((await readFile(await fichier.path())).toString('utf8')).toContain('Avoir envisageable : Ce calcul n’est pas encore disponible dans cet espace.');
 });
 

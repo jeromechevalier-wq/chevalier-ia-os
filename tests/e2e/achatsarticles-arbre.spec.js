@@ -1,7 +1,7 @@
 // « Tous les articles » en tableau à déplier. Un test par critère (le nom commence par son numéro). Base simulée, articles et montants inventés ; ordinateur seulement.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre, exporterDepuisReglages } from './outils.js';
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { premiereLigneVisible } from './_premiere-ligne.js';
@@ -166,7 +166,7 @@ test('8 et 9 clic sur l’article interne ou sur un article : le bon onglet ; au
 
 test('10 export : une ligne par article fournisseur, que les articles internes soient repliés ou non', async ({ page }) => {
   await ouvrir(page);
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
   const lignes = (await readFile(await fichier.path(), 'utf8')).trim().split('\r\n');
   expect(lignes.length).toBe(8);
   expect(lignes[0]).toContain('Fournisseur;Référence;Désignation');
@@ -205,7 +205,7 @@ test('cas d’erreur : coût des hausses illisible : le bandeau, « – ⓘ » p
   await capturer(page, 'E-couts-illisibles');
 });
 
-test('classes mélangées : « Poids : Fort » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {
+test('classes mélangées : « Poids : Fort » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; la sauvegarde des Réglages la prend (tout, sans filtre)', async ({ page }) => {
   const tables = TABLES();
   tables.v_td_articles_poids.find((p) => p.article_fournisseur_id === 'a2').poids = 'B';
   await ouvrir(page, { tables });
@@ -219,10 +219,10 @@ test('classes mélangées : « Poids : Fort » de départ montre l’article int
   await expect(article(page, 'a1')).not.toHaveClass(/ligne-hors-filtre/);
   await expect(page.locator('.baa-texte')).toContainText('2 articles cochés');
   await capturer(page, 'H-hors-filtre');
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
   const texte = await readFile(await fichier.path(), 'utf8');
   expect(texte).toContain('Planche sapin 27 mm');
-  expect(texte).not.toContain('27x200');
+  expect(texte).toContain('27x200'); // lot C : la sauvegarde ne suit plus les filtres de l'écran
 });
 
 test('« Rapprochés » : le filtre « Prix » porte sur le prix affiché (ramené), et le tri « Rapprochement » sur le nombre d’articles', async ({ page }) => {

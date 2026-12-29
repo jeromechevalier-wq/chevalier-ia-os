@@ -349,6 +349,17 @@ export async function ouvrirSectionReglages(page, nom) {
   await menu.getByRole('link', { name: nom, exact: true }).click();
 }
 
+/** Les exports ont quitté les écrans (lot C) : va dans Réglages > `nom`, ouvre « Sauvegardes séparées » s'il le faut, clique le bouton `action` et rend le fichier téléchargé. */
+export async function exporterDepuisReglages(page, nom, action) {
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await ouvrirSectionReglages(page, nom);
+  const bouton = page.locator(`[data-action="${action}"]`);
+  await expect(bouton).toBeAttached();
+  if (!(await bouton.isVisible())) await page.locator('[data-role="sauvegardes-separees"]').click();
+  const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
+  return fichier;
+}
+
 /** Réglages du CRM : menu principal « Réglages », puis « CRM » dans le menu de gauche (tout ce que le CRM règle est dans cette page). */
 export async function allerAuxReglagesCrm(page) {
   await allerA(page, 'Réglages');

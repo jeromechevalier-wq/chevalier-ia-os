@@ -98,7 +98,7 @@ describe('12 chantier et article : la liste avec cette seule ligne', () => {
     assert.match(ecrans, /segs\[1\] !== FILTRE_SUGGESTIONS/);
     assert.match(ecrans, /rendreEcran\(conteneur, \{ filtre: seul \|\| groupe \? null : \(segs\[1\] \?\? null\), seul, poste, ouvrirGroupe: groupe(, ongletArticle)?(, ongletRapprochement)?(, requete: segs\.length === 1 \? requeteCourante\(\) : '')? \}\)/);
     const ecran = lire('js/modules/achatsarticles/ecran.js');
-    assert.match(ecran, /if \(seul !== null\) return toute\.filter/);
+    assert.match(ecran, /if \(seul !== null\) return construireArbre\([^\n]*passants: toute\.filter/); // lot C : `affiches()` (réservée à l'export de l'écran) est partie, l'arbre filtre
     assert.match(ecran, /pastille-article-seul/);
     assert.match(ecran, /Voir tous les articles/);
   });

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import {
   test, expect, connecter, attendreCalme, ecrireDocument, lireDocument,
+  exporterDepuisReglages,
 } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-vocabulaire-cibles/', import.meta.url));
@@ -213,8 +214,8 @@ test('C5b.10 l’export CSV met les articles d’un mot à plusieurs articles da
   // Le catalogue arrive à part des mots : tant qu'il n'est pas lu, le mot s'affiche sans article disponible et le CSV partirait sans les libellés.
   await expect(ligne(page, 'prise').locator('[data-action="cibles"]')).toBeVisible();
   await expect(ligne(page, 'prise').locator('[data-role="aucun-article-disponible"]')).toHaveCount(0);
-  await page.locator('[data-action="menu-vocabulaire"]').click();
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), entreeMenu(page, 'Exporter le vocabulaire (CSV)').click()]);
+  await expect(page.locator('[data-action="menu-vocabulaire"]')).toHaveCount(0); // lot C : l'export est dans les Réglages
+  const telechargement = await exporterDepuisReglages(page, 'Devis', 'exporter-vocabulaire');
   const texte = (await readFile(await telechargement.path())).toString('utf8');
   expect(texte).toContain('prise,Prise simple 16 A / Prise double 16 A / Prise étanche 16 A,,Actif,Ajouté ici'); // colonne « Famille » (C6b) vide ici
 });
