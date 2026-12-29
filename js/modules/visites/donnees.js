@@ -32,7 +32,6 @@ export const donnees = Object.freeze({
     const r = (await httpsCallable(getFunctions(app, 'europe-west9'), 'visitesPdf', { timeout: 300_000 })({ visite_id })).data; // le serveur a 300 s ; 70 s par défaut ici
     return { nom: r.nom, fichier: await lireLienSigne(r.lien) };
   },
-  marquerRelue: (visite_id) => appeler({ action: 'marquer_relue', visite_id }),
   modifierAdresse(demande_id, adresse) {
     const envoi = appeler({ action: 'modifier_demande', demande_id, adresse });
     adressesEnCours.add(envoi);

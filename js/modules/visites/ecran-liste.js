@@ -7,7 +7,7 @@ import { donnees } from './donnees.js';
 import { COLONNES, FILTRES_VIDES, PERIODES_VISITES, bornesDe, dateFr, contenuTexte, piedTexte, compteTexte, lignesDeListe, filtrer, trier, nombreFiltres, colonnesFiltrees } from './logique.js';
 import { requeteDeEtat, etatDeRequete } from './adresse.js';
 import { fenetreFiltres } from './filtres.js';
-import { nomDe, pastilleEtat, chargement, carteErreur } from './commun.js';
+import { nomDe, chargement, carteErreur } from './commun.js';
 
 const ROUTE = 'visites/liste';
 
@@ -76,7 +76,6 @@ export function rendreListe(conteneur, { requete = '', surOuvrir = () => {}, sur
     numero: (l) => `n° ${l.numero}`,
     faite_par: (l) => l.auteur,
     contenu: (l) => contenuTexte(l) || valeurManquante('Il ne reste aucun élément dans cette visite.', 'Contenu'),
-    etat: (l) => pastilleEtat(l.etat),
   };
 
   const tableau = (lignes) => h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-visites' },
