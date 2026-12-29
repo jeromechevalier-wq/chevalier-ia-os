@@ -451,6 +451,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     requestAnimationFrame(() => document.querySelector(`[data-bloc="etape-${quelle}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }
 
+  /** « Voir le contrôle » (bandeau d'une facture qui compte) : ouvre « 1 · Contrôles » et descend à la carte « Nos contrôles » ; sans barre des étapes, la carte est déjà là. */
+  function voirControles() {
+    if (etat !== 'absente') poserEtape('controles');
+    surligne = new Set(); fermerMenu(); redessiner();
+    requestAnimationFrame(() => document.querySelector('#nos-controles')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }
+
   /** Défile jusqu'à la première rangée de `cles` et les surligne (`question` : aussi la case à faire, 'ou' ou 'quoi') ; la marge de défilement du CSS la garde sous la barre d'onglets collante. */
   function montrer(cles, question = null) {
     surligne = new Set(cles);
@@ -1155,6 +1162,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     ouverte: () => deRangement(ouverteMaintenant()) && (etat === 'ok' || etat === 'chargement'),
     /** A4 : le NOM de l'étape ouverte (null | 'controles' | 'bons' | 'chantiers' | 'comptes'). */
     etapeOuverte: () => ouverteMaintenant(),
+    voirControles,
     /** A4 : la carte « Nos contrôles » se montre seulement dans l'étape « Contrôles » ; sans barre (base sans la migration 100), elle reste toujours affichée (comme avant). */
     controlesVisibles: () => etat === 'absente' || ouverteMaintenant() === 'controles',
     /** A4 (Décision prise seul n° 2) : à l'arrivée sur une facture, « Contrôles » s'ouvre d'office s'il reste au moins un point ; sinon aucune étape. Une seule fois par facture. */
