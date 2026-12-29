@@ -39,7 +39,7 @@ import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoir
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
-import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
+import { calculerPastilles, idsDesComptees, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
 import { agenceRetenue } from './agences.js';
 import { indexerIbansReconnus, indexerPointsAcquittes, indexerBonsAilleurs, reconnusValables, texteAcquittes } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -347,8 +347,13 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
     // A2-2 : les IBAN reconnus (lus UNE fois pour l'espace, jugés avec les statuts de la liste déjà chargée) ; lecture en échec ou vue absente : aucun, comme avant.
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
+    const connues = toutes.filter((f) => f.statut === 'acceptee' && pastilles[f.id]?.niveau === 'danger').map((f) => [f.id, pastilles[f.id]]); // les triangles déjà montrés restent le temps de la relecture des lignes
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus);
     if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
+    const base = pastilles;
+    const calculer = (liste, comptees) => calculerPastilles(liste, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null), !lue.testsLus, comptees); // le même calcul, pour les seules factures qui comptent
+    pastilles = { ...base, ...Object.fromEntries(connues) };
+    const completer = () => completerComptees(numero, d, base, calculer);
     supprimes = su.status === 'fulfilled' ? su.value : supprimes; // une panne ne fait pas disparaître les boutons
     majBoutonSupprimes();
     favorisDispo = fa.status === 'fulfilled';
@@ -360,7 +365,20 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const aExaminer = nombreAExaminer(toutes, complete);
     if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
     // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
-    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes])) return;
+    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes])) { void completer(); return; }
+    rendre();
+    void completer();
+  }
+  /** 29/12/2026 : le triangle des factures qui comptent avec un contrôle allumé. Leur analyse et leurs VRAIES lignes sont lues APRÈS l'affichage de la liste (elle ne les attend pas) ; en échec : aucun triangle. */
+  async function completerComptees(numero, d, base, calculer) {
+    if (typeof d.chargerAnalysesComptees !== 'function' || !analysesLues || !toutes.some((f) => f.statut === 'acceptee')) return;
+    const liste = await d.chargerAnalysesComptees(toutes);
+    const lignes = liste ? await d.chargerLignesComptees(idsDesComptees(liste)) : null;
+    if (!vivant || numero !== numeroLecture) return;
+    const suite = { ...base, ...(lignes ? calculer(liste, lignes) : {}) };
+    if (memesDonnees(pastilles, suite)) return;
+    pastilles = suite;
+    garderInstantane();
     rendre();
   }
 
