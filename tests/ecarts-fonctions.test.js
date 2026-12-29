@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const exports_ = (source) => new Set([...source.matchAll(/^export const ([A-Za-z_]\w*)\s*=\s*(.*)$/gm)]
-  .filter(([, , reste]) => /^(onCall|onRequest|onSchedule|onDocument\w+|appel\w+|\w+\s*\?\s*(onCall|onRequest|onSchedule))/.test(reste.trim()))
+  .filter(([, , reste]) => /^(onCall|onRequest|onSchedule|onTaskDispatched|onDocument\w+|appel\w+|\w+\s*\?\s*(onCall|onRequest|onSchedule))/.test(reste.trim()))
   .map(([, nom]) => nom));
 
 const jerome = exports_(lire('functions/src/index.js'));
@@ -29,6 +29,7 @@ const PARTAGEES = [
 const RESERVEES_JEROME = {
   comptageMensuel: 'ÉCART connu (rapport mensuel) : nombres d\'un mois lus dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   sauvegardeClientMensuelle: 'ÉCART connu (sauvegarde du client, C2) : sauvegarde mensuelle d\'une maison qui a sa base Cloud SQL vers le Drive du client, éteinte sans ses secrets ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
+  sauvegardeClientSuite: 'ÉCART connu (sauvegarde du client, C2) : les reprises d\'un envoi et le contrôle des 12 heures de la même sauvegarde, même raison que `sauvegardeClientMensuelle` (voir .github/A-FAIRE.md)',
   sauvegardeClientAccord: 'ÉCART connu (sauvegarde du client, C2) : l\'accord « Autoriser » de la même sauvegarde, même raison que `sauvegardeClientMensuelle` (voir .github/A-FAIRE.md)',
   mcp: 'normal : le MCP de Jérôme ; chez les clients c\'est `mcpclients` (même code de functions/src/mcp, un lien par client)',
   automatisationsInterneHoraire: 'normal : copie horaire des workflows de Jérôme ; chez les clients c\'est `automatisationsCopieHoraire`',

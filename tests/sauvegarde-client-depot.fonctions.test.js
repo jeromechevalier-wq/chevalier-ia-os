@@ -4,11 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { creerServiceSauvegardeClient, creerCoffres, nomDeVersion, MESSAGE_ALERTE_ECHEC, MESSAGE_ALERTE_RETARD, MESSAGE_ALERTE_PLEIN, BUDGET_MS, TAILLE_MAX_FICHIER } from '../functions/src/sauvegarde-client/depot.js';
+import { creerServiceSauvegardeClient, creerCoffres, nomDeVersion, MESSAGE_ALERTE_ECHEC, MESSAGE_ALERTE_RETARD, MESSAGE_ALERTE_PLEIN, MESSAGE_ALERTE_PAS_ENVOYEE, MESSAGE_ALERTE_COURRIEL, CHAMPS_PLACE, tailleLisible, manqueDePlace, DUREE_MAX_ENVOI_MS, ATTENTE_RESEAU_S, BUDGET_MS, TAILLE_MAX_FICHIER } from '../functions/src/sauvegarde-client/depot.js';
 import { creerServiceAccord, fabriquerJeton, jetonValide, DUREE_LIEN_S } from '../functions/src/sauvegarde-client/accord.js';
 import { PORTEE, ADRESSE_JETON } from '../functions/src/sauvegarde-client/drive.js';
 import { principal as lien } from '../scripts/maison/sauvegarde-client-lien.js';
-import { politiqueAttendue } from '../scripts/maison/alerte-sauvegarde-client.js';
+import { ErreurEnvoi } from '../functions/src/base/tresorerie-courriel-envoi.js';
+import { PHRASE_RETARD } from '../functions/src/sauvegarde-client/courriel.js';
+import { politiquesAttendues, principal as alerte, E_MAIL_PAS_ENVOYEE } from '../scripts/maison/alerte-sauvegarde-client.js';
 
 const BASE = { instance: 'projet-essai:europe-west9:instance-essai', base: 'base_essai', utilisateur: 'sauvegarde_fn', mot_de_passe: 'x', espace: 'essai', bucket: 'coffre-essai', seul_espace_du_projet: true };
 const REGLAGE = { client_id: 'client-essai', client_secret: 'secret-inventé-0123456789', compte: 'Dirigeant@exemple.test' };
@@ -76,9 +78,11 @@ const interroger = async (sql) => {
   return { rows: [] };
 };
 
-function monter({ base = BASE, reglage = REGLAGE, accord = ACCORD, drive = fauxDrive(), etat = {}, collections = [], quand = '2027-01-01T03:00:00Z', projet = 'projet-essai' } = {}) {
+function monter({ base = BASE, reglage = REGLAGE, accord = ACCORD, drive = fauxDrive(), etat = {}, collections = [], quand = '2027-01-01T03:00:00Z', projet = 'projet-essai', envoyer = null, boite = 'boite-inventée', relancer } = {}) {
   const m = { drive, etat: { ...etat }, journal: [], maintenant: Date.parse(quand), ouvertes: 0, liberees: 0, donnees: faussesDonnees(), accord, secretsLus: [] };
-  const secrets = { BASE_SAUVEGARDE: base, ESSAI_SAUVEGARDE_CLIENT: reglage, AUTRE_SAUVEGARDE_CLIENT: reglage };
+  const secrets = { BASE_SAUVEGARDE: base, ESSAI_SAUVEGARDE_CLIENT: reglage, AUTRE_SAUVEGARDE_CLIENT: reglage, ESSAI_COURRIEL_ENVOI_SMTP: boite };
+  m.secrets = secrets;
+  m.taches = [];
   m.lireSecret = async (nom) => {
     m.secretsLus.push(nom);
     const v = nom.endsWith('_ACCORD') ? m.accord : secrets[nom];
@@ -87,6 +91,8 @@ function monter({ base = BASE, reglage = REGLAGE, accord = ACCORD, drive = fauxD
   };
   m.service = creerServiceSauvegardeClient({
     projet,
+    envoyer,
+    relancer: relancer ?? (async (t) => { m.taches.push(t); }),
     lireSecret: m.lireSecret,
     ouvrirConnexion: async () => { m.ouvertes += 1; return { interroger, liberer: () => { m.liberees += 1; } }; },
     firestore: {
@@ -95,7 +101,7 @@ function monter({ base = BASE, reglage = REGLAGE, accord = ACCORD, drive = fauxD
     },
     storage: m.donnees.storage, coffreParDefaut: () => 'coffre-par-defaut', fetch: drive.fetch, maintenant: () => m.maintenant, journal: (e) => m.journal.push(e),
   });
-  m.passage = () => m.service.passage();
+  m.passage = (quoi) => m.service.passage(quoi);
   m.categorie = () => m.journal.findLast((e) => e.categorie)?.categorie;
   m.alertes = () => m.journal.filter((e) => e.severity === 'ERROR').map((e) => e.message);
   return m;
@@ -279,7 +285,10 @@ test('C2-17 les scripts : le lien n’affiche que le lien ; l’alerte suit les 
   lien(['--projet', 'projet-essai', '--espace', 'essai'], { lire: () => JSON.stringify(REGLAGE), maintenant: () => 1_800_000_000_000, afficher: (t) => lignes.push(t) });
   assert.deepEqual(lignes, [`https://europe-west9-projet-essai.cloudfunctions.net/sauvegardeClientAccord?lien=${JETON}`]);
   assert.throws(() => lien(['--projet', 'projet-essai', '--espace', 'essai'], { lire: () => { throw new Error('x'); } }), /réglage absent/);
-  assert.equal(politiqueAttendue({ espace: 'essai', canal: null }).conditions.length, 3);
+  const politiques = politiquesAttendues({ espace: 'essai', canal: null });
+  assert.deepEqual(politiques.map((p) => p.conditions.length), [1, 1, 1, 1, 1]); // une alerte sur journal n'accepte qu'une condition
+  assert.deepEqual(politiques.map((p) => p.conditions[0].conditionMatchedLog.filter),
+    [MESSAGE_ALERTE_ECHEC, MESSAGE_ALERTE_RETARD, MESSAGE_ALERTE_PLEIN, MESSAGE_ALERTE_PAS_ENVOYEE, MESSAGE_ALERTE_COURRIEL].map((m) => `jsonPayload.message="${m}"`));
 });
 
 const grosCoffre = (m, taille) => {
@@ -419,4 +428,286 @@ test('C2-27 un coffre nommé au réglage et absent : pas de « ok » sans fichie
   const r = await m.passage();
   assert.deepEqual([r.motif, m.categorie()], ['echec', 'coffre']);
   assert.equal(m.etat.mois_fait, undefined);
+});
+
+const bloque = () => monter({ drive: fauxDrive({ limite: 100_000, occupe: 89_999 }) });
+const pasEnvoyees = (m) => m.alertes().filter((a) => a === MESSAGE_ALERTE_PAS_ENVOYEE).length;
+
+test('C2-28 le Drive dépasserait 90 % : rien n’est envoyé, pas même le dossier ; la ligne d’alerte dit la place', async () => {
+  const m = bloque();
+  const r = await m.passage();
+  assert.deepEqual([r.motif, r.code, r.envoyes], ['drive_trop_plein', 'drive_plein', 0]);
+  assert.deepEqual(m.drive.elements, []);
+  assert.equal(m.liberees, 1);
+  assert.equal(m.etat.mois_fait, undefined);
+  assert.deepEqual(m.alertes(), [MESSAGE_ALERTE_PAS_ENVOYEE]);
+  const ligne = m.journal.at(-1);
+  for (const champ of CHAMPS_PLACE) assert.equal(typeof ligne[champ], 'string', champ);
+  assert.equal(ligne.place_totale, '97,7 Ko');
+  assert.equal(ligne.place_libre, '9,8 Ko');
+});
+
+test('C2-29 la limite : 90 % pile passe, un octet de plus non ; sans plafond connu, pas de blocage', () => {
+  assert.equal(manqueDePlace({ limite: 1000, occupe: 800 }, 100), null);
+  assert.equal(manqueDePlace({ limite: 1000, occupe: 800 }, 101).rempli_apres, '91 %');
+  assert.equal(manqueDePlace({ limite: 1000, occupe: 950 }, 0), null); // rien à envoyer
+  assert.equal(manqueDePlace({ limite: null, occupe: 950 }, 100), null);
+  assert.deepEqual([tailleLisible(0), tailleLisible(1536), tailleLisible(15 * 1024 ** 3)], ['0 octets', '1,5 Ko', '15 Go']);
+});
+
+test('C2-30 une seule alerte : ni à l’heure suivante, ni la nuit suivante ; nouvel essai chaque jour ; le mois d’après, une nouvelle', async () => {
+  const m = bloque();
+  await m.passage();
+  m.maintenant += 3_600_000;
+  assert.equal((await m.passage()).motif, 'attente_apres_echec');
+  m.maintenant += 86_400_000;
+  assert.equal((await m.passage()).motif, 'drive_trop_plein');
+  assert.equal(pasEnvoyees(m), 1);
+  m.maintenant = Date.parse('2027-02-01T03:00:00Z');
+  assert.equal((await m.passage()).motif, 'drive_trop_plein');
+  assert.equal(pasEnvoyees(m), 2);
+});
+
+test('C2-31 la place libérée : la sauvegarde part au nouvel essai, et un prochain blocage sera redit', async () => {
+  const m = bloque();
+  await m.passage();
+  m.drive.occupe = 0;
+  m.maintenant += 86_400_000;
+  assert.equal((await m.passage()).motif, 'ok');
+  assert.ok(m.drive.fichiers().includes('Fichiers/factures/a.pdf'));
+  assert.equal(m.etat.plein_dit, null);
+});
+
+test('C2-32 les fichiers comptent avec les données : un seul gros fichier suffit à tout retenir', async () => {
+  const m = monter({ drive: fauxDrive({ limite: 1_000_000 }) });
+  grosCoffre(m, 950_000);
+  assert.equal((await m.passage()).motif, 'drive_trop_plein');
+  assert.deepEqual(m.drive.elements, []);
+});
+
+test('C2-33 le script crée les cinq alertes sur la seule adresse donnée ; l’alerte « pas envoyée » reprend chaque chiffre', async () => {
+  const ecrits = [];
+  const requete = async ({ methode, url, corps }) => {
+    if (url.includes('/services/')) return { statut: 200, json: { state: 'ENABLED' } };
+    if (methode === 'GET') return { statut: 200, json: {} };
+    ecrits.push(corps);
+    return { statut: 200, json: { name: 'canaux/1' } };
+  };
+  const args = ['--projet', 'projet-essai', '--espace', 'essai', '--courriel', 'quelquun@exemple.test', '--oui'];
+  assert.equal(await alerte(args, { lireJeton: () => 'jeton', requete, afficher: () => {} }), 'ecrit');
+  assert.deepEqual(ecrits.filter((c) => c.type === 'email').map((c) => c.labels.email_address), ['quelquun@exemple.test']);
+  assert.equal(ecrits.filter((c) => c.conditions).length, 5);
+  const pasEnvoyee = ecrits.find((c) => c.documentation?.subject);
+  assert.deepEqual(Object.keys(pasEnvoyee.conditions[0].conditionMatchedLog.labelExtractors), [...CHAMPS_PLACE]);
+  for (const champ of CHAMPS_PLACE) assert.ok(E_MAIL_PAS_ENVOYEE.includes(`\${log.extracted_label.${champ}}`), champ);
+});
+
+/** Une fausse boîte d'envoi : rien ne part, on garde ce qui serait parti. */
+function fausseBoite() {
+  const b = { partis: [], panne: null };
+  b.envoyer = async (args) => { if (b.panne) throw b.panne; b.partis.push(args); return { acceptes: 1, rejetes: 0 }; };
+  return b;
+}
+const demain = (m) => { m.maintenant += 86_400_000; };
+
+test('C2-34 réussie : un e-mail au compte du réglage avec le lien du dossier, un seul par mois', async () => {
+  const b = fausseBoite();
+  const m = monter({ envoyer: b.envoyer });
+  await m.passage();
+  for (let i = 0; i < 3; i += 1) { demain(m); await m.passage(); }
+  assert.equal(b.partis.length, 1);
+  const [e] = b.partis;
+  assert.deepEqual([e.a, e.reglage], [['dirigeant@exemple.test'], '"boite-inventée"']);
+  assert.match(e.objet, /Ta sauvegarde est faite \(janvier 2027\)/);
+  const racine = m.drive.elements.find((x) => !x.parents).id;
+  assert.ok(e.texte.includes(`https://drive.google.com/drive/folders/${racine}`));
+  m.etat.demande = '2027-01-10';
+  await m.passage();
+  assert.equal(b.partis.length, 1); // une demande dans le même mois ne redit rien
+  m.maintenant = Date.parse('2027-02-01T03:00:00Z');
+  await m.passage();
+  assert.equal(b.partis.length, 2);
+  assert.doesNotMatch(JSON.stringify(m.journal), /exemple\.test|drive\.google|boite-/);
+});
+
+test('C2-35 Drive trop plein puis place libérée : un « pas faite » avec les chiffres, puis un « faite », rien entre les deux', async () => {
+  const b = fausseBoite();
+  const m = monter({ drive: fauxDrive({ limite: 100_000, occupe: 89_999 }), envoyer: b.envoyer });
+  await m.passage();
+  for (let i = 0; i < 3; i += 1) { m.maintenant += 3_600_000; await m.passage(); demain(m); await m.passage(); }
+  assert.equal(b.partis.length, 1);
+  assert.match(b.partis[0].objet, /n’est pas faite/);
+  for (const bout of ['97,7 Ko', '9,8 Ko', 'La sauvegarde aurait pris', 'Quoi faire : Libère au moins']) assert.ok(b.partis[0].texte.includes(bout), bout);
+  m.drive.occupe = 0;
+  demain(m);
+  await m.passage();
+  demain(m);
+  await m.passage();
+  assert.deepEqual(b.partis.map((e) => /est faite \(/.test(e.objet) && !/pas/.test(e.objet)), [false, true]);
+  assert.notEqual(b.partis[0].marque, b.partis[1].marque); // deux identifiants de message différents
+});
+
+test('C2-36 accord retiré et panne : la raison et quoi faire, une seule fois malgré les essais ; l’alerte au propriétaire reste', async () => {
+  for (const [panne, attendu] of [
+    [(url) => (url.host === 'oauth2.googleapis.com' ? reponse(400, { error: 'invalid_grant' }) : null), /L’accès à ton Google Drive a été retiré[\s\S]*nouveau lien/],
+    [(url) => (url.pathname === '/drive/v3/about' ? reponse(400, {}) : null), /problème technique/],
+  ]) {
+    const b = fausseBoite();
+    const m = monter({ envoyer: b.envoyer });
+    m.drive.panne = panne;
+    for (let i = 0; i < 4; i += 1) { await m.passage(); demain(m); }
+    assert.equal(b.partis.length, 1);
+    assert.match(b.partis[0].texte, attendu);
+    assert.ok(m.alertes().includes(MESSAGE_ALERTE_ECHEC));
+  }
+});
+
+test('C2-37 boîte d’envoi pas branchée : la sauvegarde réussit, une alerte, l’e-mail part quand la boîte arrive', async () => {
+  const b = fausseBoite();
+  const m = monter({ envoyer: b.envoyer, boite: null });
+  assert.equal((await m.passage()).motif, 'ok');
+  for (let i = 0; i < 3; i += 1) { demain(m); await m.passage(); }
+  assert.equal(b.partis.length, 0);
+  assert.equal(m.alertes().filter((a) => a === MESSAGE_ALERTE_COURRIEL).length, 1);
+  m.secrets.ESSAI_COURRIEL_ENVOI_SMTP = 'boite';
+  demain(m);
+  await m.passage();
+  demain(m);
+  await m.passage();
+  assert.equal(b.partis.length, 1);
+  assert.equal(m.etat.courriel_attente, null);
+});
+
+test('C2-38 envoi douteux : jamais de second envoi ; échec avant le contenu : nouvel essai le lendemain', async () => {
+  for (const [erreur, attendus] of [[new ErreurEnvoi('smtp_injoignable', false), 0], [new ErreurEnvoi('smtp_injoignable', true), 1]]) {
+    const b = fausseBoite();
+    b.panne = erreur;
+    const m = monter({ envoyer: b.envoyer });
+    await m.passage();
+    b.panne = null;
+    m.maintenant += 3_600_000;
+    await m.passage();
+    assert.equal(b.partis.length, 0);
+    demain(m);
+    await m.passage();
+    assert.equal(b.partis.length, attendus);
+  }
+});
+
+test('C2-39 la page d’accord ne lit jamais le secret de la base ; un lien sans espace ne lit rien', async () => {
+  const lus = [];
+  const drive = fauxDrive();
+  const service = creerServiceAccord({
+    projet: 'projet-essai', lireSecret: async (n) => { lus.push(n); if (n !== 'ESSAI_SAUVEGARDE_CLIENT') throw absent(); return JSON.stringify(REGLAGE); },
+    ecrireSecret: async () => {}, retour: () => 'https://retour.exemple.test/r', fetch: drive.fetch, maintenant: () => 1_800_000_000_000,
+  });
+  assert.equal((await service({ methode: 'GET', query: { lien: 'faux' } })).statut, 403);
+  assert.deepEqual(lus, []);
+  assert.equal((await service({ methode: 'GET', query: { state: JETON, code: 'code' } })).statut, 200);
+  assert.ok(!lus.includes('BASE_SAUVEGARDE'));
+});
+
+/** Chaque envoi d'un fichier « dure » plus que le budget : un fichier par passage. */
+const lent = (m, duree = BUDGET_MS + 1) => { m.drive.apresEnvoi = () => { m.maintenant += duree; }; };
+/** Joue la file de tâches tant qu'elle demande des reprises (le contrôle des 12 heures reste en attente). */
+async function jouerLaSuite(m) {
+  const motifs = [];
+  for (let i = 0; i < 100; i += 1) {
+    const rang = m.taches.findIndex((t) => t.donnees.suite);
+    if (rang < 0) return motifs;
+    const [t] = m.taches.splice(rang, 1);
+    m.maintenant += t.dans * 1000;
+    motifs.push((await m.passage(t.donnees)).motif);
+  }
+  throw new Error('boucle');
+}
+
+test('C2-40 le rythme : une fois par jour, la nuit ; la reprise et l’accord sous le compte de la sauvegarde', () => {
+  const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+  const bloc = index.slice(index.indexOf('export const sauvegardeClientMensuelle'), index.indexOf('export const sauvegardeClientAccord'));
+  assert.match(bloc, /schedule: '23 2 \* \* \*', timeZone: 'Europe\/Paris'/);
+  assert.match(bloc, /sauvegardeClientSuite = onTaskDispatched\([\s\S]*maxAttempts: 1[\s\S]*maxConcurrentDispatches: 1/);
+});
+
+test('C2-41 pas fini : la suite est demandée aussitôt, jusqu’au bout la même nuit, puis plus rien', async () => {
+  const m = monter();
+  lent(m);
+  assert.equal((await m.passage()).motif, 'a_reprendre');
+  assert.deepEqual(m.taches.map((t) => [t.dans, Object.keys(t.donnees)[0]]), [[DUREE_MAX_ENVOI_MS / 1000, 'garde'], [0, 'suite']]);
+  const motifs = await jouerLaSuite(m);
+  assert.equal(motifs.at(-1), 'ok');
+  assert.equal(m.drive.fichiers().length, 5);
+  assert.equal(m.etat.envoi, null);
+  assert.equal((await m.passage({ suite: true })).motif, 'rien_a_suivre'); // une vieille tâche ne relance rien
+  assert.equal((await m.passage(m.taches[0].donnees)).motif, 'rien_a_suivre'); // le contrôle des 12 heures d'un envoi fini non plus
+  assert.deepEqual(m.alertes(), []);
+});
+
+test('C2-42 pas fini 12 heures après son début : coupé, alerte au propriétaire, même si l’envoi est mort en route', async () => {
+  // Le contrôle posé au début.
+  const mort = monter({ etat: { envoi: { debut: '2027-01-01T03:00:00Z', sans_progres: 0 }, essais: 1, commence_le: '2027-01-01T03:00:00Z' }, quand: '2027-01-01T15:00:00Z' });
+  assert.deepEqual(await mort.passage({ garde: '2027-01-01T03:00:00Z' }), { motif: 'echec', code: 'coupee', coupure: 'douze_heures' });
+  assert.deepEqual(mort.alertes(), [MESSAGE_ALERTE_ECHEC]);
+  assert.equal(mort.etat.envoi, null);
+  // Un envoi qui avance mais trop lentement : arrêté au milieu d'un passage.
+  const m = monter();
+  lent(m, DUREE_MAX_ENVOI_MS);
+  assert.deepEqual([(await m.passage()).coupure, m.drive.fichiers().length], ['douze_heures', 1]);
+  assert.ok(!m.taches.some((t) => t.donnees.suite));
+});
+
+test('C2-43 deux reprises de suite sans un fichier de plus : coupé tout de suite, alerte au propriétaire', async () => {
+  const m = monter();
+  m.drive.panne = () => reponse(503, {});
+  assert.equal((await m.passage()).motif, 'a_reprendre');
+  assert.deepEqual(await jouerLaSuite(m), ['a_reprendre', 'echec']);
+  assert.equal(m.journal.at(-1).coupure, 'sans_progres');
+  assert.ok(m.maintenant < Date.parse('2027-01-01T03:00:00Z') + 3 * ATTENTE_RESEAU_S * 1000);
+  assert.deepEqual(m.alertes(), [MESSAGE_ALERTE_ECHEC]);
+});
+
+test('C2-44 la relance impossible est dite, et la nuit suivante reprend', async () => {
+  const m = monter({ relancer: async () => { throw new Error('file absente'); } });
+  lent(m);
+  assert.equal((await m.passage()).motif, 'a_reprendre');
+  assert.ok(m.alertes().includes(MESSAGE_ALERTE_ECHEC));
+  assert.equal(m.etat.envoi, null);
+  m.drive.apresEnvoi = () => {};
+  demain(m);
+  assert.equal((await m.passage()).motif, 'ok');
+});
+
+test('C2-45 l’alerte des 35 jours reste, avec le passage de chaque nuit', async () => {
+  const m = monter({ quand: '2027-02-10T01:23:00Z' });
+  m.drive.panne = () => reponse(400, {});
+  await m.passage();
+  m.maintenant += 86_400_000 - 30_000;
+  await m.passage();
+  assert.equal(m.alertes().filter((a) => a === MESSAGE_ALERTE_RETARD).length, 2);
+});
+
+test('C2-46 après une coupure, nouvel essai la nuit suivante, pas avant', async () => {
+  const m = monter();
+  m.drive.panne = () => reponse(503, {});
+  await m.passage();
+  await jouerLaSuite(m);
+  m.drive.panne = null;
+  m.maintenant += 3_600_000;
+  assert.equal((await m.passage()).motif, 'attente_apres_echec');
+  m.maintenant += 82_000_000; // un peu moins d'un jour après la coupure
+  assert.equal((await m.passage()).motif, 'ok');
+});
+
+test('C2-47 le client : une seule phrase de retard dans le mois, sans détail technique, puis le « faite »', async () => {
+  const b = fausseBoite();
+  const m = monter({ envoyer: b.envoyer });
+  m.drive.panne = () => reponse(503, {});
+  for (let nuit = 0; nuit < 3; nuit += 1) { await m.passage(); await jouerLaSuite(m); demain(m); }
+  assert.equal(b.partis.length, 1);
+  assert.equal(b.partis[0].texte, `Bonjour,\n\n${PHRASE_RETARD}`);
+  assert.doesNotMatch(b.partis[0].objet + b.partis[0].html, /coup|douze|reprise|connexion|503/i);
+  m.drive.panne = null;
+  await m.passage();
+  assert.equal(b.partis.length, 2);
+  assert.match(b.partis[1].objet, /est faite/);
 });

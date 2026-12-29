@@ -4,6 +4,7 @@
 // avec compteDeService (projet courant, posé par firebase-tools à la découverte) ; comptes, adresse de n8n et projet lié sont dans la fiche reglages_maison/maison (securite/reglages-maison.js). L'invocation est publique côté Google : la porte est le jeton « cia_… » (securite/jetons.js) ou la connexion Google (oauth/).
 import { onRequest, onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { defineSecret } from 'firebase-functions/params';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -669,29 +670,41 @@ export const tresorerieSauvegardeDrive = onSchedule(
     }
   },
 );
-// Sauvegarde mensuelle du client dans SON Google Drive (spec « sauvegardes et restauration », C2) : TOUTES LES HEURES ; ne fait rien tant que le mois est fait. ÉTEINTE tant que
+// Sauvegarde mensuelle du client dans SON Google Drive (spec « sauvegardes et restauration », C2) : UNE FOIS PAR JOUR, la nuit ; ne fait rien tant que le mois est fait. ÉTEINTE tant que
 // les trois secrets ne sont pas là (BASE_SAUVEGARDE, `<ESPACE>_SAUVEGARDE_CLIENT`, et l'accord `…_ACCORD` donné par le client) : voir sauvegarde-client/branchement.js.
-// Un envoi long se fait par paquets : le passage suivant relit le Drive et reprend. Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
+// Un envoi long se fait par paquets : `sauvegardeClientSuite` (file Cloud Tasks) reprend aussitôt ; elle porte aussi le contrôle des 12 heures. Réservées à la maison qui a la base
+// (RESERVEES_JEROME, .github/A-FAIRE.md). Compte de service réservé à la sauvegarde : `sauvegarde-client` (à créer dans la maison AVANT la mise en ligne).
+async function passerSauvegardeClient(quoi) {
+  const { getStorage } = await import('firebase-admin/storage');
+  if (!getApps().length) initializeApp();
+  await creerServiceSauvegardeClient({
+    projet: projetCourant(),
+    lireSecret: lecteurSecretsPorte,
+    ouvrirConnexion: creerOuvreurCloudSql(),   // son propre pool : un autre compte de connexion que la porte
+    firestore: getFirestore(),
+    storage: getStorage(),
+    coffreParDefaut: () => reserveParDefaut(),
+    journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+    envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),   // l'e-mail mensuel au client, par la boîte d'envoi de l'espace
+    relancer: async ({ dans, donnees }) => {
+      const { getFunctions } = await import('firebase-admin/functions');
+      await getFunctions().taskQueue('locations/europe-west9/functions/sauvegardeClientSuite').enqueue(donnees, { scheduleDelaySeconds: dans, dispatchDeadlineSeconds: DELAI_SAUVEGARDE_CLIENT });
+    },
+  }).passage(quoi);
+}
 export const sauvegardeClientMensuelle = onSchedule(
-  { region: 'europe-west9', schedule: '23 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
-  async () => {
-    const { getStorage } = await import('firebase-admin/storage');
-    if (!getApps().length) initializeApp();
-    await creerServiceSauvegardeClient({
-      projet: projetCourant(),
-      lireSecret: lecteurSecretsPorte,
-      ouvrirConnexion: creerOuvreurCloudSql(),   // son propre pool : un autre compte de connexion que la porte
-      firestore: getFirestore(),
-      storage: getStorage(),
-      coffreParDefaut: () => reserveParDefaut(),
-      journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
-    }).passage();
-  },
+  { region: 'europe-west9', schedule: '23 2 * * *', timeZone: 'Europe/Paris', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('sauvegarde-client') },
+  () => passerSauvegardeClient(),
+);
+// Aucune répétition automatique de la file (maxAttempts 1) : les reprises sont décidées par depot.js, et bornées.
+export const sauvegardeClientSuite = onTaskDispatched(
+  { region: 'europe-west9', timeoutSeconds: DELAI_SAUVEGARDE_CLIENT, memory: '2GiB', maxInstances: 1, concurrency: 1, retryConfig: { maxAttempts: 1 }, rateLimits: { maxConcurrentDispatches: 1 }, serviceAccount: compteDeService('sauvegarde-client') },
+  (requete) => passerSauvegardeClient({ suite: requete.data?.suite === true, garde: typeof requete.data?.garde === 'string' ? requete.data.garde : null }),
 );
 // L'accord « Autoriser » de cette sauvegarde : un lien signé mène à la page de Google, le retour range l'accord dans Secret Manager. Publique (Google y renvoie la
 // personne) : la porte est le lien signé ET le compte écrit dans le réglage. Sans réglage : 404.
 export const sauvegardeClientAccord = onRequest(
-  { region: 'europe-west9', invoker: 'public', memory: '256MiB', maxInstances: 2, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', invoker: 'public', memory: '256MiB', maxInstances: 2, serviceAccount: compteDeService('sauvegarde-client') },
   async (req, res) => {
     const r = await creerServiceAccord({
       projet: projetCourant(),

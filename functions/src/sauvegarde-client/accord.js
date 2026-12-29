@@ -4,20 +4,22 @@
 // faire partir la sauvegarde vers SON Drive.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { adresseAccord, echangerCode, creerDrive, PORTEE, ErreurDrive } from './drive.js';
-import { SECRET_BASE, nomSecretReglage, nomSecretAccord, lireBaseSauvegarde, lireReglage, lireAccord } from './branchement.js';
+import { nomSecretReglage, nomSecretAccord, lireReglage, lireAccord } from './branchement.js';
 
 export const DUREE_LIEN_S = 7 * 24 * 3600;
-// Le projet et l'espace sont dans la signature : un lien ne vaut que pour l'installation qui l'a fabriqué.
+// Le projet et l'espace sont dans la signature : un lien ne vaut que pour l'installation qui l'a fabriqué. L'espace est aussi écrit en tête du lien : cette fonction n'a besoin d'aucun autre réglage.
 const signer = (cle, expiration, { projet, espace }) => createHmac('sha256', cle).update(`accord-sauvegarde\n${projet}\n${espace}\n${expiration}`).digest('base64url');
 
-export const fabriquerJeton = (cle, maintenantS, installation, dureeS = DUREE_LIEN_S) => `${maintenantS + dureeS}.${signer(cle, maintenantS + dureeS, installation)}`;
+const JETON = /^([a-z0-9][a-z0-9_-]{0,39})\.(\d{10})\.([A-Za-z0-9_-]{43})$/;
+
+export const fabriquerJeton = (cle, maintenantS, installation, dureeS = DUREE_LIEN_S) => `${installation.espace}.${maintenantS + dureeS}.${signer(cle, maintenantS + dureeS, installation)}`;
 
 export function jetonValide(cle, jeton, maintenantS, installation) {
-  const m = /^(\d{10})\.([A-Za-z0-9_-]{43})$/.exec(String(jeton ?? ''));
-  if (!m) return false;
-  const expiration = Number(m[1]);
+  const m = JETON.exec(String(jeton ?? ''));
+  if (!m || m[1] !== installation.espace) return false;
+  const expiration = Number(m[2]);
   if (expiration < maintenantS || expiration > maintenantS + DUREE_LIEN_S + 60) return false;
-  return timingSafeEqual(Buffer.from(signer(cle, expiration, installation)), Buffer.from(m[2]));
+  return timingSafeEqual(Buffer.from(signer(cle, expiration, installation)), Buffer.from(m[3]));
 }
 
 /** `requete` : { methode, query } → { statut, texte, adresse? }. Ne lève jamais ; aucun texte ne cite un compte, un code ni un jeton. */
@@ -28,17 +30,16 @@ export function creerServiceAccord({ projet, lireSecret, ecrireSecret, retour, f
   };
   return async function accord({ methode, query = {} }) {
     if (methode !== 'GET') return dire(405, 'Méthode refusée.', 'methode');
-    let espace;
-    let reglage;
-    try {
-      ({ espace } = lireBaseSauvegarde(await lireSecret(SECRET_BASE)));
-      reglage = lireReglage(await lireSecret(nomSecretReglage(espace)));
-    } catch { reglage = null; }
-    if (!reglage) return dire(404, 'Rien à autoriser ici.', 'pas_branchee');
-    const maintenantS = Math.floor(maintenant() / 1000);
     const depart = typeof query.lien === 'string';
     const jeton = depart ? query.lien : query.state;
-    if (!jetonValide(reglage.clientSecret, jeton, maintenantS, { projet, espace })) return dire(403, 'Ce lien n’est plus valable. Demandez-en un nouveau.', 'lien_refuse');
+    const refus = () => dire(403, 'Ce lien n’est plus valable. Demandez-en un nouveau.', 'lien_refuse');
+    const espace = JETON.exec(String(jeton ?? ''))?.[1];
+    if (!espace) return refus();
+    let reglage;
+    try { reglage = lireReglage(await lireSecret(nomSecretReglage(espace))); } catch { reglage = null; }
+    if (!reglage) return dire(404, 'Rien à autoriser ici.', 'pas_branchee');
+    const maintenantS = Math.floor(maintenant() / 1000);
+    if (!jetonValide(reglage.clientSecret, jeton, maintenantS, { projet, espace })) return refus();
     if (depart) return { statut: 302, texte: '', adresse: adresseAccord({ clientId: reglage.clientId, retour: retour(), etat: jeton, compte: reglage.compte }) };
     if (typeof query.code !== 'string' || !query.code) return dire(200, 'Rien n’a été autorisé. Vous pouvez rouvrir le lien.', 'refuse_par_la_personne');
     try {
@@ -52,7 +53,7 @@ export function creerServiceAccord({ projet, lireSecret, ecrireSecret, retour, f
       // Page rechargée : Google refuse un code déjà utilisé. Si l'accord a bien été rangé depuis ce lien, le dire.
       if (e instanceof ErreurDrive && e.code === 'accord_retire') {
         const deja = await lireSecret(nomSecretAccord(espace)).then(lireAccord, () => null);
-        const depuis = (Number(jeton.split('.')[0]) - DUREE_LIEN_S) * 1000;
+        const depuis = (Number(jeton.split('.')[1]) - DUREE_LIEN_S) * 1000;
         if (deja?.compte === reglage.compte && Date.parse(deja.le) >= depuis) return dire(200, 'C’est déjà autorisé. Vous pouvez fermer cette page.', 'deja_accorde');
       }
       return dire(500, 'L’accord n’a pas pu être enregistré. Réessayez avec le même lien.', 'echec');
