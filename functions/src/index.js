@@ -678,6 +678,7 @@ export const sauvegardeClientMensuelle = onSchedule(
     const { getStorage } = await import('firebase-admin/storage');
     if (!getApps().length) initializeApp();
     await creerServiceSauvegardeClient({
+      projet: projetCourant(),
       lireSecret: lecteurSecretsPorte,
       ouvrirConnexion: creerOuvreurCloudSql(),   // son propre pool : un autre compte de connexion que la porte
       firestore: getFirestore(),
@@ -693,6 +694,7 @@ export const sauvegardeClientAccord = onRequest(
   { region: 'europe-west9', invoker: 'public', memory: '256MiB', maxInstances: 2, serviceAccount: compteDeService('porte-serveur') },
   async (req, res) => {
     const r = await creerServiceAccord({
+      projet: projetCourant(),
       lireSecret: lecteurSecretsPorte,
       ecrireSecret: creerEcrivainSecrets(),
       retour: () => adresseFonction('sauvegardeClientAccord'),

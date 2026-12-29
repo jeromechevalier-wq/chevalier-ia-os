@@ -20,7 +20,7 @@ export function principal(args, { lire = lireAvecGcloud, maintenant = Date.now, 
   let reglage = null;
   try { reglage = lireReglage(lire(projet, nomSecretReglage(espace))); } catch { /* absent ou illisible : même message */ }
   if (!reglage) throw new Error('réglage absent ou mal formé : rien n’a été fabriqué');
-  afficher(`${adresseFonction('sauvegardeClientAccord', projet)}?lien=${fabriquerJeton(reglage.clientSecret, Math.floor(maintenant() / 1000))}`);
+  afficher(`${adresseFonction('sauvegardeClientAccord', projet)}?lien=${fabriquerJeton(reglage.clientSecret, Math.floor(maintenant() / 1000), { projet, espace })}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

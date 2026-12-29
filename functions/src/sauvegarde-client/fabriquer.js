@@ -29,7 +29,7 @@ function* textes(v) {
  */
 export async function fabriquerSauvegarde({ interroger, espace, firestore, stockage, maintenant = new Date(), ecrire }) {
   const base = await lireBase(interroger, espace);
-  const reglages = await lireReglages(firestore);
+  const reglages = await lireReglages(firestore).catch((e) => { throw Object.assign(e, { categorie: 'firestore' }); });
   const coffre = [...await stockage.lister()].filter((f) => !f.nom.endsWith('/')).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   const noms = new Set(coffre.map((f) => f.nom));
   const dossier = `Données ${moisDeParis(maintenant)}`;

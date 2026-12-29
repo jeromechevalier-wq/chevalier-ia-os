@@ -17,6 +17,8 @@ const texte = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** Secret absent, ou droit de le lire non donné (Secret Manager répond ainsi aussi pour un secret pas encore créé). */
 export const secretAbsent = (e) => e?.code === 5 || e?.code === 7 || /NOT_FOUND|PERMISSION_DENIED/.test(String(e?.message ?? ''));
+/** Secret vraiment pas créé (ou sans version). « Pas le droit de le lire » n'en fait pas partie. */
+export const secretInexistant = (e) => e?.code === 5 || (e?.code !== 7 && /NOT_FOUND/.test(String(e?.message ?? '')));
 
 /** La base et les coffres. Lève ConfigurationAbsente si le secret est mal formé. */
 export function lireBaseSauvegarde(brut) {
