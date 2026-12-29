@@ -2,10 +2,14 @@
 import { TEXTES_SANS_VALIDATION } from '../achatscommun/mots-sans-validation.js';
 import { PHRASES_PAS_ENCORE } from './pastilles.js';
 
-/** La pastille de la colonne « Contrôles » : coche verte pour une facture qui compte, tiret gris pour une rejetée ; une facture qui a des contrôles à passer garde la sienne. */
+/**
+ * La pastille de la colonne « Contrôles » : coche verte pour une facture qui compte, tiret gris pour une rejetée ; une facture « à traiter » dont tout est vert attend son agence
+ * (« Agence à valider », 29/12/2026 : `niveau` reste `ok`, les contrôles sont passés, seul l'affichage et le tri changent) ; les autres gardent la leur.
+ */
 export function pastilleSansValidation(f, pastille) {
   if (f.statut === 'acceptee') return { niveau: 'ok', rouge: false, texte: TEXTES_SANS_VALIDATION.controlesPasses };
   if (f.statut === 'refusee') return { niveau: 'neutre', rouge: false, texte: 'Facture rejetée : rien à contrôler' };
+  if (f.statut === 'a_valider' && pastille?.niveau === 'ok') return { ...pastille, agenceAValider: true, mots: TEXTES_SANS_VALIDATION.agenceAValider, texte: TEXTES_SANS_VALIDATION.agenceAValiderBulle };
   return pastille;
 }
 

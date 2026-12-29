@@ -147,3 +147,19 @@ test('Lecture de l’interrupteur : porte ancienne = éteint ; panne = éteint e
   assert.equal(n, 1);
   oublierInterrupteur();
 });
+
+test('AGV-1 « Agence à valider » : contrôles verts mais facture pas comptée ; tri avec ce qui reste à faire, filtre inchangé, export sans colonne « Contrôles »', () => {
+  const verte = { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
+  const p = pastilleSansValidation(FACTURES[0], verte);
+  assert.deepEqual([p.agenceAValider, p.mots, p.niveau], [true, 'Agence à valider', 'ok'], 'les contrôles restent passés');
+  assert.match(p.texte, /valide l’agence/);
+  assert.match(phraseControlesDAbordListe(p), /agence/, 'la colonne « Chantier » garde sa phrase');
+  assert.equal(pastilleSansValidation(FACTURES[1], verte).agenceAValider, undefined, 'une facture qui compte : la coche');
+  assert.equal(pastilleSansValidation(FACTURES[2], verte).agenceAValider, undefined, 'une rejetée : le tiret');
+  for (const autre of [{ niveau: 'danger', points: [{}] }, { niveau: 'neutre', nonFait: 'pas_lue' }, undefined]) assert.equal(pastilleSansValidation(FACTURES[0], autre), autre);
+  const pastilles = { compte: { niveau: 'ok' }, agence: p, gris: { niveau: 'neutre' }, orange: { niveau: 'danger', rouge: false, points: [{}] }, rouge: { niveau: 'danger', rouge: true, points: [{}] } };
+  const liste = Object.keys(pastilles).map((id) => F(id, 'a_valider'));
+  assert.deepEqual(trier(liste, { critere: 'controles', sens: 'asc' }, { pastilles }).map((f) => f.id), ['rouge', 'orange', 'agence', 'gris', 'compte']);
+  assert.deepEqual(filtrer(liste, { ...CRITERES_VIDES, controles: 'non' }, { pastilles }).map((f) => f.id), ['compte', 'agence', 'gris']);
+  assert.equal(ENTETES_FACTURES.includes('Contrôles'), false);
+});
