@@ -279,7 +279,10 @@ test('R11 Réglages chez un lecteur : pas de sections d\'espace réservées aux 
   await expect(page).toHaveURL(/#\/espace\/plein\/reglages$/);
   await ouvrirSectionReglages(page, 'Affaires et projets');
   await expect(page.locator('.reglages-lecture')).toContainText('lecteur');
-  await expect(page.locator('fieldset.reglages-sections')).toHaveAttribute('disabled', '');
+  // Lot C : tout reste grisé, sauf les téléchargements marqués (un lecteur les avait sur les écrans) ; aucun autre champ ni bouton n'est actif.
+  await expect(page.locator('#reglages-etapes')).toBeAttached();
+  await expect(page.locator('.reglages-sections :is(input, select, textarea, button):not([data-lecteur-permis]):enabled')).toHaveCount(0);
+  await expect(page.locator('[data-action="exporter-contacts"]')).toBeEnabled();
   await expect(page.locator('#reglages-etiquettes').getByRole('button', { name: 'Ajouter' })).toBeDisabled();
   await expect(page.locator('#reglages-etapes').getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
 });

@@ -7,7 +7,7 @@
 // Réseau SIMULÉ (fausse base du dossier e2e), aucun appel réel. Articles et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, exporterDepuisReglages } from './outils.js';
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
 import { deplierTout } from './_deplier.js';
 import { AN, AVANT, colonneCout, coutArticle, jourCourt, libelleCout, texteCase } from './_couts-hausses.js';
@@ -141,7 +141,7 @@ test('SU5 vue « Rapprochés » : la ligne de l’article interne porte la somme
 test('SU6 le fichier exporté porte les deux dates (montant et pourcentage exacts) et la raison quand elles manquent', async ({ page }) => {
   await ouvrir(page, { tables: CARTES() });
   await montantVisible(page, 'a2');
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const telechargement = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
   const contenu = await readFile(await telechargement.path(), 'utf8');
   expect(contenu).toContain(`;${[AN, AVANT].flatMap((a) => [`${libelleCout(a)} (€)`, `${libelleCout(a)} (%)`]).join(';')};Remarque coût de la hausse`);
   expect(contenu).toMatch(/Planche sapin 27x200;[^\r\n]*;250;10;520;21;;[^\r\n]*\r?\n/);
@@ -198,8 +198,6 @@ test('SU11 une date plus ancienne calculée dans la base s’ajoute au menu « C
   // Seules les dates affichées sont lues ; le fichier exporté porte quand même la date cachée.
   const lues = () => page.evaluate(() => window.__base.etat.lectures.filter((x) => x === 'v_carnets_hausses').length);
   expect(await lues()).toBe(3);
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
-  expect(await readFile(await fichier.path(), 'utf8')).toMatch(/Planche sapin 27x200;[^\r\n]*;250;10;520;21;900;30;/);
   await page.locator('[data-action="colonnes"]').click();
   await page.getByRole('dialog').locator(`input[data-colonne="${colonneCout(AN - 2)}"]`).check();
   await capturer(page, info, '11-menu-colonnes');
@@ -207,4 +205,6 @@ test('SU11 une date plus ancienne calculée dans la base s’ajoute au menu « C
   await expect(entete(page, AN - 2)).toBeVisible();
   await expect(caseCout(page, 'a2', AN - 2).locator('[data-role="cout-montant"]')).toBeVisible(); // lue quand on la coche
   expect(await texteCase(caseCout(page, 'a2', AN - 2))).toBe('900 € · +30 %');
+  const fichier = await exporterDepuisReglages(page, 'Achats', 'exporter-achatsarticles');
+  expect(await readFile(await fichier.path(), 'utf8')).toMatch(/Planche sapin 27x200;[^\r\n]*;250;10;520;21;900;30;/);
 });

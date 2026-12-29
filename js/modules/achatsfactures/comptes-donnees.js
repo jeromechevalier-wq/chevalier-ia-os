@@ -7,6 +7,7 @@ export const VUE_COMPTES_FACTURE = 'v_comptes_facture';
 export const VUE_COMPTES = 'v_comptes_comptables';
 export const VUE_CARNET = 'v_carnet_comptes';
 export const VUE_MONTANTS = 'v_comptes_montants';
+export const VUE_REVENIR = 'v_comptes_revenir'; // 248 : endroit par endroit, y a-t-il quelque chose à oublier ?
 export const COLONNES_COMPTES_FACTURE = ['facture_id', 'endroit', 'ligne_id', 'position', 'designation', 'montant_ht', 'categorie', 'etat', 'compte_id', 'confirme', 'source', 'raison', 'reponse', 'ordre', 'origine',
   'choisi_par', 'lien_id', 'lien_compte_id', 'mode_ia', 'validations_de_suite', 'retenable'];
 export const COLONNES_COMPTES = ['id', 'numero', 'libelle', 'utile', 'archive'];
@@ -20,6 +21,16 @@ async function lireTout(client, vue, options) {
   if (r.tronque || !Array.isArray(r.lignes)) throw new Error(r.message || 'lecture coupée');
   return r.lignes;
 }
+/** 248, lue À PART : vue absente ou illisible → null (la liste des comptes reste celle d'avant, « À choisir » compris, sans message). Sinon les endroits à oublier. */
+async function lireRevenir(client, factureId) {
+  try {
+    const lignes = await lireTout(client, VUE_REVENIR, { colonnes: ['endroit', 'revenir'], filtres: [['facture_id', 'eq', factureId]], tri: ['endroit'] });
+    return lignes.filter((r) => r.revenir === true).map((r) => r.endroit);
+  } catch (e) {
+    if (!vueAbsente(e)) console.warn('Facture : « Revenir à la proposition » illisible', e?.code ?? e?.message);
+    return null;
+  }
+}
 const ABSENTE = Object.freeze({ absente: true, comptes: [], rangees: [] });
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
@@ -32,7 +43,7 @@ export function creerDonneesComptes({ client, actions }) {
         const comptes = await lireTout(client, VUE_COMPTES, { colonnes: COLONNES_COMPTES, tri: ['numero'] });
         if (!comptes.some((c) => !c.archive)) return { ...ABSENTE, absente: false };
         const rangees = await lireTout(client, VUE_COMPTES_FACTURE, { colonnes: COLONNES_COMPTES_FACTURE, filtres: [['facture_id', 'eq', factureId]], tri: ['position', 'endroit'] });
-        return { absente: false, comptes, rangees };
+        return { absente: false, comptes, rangees, revenir: await lireRevenir(client, factureId) };
       } catch (e) { if (vueAbsente(e)) return ABSENTE; throw e; }
     },
     affecterCompte: (corps) => agir('affecter_compte', corps),

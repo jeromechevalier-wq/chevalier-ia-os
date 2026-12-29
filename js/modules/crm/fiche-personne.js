@@ -1,6 +1,6 @@
 // Fiche d'une personne : colonne de gauche en sections repliables, colonne de droite (activité, notes, historique).
 import { retirerAvecAnnulation } from '../../os/retrait.js';
-import { h, icone, remplir, dialogue, toast, ouvrirMenu } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, toast, ouvrirMenu } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
@@ -70,12 +70,13 @@ export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { /
         telecharger(L.nomFichierExport(new Date(), 'contacts'), L.vcardPersonnes([p], { organisations: D.etat.organisations }), 'text/vcard;charset=utf-8');
         toast('Contact exporté');
       } }, icone('download', { taille: 16 }), h('span', { class: 'libelle-bouton' }, 'Exporter'));
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, [
+    const entreesMenu = () => [
         entreeMarquerTest(p, (patch) => D.majPersonne(p.id, patch)),
         { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => D.majPersonne(p.id, { archive: !p.archive }) },
         ...(D.estNoyau() ? [] : [{ libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionPersonne(p) }]), // Devis seul : la suppression d'une fiche passe par les affaires, elle n'existe pas sans elles
-      ]) }, icone('ellipsis', { taille: 20 }));
+      ];
+    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
+      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const entete = h('header', { class: 'fiche-tete' },
       lienRetour('#/crm/personnes', clients ? 'Clients' : 'Personnes'),
       h('div', { class: 'fiche-tete-ligne' },

@@ -180,11 +180,12 @@ describe('B2.8 export CSV', () => {
     assert.equal(FL.nomFichierCsv('chantiers', new Date(2026, 10, 23)), 'tableau-chantiers-2026-11-23.csv');
     assert.equal(FL.nomFichierCsv('Dupont & Fils / secret', new Date(2026, 10, 3)), 'tableau-tableau-2026-11-03.csv');
   });
-  test('B2.8e le bouton passe par la fonction `telecharger` existante de l\'appli', () => {
+  test('B2.8e lot C : l\'export passe par les Réglages et la fonction `telecharger` existante ; plus de bouton sur les tuiles', () => {
     const x = lire('js/modules/pilotage/export.js');
-    assert.match(x, /import \{ telecharger \} from '\.\.\/crm\/composants\.js'/);
-    assert.match(x, /telecharger\(nomFichierCsv\(idTuile\), construireCsv\(colonnes, lignes\), 'text\/csv;charset=utf-8'\)/);
-    assert.match(lire('js/modules/pilotage/blocs.js'), /action: 'exporter-csv'/);
+    assert.match(x, /import \{[^}]*\btelecharger\b[^}]*\} from '\.\.\/crm\/composants\.js'/);
+    assert.match(x, /exporter-tableaux-pilotage/);
+    assert.match(x, /construireCsv\(/);
+    assert.doesNotMatch(lire('js/modules/pilotage/blocs.js'), /exporter-csv/);
   });
 });
 

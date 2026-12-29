@@ -58,7 +58,7 @@ test('1. arrivée directe : rien de la liste cachée n’est lu ; de retour sur 
   await page.locator('[data-action="retour-liste"]').click();
   await expect(page.locator('.kanban, .tableau-fournisseurs').first()).toBeVisible();
   await expect.poll(async () => [...new Set(propresALaListe(await parties(page)))]).toEqual(expect.arrayContaining(['v_td_fournisseurs_factures', 'v_carnets_hausses_fournisseurs', 'v_td_articles_poids', 'v_journal_negociation']));
-  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeEnabled();
+  await expect(page.locator('[data-action="exporter-fournisseurs"]')).toHaveCount(0); // lot C : l'export est dans les Réglages
   await capture(page, 'apres-2-retour-liste');
 });
 

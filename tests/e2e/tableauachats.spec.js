@@ -8,7 +8,7 @@
 // Captures dans tests/e2e/captures/tableauachats/ (non commitées), une par point, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages, estTelephone } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages, estTelephone, exporterDepuisReglages } from './outils.js';
 import { jeuTableauAchats, haussesLigne } from '../fixtures/achats/tableauachats.js';
 import { lettresCommunes, fichesLettresCommunes } from '../fixtures/achats/lettres-communes.js';
 
@@ -286,19 +286,17 @@ test('F1 F2 F3 F7 F12 Prix et hausses : la carte garde la désignation, les date
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
 
-test('F6 Prix et hausses : « Exporter » donne un article par ligne, comme avant (mêmes filtres)', async ({ page }) => {
+test('F6 Prix et hausses : Réglages > « Exporter les prix en hausse » donne un article par ligne, sans filtre d’écran', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page);
-  let [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
-  let texte = await readFile(await telechargement.path(), 'utf8');
+  await expect(page.locator('[data-action="exporter"]')).toHaveCount(0); // lot C : plus de bouton sur l'écran
+  await panneau(page, 'prix').locator('[data-role="hausses"]').click(); // un filtre posé à l'écran ne réduit pas la sauvegarde
+  const telechargement = await exporterDepuisReglages(page, 'Achats', 'exporter-prix-hausse');
+  const texte = await readFile(await telechargement.path(), 'utf8');
   expect(texte.startsWith('\ufeffFournisseur;Référence;Désignation;Dépense HT;Premier prix;Dernier prix;Variation %;Achats')).toBe(true);
   expect(texte.trim().split('\r\n')).toHaveLength(6); // 5 articles (les deux articles de l’article interne « Rond à béton 10 mm » ont chacun leur ligne)
   expect(texte).toContain('Rond béton 10 (barre 12 m)');
-  await panneau(page, 'prix').locator('[data-role="hausses"]').click();
-  [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
-  texte = await readFile(await telechargement.path(), 'utf8');
-  expect(texte.trim().split('\r\n')).toHaveLength(3); // « hausses seulement » : les 2 articles en hausse (le rond chez Aciers, le treillis)
 });
 
 // A87 (dessin validé par Jérôme le 30/11/2026) : les pastilles de l'écran Articles, le badge « Peu de données », les colonnes Moins cher / Plus cher / Écart.

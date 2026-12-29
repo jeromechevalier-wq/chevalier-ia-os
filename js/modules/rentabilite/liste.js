@@ -1,8 +1,8 @@
 // La liste « Rentabilité chantier » (rentabilite/liste) : onglets « En cours » et « Terminés », barre commune (recherche, Filtres, Trier par), tableau avec sa ligne « Total »,
-// « + Chantier » (la fenêtre courte commune, action `creer_chantier`) et « Exporter ». Mode relié à un logiciel de chantier : pas de « + Chantier », et le
+// « + Chantier » (la fenêtre courte commune, action `creer_chantier`). Mode relié à un logiciel de chantier : pas de « + Chantier », et le
 // bandeau « Dernière copie » (tiers.js) dès qu'une clé est posée. Le mode vient de la fonction `rentabilite_mode`, jamais des seules rangées.
 // Lectures : donnees.js. Les trois cas : chargement, cas vide, cas d'erreur (lecture en panne, accès à renouveler ou non réglé, base sans la migration).
-import { h, icone, iconeInfo, remplir, dialogue, toast, valeurManquante, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, dialogue, valeurManquante, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { groupeContient } from '../../os/filtres-colonnes.js';
 import { listeACases } from '../../os/liste-a-cases.js';
@@ -12,7 +12,7 @@ import { enteteListe, barreListe, boutonFiltres, selecteurTri } from '../crm/bar
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { peindreCreationTiers } from '../achatscommun/creation-tiers.js';
-import { DUREE_MESSAGE, dateFr } from '../achatscommun/dates.js';
+import { dateFr } from '../achatscommun/dates.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { direResultatChantier } from '../achatscommun/chantier-gestes.js';
 import { titreDesVues } from '../achatscommun/chantiers-vues.js';
@@ -21,7 +21,6 @@ import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { adresseRentabiliteChantier, posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { EVENEMENT_CHANTIERS } from '../achatscommun/chantier-creation.js';
 import { PHRASE_RELIE_CHANTIERS } from '../achatscommun/vendu-chantier.js';
-import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { annoncerHeures } from './visibilite-heures.js';
 import { dessinerBandeau, lireEtat } from './tiers.js';
@@ -29,7 +28,7 @@ import { TEXTES_TIERS } from './tiers-logique.js';
 import { BULLES, TEXTES } from './fiche-logique.js';
 import { TEXTES_HEURES } from './heures-logique.js';
 import {
-  CRITERES_VIDES, ONGLETS, STATUTS, TEXTES_LISTE, TRIS, chantiersCsv, chantiersDeLOnglet, compteursOnglets, filtrer, lireTri, montant, nomFichierCsv, ongletValide, part, rangee, total, trier,
+  CRITERES_VIDES, ONGLETS, STATUTS, TEXTES_LISTE, TRIS, chantiersDeLOnglet, compteursOnglets, filtrer, lireTri, montant, ongletValide, part, rangee, total, trier,
 } from './liste-logique.js';
 
 const PREF_ONGLET = 'onglet.rentabilite';
@@ -91,10 +90,9 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     recherche: { placeholder: TEXTES_LISTE.recherche, libelleAria: TEXTES_LISTE.recherche, valeur: '', surSaisie: (v) => { criteres = { ...criteres, recherche: v }; dessiner(); } },
     elements: { filtres: filtres.element, pastilles: zonePastilles }, tri: choixTri.element,
   });
-  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   // Les deux modules montés : le titre est le bouton « Vue » ; la rentabilité seule garde son titre.
   const titre = h('div', { class: 'rentabilite-titre' }, lesDeuxMontes() ? titreDesVues('rentabilite') : h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
-  const tete = enteteListe({ titre, actions: [boutonExport] });
+  const tete = enteteListe({ titre, actions: [] });
   const phraseRelie = h('p', { class: 'aide', hidden: true, dataset: { role: 'chantiers-relie' } }, PHRASE_RELIE_CHANTIERS);
   const phraseAchats = h('p', { class: 'aide', hidden: true, dataset: { role: 'achats-tiers' } }, TEXTES.listeAchatsTiers);
   const zoneCreation = h('div', { class: 'creation-zone', hidden: true });
@@ -234,8 +232,6 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
       achats: !!achatsRecus, surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
-    boutonExport.disabled = affiches.length === 0;
-    boutonExport.title = affiches.length === 0 ? TEXTES_LISTE.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
 
     if (etat === 'chargement') { remplir(zone, chargement({ texte: etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTES_LISTE.chargement })); return; }
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
@@ -271,12 +267,6 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     direResultatChantier(r);
     if (r.id !== null && r.id !== undefined) ouvrirChantier(r.id, null);
     else await charger();
-  }
-
-  function exporter() {
-    if (!affiches.length) return;
-    telechargerCsv(nomFichierCsv(jourDeParis()), chantiersCsv(affiches));
-    toast(TEXTES_LISTE.exporte, { duree: DUREE_MESSAGE });
   }
 
   const surCreation = () => { if (vivant) void charger(true); }; // créé par « + Nouveau » du menu

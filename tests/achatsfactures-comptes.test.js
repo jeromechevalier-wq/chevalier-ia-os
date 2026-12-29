@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { propositionsComptes, resteComptes, phraseResteComptes, pourcentageComptes, comptesDuMenu, corpsCompte, sousTitreCompte, liensDesComptes, lignesComptes, comptesCsv, phraseIncomplet, bornesPeriode, ENTETES_COMPTES, motEtatCompte, phraseDHabitude, marqueProposition, carnetRange } from '../js/modules/achatsfactures/comptes-logique.js';
+import { MOTS_COMPTES, propositionsComptes, resteComptes, phraseResteComptes, pourcentageComptes, comptesDuMenu, corpsCompte, sousTitreCompte, liensDesComptes, lignesComptes, comptesCsv, phraseIncomplet, bornesPeriode, ENTETES_COMPTES, motEtatCompte, phraseDHabitude, marqueProposition, carnetRange } from '../js/modules/achatsfactures/comptes-logique.js';
 import { MOTS_LIEN_COMPTE_ARTICLE } from '../js/modules/regles/textes.js';
 import { creerDonneesComptes, COLONNES_CARNET, COLONNES_COMPTES_FACTURE } from '../js/modules/achatsfactures/comptes-donnees.js';
 import { ETAPES_FACTURE } from '../js/modules/achatsfactures/memoire-pdf-onglet.js';
@@ -117,9 +117,9 @@ describe('la porte', () => {
     }
   });
   test('CO-7 les vues se lisent à l’écran seulement ; les tables jamais ; les fonctions du serveur ne s’appellent pas par n8n', () => {
-    for (const v of ['v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
+    for (const v of ['v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants', 'v_comptes_revenir']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
     for (const t of ['comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures']) assert.ok(LECTURES_INTERDITES_N8N.includes(t) && !LECTURES_NAVIGATEUR.includes(t), t);
-    for (const f of ['affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_noter_facture']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
+    for (const f of ['affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_noter_facture', 'carnet_oublier_article', 'carnet_oublier_facture']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
   });
 });
 
@@ -152,6 +152,21 @@ test('CO-9 lire : vue absente ou aucun compte = pas d’erreur ; panne ou lectur
   const bornes = [];
   await donnees(async (_v, o) => { bornes.push(o.filtres[0][2]); return { lignes: [] }; }).lireMontants(2026);
   assert.deepEqual([bornes.length, bornes[0], bornes[11]], [12, '2026-01-01', '2026-12-01']);
+});
+
+test('248 C10 : « Revenir à la proposition » est lue à part : vue absente ou en panne → null (la liste d’avant), sans erreur ; sinon les endroits à oublier', async () => {
+  const lire = (revenir) => creerDonneesComptes({ actions: {}, client: { lire: async (v) => {
+    if (v === 'v_comptes_revenir') return revenir();
+    return { lignes: v === 'v_comptes_comptables' ? COMPTES : [] };
+  } } }).lireComptesFacture('f');
+  const lever = (statut) => async () => { throw Object.assign(new Error('x'), { statut }); };
+  for (const panne of [lever(404), lever(500), async () => ({ lignes: [], tronque: true })]) {
+    const r = await lire(panne);
+    assert.deepEqual([r.absente, r.revenir], [false, null]);
+  }
+  assert.deepEqual((await lire(async () => ({ lignes: [{ endroit: 'facture', revenir: false }, { endroit: 'ligne:a', revenir: true }] }))).revenir, ['ligne:a']);
+  assert.equal(MOTS_COMPTES.revenir, '↺ Revenir à la proposition');
+  assert.equal(corpsCompte('f', { ligne_id: 'a', ordre: 4 }, { reponse: 'revenir' }).reponse, 'revenir');
 });
 
 test('CO-10 aucun appel à une IA ni à un service extérieur dans le code des comptes', () => {

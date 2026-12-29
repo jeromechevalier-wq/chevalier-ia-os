@@ -1,6 +1,8 @@
 -- 93 : les IBAN RECONNUS (migration 093, PR A2-1). Données INVENTÉES seulement (espaces espace-a et espace-b, personnes alice@exemple.test et bob@exemple.test, Fournisseur A). IBAN d'exemple publics. Exemples à 100 €.
 -- Chaque message d'erreur commence par le numéro du critère (A21.1 à A21.12). Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
+-- Ce test lit les droits exacts des tables : il se joue sans 240 (le test 240 prouve ce qu'elle ajoute, et rien d'autre).
+\ir ../scripts/240-revenir.sql
 
 -- Le test COMMENCE par rejouer 007 : 007 redonne des droits à n8n et aux indicateurs sur TOUT (sinon les tests de droits ne prouveraient rien). 093 est rejouée plus bas, APRÈS les essais « sans 093 ».
 reset role;

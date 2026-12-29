@@ -74,7 +74,7 @@ test('P9.6 l’adresse tableau/hausses ouvre « À décider » : aucun onglet (l
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER}`, { useInnerText: true });
   await expect(prix(page).locator('[data-role="a-traiter"], [data-role="a-negocier"]')).toHaveCount(0);
   await expect(prix(page).locator('[data-filtre="hausses"], [data-filtre="a_rapprocher"], [data-filtre="valide"]')).toHaveCount(3);
-  await expect(ecran(page).locator('[data-action="exporter"]')).toBeEnabled();
+  await expect(ecran(page).locator('[data-action="exporter"]')).toHaveCount(0); // lot C : la sauvegarde des prix est dans les Réglages
   await expect(prix(page).locator('[data-role="resume"]')).toHaveCount(0);
   await chiffreMenu(page, 2);
   await page.mouse.move(900, 5); // la bulle du menu (survol) ne doit pas figurer sur la capture

@@ -2,6 +2,8 @@
 -- (espaces espace-a et espace-b, alice@exemple.test dans la liste, bob@exemple.test hors liste, « Société A », 100 €). Chaque message d'erreur commence par le numéro du critère (T1.B1…).
 -- Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
+-- Ce test lit le texte des règles d'accès : il se joue sans 240 (le test 240 prouve ce qu'elle ajoute, et rien d'autre).
+\ir ../scripts/240-revenir.sql
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
 begin

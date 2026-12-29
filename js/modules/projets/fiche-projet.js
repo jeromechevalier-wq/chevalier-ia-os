@@ -1,5 +1,5 @@
 // Fiche d'un projet : barre des phases, résumé, livrables, factures ; à droite : activité, notes et documents (onglets, avec le dossier de travail), points clés, historique.
-import { h, icone, remplir, ouvrirMenu, toast, confirmer } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, ouvrirMenu, toast, confirmer } from '../../os/ui.js';
 import * as CRM from '../crm/donnees.js';
 import * as L from '../crm/logique.js';
 import {
@@ -60,13 +60,14 @@ export function rendreFicheProjet(conteneur, id) {
     const aff = p.affaireId ? CRM.affaire(p.affaireId) : null;
     const termine = P.estProjetTermine(p);
     const titre = titreEditable({ valeur: p.titre, libelle: 'Titre', surEnregistrer: (v) => D.majProjet(p.id, { titre: v }) });
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
-      onclick: (e) => ouvrirMenu(e.currentTarget, [
+    const entreesMenu = () => [
         ...(termine ? [{ libelle: 'Rouvrir', icone: 'rotate-ccw', action: () => rouvrir(p) }] : []),
         entreeMarquerTest(p, (patch) => D.majProjet(p.id, patch)),
         { libelle: p.archive ? 'Désarchiver' : 'Archiver', icone: p.archive ? 'archive-restore' : 'archive', action: () => basculerArchiveProjet(p) },
         { libelle: 'Supprimer définitivement…', icone: 'trash-2', danger: true, action: () => demanderSuppressionProjet(p) },
-      ]) }, icone('ellipsis', { taille: 20 }));
+      ];
+    const menu = annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'data-action': 'menu-fiche',
+      onclick: (e) => ouvrirMenu(e.currentTarget, entreesMenu()) }, icone('ellipsis', { taille: 20 })), entreesMenu);
     const actions = termine
       ? [h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'rouvrir', onclick: () => rouvrir(p) }, icone('rotate-ccw', { taille: 16 }), 'Rouvrir')]
       : [

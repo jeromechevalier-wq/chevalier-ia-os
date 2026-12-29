@@ -290,7 +290,7 @@ const CHAMPS = {
   'js/modules/devis/editeur-ecran.js': 'Champs à suggestions',
   'js/modules/devis/editeur-ouvrage.js': 'Catalogue',
   'js/modules/devis/liste-ecran.js': 'Devis',
-  'js/modules/devis/saisie-adresses.js': '=la liste du navigateur (datalist) : il compare lui-même des adresses e-mail',
+  'js/os/saisie-adresses.js': '=la liste du navigateur (datalist) : il compare lui-même des adresses e-mail',
   'js/modules/devis/selecteur-catalogue.js': 'Catalogue',
   'js/modules/devis/vocabulaire-ecran.js': 'Mots appris',
   'js/modules/devisbase/composition-compose.js': '=la recherche approchée de la base (rechercher_articles, pg_trgm)',

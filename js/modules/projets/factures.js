@@ -1,6 +1,6 @@
 // Factures d'un projet (version 2.2) : section de la fiche projet, fenêtres de paiement et de sortie « impayé ».
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
-import { h, icone, remplir, dialogue, confirmer, ouvrirMenu, toast } from '../../os/ui.js';
+import { annoncerMenu, h, icone, remplir, dialogue, confirmer, ouvrirMenu, toast } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { sectionRepliable, ligneAjouter } from '../crm/composants.js';
 import { celebrerPaiement } from '../../os/celebrations.js';
@@ -221,8 +221,8 @@ export function sectionFactures(p, brouillon = {}) {
       h('span', { class: 'facture-montant' }, L.formatEuros(f.montant)),
       pastilleFacture(f),
       f.statut === 'a_payer' ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'data-action': 'payer-facture', onclick: () => marquerPayee(courant, f) }, 'Marquer payée') : null,
-      h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions de la facture ${P.libelleFacture(f)}`, 'data-action': 'menu-facture',
-        onclick: (e) => ouvrirMenu(e.currentTarget, menuFacture(courant, f)) }, icone('ellipsis', { taille: 18 })));
+      annoncerMenu(h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Actions de la facture ${P.libelleFacture(f)}`, 'data-action': 'menu-facture',
+        onclick: (e) => ouvrirMenu(e.currentTarget, menuFacture(courant, f)) }, icone('ellipsis', { taille: 18 })), () => menuFacture(courant, f)));
   }
 
   async function ajouter() {

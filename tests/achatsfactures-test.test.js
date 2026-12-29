@@ -104,7 +104,7 @@ describe('A64-10 export', () => {
   test('A64-10 Sauvegarde : toutes les factures, colonne « Test » remplie depuis la vue des factures de test', async () => {
     const { client } = fauxClient({ factures: ok([fact({ id: 'r' }), fact({ id: 't' })]), v_factures_test: ok([{ facture_id: 't', marquee: true, par_fournisseur: false }]) });
     // Même chemin que la Sauvegarde (export.js : chargerFactures puis facturesCsv ; export.js charge la coque, pas lisible ici) : toutes les factures, colonne remplie.
-    expect(lire('js/modules/achatsfactures/export.js')).toContain('contenu: facturesCsv(liste)');
+    expect(lire('js/modules/achatsfactures/export.js')).toContain('contenu: facturesCsv(liste, { allume: allume === true })');
     const { liste } = await creerDonnees({ client, actions: {} }).chargerFactures();
     const contenu = facturesCsv(liste);
     const lignes = contenu.split('\r\n');

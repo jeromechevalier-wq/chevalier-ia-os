@@ -2,7 +2,7 @@
 // Captures dans CAPTURES_ECHEANCES, sinon tests/e2e/captures/echeances/ (jamais commitées).
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, exporterDepuisReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxEcheances, appels, uid, FICHES, echeance } from './_faux-echeances.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
@@ -233,20 +233,22 @@ test('B13 la dernière famille active ne se désactive pas ; « + Famille » pro
   await expect(page.getByRole('menuitem').first()).toContainText('Réactiver « Famille Deux »');
 });
 
-test('B14 B18 B26 l’export de ce qui est affiché, la remarque, la colonne « Test » ; « · n manquent »', async ({ page }) => {
+test('B14 B18 B26 le tableau des échéances (Réglages), la remarque, la colonne « Test » ; « · n manquent »', async ({ page }) => {
   const fiches = [...FICHES(), echeance(7, 'Attestation A', { jours: null, test: true })];
   await ouvrir(page, 'echeances/liste/toutes', { fiches });
   await expect(page.locator('.tableau-echeances')).toContainText('TEST');
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
+  await expect(page.locator('[data-action="exporter"]')).toHaveCount(0); // lot C : plus de bouton sur la liste
+  await capturer(page, 'B18-test');
+  const telechargement = await exporterDepuisReglages(page, 'Échéances', 'exporter-echeances-tableau');
   expect(telechargement.suggestedFilename()).toMatch(/^echeances-\d{4}-\d{2}\.csv$/);
   const flux = await telechargement.createReadStream();
   let csv = '';
   for await (const m of flux) csv += m;
   expect(csv).toContain('Remarque');
   expect(csv).toContain('Test');
+  expect(csv).toContain('État de la fiche');
   expect(csv).toContain('Date de fin non renseignée');
-  expect(csv.trim().split('\n')).toHaveLength(6);
-  await capturer(page, 'B18-test');
+  expect(csv.trim().split('\n').length).toBeGreaterThanOrEqual(6); // toutes les fiches (archivées comprises), pas la seule liste affichée
 });
 
 test('B15 le menu montre le nombre à traiter ; rien le premier jour', async ({ page }) => {

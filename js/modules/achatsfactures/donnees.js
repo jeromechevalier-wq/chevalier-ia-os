@@ -114,6 +114,28 @@ async function lireComptages(c) {
 /** Lève si la base n'a pas la migration 189 (saisie sans PDF qui compte) : sa fonction de lecture, interrogée sur une facture qui n'existe pas. Aucune écriture. */
 export const sonderSaisieQuiCompte = (client) => client.appeler('facture_meme_a_trancher', { p_facture_id: '00000000-0000-0000-0000-000000000000' });
 
+/** Les analyses lues (`analyses`) posées sur les factures de `liste`, avec ce qui les complète (SIREN saisi à la main, saisie sans PDF, « ce sont deux factures ») pour celles du `statut` donné. */
+async function poserAnalyses(c, liste, analyses, sirens, statut, ordreSeul = false) {
+  const par = {};
+  for (const l of analyses) par[l.id] = l.extraction;
+  // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
+  let corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
+  // A4 : une saisie sans PDF n'a aucune analyse. La vue n'est lue que s'il y en a une de ce statut sans PDF, sans analyse ni erreur de lecture.
+  const muettes = new Set(liste.filter((f) => !ordreSeul && f.statut === statut && !f.fichier_path && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
+  const sansPdf = muettes.size ? await lireSansPdf(c) : new Set();
+  if (sansPdf?.size) corrigee = corrigee.map((f) => (muettes.has(f.id) && sansPdf.has(f.id) ? { ...f, sans_pdf: true } : f));
+  // R13 (194) : une saisie à la main dont le PDF joint est illisible se contrôle aussi sur ce qui a été tapé. Lue seulement s'il y a un échec de lecture.
+  const echecs = new Set(liste.filter((f) => !ordreSeul && f.statut === statut && f.fichier_path && lectureEnEchec(f)).map((f) => f.id));
+  const illisibles = echecs.size ? await lireSansPdf(c, null, false) : new Set();
+  if (illisibles?.size) corrigee = corrigee.map((f) => (echecs.has(f.id) && illisibles.has(f.id) ? { ...f, sans_pdf: true } : f));
+  // Les « Non, ce sont deux factures » ne sont lus que s'il y a une facture sans numéro.
+  if (corrigee.some((f) => f.statut === statut && peutAvoirRefusMeme(f))) {
+    const couples = await lireRefusMeme(c);
+    if (couples.length) corrigee = corrigee.map((f) => { const r = refusDe(couples, f.id); return r.length ? { ...f, refus_meme: r } : f; });
+  }
+  return { corrigee, sansPdfLu: sansPdf !== null && illisibles !== null };
+}
+
 export function creerDonnees({ client, actions }) {
   /** Saisie à la main sans PDF : la porte unique `saisir_facture_main`. */
   const saisirFactureMain = (corps) => valeur(actions).appelerActionMetier('saisir_facture_main', corps);
@@ -188,24 +210,8 @@ export function creerDonnees({ client, actions }) {
     try {
       const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'a_valider']], tri: ['id'] });
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
-      const par = {};
-      for (const l of a.lignes) par[l.id] = l.extraction;
-      // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
-      let corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
-      // A4 : une saisie sans PDF n'a aucune analyse. La vue n'est lue que s'il y a une facture à traiter sans PDF, sans analyse ni erreur de lecture.
-      const muettes = new Set(liste.filter((f) => !ordreSeul && f.statut === 'a_valider' && !f.fichier_path && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
-      const sansPdf = muettes.size ? await lireSansPdf(c) : new Set();
-      if (sansPdf?.size) corrigee = corrigee.map((f) => (muettes.has(f.id) && sansPdf.has(f.id) ? { ...f, sans_pdf: true } : f));
-      // R13 (194) : une saisie à la main dont le PDF joint est illisible se contrôle aussi sur ce qui a été tapé. Lue seulement s'il y a un échec de lecture à traiter.
-      const echecs = new Set(liste.filter((f) => !ordreSeul && f.statut === 'a_valider' && f.fichier_path && lectureEnEchec(f)).map((f) => f.id));
-      const illisibles = echecs.size ? await lireSansPdf(c, null, false) : new Set();
-      if (illisibles?.size) corrigee = corrigee.map((f) => (echecs.has(f.id) && illisibles.has(f.id) ? { ...f, sans_pdf: true } : f));
-      // Les « Non, ce sont deux factures » ne sont lus que s'il y a une facture à traiter sans numéro.
-      if (corrigee.some((f) => f.statut === 'a_valider' && peutAvoirRefusMeme(f))) {
-        const couples = await lireRefusMeme(c);
-        if (couples.length) corrigee = corrigee.map((f) => { const r = refusDe(couples, f.id); return r.length ? { ...f, refus_meme: r } : f; });
-      }
-      return { sansPdfLu: sansPdf !== null && illisibles !== null, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement, { etape: av.etape, bl })), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      const { corrigee, sansPdfLu } = await poserAnalyses(c, liste, a.lignes, sirens, 'a_valider', ordreSeul);
+      return { sansPdfLu, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement, { etape: av.etape, bl })), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
       return { liste: poser(poserAvancement(marquerTests(liste, tests, essais), avancement, { etape: av.etape, bl })), allume, complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     }
@@ -232,16 +238,37 @@ export function creerDonnees({ client, actions }) {
    * Lignes des factures `ids` (celles que `idsAComparerContenu` désigne : les factures à valider qui ont une voisine de même total, et ces voisines), par paquets.
    * Renvoie Map(identifiant → lignes dans l'ordre) ; null si la lecture échoue ou est coupée (le contrôle « même contenu » est alors gris, jamais vert).
    */
-  async function chargerLignesContenu(ids) {
+  async function chargerLignesContenu(ids, colonnes = COLONNES_LIGNES_CONTENU, estPerime = null) {
     const liste = [...ids];
     const lues = new Map();
     try {
       for (let i = 0; i < liste.length; i += PAQUET_LIGNES) {
-        const r = await valeur(client).lire(TABLE_LIGNES, { colonnes: COLONNES_LIGNES_CONTENU, filtres: [['facture_id', 'in', liste.slice(i, i + PAQUET_LIGNES)]], tri: ['facture_id', 'position'] });
+        if (estPerime?.()) return null; // un balayage périmé ne lit pas le paquet suivant
+        const r = await valeur(client).lire(TABLE_LIGNES, { colonnes, filtres: [['facture_id', 'in', liste.slice(i, i + PAQUET_LIGNES)]], tri: ['facture_id', 'position'] });
         if (r.tronque) return null;
         for (const l of r.lignes) (lues.get(l.facture_id) ?? lues.set(l.facture_id, []).get(l.facture_id)).push(l);
       }
       return lues;
+    } catch { return null; }
+  }
+
+  /** Les vraies lignes des factures qui comptent (`idsDesComptees`), avec le taux de TVA (débours hors total HT) ; Map(identifiant → lignes), null si la lecture échoue ou est coupée. */
+  const chargerLignesComptees = (ids, estPerime = null) => chargerLignesContenu(ids, [...COLONNES_LIGNES_CONTENU, 'taux_tva'], estPerime);
+
+  /**
+   * La liste ne lit les analyses que des factures à traiter ; pour le triangle des factures qui comptent, celles de ces factures-ci sont lues APRÈS l'affichage.
+   * Rend la liste complétée ; null si la lecture échoue, est coupée (aucun triangle) ou n'est plus attendue (`estPerime`).
+   */
+  async function chargerAnalysesComptees(liste, estPerime = null) {
+    const c = valeur(client);
+    try {
+      const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'acceptee']], tri: ['id'] });
+      if (a.tronque || estPerime?.()) return null;
+      const sirens = await import('./corrections-sirens.js').then((m) => m.lireSirensCorriges(c)).catch(() => new Map());
+      if (estPerime?.()) return null;
+      const { corrigee } = await poserAnalyses(c, liste.filter((f) => f.statut === 'acceptee'), a.lignes, sirens, 'acceptee');
+      const par = new Map(corrigee.map((f) => [f.id, f]));
+      return liste.map((f) => par.get(f.id) ?? f);
     } catch { return null; }
   }
 
@@ -301,7 +328,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { saisirFactureMain, saisirBonMain, annulerBonMain, lireBons, lireBonsDoublons, lireFicheBon, gesteBon, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
+  return { saisirFactureMain, saisirBonMain, annulerBonMain, lireBons, lireBonsDoublons, lireFicheBon, gesteBon, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerLignesComptees, chargerAnalysesComptees, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
