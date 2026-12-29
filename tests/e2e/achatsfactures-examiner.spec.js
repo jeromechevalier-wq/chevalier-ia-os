@@ -2338,3 +2338,23 @@ for (const [titre, remplacements, etat, texte, capture] of [
     await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
   });
 }
+
+// Fournisseur reconnu au seul nom (28/12/2026) : ni SIREN ni RIB lu, une facture comptée de même nom porte un SIREN. Données inventées.
+for (const [titre, nomConnu, etat, texte, capture] of [
+  ['nom connu : ligne orange « vérifie le RIB »', true, 'alerte', 'Ni SIREN ni SIRET sur la facture ; fournisseur reconnu au seul nom : vérifie le RIB', 'NS-orange'],
+  ['nom inconnu : ligne rouge comme avant', false, 'anomalie', 'Ni SIREN ni SIRET sur la facture', 'NS-rouge'],
+]) {
+  test(`NS10 écran, ni SIREN ni RIB lu, ${titre}`, async ({ page }, info) => {
+    const a1 = listeComplete().find((f) => f.id === 'a1');
+    const extraction = { ...a1.extraction, iban: null, fournisseur: { ...a1.extraction.fournisseur, siret: null, siren: null } };
+    const nom = nomConnu ? listeComplete().find((f) => f.id === 'h9').fournisseur : 'Fournisseur Jamais Vu';
+    await ouvrirExaminer(page, 'a1', { vueTests: true, remplacements: { a1: { extraction, fournisseur: nom, fournisseur_siren: null, iban_normalise: null } } });
+    await versVerifications(page);
+    const ligne = bloc(page, 'controles').locator('li.controle', { hasText: 'SIRET du fournisseur' }).first();
+    await expect(ligne).toHaveAttribute('data-etat', etat);
+    await expect(ligne).toContainText(texte);
+    if (!nomConnu) await expect(ligne).not.toContainText('vérifie le RIB');
+    await ligne.scrollIntoViewIfNeeded();
+    await photoControles(page, { path: `${DOSSIER}${capture}-${info.project.name}.png` });
+  });
+}

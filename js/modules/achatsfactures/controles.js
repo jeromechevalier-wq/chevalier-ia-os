@@ -28,7 +28,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
 // 15 : « Destinataire », le nom écrit autrement (suite d'une liste fermée) à l'adresse de Mon espace (28/12/2026).
 // 16 : « SIRET du fournisseur », SIREN déjà connu repris quand le SIRET lu est faux à la fin ou relu sur l'image (28/12/2026).
-export const VERSION_REGLE = 16;
+export const VERSION_REGLE = 17;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -166,7 +166,7 @@ export function controleTotaux(x, avoir = false, lignes = null, corrige = false)
  *  `propre` (FOU1, facultatif) : { identite, siren } = l'identité de l'espace et le SIREN rangé de la facture ; absent : aucun signal « ta propre entreprise ». */
 export function controleSiret(x, _essai = false, nomFacture = null, propre = null, connu = null) {
   const lu = controleSiretLu(x, nomFacture);
-  return avecPropreEntreprise(connu ? avecSirenConnu(lu, x, connu) : lu, propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
+  return avecPropreEntreprise(connu ? avecNomSeul(avecSirenConnu(lu, x, connu), x, connu) : lu, propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
 }
 /** FOU1 : le SIREN du fournisseur s'il est celui de l'entreprise elle-même (son SIREN, ou les 9 premiers chiffres de son SIRET), sinon null. Jamais comparé au destinataire LU ;
  *  identité absente ou illisible : null (aucune alerte inventée). */
@@ -243,6 +243,29 @@ export function sirenDejaConnu(f, x, memeFournisseur, ibansReconnus = []) {
   if (!iban || ibanEtoile(brut) || !ibanValide(iban)) return { refus: 'iban', illisible: true };
   const porte = preuves.some((a) => normaliserIban(a.iban_normalise) === iban) || (Array.isArray(ibansReconnus) ? ibansReconnus : []).some((r) => r && normaliserIban(r.iban) === iban);
   return porte ? { preuveId: preuve.id } : { refus: 'iban' };
+}
+// ---- Fournisseur reconnu au seul nom (décision du 28/12/2026) : ni SIREN ni RIB lu : orange, jamais vert. Aucun numéro n'est repris ni rangé.
+export const PHRASE_NOM_SEUL = 'fournisseur reconnu au seul nom : vérifie le RIB';
+/** La facture est-elle dans ce cas, AVANT de chercher le nom : un nom, aucun numéro (SIRET, SIREN même faux, n° de TVA de l'UE), aucun RIB lu (même masqué), aucun doute de lecture ?
+ *  Sert aussi à ne lire les factures de même nom que quand c'est utile. */
+export function sansNumeroNiRib(f, x) {
+  if (!x?.fournisseur || !cleNomFournisseur(f?.fournisseur) || f.fournisseur_siren || tvaUeDe(x)) return false;
+  if (String(x.fournisseur.siret ?? '').trim() || String(x.fournisseur.siren ?? '').trim()) return false;
+  if (String(x.iban ?? '').trim() || f.iban_normalise) return false;
+  const avertissements = Array.isArray(x.avertissements) ? x.avertissements : [];
+  return !avertissements.some((v) => AVERTISSEMENTS_SANS_REPRISE.some((k) => v === k || v.startsWith(`${k}:`)));
+}
+/** Reconnu : parmi les factures de même nom (majuscules mises à part), un SEUL SIREN, et au moins une facture qui compte le porte (ni test, ni avoir). `memesNom` null : lecture en échec. */
+export function reconnuAuSeulNom(f, x, memesNom) {
+  if (!Array.isArray(memesNom) || f?.test === true || !sansNumeroNiRib(f, x)) return false;
+  const nom = cleNomFournisseur(f.fournisseur);
+  const memes = memesNom.filter((a) => a.id !== f.id && a.fournisseur_siren && a.test !== true && cleNomFournisseur(a.fournisseur) === nom);
+  return new Set(memes.map((a) => a.fournisseur_siren)).size === 1 && memes.some((a) => a.statut === 'acceptee' && a.type_document !== 'avoir');
+}
+/** Le rouge « Ni SIREN ni SIRET » passe à l'orange. `phraseConstat` et `etatAccepte` : un point acquitté quand il était rouge le reste. */
+function avecNomSeul(c, x, { f, memesNom }) {
+  if (c.etat !== 'anomalie' || !reconnuAuSeulNom(f, x, memesNom)) return c;
+  return { ...c, etat: 'alerte', etatAccepte: 'anomalie', phrase: `${c.phrase} ; ${PHRASE_NOM_SEUL}`, phraseConstat: c.phrase };
 }
 /** Cas B : SIRET de 14 chiffres faux à la fin, les 9 premiers justes. Cas C : numéro relu sur l'image. Ailleurs, ou sans preuve : le contrôle d'avant. */
 function avecSirenConnu(c, x, { f, memeFournisseur, ibansReconnus }) {
@@ -1243,7 +1266,7 @@ function controlesSansPdf(f, x, identite) {
   return [totaux, siret, pasDePdf('destinataire', 'Destinataire'), numeroDate];
 }
 
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined, testsIllisibles = false } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined, testsIllisibles = false, memesNom = contenu?.memesNom } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
   const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture(f)], pointsAcquittes) : [];
@@ -1252,7 +1275,7 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const sansPdf = f.sans_pdf === true;
   const probleme = sansPdf ? null : problemeLecture(f);
   const lues = sansPdf ? controlesSansPdf(f, x, identite) : [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }, {
-    f: { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, test: fournisseurEssai || (contenu?.test ?? f.test) === true }, memeFournisseur: testsIllisibles ? null : memeFournisseur, ibansReconnus,
+    f: { id: f.id, fournisseur: f.fournisseur, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, test: fournisseurEssai || (contenu?.test ?? f.test) === true }, memeFournisseur: testsIllisibles ? null : memeFournisseur, ibansReconnus, memesNom: testsIllisibles ? null : memesNom,
   }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x, sans_pdf: sansPdf, fournisseur: f.fournisseur, refus_meme: f.refus_meme }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
@@ -1427,7 +1450,7 @@ export function appliquerAcquittements(controles, pointsAcquittes) {
     const a = pointsAcquittes.find((x) => x?.controle === c.id);
     if (!a) return c;
     const actuel = constatDe(c);
-    if (a.etat_constate !== actuel.etat_constate || normaliserConstat(a.constat) !== actuel.constat || (a.autre_facture_id ?? null) !== actuel.autre_facture_id) return { ...c, acquitteAutreConstat: { le: a.cree_le ?? null } };
+    if (![actuel.etat_constate, c.etatAccepte].includes(a.etat_constate) || normaliserConstat(a.constat) !== actuel.constat || (a.autre_facture_id ?? null) !== actuel.autre_facture_id) return { ...c, acquitteAutreConstat: { le: a.cree_le ?? null } };
     const { manque: _m, ...reste } = c;
     return { ...reste, etat: 'ok', etatConstate: c.etat, acquitte: { id: a.id ?? null, le: a.cree_le ?? null, par: a.cree_par ?? null, parOu: a.par_ou ?? null, raison: normaliserRaison(a.raison) } };
   });

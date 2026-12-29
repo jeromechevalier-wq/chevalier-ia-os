@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes, saisieSansNumero, memesSaisie } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes, saisieSansNumero, memesSaisie, sansNumeroNiRib } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -69,12 +69,14 @@ function tvaUeConnue(f) {
 function indexerFournisseurs(toutes) {
   const parSiren = {};
   const parNom = {};
+  const numerotesParNom = {}; // les factures qui ONT un SIREN, par nom : « fournisseur reconnu au seul nom »
   for (const f of toutes) {
     const l = versLiee(f);
+    if (l.fournisseur_siren && cleNomFournisseur(l.fournisseur)) (numerotesParNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
     if (l.fournisseur_siren) (parSiren[l.fournisseur_siren] ??= []).push(l);
     else if (cleNomFournisseur(l.fournisseur)) (parNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
   }
-  return { parSiren, parNom, doublon: new Map(), parNumero: null };
+  return { parSiren, parNom, numerotesParNom, doublon: new Map(), parNumero: null };
 }
 /**
  * FOU1 (22/12/2026) : les factures lues pour chaque numéro d'une facture sans SIREN (un groupe par numéro), réunies pour l'option `memesNumeroSansSiren`. Un groupe absent (lecture en
@@ -192,6 +194,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
       const options = { testsIllisibles, fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f), pointsAcquittes: pointsAcquittes?.get(f.id), bonsAilleurs: bonsAilleurs && (bonsAilleurs.get(f.id) ?? []) };
+      if (sansNumeroNiRib(f, f.extraction)) options.memesNom = incomplete ? null : (index.numerotesParNom[cleNomFournisseur(f.fournisseur)] ?? []);
       if (agences !== undefined) { options.agences = agences; options.agenceChoisie = retenue(f, agences, memes); }
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).

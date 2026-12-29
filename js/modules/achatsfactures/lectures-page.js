@@ -14,7 +14,7 @@ import {
   VUE_AGENCE_LUE, COLONNES_AGENCE_LUE, VUE_A_RECLAMER, TABLE_MEME_REFUS,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
-import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero } from './controles.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero, sansNumeroNiRib } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
@@ -259,7 +259,12 @@ export function etapeSuivante(factureId, resultats) {
   }
   if (siren || tva) voisinesContenu = voisinesLues === undefined && !memeEnEchec ? undefined : memeEnEchec ? null : voisinesLues;
   else if (!nomCle) voisinesContenu = [];
-  else if (lu('voisines_nom')) { const v = ok('voisines_nom'); voisinesContenu = !v || v.length >= LIMITE_HISTORIQUE ? null : voisinesMemeNom(v, f.fournisseur); }
+  else if (lu('voisines_nom')) {
+    const v = ok('voisines_nom');
+    voisinesContenu = !v || v.length >= LIMITE_HISTORIQUE ? null : voisinesMemeNom(v, f.fournisseur);
+    // Fournisseur reconnu au seul nom (donnees-examiner.js, lireContenuFiche) : les factures de test parmi celles qui ont un SIREN.
+    if (voisinesContenu && !testsDemandes && sansNumeroNiRib(f, f.extraction) && v.some((a) => a.fournisseur_siren && a.statut === 'acceptee')) { testsDemandes = true; testsTous('tests_contenu'); }
+  }
   if (Array.isArray(voisinesContenu)) {
     const avant = candidatsContenu(f, voisinesContenu);
     if (avant.length) {

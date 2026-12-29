@@ -7,7 +7,7 @@ import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, lireSansPdf, lireEstSaisie, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe, memesSaisie, peutAvoirRefusMeme, refusDe } from './controles.js';
+import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe, memesSaisie, peutAvoirRefusMeme, refusDe, sansNumeroNiRib } from './controles.js';
 import { marquerAttenteLecture, MARQUE_LECTURE_DIFFEREE, lectureEnEchec, documentNonFacture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
@@ -119,9 +119,11 @@ export function creerDonneesExaminer({ client, actions }) {
   }
 
   /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */
-  async function listerMemeNom(nom, sauf) {
+  /* `voir` (facultatif) : reçoit TOUTES les factures lues, avec et sans SIREN, de la même lecture (« fournisseur reconnu au seul nom »). */
+  async function listerMemeNom(nom, sauf, voir) {
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }); // exact, sans joker : « _ » reste un joker de la base, la clé exacte est refaite dessous
     if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
+    voir?.(r.lignes);
     return voisinesMemeNom(r.lignes, nom);
   }
 
@@ -495,15 +497,26 @@ export async function lireContenuFiche(dn, f, memeSiren, memeEnEchec) {
   try {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     let voisines;
+    let tousMemeNom = null;
     // Fournisseur de l'UE : `memeSiren` porte alors les factures de même n° de TVA (listerMemeTvaUe), comme le SIREN pour un fournisseur français.
     if (siren || tvaUeDe(f.extraction)) voisines = memeEnEchec ? null : memeSiren;
     else if (!cleNomFournisseur(f.fournisseur)) voisines = [];
-    else voisines = (await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined)) ?? null;
+    else voisines = (await dn.listerMemeNom?.(f.fournisseur, f.id, (lues) => { tousMemeNom = lues; }).catch(() => undefined)) ?? null;
     if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, raison: !memeEnEchec && (siren || tvaUeDe(f.extraction)) && memeSiren === null ? 'trop' : 'illisible' };
+    // Fournisseur reconnu au seul nom : les factures de même nom qui ont un SIREN, les factures de test marquées (liste illisible : null, le point reste rouge).
+    let memesNom;
+    if (tousMemeNom && sansNumeroNiRib(f, f.extraction)) {
+      memesNom = tousMemeNom.filter((a) => a.fournisseur_siren);
+      if (memesNom.some((a) => a.statut === 'acceptee') && typeof dn.lireTestFacture === 'function') {
+        const tests = await dn.lireTestFacture(null).catch(() => null);
+        memesNom = tests ? memesNom.map((a) => (tests.has(a.id) ? { ...a, test: true } : a)) : null;
+      }
+    }
+    const nomLu = memesNom === undefined ? {} : { memesNom };
     const avant = candidatsContenu(f, voisines);
-    if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
+    if (avant.length === 0) return { voisines, lignesVoisines: new Map(), ...nomLu };
     const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);
     if (tests.status === 'fulfilled' && tests.value) voisines = voisines.map((a) => (tests.value.has(a.id) ? { ...a, test: true } : a));
-    return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null };
+    return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null, ...nomLu };
   } catch { return { voisines: null, lignesVoisines: null, raison: 'illisible' }; }
 }
