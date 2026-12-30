@@ -74,12 +74,10 @@ export const TEXTES_AJOUT = Object.freeze({
   typeDeLaFiche: 'Type de la fiche',
   inconnuEnregistre: 'On ne sait pas si c’est enregistré : regarde le tableau avant de recommencer.',
   changerPersonne: 'Pour changer la personne : retire ce mouvement, puis crée-en un autre.',
-  corrigerSaisi: 'Corriger le montant, l’échéance ou le moyen',
   nonPropose: 'Pas encore possible sur ce mouvement',
   changerBeneficiaire: 'Changer de bénéficiaire',
   changerPayeur: 'Changer de payeur',
   avoir: 'Avoir',
-  numeroDateFacture: 'N° / date de facture',
   depenseQuiRevient: 'Dépense récurrente',
   relier: 'Relier',
   mouvementSaisi: 'mouvement saisi à la main',
@@ -165,14 +163,14 @@ export function libelleFacture(e) {
 
 /**
  * Les actions proposées pour une facture : liste de { id, libelle }. Une ligne payée se remet à payer ; une délégation en cours se clôt ou se retire.
- * D2b : sur un mouvement saisi à la main (nouveau modèle), « Corriger une erreur » s'appelle « Corriger le montant, l'échéance ou le moyen » (dessin 15) : le N°, la date de facture, l'avoir
- * et le bénéficiaire ne s'y corrigent pas (le service refuse ces gestes : « Cette action n'est pas encore possible sur ce mouvement »).
+ * Sur un mouvement saisi à la main (nouveau modèle), « Corriger une erreur » corrige aussi le N° et la date de facture (30/12/2026) ; l'avoir et le bénéficiaire ne s'y corrigent pas
+ * (le service refuse : « Cette action n'est pas encore possible sur ce mouvement »).
  */
 /** Vrai pour de l'argent qui rentre (le montant signé est positif ; à défaut, société « client »). */
 export const estEncaissement = (e) => (Number.isInteger(e.montant_signe) ? e.montant_signe > 0 : e.sens === 'client');
 export function actionsPossibles(e) {
   const recu = estEncaissement(e);
-  const corriger = { id: 'corriger', libelle: estMouvementSaisi(e) ? TEXTES_AJOUT.corrigerSaisi : 'Corriger une erreur' };
+  const corriger = { id: 'corriger', libelle: 'Corriger une erreur' };
   if (e.solde && !e.delegation) return [{ id: 'remettre_a_payer', libelle: 'Remettre à payer' }, { id: 'payer', libelle: 'Corriger la date ou le moyen du paiement' }, corriger, { id: 'retirer', libelle: 'Retirer la ligne' }];
   if (e.solde) return [{ id: 'delegation_fin', libelle: 'Retirer la délégation' }, corriger, { id: 'retirer', libelle: 'Retirer la ligne' }];
   if (e.delegation) {
@@ -189,7 +187,7 @@ export function actionsPossibles(e) {
 export function gestesBarres(e) {
   if (!estMouvementSaisi(e)) return [];
   const T = TEXTES_AJOUT;
-  return [estEncaissement(e) ? T.changerPayeur : T.changerBeneficiaire, T.avoir, T.numeroDateFacture, T.depenseQuiRevient, T.relier];
+  return [estEncaissement(e) ? T.changerPayeur : T.changerBeneficiaire, T.avoir, T.depenseQuiRevient, T.relier];
 }
 
 /** Le découpage en échéances avant d'enregistrer (rien n'est payé) : « à payer en 3 fois », « à encaisser en 3 fois » ; déjà en plusieurs parts : « reste à … ». */
@@ -206,7 +204,7 @@ function motsDecoupage(e, saisie) {
  */
 export function phraseConfirmation(e, action, saisie = {}) {
   const montant = Number.isInteger(e.montant) ? eurosTexte(e.montant) : 'montant inconnu';
-  const ligne1 = [`${e.nom ?? 'Société inconnue'}, ${estMouvementSaisi(e) ? TEXTES_AJOUT.mouvementSaisi : `${e.avoir ? 'avoir' : 'facture'} ${e.numero ?? 'sans numéro'}`}, `, { fort: montant }];
+  const ligne1 = [`${e.nom ?? 'Société inconnue'}, ${estMouvementSaisi(e) ? `${TEXTES_AJOUT.mouvementSaisi}${e.numero ? `, facture ${e.numero}` : ''}` : `${e.avoir ? 'avoir' : 'facture'} ${e.numero ?? 'sans numéro'}`}, `, { fort: montant }];
   const avant = e.date_echeance ? dateCourte(e.date_echeance) : 'sans date';
   let ligne2 = [];
   if (action === 'payer') ligne2 = [`${e.solde ? `payée le ${e.regle_le ? dateCourte(e.regle_le) : '…'}` : `à payer le ${avant}`} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'encaissée' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];

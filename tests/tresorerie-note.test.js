@@ -151,6 +151,17 @@ describe('La note à l\'écran et dans l\'Excel', () => {
   });
 });
 
+describe('N° et date de facture d\'un mouvement saisi à la main', () => {
+  test('(spec 5) le tableau, « Rechercher une ligne » et l\'export Excel montrent les valeurs saisies', () => {
+    const saisi = brute({ societe_id: null, nom: 'Fiche A', numero: 'F-900', date_piece: '2026-12-01' });
+    const t = construireTableau([{ ...saisi, montant_signe: -60000 }], { aujourdhui: AUJ, mois: '2026-12' });
+    assert.deepEqual([t.lignes[0].numero, t.lignes[0].date_piece], ['F-900', '2026-12-01']);
+    assert.ok(ligneCorrespond(t.lignes[0], 'F-900'));
+    const cl = ouvrirClasseur(fabriquerClasseurTresorerie({ lignes: [saisi], prevision: previsionVide(), aujourdhui: AUJ }).octets);
+    assert.match(cl.texte(cl.feuilles.find((x) => x.nom === 'Décembre 2026').chemin), /F-900/);
+  });
+});
+
 function previsionVide() {
   const resume = { solde_saisi: null, date_solde: null, saisi_jour: null, paye_depuis: null, recu_depuis: null, solde_calcule: null, a_payer_fin_mois: '0.00', nb_sans_date: 0, a_recevoir_fin_mois: '0.00', dont_en_retard: '0.00', va_rester: null, fin_mois: '2026-12-31', fin_repetitions: '2027-02-28' };
   return construirePrevision({ aujourdhui: AUJ, resume, semaines: [], lignes: [] }, enCentimes);

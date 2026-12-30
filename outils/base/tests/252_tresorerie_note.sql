@@ -118,3 +118,32 @@ begin
   perform set_config('app.tresorerie_porte', '', false);
 end $$;
 reset role;
+
+-- ------------------------------------------------------------------ N° et date de facture d'un mouvement saisi à la main (30/12/2026) : « Corriger » les pose, les vide, « Défaire » les remet.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+set role porte;
+do $$
+declare v_f uuid; v_o uuid; v_m uuid; v_a uuid; v_d date := public.tresorerie_aujourdhui();
+  v_lire text := 'select coalesce(numero, ''-'') || ''|'' || coalesce(date_piece::text, ''-'') from public.tresorerie_lignes where id = $1'; v_vu text;
+begin
+  v_f := pg_temp.facture('FA-NUM', 100);
+  perform public.crmsql_poser_etiquettes_protegees();
+  v_o := public.crmsql_creer_organisation('Organisation A', null, null, null, null, null, null, null, null,
+           array[(select e.id from public.crmsql_etiquettes e where e.code = 'organisme')], false, 'alice@exemple.test');
+  v_m := (public.tresorerie_ajouter_mouvement('fournisseur', null, null, v_o, 100, v_d + 5) ->> 'id')::uuid;
+  perform public.tresorerie_corriger_ligne(v_m, jsonb_build_object('numero', 'F-900', 'date_piece', v_d - 2));
+  execute v_lire into v_vu using v_m;
+  perform pg_temp.egal(v_vu, 'F-900|' || (v_d - 2)::text, 'spec 1 : numéro et date posés sur un mouvement saisi');
+  perform public.tresorerie_corriger_ligne(v_m, '{"numero": null, "date_piece": null}');
+  execute v_lire into v_vu using v_m;
+  perform pg_temp.egal(v_vu, '-|-', 'spec 3 : numéro et date vidés');
+  perform pg_temp.egal((pg_temp.histo(v_m)).avant -> 'ligne' ->> 'numero', 'F-900', 'spec 3 : l''historique garde l''ancien numéro');
+  perform public.tresorerie_defaire((pg_temp.histo(v_m)).id);
+  execute v_lire into v_vu using v_m;
+  perform pg_temp.egal(v_vu, 'F-900|' || (v_d - 2)::text, 'spec 3 : « Défaire » remet numéro et date');
+  -- Ligne venue des Achats : la facture fait foi (spec 4).
+  v_a := (public.tresorerie_ajouter_ligne_facture(v_f) ->> 'id')::uuid;
+  perform pg_temp.doit_echouer(format($q$select public.tresorerie_corriger_ligne(%L, '{"numero": "X"}')$q$, v_a), 'champ_achats');
+  perform pg_temp.doit_echouer(format($q$select public.tresorerie_corriger_ligne(%L, '{"date_piece": null}')$q$, v_a), 'champ_achats');
+end $$;
+reset role;

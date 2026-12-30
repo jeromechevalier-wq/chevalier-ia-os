@@ -253,8 +253,6 @@ export const BULLES = Object.freeze({
   dateAVerifier: 'Date lue à vérifier : elle semble éloignée de la date de la facture.',
   nom: 'Société non renseignée.',
   montant: 'Montant non renseigné.',
-  // D2b (19/12/2026) : un mouvement saisi avec « + Ajouter » n'a jamais de facture : la bulle le dit au lieu de parler d'une facture « non renseignée » (dessin 16).
-  saisieMain: 'Ce mouvement a été saisi à la main, sans facture : il n’a ni numéro ni date de facture.',
 });
 
 // 199 : LE MONTANT PAYÉ NE CHANGE PAS. Quand la facture des Achats dit autre chose que ce qui a été payé, l'écran le dit (jaune, jamais rouge : le signe ⚠ et les mots portent le sens).
@@ -330,10 +328,9 @@ export const phraseReportRefuse = (erreur, sinon) => (String(erreur?.codeServeur
  */
 export const estMouvementSaisi = (ligne) => ligne?.origine === 'saisie' && ligne.societe_id === null;   // la clé doit être présente et nulle (une ligne sans la clé n'est pas jugée)
 
-/** La bulle d'une case manquante : celle de la lecture ratée pour une ligne des Achats (société, numéro, date, montant) ; pour un mouvement saisi à la main, « saisi à la main, sans facture » (numéro, date) ; sinon celle de la case. */
+/** La bulle d'une case manquante : celle de la lecture ratée pour une ligne des Achats (société, numéro, date, montant) ; sinon celle de la case (un mouvement saisi à la main aussi : son N° et sa date de facture se saisissent, 30/12/2026). */
 export const bulleManquante = (ligne, cas) => {
   if (ligne.origine === 'achats' && ['nom', 'numero', 'date', 'montant'].includes(cas)) return BULLES.nonLue;
-  if (estMouvementSaisi(ligne) && ['numero', 'date'].includes(cas)) return BULLES.saisieMain;
   return BULLES[cas];
 };
 

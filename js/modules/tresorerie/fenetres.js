@@ -129,7 +129,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       case 'date': return etat.date ? {} : null;
       case 'plusieurs': return etat.parts.length >= 2 && etat.parts.every((p) => Number.isInteger(p.montant) && p.montant > 0) ? {} : null;
       case 'retirer': return etat.raison.trim() ? {} : null;
-      case 'corriger': return !montantIllisible(e) && corrections(e).length ? {} : null;
+      case 'corriger': return !montantIllisible(e) && !etat.champs.dateIncomplete && corrections(e).length ? {} : null;
       default: return {};
     }
   }
@@ -140,14 +140,17 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   function corrections(e) {
     const c = etat.champs;
     const achats = e.origine === 'achats';
-    const saisi = estMouvementSaisi(e);   // D2b : le service refuse numéro, date de facture et avoir sur un mouvement saisi à la main : on ne les envoie jamais
+    const saisi = estMouvementSaisi(e);   // D2b : le service refuse l'avoir sur un mouvement saisi à la main : on ne l'envoie jamais
     const liste = [];
     if (!achats && Number.isInteger(c.montant) && c.montant !== (e.montant_piece ?? e.montant)) liste.push(['montant', c.montant, `montant ${eurosTexte(c.montant)}`]);
-    if (!achats && !saisi && (c.numero ?? '') !== (e.numero ?? '') && c.numero !== '') liste.push(['numero', c.numero, `numéro ${c.numero}`]);
+    // N° et date de facture : sur toute ligne hors Achats ; les vider envoie null.
+    const numero = (c.numero ?? '').trim();
+    if (!achats && numero !== (e.numero ?? '')) liste.push(['numero', numero === '' ? null : numero, numero === '' ? 'numéro effacé' : `numéro ${numero}`]);
     // La note : sur toute ligne (des Achats, saisie, payée, en plusieurs parts) ; la vider envoie null.
     const note = (c.note ?? '').trim();
     if (note !== (e.note ?? '')) liste.push(['note', note === '' ? null : note, note === '' ? 'note effacée' : `note « ${note} »`]);
-    if (!achats && !saisi && c.date_piece && c.date_piece !== e.date_piece) liste.push(['date_piece', c.date_piece, `date de la facture ${dateCourte(c.date_piece)}`]);
+    const datePiece = c.date_piece ?? '';
+    if (!achats && datePiece !== (e.date_piece ?? '')) liste.push(['date_piece', datePiece === '' ? null : datePiece, datePiece === '' ? 'date de la facture effacée' : `date de la facture ${dateCourte(datePiece)}`]);
     if (!achats && !saisi && c.avoir !== e.avoir) liste.push(['avoir', c.avoir, c.avoir ? 'avoir' : 'plus un avoir']);
     if (!e.solde && c.date_echeance && c.date_echeance !== e.date_echeance && e.nb_parts <= 1) liste.push(['date_echeance', c.date_echeance, `échéance ${dateCourte(c.date_echeance)}`]);
     if (!e.solde && (c.moyen ?? '') !== (e.moyen ?? '')) liste.push(['moyen', c.moyen === '' ? null : c.moyen, `moyen ${c.moyen ? libelleMoyen(c.moyen) : 'non précisé'}`]);
@@ -273,6 +276,9 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const saisi = estMouvementSaisi(e);
     const c = etat.champs;
     const bloque = (el) => { if (achats) { el.disabled = true; el.classList.remove('tresorerie-case-ecrire'); } return el; };
+    c.dateIncomplete = false;
+    // Une date tapée à moitié (le navigateur la rend vide) n'est ni effacée ni enregistrée ; « keyup » car « input » ne part pas quand la case était déjà vide.
+    const surDate = (el) => { const suivre = () => { c.dateIncomplete = el.validity.badInput; if (!c.dateIncomplete) c.date_piece = el.value; majPhrase(); majBouton(); }; el.addEventListener('input', suivre); el.addEventListener('keyup', suivre); return el; };
     const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') { c.montantTape = el.value; c.montant = parseEuros(el.value); } majPhrase(); majBouton(); }); return el; };
     return h('div', { class: 'tresorerie-panneau', dataset: { role: 'corriger' } },
       // Achats retirés au compte (réservés au titulaire, `modules_jerome_seul`, 16/12/2026) : l'aide reste, sans lien vers un module que ce compte ne voit pas.
@@ -280,9 +286,9 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
         ...(!moduleRetireAuCompte('achatsfactures') ? [' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)] : [])) : null,
       e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
       rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: c.montantTape ?? (Number.isInteger(c.montant) ? eurosChamp(c.montant) : ''), dataset: { role: 'saisie-montant' } }))))),
-      saisi ? null : rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
+      rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
       champNote(c.note ?? '', (v) => { c.note = v; majPhrase(); majBouton(); }, T.note, rangee),
-      saisi ? null : rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
+      rangee(T.dateFacture, bloque(champEcrire(surDate(h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
       e.nb_parts > 1 || e.solde ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
       e.solde ? null : rangee(T.moyen, champEcrire(saisir('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, c.moyen ?? '', T.sansMoyen))))),
       saisi ? null : h('label', { class: 'tresorerie-case-a-cocher' }, bloque(saisir('avoir', h('input', { type: 'checkbox', checked: c.avoir === true, dataset: { role: 'saisie-avoir' } }))), T.avoir));
@@ -325,8 +331,8 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const meme = bandeauMeme(e);
     if (meme) racine.append(meme);
     if (e && estMouvementSaisi(e)) {
-      // D2b (dessin 15) : un mouvement saisi à la main n'a ni société ni facture : la personne en face est montrée verrouillée (cadre gris, cadenas), le N° et la date de facture sont grisés
-      // avec leur « – ⓘ ». La liste des factures n'apparaît que s'il y en a plusieurs à payer pour ce nom.
+      // D2b (dessin 15) : un mouvement saisi à la main n'a pas de société : la personne en face est montrée verrouillée (cadre gris, cadenas) ; le N° et la date de facture sont montrés en
+      // gris (leur valeur, sinon « – ⓘ ») et se changent par « Corriger une erreur ». La liste des factures n'apparaît que s'il y en a plusieurs à payer pour ce nom.
       const dispo = pasPayees();
       racine.append(
         h('section', { class: 'tresorerie-question', dataset: { role: 'en-face' } }, h('h3', {}, estEncaissement(e) ? TA.payeur : TA.beneficiaire),
@@ -336,8 +342,8 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
           h('p', { class: 'tresorerie-aide' }, TA.changerPersonne)),
         h('section', { class: 'tresorerie-question' },
           ...(dispo.length > 1 ? [h('h3', {}, T.question2), selectFacture()] : []),
-          h('div', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, T.numero), h('span', { class: 'tresorerie-champ-case tresorerie-verrouille', dataset: { role: 'numero-verrouille' } }, valeurManquante(BULLES.saisieMain, T.numero))),
-          h('div', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, T.dateFacture), h('span', { class: 'tresorerie-champ-case tresorerie-verrouille', dataset: { role: 'date-verrouillee' } }, valeurManquante(BULLES.saisieMain, T.dateFacture))),
+          h('div', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, T.numero), h('span', { class: 'tresorerie-champ-case tresorerie-verrouille', dataset: { role: 'numero-verrouille' } }, e.numero ? e.numero : valeurManquante(bulleManquante(e, 'numero'), T.numero))),
+          h('div', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, T.dateFacture), h('span', { class: 'tresorerie-champ-case tresorerie-verrouille', dataset: { role: 'date-verrouillee' } }, e.date_piece ? dateCourte(e.date_piece) : valeurManquante(bulleManquante(e, 'date'), T.dateFacture))),
           apercuFacture(e)));
     } else {
       racine.append(
@@ -391,15 +397,15 @@ export function boutonAjouter({ donnees, surFait }) {
 }
 
 /**
- * D2b (19/12/2026) : « Ajouter un décaissement » / « Ajouter un encaissement ». Trois choses seulement : le Bénéficiaire (ou le Payeur), le Montant, l'Échéance (obligatoire). La personne en face se
+ * D2b (19/12/2026) : « Ajouter un décaissement » / « Ajouter un encaissement ». Trois choses obligatoires : le Bénéficiaire (ou le Payeur), le Montant, l'Échéance ; facultatifs : N° et date de facture (30/12/2026), note. La personne en face se
  * cherche dans la case (fournisseurs des Achats, fiches du base des fiches) ou se crée sur place (« + Créer »). Le sens est celui du menu « + Ajouter ▾ ». Un seul appel à la porte
  * la porte d’ajout du serveur (donnees.ajouterMouvement) : la base décide (signe, fiche archivée, doublon de nom, un seul « en face ») ; ici seulement la forme et les messages.
- * Plus de société, de numéro, de date de facture, d'avoir, de moyen, de délégation ni de « dépense qui revient » (décisions 62 à 64 du 19/12/2026).
+ * Plus de société, d'avoir, de moyen, de délégation ni de « dépense qui revient » (décisions 62 à 64 du 19/12/2026).
  */
 export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', avecQui = null }) {
   const entree = sens === 'entree';
   const titre = entree ? T.titreEncaissement : T.titreDecaissement;
-  const f = { montant: null, echeance: '', note: '', nomConfirme: null };   // nomConfirme : le nom pour lequel « Créer quand même » a été cliqué
+  const f = { montant: null, echeance: '', numero: '', datePiece: '', note: '', nomConfirme: null };   // nomConfirme : le nom pour lequel « Créer quand même » a été cliqué
   let majBouton = () => {};
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const donneesQui = avecQui ?? creerDonneesAvecQui();
@@ -407,16 +413,19 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', 
   const saisie = (cle, el) => { el.addEventListener('input', () => { f[cle] = cle === 'montant' ? parseEuros(el.value) : el.value; majBouton(); }); return champEcrire(el); };
   const caseMontant = saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', 'aria-required': 'true', dataset: { role: 'saisie-montant' } }));
   const caseEcheance = saisie('echeance', h('input', { type: 'date', class: 'champ', 'aria-required': 'true', dataset: { role: 'saisie-echeance' } }));
+  const caseNumero = saisie('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, dataset: { role: 'saisie-numero' } }));
+  const caseDatePiece = saisie('datePiece', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-date-piece' } }));
+  caseDatePiece.addEventListener('keyup', () => majBouton());   // une date tapée à moitié éteint « Enregistrer » (« input » ne part pas tant que la case reste vide)
   racine.append(
     h('section', { class: 'tresorerie-question' }, h('h3', {}, caseQui.libelle, etoile()), caseQui.element),
-    h('section', { class: 'tresorerie-question' }, ligneChamp([TA.montant, etoile()], caseMontant), ligneChamp([TA.echeance, etoile()], caseEcheance), champNote('', (v) => { f.note = v; }, T.note)),
+    h('section', { class: 'tresorerie-question' }, ligneChamp([TA.montant, etoile()], caseMontant), ligneChamp([TA.echeance, etoile()], caseEcheance), ligneChamp(T.numero, caseNumero), ligneChamp(T.dateFacture, caseDatePiece), champNote('', (v) => { f.note = v; }, T.note)),
     h('p', { class: 'tresorerie-aide tresorerie-obligatoire', dataset: { role: 'obligatoire' } }, T.obligatoire));
 
-  const pret = () => ajoutPret({ choix: caseQui.etat.choix, creation: caseQui.etat.creation, montant: f.montant, echeance: f.echeance });
+  const pret = () => !caseDatePiece.validity.badInput && ajoutPret({ choix: caseQui.etat.choix, creation: caseQui.etat.creation, montant: f.montant, echeance: f.echeance });
   let inconnu = false;   // la réponse d'un envoi s'est perdue : on ne sait pas si c'est enregistré
   async function executer() {
     const { choix: ch, creation } = caseQui.etat;
-    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, note: f.note, confirmerDoublon: creation?.nom.trim() === f.nomConfirme }));
+    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, numero: f.numero, datePiece: f.datePiece, note: f.note, confirmerDoublon: creation?.nom.trim() === f.nomConfirme }));
   }
   // Un refus de nom déjà pris : la ligne « Une fiche porte déjà ce nom » avec ses deux boutons (rien n'est écrit) ; une réponse perdue : le tableau est relu et la fenêtre reste ouverte.
   const messageErreur = (e) => {

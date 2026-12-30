@@ -54,7 +54,10 @@ test('D2b.1 ouverture (dessins 1 et 2) : Bénéficiaire *, Montant *, Échéance
   await expect(f.getByText('Montant', { exact: false }).first()).toBeVisible();
   await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'Échéance' })).toContainText('*');
   await expect(f.locator('[data-role="obligatoire"]')).toHaveText('* obligatoire');
-  for (const role of ['choix-societe', 'phrase-sens', 'saisie-avoir', 'saisie-numero', 'saisie-date-piece', 'revient', 'zone-revient', 'saisie-delegation', 'saisie-moyen', 'zone-delegation']) await expect(f.locator(`[data-role="${role}"]`)).toHaveCount(0);
+  // (spec 2, 30/12/2026) N° et date de facture : là, facultatifs (sans étoile).
+  for (const role of ['saisie-numero', 'saisie-date-piece']) await expect(f.locator(`[data-role="${role}"]`)).toHaveValue('');
+  await expect(f.locator('.tresorerie-champ-libelle', { hasText: /N° de facture|Date de la facture/ }).locator('[data-role="etoile"]')).toHaveCount(0);
+  for (const role of ['choix-societe', 'phrase-sens', 'saisie-avoir', 'revient', 'zone-revient', 'saisie-delegation', 'saisie-moyen', 'zone-delegation']) await expect(f.locator(`[data-role="${role}"]`)).toHaveCount(0);
   await expect(f.getByText(/revient \?/)).toHaveCount(0);
   await expect(f.getByText(/délégation/i)).toHaveCount(0);
   await expect(enregistrer(page)).toBeDisabled();
@@ -381,7 +384,7 @@ for (const [theme, n] of [['sombre', 13]]) {
   });
 }
 
-test('D2b.14 « Modifier une facture » sur un mouvement saisi à la main (dessin 15) : bénéficiaire verrouillé, N° et date en « – ⓘ », cinq gestes barrés, correction du montant seulement', async ({ page }) => {
+test('D2b.14 « Modifier une facture » sur un mouvement saisi à la main (dessin 15) : bénéficiaire verrouillé, N° et date en « – ⓘ », quatre gestes barrés, correction du montant seulement', async ({ page }) => {
   await ouvrir(page, { lignes: [...LIGNES(), ligne({ nom: 'Fiche Saisie', societe_id: null, origine: 'saisie', numero: null, date_piece: null, montant_signe: -25000, type: { code: 'fournisseur', nom: 'Fournisseur', couleur: '#fd6455' } })] });
   await page.locator('tr[data-echeance]', { hasText: 'Fiche Saisie' }).locator('td[data-role="montant"]').click();
   const f = fenetre(page);
@@ -394,12 +397,12 @@ test('D2b.14 « Modifier une facture » sur un mouvement saisi à la main (dessi
   await expect(f.locator('[data-role="numero-verrouille"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(f.locator('[data-role="date-verrouillee"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(f.locator('[data-role="choix-societe"]')).toHaveCount(0);
-  await expect(f.locator('[data-role="gestes-barres"] li')).toHaveText(['Changer de bénéficiaire', 'Avoir', 'N° / date de facture', 'Dépense récurrente', 'Relier']);
-  await expect(f.locator('[data-role="actions"]')).toContainText('Corriger le montant, l’échéance ou le moyen');
+  await expect(f.locator('[data-role="gestes-barres"] li')).toHaveText(['Changer de bénéficiaire', 'Avoir', 'Dépense récurrente', 'Relier']);
+  await expect(f.locator('[data-role="actions"]')).toContainText('Corriger une erreur');
   await capturer(page, 'd2b-15-modifier-mouvement');
   await f.locator('[data-role="actions"] [data-action="corriger"]').click();
-  await expect(f.locator('[data-role="saisie-numero"]')).toHaveCount(0);
-  await expect(f.locator('[data-role="saisie-date-piece"]')).toHaveCount(0);
+  await expect(f.locator('[data-role="saisie-numero"]')).toHaveValue('');
+  await expect(f.locator('[data-role="saisie-date-piece"]')).toHaveValue('');
   await expect(f.locator('[data-role="saisie-avoir"]')).toHaveCount(0);
   await f.locator('[data-role="saisie-montant"]').fill('300');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
@@ -420,6 +423,47 @@ test('D2c.5 « Modifier une facture » : une fiche sans type montre « – ⓘ �
   await capturer(page, 'd2c-6-modifier-sans-type');
 });
 
+test('(spec 2) « + Nouveau » : N° et date de facture facultatifs, envoyés avec la demande', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirAjouter(page);
+  await creerNom(page, 'Fiche Neuve');
+  await choisirType(page, 'Organisme');
+  await remplir(page);
+  await fenetre(page).locator('[data-role="saisie-numero"]').fill('F-900');
+  await fenetre(page).locator('[data-role="saisie-date-piece"]').fill('2026-12-01');
+  await capturer(page, 'numero-date-1-nouveau');
+  await enregistrer(page).click();
+  await expect.poll(async () => (await mouvements(page)).map((x) => [x.corps.numero, x.corps.date_piece])).toEqual([['F-900', '2026-12-01']]);
+});
+
+test('(spec 1, 3, 5) une ligne saisie : la fenêtre montre N° et date ; « Corriger une erreur » les change et les vide', async ({ page }) => {
+  const saisie = () => ligne({ nom: 'Fiche Saisie', societe_id: null, origine: 'saisie', numero: 'F-900', date_piece: '2026-12-01', montant_signe: -25000 });
+  await ouvrir(page, { lignes: [saisie(), ...LIGNES()] });
+  const rangee = page.locator('tr[data-echeance]', { hasText: 'Fiche Saisie' });
+  await expect(rangee.locator('td[data-role="numero"]')).toContainText('F-900');
+  await rangee.locator('td[data-role="montant"]').click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-role="numero-verrouille"]')).toHaveText('F-900');
+  await expect(f.locator('[data-role="date-verrouillee"]')).toHaveText('01/12/26');
+  await f.locator('[data-role="actions"] [data-action="corriger"]').click();
+  await f.locator('[data-role="saisie-numero"]').fill('F-901');
+  await f.locator('[data-role="saisie-date-piece"]').fill('');
+  await expect(f.locator('[data-role="phrase"]')).toContainText('facture F-900');
+  await expect(f.locator('[data-role="phrase"]')).toContainText('numéro F-901 ; date de la facture effacée');
+  await f.locator('[data-role="phrase"]').scrollIntoViewIfNeeded();
+  await capturer(page, 'numero-date-2-corriger');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect.poll(async () => (await ecritures(page)).find((x) => x.nom === 'tresorerie_corriger_ligne')?.corps.champs).toEqual({ numero: 'F-901', date_piece: null });
+});
+
+test('(spec 1) la fenêtre d\'une ligne saisie avec N° et date, avant tout geste', async ({ page }) => {
+  await ouvrir(page, { lignes: [ligne({ nom: 'Fiche Saisie', societe_id: null, origine: 'saisie', numero: 'F-900', date_piece: '2026-12-01', montant_signe: -25000 }), ...LIGNES()] });
+  await capturer(page, 'numero-date-3-tableau');
+  await page.locator('tr[data-echeance]', { hasText: 'Fiche Saisie' }).locator('td[data-role="montant"]').click();
+  await expect(fenetre(page).locator('[data-role="numero-verrouille"]')).toHaveText('F-900');
+  await capturer(page, 'numero-date-4-fenetre');
+});
+
 test('D2b.15 une ligne de l\'ancienne fenêtre (société) garde son « Modifier une facture » d\'avant', async ({ page }) => {
   await ouvrir(page);
   await page.locator('tr[data-echeance]', { hasText: 'FA-202' }).locator('td[data-role="montant"]').click();
@@ -427,14 +471,14 @@ test('D2b.15 une ligne de l\'ancienne fenêtre (société) garde son « Modifier
   await expect(fenetre(page).locator('[data-role="gestes-barres"]')).toHaveCount(0);
 });
 
-test('D2b.16 le tableau (dessin 16) : sur une ligne saisie à la main, N° et date de facture montrent « – ⓘ » et la bulle dit « saisi à la main, sans facture »', async ({ page }) => {
+test('D2b.16 le tableau (dessin 16) : sur une ligne saisie à la main, N° et date de facture vides montrent « – ⓘ » avec la bulle ordinaire', async ({ page }) => {
   await ouvrir(page, { lignes: [ligne({ nom: 'Fiche Saisie', societe_id: null, origine: 'saisie', numero: null, date_piece: null, montant_signe: -25000 }), ...LIGNES()] });
   const l = page.locator('tr[data-echeance]', { hasText: 'Fiche Saisie' });
   const cellule = l.locator('td[data-role="numero"] [data-role="donnee-manquante"]');
   await expect(cellule).toBeVisible();
   await cellule.locator('.bouton-info').click();
-  await expect(cellule.locator('.bulle-info')).toContainText('saisi à la main, sans facture');
-  await expect(l.locator('td[data-role="date"] .bulle-info')).toContainText('saisi à la main, sans facture');
+  await expect(cellule.locator('.bulle-info')).toContainText('Numéro de facture non renseigné.');
+  await expect(l.locator('td[data-role="date"] .bulle-info')).toContainText('Date de la facture non renseignée.');
   await capturer(page, 'd2b-16-tableau-ligne-main');
 });
 

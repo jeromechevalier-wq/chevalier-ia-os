@@ -74,7 +74,7 @@ describe('TM.1 la porte : liste fermée, clés permises, voie et personne', () =
   test('TM.1 la liste des actions gagne exactement une action, n\'en perd aucune', () => {
     assert.ok(ACTIONS_TRESORERIE.includes(ACTION) && ACTIONS_ECRITURE.includes(ACTION));
     for (const a of ['tresorerie_ajouter_ligne', 'tresorerie_creer_societe', 'tresorerie_creer_repetition', 'tresorerie_modifier_societe']) assert.ok(ACTIONS_TRESORERIE.includes(a), a);   // les anciennes portes restent
-    assert.deepEqual([...ECRITURES[ACTION].cles].sort(), ['avec_qui', 'delegation', 'echeance', 'montant', 'note', 'nouvelle_fiche', 'sens']);
+    assert.deepEqual([...ECRITURES[ACTION].cles].sort(), ['avec_qui', 'date_piece', 'delegation', 'echeance', 'montant', 'note', 'nouvelle_fiche', 'numero', 'sens']);
     assert.ok(Object.isFrozen(ECRITURES));
   });
   test('TM.1 une demande valide : UNE transaction « begin », rôle de la porte, un seul commit, rien d\'autre écrit que par les fonctions de la base', async () => {
@@ -121,7 +121,7 @@ describe('TM.1 la porte : liste fermée, clés permises, voie et personne', () =
   });
   const mauvaises = [
     ['une clé « qui »', { qui: 'x@exemple.test' }], ['une clé « espace »', { espace: 'autre' }], ['une clé « espace_id »', { espace_id: 'autre' }], ['une clé « par_ou »', { par_ou: 'n8n' }],
-    ['une clé « voie »', { voie: 'n8n' }], ['une clé « societe_id »', { societe_id: U1 }], ['une clé « numero »', { numero: 'F-1' }], ['un sens inconnu', { sens: 'client' }],
+    ['une clé « voie »', { voie: 'n8n' }], ['une clé « societe_id »', { societe_id: U1 }], ['un numéro qui n\'est pas un texte', { numero: 12 }], ['un numéro de 101 caractères', { numero: 'x'.repeat(101) }], ['une date de facture impossible', { date_piece: '2026-02-30' }], ['un sens inconnu', { sens: 'client' }],
     ['un sens absent', { sens: undefined }], ['ni avec_qui ni nouvelle_fiche', { avec_qui: undefined }], ['avec_qui ET nouvelle_fiche', { nouvelle_fiche: DEMANDE_FICHE.nouvelle_fiche }],
     ['un genre inconnu', { avec_qui: { genre: 'societe', id: U1 } }], ['un identifiant qui n\'est pas un uuid', { avec_qui: { genre: 'personne', id: 'abc' } }],
     ['une clé de plus dans avec_qui', { avec_qui: { genre: 'personne', id: U1, nom: 'x' } }],
@@ -319,7 +319,33 @@ describe('TM.4 le journal du serveur ne reçoit ni montant, ni nom, ni e-mail', 
 
 describe('TM.5 « Modifier une facture » sur un mouvement du nouveau modèle : les gestes refusés le sont PAR LE SERVICE, les autres passent', () => {
   const neuve = (oui) => fausseBase({ reponses: (sql) => (SQL_LIGNES_NEUVES.test(sql) ? { rows: [{ nouveau: oui }] } : null) });
-  for (const champs of [{ societe_id: U2 }, { avoir: true }, { numero: 'F-1' }, { date_piece: '2026-12-01' }, { montant: 500, numero: 'F-2' }]) {
+  // (30/12/2026, spec 1 et 3) N° et date de facture : permis sur un mouvement saisi, y compris vidés ; société et avoir restent refusés.
+  for (const champs of [{ numero: 'F-1' }, { date_piece: '2026-12-01' }, { numero: null, date_piece: null }, { montant: 500, numero: 'F-2' }]) {
+    test(`TM.5 (spec 1, 3) corriger ${JSON.stringify(champs)} sur un mouvement du nouveau modèle : la fonction de la base est appelée`, async () => {
+      const p = service({ base: neuve(true) });
+      await p.s.executer(NAV(), { action: 'tresorerie_corriger_ligne', ligne_id: U1, champs });
+      const appels = p.base.appels(/^select public\.tresorerie_corriger_ligne\(/);
+      assert.equal(appels.length, 1);
+      assert.deepEqual(Object.keys(JSON.parse(appels[0].valeurs[1])).sort(), Object.keys(champs).map((k) => (k === 'montant' ? 'montant_ttc' : k)).sort());
+    });
+  }
+  test('TM.1 (spec 2) « + Nouveau » avec N°, date de facture et note : UNE seule correction, avec les trois ; sans eux : aucune', async () => {
+    const corrections = /^select public\.tresorerie_corriger_ligne\(/;
+    const p = service({ base: fausseBase({ reponses: (sql) => (/position\('note_trop_longue'/.test(sql) ? { rows: [{ installee: true }] } : (corrections.test(sql) ? { rows: [{ r: { ok: true, id: U1, avertissements: [] } }] } : null)) }) });
+    await p.s.executer(NAV(), { action: ACTION, ...DEMANDE_FICHE, numero: ' F-9 ', date_piece: '2026-12-01', note: 'x' });
+    assert.deepEqual(p.base.appels(corrections).map((j) => JSON.parse(j.valeurs[1])), [{ numero: 'F-9', date_piece: '2026-12-01', note: 'x' }]);
+    const q = service();
+    await q.s.executer(NAV(), { action: ACTION, ...DEMANDE_FICHE, numero: '  ', date_piece: '' });
+    assert.equal(q.base.appels(corrections).length, 0);
+  });
+  test('TM.1 (spec 2) « + Nouveau » avec un N° sans note : la migration 252 n\'est pas demandée', async () => {
+    const corrections = /^select public\.tresorerie_corriger_ligne\(/;
+    const p = service({ base: fausseBase({ reponses: (sql) => (corrections.test(sql) ? { rows: [{ r: { ok: true, id: U1, avertissements: [] } }] } : null) }) });
+    await p.s.executer(NAV(), { action: ACTION, ...DEMANDE_FICHE, numero: 'F-9' });
+    assert.equal(p.base.appels(/note_trop_longue/).length, 0);
+    assert.equal(p.base.appels(corrections).length, 1);
+  });
+  for (const champs of [{ societe_id: U2 }, { avoir: true }, { avoir: true, numero: 'F-2' }]) {
     test(`TM.5 corriger ${JSON.stringify(champs)} sur un mouvement du nouveau modèle : 409 geste_non_permis, la fonction de la base n'est PAS appelée`, async () => {
       const base = neuve(true);
       const p = service({ base });
