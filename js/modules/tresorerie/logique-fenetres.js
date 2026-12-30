@@ -40,7 +40,7 @@ export const TEXTES_FENETRES = Object.freeze({
   motifAide: 'Le motif reste dans l’historique. Tu pourras remettre la ligne.',
   corrigerAchats: 'Corriger dans les Achats',
   corrigerAchatsAide: 'Cette facture vient des Achats : le montant, le numéro, la date de facture et la société se corrigent là-bas, pour que les deux écrans restent d’accord.',
-  partsDejaFaites: 'Cette facture est payée en plusieurs fois : pour changer les montants ou les dates des parts, utilise « Redécouper le reste ». Ici, tu corriges la facture entière.',
+  partsDejaFaites: 'Cette facture a plusieurs échéances : pour changer les montants ou les dates des parts, utilise « Redécouper le reste ». Ici, tu corriges la facture entière.',
   historique: 'Historique',
   historiqueVide: 'Rien n’a encore changé sur cette ligne.',
   defait: 'défait',
@@ -191,6 +191,14 @@ export function gestesBarres(e) {
   return [estEncaissement(e) ? T.changerPayeur : T.changerBeneficiaire, T.avoir, T.numeroDateFacture, T.depenseQuiRevient, T.relier];
 }
 
+/** Le découpage en échéances avant d'enregistrer (rien n'est payé) : « à payer en 3 fois », « à encaisser en 3 fois » ; déjà en plusieurs parts : « reste à … ». */
+function motsDecoupage(e, saisie) {
+  const verbe = estEncaissement(e) ? 'à encaisser' : 'à payer';
+  const fois = `en ${saisie.nombre ?? '…'} fois`;
+  if (Number.isInteger(saisie.reste)) return `reste ${verbe} : ${eurosTexte(saisie.reste)}, ${fois}`;
+  return `${e.nb_parts > 1 ? 'reste ' : ''}${verbe} ${fois}`;
+}
+
 /**
  * La phrase grise avant d'enregistrer : société, facture, montant, puis le changement. Rend des lignes ; chaque ligne est une liste de morceaux (texte, ou { barre } pour une ancienne valeur).
  * `saisie` : ce que la personne a tapé (dates AAAA-MM-JJ, montants en centimes, texte).
@@ -202,7 +210,7 @@ export function phraseConfirmation(e, action, saisie = {}) {
   let ligne2 = [];
   if (action === 'payer') ligne2 = [`${e.solde ? `payée le ${e.regle_le ? dateCourte(e.regle_le) : '…'}` : `à payer le ${avant}`} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'encaissée' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];
   else if (action === 'date') ligne2 = ['à payer le ', { barre: avant }, ` → ${dateCourte(saisie.date) || '…'}`];
-  else if (action === 'plusieurs') ligne2 = [`${Number.isInteger(saisie.reste) ? `reste à payer : ${eurosTexte(saisie.reste)}, ` : ''}payée en ${saisie.nombre ?? '…'} fois : ${(saisie.parts ?? []).map((p) => `${dateCourte(p.date) || 'sans date'} (${eurosTexte(p.montant)})`).join(', ')}`];
+  else if (action === 'plusieurs') ligne2 = [`${motsDecoupage(e, saisie)} : ${(saisie.parts ?? []).map((p) => `${dateCourte(p.date) || 'sans date'} (${eurosTexte(p.montant)})`).join(', ')}`];
   else if (action === 'urgent') ligne2 = [e.urgent ? 'la marque « urgent » est enlevée' : 'marquée urgent'];
   else if (action === 'corriger') ligne2 = [`correction : ${(saisie.changements ?? []).join(' ; ') || 'rien n’a changé'}`];
   else if (action === 'delegation') ligne2 = ['payée par le client (délégation) : elle reste visible, hors du total à payer'];
@@ -256,8 +264,10 @@ function changementCorrige(k, avant, apres) {
 /** 199 : le montant payé d'un « avant / après » de l'historique (en euros dans la base) → « 1 200,00 € », ou '' s'il n'y est pas. */
 const montantNote = (o) => (typeof champ(o, 'montant_regle') === 'number' ? eurosTotal(Math.round(champ(o, 'montant_regle') * 100)) : '');
 /** Une ligne de l'historique, en mots : ce qui a changé (pour une correction : l'avant et l'après de chaque champ). */
-export function resumeHistorique(entree) {
+export function resumeHistorique(entree, encaissement = entree.signe === 1 ? true : entree.signe === -1 ? false : null) {
   const { action, avant, apres } = entree;
+  // Découpage en échéances : on reçoit (`encaissement` vrai) ou on paie (faux) ; sens inconnu : « réparti en plusieurs échéances ».
+  const reparti = encaissement === null || !Array.isArray(apres) ? null : `${encaissement ? 'à encaisser' : 'à payer'} en ${apres.length} fois`;
   switch (action) {
     case 'creer_ligne': return 'Ligne créée';
     case 'regler': return `Marquée payée le ${dateOuTiret(champ(apres, 'regle_le'))}${champ(apres, 'moyen') ? ` (${libelleMoyen(champ(apres, 'moyen'))})` : ''}${montantNote(apres) ? ` : ${montantNote(apres)}` : ''}`;
@@ -265,8 +275,8 @@ export function resumeHistorique(entree) {
     case 'figer_montant': return `Montant payé noté : ${montantNote(apres) || '–'}${champ(apres, 'corrigee_apres') === true ? ' ⚠ facture corrigée après le paiement' : ''}`;
     case 'remettre_a_payer': return 'Remise à payer';
     case 'changer_date': return `Échéance : ${dateOuTiret(champ(avant, 'date_saisie') ?? champ(avant, 'date_lue'))} → ${dateOuTiret(champ(apres, 'date_saisie'))}`;
-    case 'decouper': return `Payée en ${Array.isArray(apres) ? apres.length : '?'} fois`;
-    case 'redecouper': return `Reste redécoupé en ${Array.isArray(apres) ? apres.length : '?'} parts`;
+    case 'decouper': return reparti ? `À ${reparti.slice(2)}` : 'Réparti en plusieurs échéances';
+    case 'redecouper': return reparti ? `Reste ${reparti}` : 'Reste réparti en plusieurs échéances';
     case 'urgent': return champ(apres, 'urgent') ? 'Marquée urgent' : 'Marque « urgent » enlevée';
     case 'delegation': return champ(apres, 'delegation') ? 'Mise en délégation : le client paie' : 'Délégation retirée';
     case 'delegation_payee': return `Payée par le client le ${dateOuTiret(champ(apres, 'delegation_payee_le'))}`;
