@@ -278,6 +278,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
+\ir ../migrations/252_tresorerie_note.sql   -- APRÈS un rejeu de 199 : rejouer 252 (il reprend « Défaire »)
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$

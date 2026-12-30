@@ -51,7 +51,7 @@ export { TEXTES_AJOUTER, TEXTE_ATTENTE_BASE };
  * `etatRegle` : ÉTAT et RÉGLÉ LE réunis (écran) ; `etat` et `regleLe` : les deux colonnes séparées (impression seulement).
  */
 // Les pourcentages des colonnes montrées à l'écran font 100 % : la place en plus d'un grand écran va à ces colonnes, jamais à la colonne des noms (largeur fixe) ni aux numéros.
-const LARGEURS = Object.freeze({ nom: '170px', numero: '14%', note: '15%', date: '10%', montant: '13%', echeance: '19%', etatRegle: '18%', etat: '14%', regleLe: '8%', par: '11%' });
+const LARGEURS = Object.freeze({ nom: '170px', numero: '14%', note: '15.5%', date: '9.5%', montant: '13%', echeance: '19%', etatRegle: '18%', etat: '14%', regleLe: '8%', par: '11%' });
 /** Largeur minimale lisible de chaque colonne, en pixels : au-dessous, le cadre défile en travers (la colonne des noms et les numéros restent figés à gauche). */
 const MINIMUMS = Object.freeze({ nom: 170, numero: 120, note: 90, date: 76, montant: 104, echeance: 150, etatRegle: 140, etat: 110, regleLe: 76, par: 76 });
 /** 199 : quand l'onglet montre une alerte « montant payé différent de la facture », la colonne du montant s'élargit pour que la phrase se lise (dessin du 24/12). Sans alerte : rien ne change. */

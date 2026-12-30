@@ -552,6 +552,7 @@ begin;
 commit;
 begin;
 \ir ../migrations/200_tresorerie_reporter_paiement.sql
+\ir ../migrations/252_tresorerie_note.sql   -- APRÈS un rejeu de 199 : rejouer 252 (il reprend « Défaire »)
 commit;
 begin;
 \ir ../migrations/201_tresorerie_assistant.sql

@@ -28,9 +28,21 @@ test('N1 la colonne « NOTE » est après « N° FACTURE », sur une ligne coup�
   expect(entetes[entetes.indexOf('numero') + 1]).toBe('note');
   const longue = notes(page).filter({ hasText: 'Situation de chantier n° 5, solde' });
   await expect(longue).toHaveAttribute('title', LONGUE);
-  expect(await longue.evaluate((e) => ({ coupe: e.scrollWidth > e.clientWidth, une: getComputedStyle(e).whiteSpace }))).toEqual({ coupe: true, une: 'nowrap' });
+  const coupee = () => longue.evaluate((e) => ({ coupe: e.scrollWidth > e.clientWidth, une: getComputedStyle(e).whiteSpace }));
+  await expect.poll(coupee).toEqual({ coupe: true, une: 'nowrap' });
+  // Mode serré (le tableau dépasse : police plus large, fenêtre étroite) : la règle commune met les textes à la ligne, pas la note.
+  await ecran(page).locator('.tresorerie-zone').evaluate((e) => e.classList.add('tableau-serre'));
+  expect(await coupee()).toEqual({ coupe: true, une: 'nowrap' });
   expect(await ecran(page).locator('[data-role="corps"] table').evaluate((t) => t.getBoundingClientRect().right <= window.innerWidth + 1)).toBe(true);
   await capturer(page, 'N1-colonne');
+});
+
+test('N1 sur un très grand écran (3440), la note reste sur une ligne, sans faire déborder le tableau', async ({ page }) => {
+  await ouvrir(page);
+  await page.setViewportSize({ width: 3440, height: 1440 });
+  const longue = notes(page).filter({ hasText: 'Situation de chantier n° 5, solde' });
+  expect(await longue.evaluate((e) => getComputedStyle(e).whiteSpace)).toBe('nowrap');
+  expect(await ecran(page).locator('[data-role="corps"] table').evaluate((t) => t.getBoundingClientRect().right <= window.innerWidth + 1)).toBe(true);
 });
 
 test('N4 « Rechercher une ligne » trouve une ligne par sa seule note', async ({ page }) => {
