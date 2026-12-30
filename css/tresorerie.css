@@ -54,7 +54,15 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-barre > .barre-filtres { display: contents; }
 .tresorerie-barre .barre-filtres-ligne { grid-column: 1; grid-row: 1; min-width: 0; }
 .tresorerie-barre > .selecteur-tri { grid-column: 2; grid-row: 1; }
-.tresorerie-barre .tresorerie-zone-pastilles { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.tresorerie-barre .tresorerie-ailleurs { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.tresorerie-barre .tresorerie-zone-pastilles { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+/* La recherche signale les autres mois (30/12/2026) : UNE ligne de hauteur fixe sous le champ, présente seulement avec un mot (elle ne bouge pas quand les nombres arrivent). */
+.tresorerie-ailleurs { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--esp-3); height: 30px; margin-top: var(--esp-3); overflow: hidden; white-space: nowrap; color: var(--texte2); }
+.tresorerie-ailleurs[hidden] { display: none; }
+.tresorerie-ailleurs > * { flex: none; }
+.tresorerie-mois-trouve { display: inline-flex; align-items: center; gap: var(--esp-2); padding: 2px var(--esp-5); border: 1px solid var(--accent-trait); border-radius: 999px; background: transparent; color: var(--texte); font: inherit; cursor: pointer; }
+.tresorerie-mois-trouve:hover { background: var(--accent-a1f); }
+.tresorerie-mois-trouve:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -3px; }
 /* La ligne sous la recherche : les pastilles des filtres de colonne à gauche, la légende des couleurs ; hauteur FIXE (celle d'une pastille), qu'il y ait des filtres ou non. */
 .tresorerie-zone-pastilles { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--esp-4); min-height: 34px; margin-top: var(--esp-2); }
 .tresorerie-zone-pastilles > .tresorerie-pastilles { flex: 0 1 auto; }
@@ -64,7 +72,8 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 @media (min-width: 768px) and (max-width: 1020px) {   /* menu du module affiché (24/12/2026), fenêtre très étroite : le tri passe sous la recherche au lieu de recouvrir « Colonnes » */
   .coquille[data-menu='elargi'] .tresorerie-barre .barre-filtres-ligne { grid-column: 1 / -1; }
   .coquille[data-menu='elargi'] .tresorerie-barre > .selecteur-tri { grid-column: 1 / -1; grid-row: 2; justify-self: start; margin-top: var(--esp-3); }
-  .coquille[data-menu='elargi'] .tresorerie-barre .tresorerie-zone-pastilles { grid-row: 3; }
+  .coquille[data-menu='elargi'] .tresorerie-barre .tresorerie-ailleurs { grid-row: 3; }
+  .coquille[data-menu='elargi'] .tresorerie-barre .tresorerie-zone-pastilles { grid-row: 4; }
 }
 /* Onglets des mois : le mot réserve la largeur de sa version en gras (copie invisible, sans hauteur) : l'onglet choisi, en gras, ne s'élargit jamais. */
 .tresorerie-mot-fixe { display: inline-flex; flex-direction: column; align-items: flex-start; }

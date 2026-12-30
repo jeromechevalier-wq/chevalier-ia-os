@@ -6,6 +6,8 @@ import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 
 export const ROUTE_TABLEAU = 'tresorerie/tableau';
 export const ACTION_LIRE_TABLEAU = 'tresorerie_lire_tableau';
+/** La recherche « dans les autres mois » (30/12/2026) : tous les onglets en une lecture (recherche-mois.js). */
+export const ACTION_LIRE_TOUS_LES_MOIS = 'tresorerie_lire_tous_les_mois';
 
 const MOIS_LONGS = ['JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE'];
 const MOIS_ABREGES = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];

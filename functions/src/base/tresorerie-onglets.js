@@ -336,6 +336,24 @@ export function construireTousLesMois(lignesBrutes, { aujourdhui }) {
 }
 
 /**
+ * La recherche « dans les autres mois » : chaque échéance UNE fois, avec les mois (`mois`) des onglets qui la montrent (les mêmes placements que `construireTableau`) et les seuls champs que
+ * l'écran lit pour chercher et filtrer. Le navigateur compte avec SA recherche et SES filtres : aucune seconde règle de correspondance ici. Rend { aujourdhui, mois_courant, lignes }.
+ */
+export function construireRecherche(lignesBrutes, { aujourdhui }) {
+  const plan = planDesOnglets(lignesBrutes, aujourdhui);
+  const lignes = [];
+  for (const l of lignesBrutes) {
+    const q = qualites(l, aujourdhui);
+    const mois = placements(l, q, plan).map((p) => p.mois);
+    if (!mois.length) continue;
+    const x = ligneDeSortie(l, q, plan, aujourdhui, { report: false, payeEn: null });
+    const { echeance_id, ligne_id, nom, numero, note, date_piece, montant, echeance, etat, regle_le, moyen, boutons } = x;
+    lignes.push({ echeance_id, ligne_id, nom, numero, note, date_piece, montant, echeance, etat, regle_le, moyen, boutons, mois });
+  }
+  return { aujourdhui, mois_courant: plan.courantEffectif, lignes };
+}
+
+/**
  * L'e-mail du lundi : les lignes qui s'approchent, chacune dans UNE seule rubrique. Il lit EXACTEMENT les mêmes appartenances que la barre (`boutons` de chaque ligne, calculées par `boutonsDe` :
  * même seuil JOURS_PROCHE, même périmètre, une seule règle écrite une fois). Rend { a_payer, a_recevoir, a_encaisser_en_retard, lettres, delegation } : a_payer = vue `a_payer_7j` (lettres de change
  * comprises), a_recevoir = vue `a_encaisser_7j` (sans les retards), a_encaisser_en_retard = vue `a_encaisser_en_retard`, delegation = payées par les clients (aucune rubrique à payer, mais visibles).

@@ -31,6 +31,7 @@ import {
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
   nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau, TEXTES_MEME, phraseMemePayee, bulleMemePayee,
 } from './logique.js';
+import { TEXTES_AILLEURS, phraseAilleurs, rechercheAilleurs } from './recherche-mois.js';
 import { surTresorerieAjoutee } from './creations.js';
 import { boutonAjouter, boutonReporter, ouvrirDoublons, ouvrirFenetreModifier, ouvrirRetirees, TEXTES_AJOUTER, TEXTE_ATTENTE_BASE } from './fenetres.js';
 import { TEXTES_DOUBLONS, etatBandeauDoublons } from './logique-doublons.js';
@@ -138,10 +139,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   const choixTri = selecteurTri({ options: OPTIONS_TRI, valeur: critereDuTri(lireEtat().tri), sens: lireEtat().tri?.sens ?? 'asc',
     surChangement: (t) => { poserEtat({ tri: triDuCritere(t) }); fenetreColonne = null; dessiner(); } });
   const barre = barreListe({
-    recherche: { placeholder: TEXTES_AJOUTER.recherche, libelleAria: TEXTES_AJOUTER.recherche, valeur: lireEtat().recherche ?? '', surSaisie: (v) => { poserEtat({ recherche: v }); fenetreColonne = null; dessiner(); } },
+    recherche: { placeholder: TEXTES_AJOUTER.recherche, libelleAria: TEXTES_AJOUTER.recherche, valeur: lireEtat().recherche ?? '', surSaisie: (v) => { poserEtat({ recherche: v }); fenetreColonne = null; preparerTous(); dessiner(); } },
     elements: { filtres: boutonFiltres, colonnes: prefs.bouton, pastilles: zonePastilles }, tri: choixTri.element,
   });
   barre.element.classList.add('tresorerie-barre');
+  // « Trouvé ailleurs » : sa propre ligne, sous le champ, seulement quand un mot est tapé.
+  const zoneAilleurs = h('div', { class: 'tresorerie-ailleurs', 'aria-live': 'polite', hidden: true, dataset: { role: 'ailleurs' } });
+  barre.element.append(zoneAilleurs);
   barre.champ.addEventListener('blur', () => { if (minuterieAdresse !== null) ecrireAdresse(); });
   barre.champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && minuterieAdresse !== null) ecrireAdresse(); });
   barre.element.hidden = true;   // la barre attend la première lecture (pas de recherche sur un écran d'accès ou d'erreur)
@@ -504,6 +508,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     majSousTitre(lignes);
     // Pastilles et légende sur la même ligne, de hauteur fixe : un filtre qui apparaît ne fait jamais bouger la feuille (les pastilles se regroupent en « N filtres ▾ » si la place manque).
     remplir(zonePastilles, dessinerPastilles(), dessinerLegende());
+    majAilleurs();
     // Le cadre est redessiné à chaque geste (filtre, recherche, liste « PAR ») : il garde l'endroit où il était défilé tant que la même vue et le même mois sont affichés.
     const ancien = corps.querySelector('.feuille-excel-cadre');
     const cle = `${reponse.vue}|${reponse.mois}`;
@@ -607,6 +612,69 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   const rechargerApresEcriture = () => { if (!vivant) return; lire().then(() => lireDoublons()); };
   const ouvrirModifier = ({ echeanceId = null, societeCle = null }) => ouvrirFenetreModifier({ donnees, echeanceId, societeCle, surFait: rechargerApresEcriture });
 
+  // ————— La recherche signale les autres mois (30/12/2026) —————
+  // UNE lecture de tous les mois au premier mot (anti-rebond), gardée en mémoire et relue après chaque lire() réussi ; l'écran compte avec la recherche et les filtres du tableau.
+  let lectureTous = null;
+  let tousPerimes = false;   // le tableau a été relu : les nombres gardés attendent la nouvelle lecture (aucune phrase « Rien… » avec eux)
+  let tousEchec = false;
+  let tousEnVol = false;
+  let numeroTous = 0;
+  let minuterieTous = null;
+  const arreterMinuterieTous = () => { if (minuterieTous !== null) { clearTimeout(minuterieTous); minuterieTous = null; } };
+  const veutTous = () => rechercheActive() && !vueCourante().tousMois;
+  function preparerTous() {
+    arreterMinuterieTous();
+    if (!rechercheActive()) { tousEchec = false; return; }   // champ vidé : un nouveau mot retentera après un échec
+    if (!reponse || !veutTous() || tousEnVol || tousEchec || lectureTous) return;
+    minuterieTous = setTimeout(() => { minuterieTous = null; lireTous(); }, DELAI_RECHERCHE);
+  }
+  async function lireTous() {
+    if (!vivant || !reponse) return;
+    const n = ++numeroTous;
+    tousEnVol = true;
+    let recue = null;
+    try { recue = await donnees.lireTousLesMois(); } catch (e) { console.warn('Recherche dans les autres mois : lecture impossible', e?.code ?? e?.message); }
+    if (!vivant || n !== numeroTous) return;   // réponse dépassée
+    tousEnVol = false;
+    lectureTous = Array.isArray(recue?.lignes) ? recue : null;
+    tousEchec = lectureTous === null;
+    tousPerimes = false;
+    majAilleurs();
+    ajusterHauteur();
+  }
+  /** Le tableau vient d'être relu (ou a échoué) : la lecture en cours ne compte plus. */
+  function oublierTous(relire) {
+    arreterMinuterieTous();
+    numeroTous += 1;
+    tousEnVol = false;
+    tousEchec = false;
+    if (relire && veutTous()) { tousPerimes = lectureTous !== null; lireTous(); } else { lectureTous = null; tousPerimes = false; }
+  }
+  const allerA = (entree) => (entree.cle === 'sans_date' ? choisirVue('sans_date') : choisirMois(entree.cle));
+  const pastilleMois = (entree) => h('button', { type: 'button', class: 'tresorerie-mois-trouve', dataset: { role: 'mois-trouve', mois: entree.cle }, onclick: () => allerA(entree) }, `${entree.nom} (${entree.nombre})`);
+  function majAilleurs() {
+    const visible = Boolean(reponse) && veutTous() && !tousEchec;
+    zoneAilleurs.hidden = !visible;
+    const trouve = visible && lectureTous ? rechercheAilleurs({ lecture: lectureTous, vue: vueCourante().id, recherche: lireEtat().recherche, colonnes: lireEtat().colonnes, moisOuvert: reponse.mois }) : null;
+    const ici = trouve ? lignesVisibles().length : 0;
+    if (!trouve || (tousPerimes && ici === 0)) { remplir(zoneAilleurs); return; }
+    const phraseTexte = h('span', { class: 'tresorerie-ailleurs-phrase', dataset: { role: 'phrase-ailleurs' } }, phraseAilleurs({ ici, autres: trouve.length, mois: reponse.mois }));
+    const pastilles = trouve.map(pastilleMois);
+    remplir(zoneAilleurs, phraseTexte, pastilles);
+    // Une seule ligne : ce qui dépasse passe dans « + N mois ▾ ».
+    const deborde = () => zoneAilleurs.scrollWidth > zoneAilleurs.clientWidth + 1;
+    if (!deborde()) return;
+    const reste = [];
+    const plus = h('button', { type: 'button', class: 'tresorerie-mois-trouve', 'aria-haspopup': 'menu', dataset: { role: 'mois-trouve-plus' },
+      onclick: () => ouvrirMenu(plus, reste.map((e) => ({ libelle: `${e.nom} (${e.nombre})`, action: () => allerA(e) })), { id: 'menu-mois-trouves', alignement: 'gauche' }) });
+    zoneAilleurs.append(plus);
+    for (let i = pastilles.length - 1; i >= 0 && deborde(); i -= 1) {
+      pastilles[i].remove();
+      reste.unshift(trouve[i]);
+      remplir(plus, TEXTES_AILLEURS.plus(reste.length), icone('chevron-down', { taille: 12 }));
+    }
+  }
+
   // ————— Les gestes —————
   /** Une vue de la liste (ou de « Mes vues ») : si elle demande une autre lecture au serveur (autre `vue`), le tableau est relu ; sinon redessiné. La recherche et les filtres restent. */
   function choisirVue(id) {
@@ -653,8 +721,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       reponse = rep;
       fenetreColonne = null;   // de nouvelles données : la fenêtre ▾ ne reste pas ouverte
       poserEtat({ mois: rep.mois });
+      oublierTous(true);
     } catch (e) {
       if (!vivant || n !== numero) return;
+      oublierTous(false);
       const m = messageErreur(e);
       if (m.code === 'demande_invalide' && !reprise) { poserEtat({ mois: null, vue: VUE_DEPART }); return lire(true); }   // un mois mémorisé dont l'onglet a disparu ne boucle pas : on repart du mois courant, une seule fois
       reponse = null;
@@ -684,6 +754,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   // Fenêtre du navigateur agrandie ou réduite : les pastilles regroupées retentent de tenir sur la ligne (et inversement).
   function surRedimension() {
+    majAilleurs();
     if (!reponse || !filtresColonnes().length) return;
     pastillesRegroupees = false;
     dessiner();
@@ -709,7 +780,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   observateur?.observe(entete);
   observateur?.observe(barre.element);
   document.fonts?.ready?.then(() => { if (vivant) ajusterHauteur(); });
-  return () => { vivant = false; sansAjout(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } observateur?.disconnect(); prefs.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetre, true); window.removeEventListener('resize', placerFenetre); window.removeEventListener('resize', ajusterHauteur); window.removeEventListener('resize', surRedimension); document.removeEventListener('click', clicAilleurs, true); document.removeEventListener('pointerdown', noterAppui, true); document.removeEventListener('keydown', echapListe, true); };
+  return () => { vivant = false; arreterMinuterieTous(); sansAjout(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } observateur?.disconnect(); prefs.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetre, true); window.removeEventListener('resize', placerFenetre); window.removeEventListener('resize', ajusterHauteur); window.removeEventListener('resize', surRedimension); document.removeEventListener('click', clicAilleurs, true); document.removeEventListener('pointerdown', noterAppui, true); document.removeEventListener('keydown', echapListe, true); };
 }
 
 /** Adresse de l'écran (pour les liens de retour). */
