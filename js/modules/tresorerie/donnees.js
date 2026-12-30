@@ -1,7 +1,7 @@
 // Données du module Trésorerie : des appels aux PORTES du serveur (`clientBase.action`), jamais une table ni une vue en direct (la trésorerie contient des salaires).
 // PR 3 : UNE lecture (le tableau). PR 4 : les lectures des fenêtres et les 13 écritures, une action chacune ; la règle métier (signe, échéance remplacée, délégation, doublon, avertissements)
 // est derrière la porte, écrite une seule fois. Aucun appel réseau n'est écrit ici : `client` est donné (l'écran prend celui de js/os/acces-base.js ; les tests, un faux réseau). Aucune règle métier ici.
-import { ACTION_LIRE_TABLEAU } from './logique.js';
+import { ACTION_LIRE_TABLEAU, ACTION_LIRE_TOUS_LES_MOIS } from './logique.js';
 import { ACTIONS_ECRITURE as W, ACTIONS_LECTURE as R } from './logique-fenetres.js';
 import { ACTIONS_ECRITURE_PR5 as W5, ACTIONS_LECTURE_PR5 as R5 } from './logique-societes.js';
 import { ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE } from './logique-prevision.js';
@@ -22,6 +22,8 @@ export function creerDonnees({ client }) {
   }
   return {
     lireTableau,
+    // Tous les mois d'un coup, pour la recherche (lecture seule, sans paramètre)
+    lireTousLesMois: () => appeler(ACTION_LIRE_TOUS_LES_MOIS),
     // Lectures des fenêtres
     lireFenetre: ({ echeanceId = null } = {}) => appeler(R.fenetre, echeanceId ? { echeance_id: echeanceId } : {}),
     lireHistorique: (ligneId) => appeler(R.historique, { ligne_id: ligneId }),

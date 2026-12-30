@@ -2,7 +2,7 @@
 // Les réponses sont CALCULÉES ICI, dans Node, par les vraies règles du serveur (functions/src/base/tresorerie-onglets.js) à partir de lignes brutes inventées : l'écran reçoit donc exactement
 // ce que le serveur rend. Aucune vraie base, aucune vraie identité. Données inventées (« Société A », 100 / 1 000 €).
 import { ecrireDocument } from './outils.js';
-import { construireTableau, VUES } from '../../functions/src/base/tresorerie-onglets.js';
+import { construireTableau, construireRecherche, VUES } from '../../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
 import { enCentimes, complementsDepuis, construireHistoriqueGlobal, etatsDefaire } from '../../functions/src/base/tresorerie-base.js';
@@ -233,6 +233,14 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (r && window.__sansCleEcart) return rep({ ...r, lignes: r.lignes.map(({ ecart_paye, ...l }) => l), copie: opts.copie, ok: true });
         return r ? rep({ ...r, copie: opts.copieTableau === undefined ? opts.copie : opts.copieTableau, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
       }
+      if (u.pathname === '/action/tresorerie_lire_tous_les_mois' && init.method === 'POST') {   // la recherche dans les autres mois
+        window.__lecturesTous = (window.__lecturesTous ?? 0) + 1;
+        const rang = window.__lecturesTous;
+        if (opts.tousRefus) return rep({ code: 'base_injoignable', message: 'La base a un souci, réessaie dans un instant.' }, 503);
+        // `tousEnAttente` : chaque lecture attend `window.__libererTous[rang - 1]()` ; `tousPremiereVide` : la PREMIÈRE réponse est vide (pour reconnaître une réponse dépassée).
+        if (opts.tousEnAttente) await new Promise((suite) => { (window.__libererTous ??= [])[rang - 1] = suite; });
+        return rep({ ...opts.tous, ...(opts.tousPremiereVide && rang === 1 ? { lignes: [] } : {}), ok: true });
+      }
       if (u.pathname === '/action/tresorerie_lire_prevision' && init.method === 'POST') {
         window.__lecturesPrevision = (window.__lecturesPrevision ?? 0) + 1;
         if (opts.refusPrevision) return rep({ code: opts.refusPrevision.code, message: opts.refusPrevision.message }, opts.refusPrevision.statut);
@@ -331,6 +339,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     doublons: options.doublons ?? [], doublonsPossibles: options.doublonsPossibles ?? [], doublonsPlus: options.doublonsPlus === true, doublonsPasInstalles: options.doublonsPasInstalles === true, refusDoublons: options.refusDoublons ?? null, societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, reseauEcriture: options.reseauEcriture === true, delaiEcriture: options.delaiEcriture ?? 0, refusDelegation: options.refusDelegation === true, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
     courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel, reprise: options.reprise ?? { reprises: [], apercu: null, phrase_confirmation: '', identifiant: '', refus: null, refusEcriture: null, nouvelle: null },
+    tous: construireRecherche(lignes, { aujourdhui }), tousRefus: options.tousRefus === true, tousEnAttente: options.tousEnAttente === true, tousPremiereVide: options.tousPremiereVide === true,
   } });
   return reponses;
 }
