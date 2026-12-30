@@ -110,8 +110,6 @@ const FICHIERS = [
 /** Le code sans ses commentaires (« /* … *\/ » et « // » en début de ligne ou après un blanc ; « https:// » n'est pas un commentaire). */
 const sansCommentaires = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 /** Les anciens mots, tels que l'utilisateur les lisait. Liste blanche : « reçue par les Achats » (une facture REÇUE par courrier, pas un encaissement) et « reçue en double » (mots du dessin validé « Reporter le paiement », lot B). */
-// Une seule exception (30/12/2026) : les mots d'une recette découpée en échéances, « à recevoir en N fois », écrits sur cette ligne et nulle part ailleurs.
-const DECOUPAGE_RECETTE = "const VERBE_DECOUPAGE_RECETTE = 'à recevoir';";
 const INTERDITS = [/[àÀ] recevoir/, /REÇU\b/, /Reçu depuis/, /\breçue\b(?! par les Achats| en double)/i, /Prévision(?!nel)/, /PRÉVISION/, /refusée dans les Achats/, /Elle est reçue/];
 
 describe('E6 le garde-fou des anciens mots', () => {
@@ -120,7 +118,7 @@ describe('E6 le garde-fou des anciens mots', () => {
     const trouves = [];
     for (const f of FICHIERS) {
       const lignes = sansCommentaires(readFileSync(`${RACINE}${f}`, 'utf8')).split('\n');
-      lignes.forEach((l, i) => { if (l.trim() === DECOUPAGE_RECETTE) return; for (const re of INTERDITS) if (re.test(l)) trouves.push(`${f}:${i + 1} ${re} → ${l.trim().slice(0, 120)}`); });
+      lignes.forEach((l, i) => { for (const re of INTERDITS) if (re.test(l)) trouves.push(`${f}:${i + 1} ${re} → ${l.trim().slice(0, 120)}`); });
     }
     assert.deepEqual(trouves, []);
   });

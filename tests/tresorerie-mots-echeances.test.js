@@ -17,17 +17,17 @@ describe('MOTS les mots du découpage en échéances', () => {
     assert.equal(resumeHistorique(decoupage('decouper'), false), 'À payer en 2 fois');
     assert.equal(motsHistorique(decoupage('decouper', { signe: -1 })).phrase, 'À payer en 2 fois');
   });
-  test('MOTS-2 historique, recette découpée : « À recevoir en 2 fois »', () => {
-    assert.equal(resumeHistorique(decoupage('decouper'), true), 'À recevoir en 2 fois');
-    assert.equal(motsHistorique(decoupage('decouper', { signe: 1 })).phrase, 'À recevoir en 2 fois');
+  test('MOTS-2 historique, recette découpée : « À encaisser en 2 fois »', () => {
+    assert.equal(resumeHistorique(decoupage('decouper'), true), 'À encaisser en 2 fois');
+    assert.equal(motsHistorique(decoupage('decouper', { signe: 1 })).phrase, 'À encaisser en 2 fois');
   });
   test('MOTS-3 historique, dépense redécoupée : « Reste à payer en 2 fois »', () => {
     assert.equal(resumeHistorique(decoupage('redecouper'), false), 'Reste à payer en 2 fois');
     assert.equal(motsHistorique(decoupage('redecouper', { signe: -1 })).phrase, 'Reste à payer en 2 fois');
   });
-  test('MOTS-4 historique, recette redécoupée : « Reste à recevoir en 2 fois »', () => {
-    assert.equal(resumeHistorique(decoupage('redecouper'), true), 'Reste à recevoir en 2 fois');
-    assert.equal(motsHistorique(decoupage('redecouper', { signe: 1 })).phrase, 'Reste à recevoir en 2 fois');
+  test('MOTS-4 historique, recette redécoupée : « Reste à encaisser en 2 fois »', () => {
+    assert.equal(resumeHistorique(decoupage('redecouper'), true), 'Reste à encaisser en 2 fois');
+    assert.equal(motsHistorique(decoupage('redecouper', { signe: 1 })).phrase, 'Reste à encaisser en 2 fois');
   });
   test('MOTS-5 historique, sens inconnu ou parts non notées : « réparti en plusieurs échéances »', () => {
     assert.equal(resumeHistorique(decoupage('decouper')), 'Réparti en plusieurs échéances');
@@ -39,9 +39,9 @@ describe('MOTS les mots du découpage en échéances', () => {
     assert.match(phrase({ ...depense, nb_parts: 3 }, { ...saisie, reste: 6000 }), /^reste à payer : 60,00 €, en 2 fois : /);
     assert.match(phrase({ ...depense, nb_parts: 3 }, saisie), /^reste à payer en 2 fois : /);
   });
-  test('MOTS-7 avant d’enregistrer, recette : « à recevoir en 2 fois », puis « reste à recevoir »', () => {
-    assert.match(phrase(recette, saisie), /^à recevoir en 2 fois : /);
-    assert.match(phrase({ ...recette, nb_parts: 3 }, { ...saisie, reste: 6000 }), /^reste à recevoir : 60,00 €, en 2 fois : /);
+  test('MOTS-7 avant d’enregistrer, recette : « à encaisser en 2 fois », puis « reste à encaisser »', () => {
+    assert.match(phrase(recette, saisie), /^à encaisser en 2 fois : /);
+    assert.match(phrase({ ...recette, nb_parts: 3 }, { ...saisie, reste: 6000 }), /^reste à encaisser : 60,00 €, en 2 fois : /);
   });
   test('MOTS-8 le texte sur les parts : « Cette facture a plusieurs échéances »', () => {
     assert.match(TEXTES_FENETRES.partsDejaFaites, /^Cette facture a plusieurs échéances : .*Redécouper le reste/);

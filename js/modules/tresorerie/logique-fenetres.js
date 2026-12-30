@@ -191,11 +191,9 @@ export function gestesBarres(e) {
   return [estEncaissement(e) ? T.changerPayeur : T.changerBeneficiaire, T.avoir, T.numeroDateFacture, T.depenseQuiRevient, T.relier];
 }
 
-// Les mots d'une recette découpée (30/12/2026) : « à recevoir », seulement ici ; partout ailleurs la Trésorerie dit « à encaisser ».
-const VERBE_DECOUPAGE_RECETTE = 'à recevoir';
-/** Le découpage en échéances avant d'enregistrer (rien n'est payé) : « à payer en 3 fois », « à recevoir en 3 fois » ; déjà en plusieurs parts : « reste à … ». */
+/** Le découpage en échéances avant d'enregistrer (rien n'est payé) : « à payer en 3 fois », « à encaisser en 3 fois » ; déjà en plusieurs parts : « reste à … ». */
 function motsDecoupage(e, saisie) {
-  const verbe = estEncaissement(e) ? VERBE_DECOUPAGE_RECETTE : 'à payer';
+  const verbe = estEncaissement(e) ? 'à encaisser' : 'à payer';
   const fois = `en ${saisie.nombre ?? '…'} fois`;
   if (Number.isInteger(saisie.reste)) return `reste ${verbe} : ${eurosTexte(saisie.reste)}, ${fois}`;
   return `${e.nb_parts > 1 ? 'reste ' : ''}${verbe} ${fois}`;
@@ -269,7 +267,7 @@ const montantNote = (o) => (typeof champ(o, 'montant_regle') === 'number' ? euro
 export function resumeHistorique(entree, encaissement = entree.signe === 1 ? true : entree.signe === -1 ? false : null) {
   const { action, avant, apres } = entree;
   // Découpage en échéances : on reçoit (`encaissement` vrai) ou on paie (faux) ; sens inconnu : « réparti en plusieurs échéances ».
-  const reparti = encaissement === null || !Array.isArray(apres) ? null : `${encaissement ? VERBE_DECOUPAGE_RECETTE : 'à payer'} en ${apres.length} fois`;
+  const reparti = encaissement === null || !Array.isArray(apres) ? null : `${encaissement ? 'à encaisser' : 'à payer'} en ${apres.length} fois`;
   switch (action) {
     case 'creer_ligne': return 'Ligne créée';
     case 'regler': return `Marquée payée le ${dateOuTiret(champ(apres, 'regle_le'))}${champ(apres, 'moyen') ? ` (${libelleMoyen(champ(apres, 'moyen'))})` : ''}${montantNote(apres) ? ` : ${montantNote(apres)}` : ''}`;
