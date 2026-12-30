@@ -597,12 +597,20 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     recherche.element.querySelector('.suggestion')?.click();
   });
   // L'aide (25/12/2026, js/aide/) : un bouton seulement si la personne a un module qui a des articles ; il ouvre la partie de l'écran où l'on est. Rien n'est chargé avant le clic.
+  // 30/12/2026 (demande de Jérôme) : un vrai lien vers un AUTRE onglet du navigateur, l'écran en cours ne bouge pas. Dans l'aide elle-même, il revient au sommaire sans ouvrir un onglet de plus.
   const boutonAide = idsModules.some((id) => SECTIONS_AIDE.some(([, re]) => re.test(id)))
-    ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-aide', dataset: { role: 'ouvrir-aide' }, onclick: () => {
-      const section = SECTIONS_AIDE.find(([, re]) => re.test(segmentCourant()))?.[0];
-      naviguer(section ? `aide/${section}` : 'aide');
-    } }, icone('circle-help', { taille: 16 }), 'Aide')
+    ? h('a', { class: 'bouton bouton-secondaire bouton-aide', rel: 'noopener noreferrer', dataset: { role: 'ouvrir-aide' } }, icone('circle-help', { taille: 16 }), 'Aide')
     : null;
+  /** L'adresse du bouton suit l'écran affiché (clic, clic molette et clic droit ouvrent la même page). */
+  const majBoutonAide = () => {
+    if (!boutonAide) return;
+    const segment = segmentCourant();
+    const section = SECTIONS_AIDE.find(([, re]) => re.test(segment))?.[0];
+    boutonAide.setAttribute('href', lien(section ? `aide/${section}` : 'aide'));
+    if (segment === 'aide') { boutonAide.removeAttribute('target'); boutonAide.removeAttribute('aria-label'); }
+    else { boutonAide.setAttribute('target', '_blank'); boutonAide.setAttribute('aria-label', 'Aide (nouvel onglet)'); }
+  };
+  majBoutonAide();
   const barreOutils = h('div', { class: 'barre-outils' }, recherche.element, boutonAide);
 
   const marqueHaut = h('a', { class: 'barre-haut-marque', href: lien(accueil) });
@@ -860,6 +868,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   /** Met la barre des onglets à jour pour cette route (P5). Une erreur n'empêche ni l'écran ni la navigation : la barre garde son dernier état. */
   function activerPostes(route) {
     routeCourante = typeof route === 'string' ? route : '';
+    majBoutonAide();
     const laDemande = postesDeEcran.prendreDemande(); // consommée par CE premier `activer` : appliquée si la route est celle de la demande, abandonnée sinon (l'écran a redirigé)
     try {
       if (fermetureEnAttente.length) { const cles = fermetureEnAttente; fermetureEnAttente = []; cles.forEach((c) => magasinPostes.fermer(c)); }

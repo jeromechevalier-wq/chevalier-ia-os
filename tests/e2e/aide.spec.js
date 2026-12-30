@@ -9,6 +9,15 @@ const HOTE = new URL(FIRESTORE).host;
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 const aide = (page) => page.locator('[data-role="aide"]');
 const bouton = (page) => page.locator('[data-role="ouvrir-aide"]');
+/** Clique sur « Aide » : rend le nouvel onglet du navigateur (30/12/2026), l'écran de départ n'a pas bougé. */
+async function ouvrirAide(page) {
+  const avant = page.url();
+  const [onglet] = await Promise.all([page.context().waitForEvent('page'), bouton(page).click()]);
+  await expect(aide(onglet)).toBeVisible();
+  expect(page.url()).toBe(avant);
+  await expect(aide(page)).toHaveCount(0);
+  return onglet;
+}
 
 test('@smoke aide : le bouton « Aide » ouvre la partie de l’écran, un article a ses étapes et ses images, rien n’est chargé avant', async ({ page }) => {
   await semerModules(['tresorerie']);
@@ -18,16 +27,16 @@ test('@smoke aide : le bouton « Aide » ouvre la partie de l’écran, un artic
   await connecter(page, JEROME, { route: 'tresorerie/tableau' });
   await expect(bouton(page)).toHaveText('Aide');
   expect(demandes.filter((u) => /\/js\/aide\/|\/css\/aide\.css|\/assets\/aide\//.test(u))).toEqual([]);
-  await bouton(page).click();
-  await expect(page).toHaveURL(/#\/aide\/tresorerie$/);
-  await expect(aide(page).locator('[data-section]')).toHaveCount(1);
-  await aide(page).getByRole('link', { name: 'Lire l’échéancier' }).click();
-  await expect(aide(page).getByRole('heading', { level: 1 })).toHaveText('Lire l’échéancier');
-  await expect(aide(page)).toContainText('Dans cet article');
-  await expect(aide(page)).toContainText('À savoir');
-  await expect(aide(page)).toContainText('Articles liés');
-  await expect.poll(() => aide(page).locator('img').evaluateAll((im) => im.every((i) => i.complete && i.naturalWidth > 0))).toBe(true);
-  await page.screenshot({ path: `${DOSSIER}article-echeancier.png` });
+  const onglet = await ouvrirAide(page);
+  await expect(onglet).toHaveURL(/#\/aide\/tresorerie$/);
+  await expect(aide(onglet).locator('[data-section]')).toHaveCount(1);
+  await aide(onglet).getByRole('link', { name: 'Lire l’échéancier' }).click();
+  await expect(aide(onglet).getByRole('heading', { level: 1 })).toHaveText('Lire l’échéancier');
+  await expect(aide(onglet)).toContainText('Dans cet article');
+  await expect(aide(onglet)).toContainText('À savoir');
+  await expect(aide(onglet)).toContainText('Articles liés');
+  await expect.poll(() => aide(onglet).locator('img').evaluateAll((im) => im.every((i) => i.complete && i.naturalWidth > 0))).toBe(true);
+  await onglet.screenshot({ path: `${DOSSIER}article-echeancier.png` });
 });
 
 test('aide : les mots entre ** de l’introduction d’un article sont en gras', async ({ page }) => {
@@ -73,19 +82,19 @@ test('aide : Fournisseurs, Articles et Tableau de bord ont leurs articles et leu
   test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
   await semerModules(['achatsfournisseurs', 'achatsarticles', 'tableauachats']);
   await connecter(page, JEROME, { route: 'tableauachats/tableau' });
-  await bouton(page).click();
-  await expect(page).toHaveURL(/#\/aide\/achats$/);
-  await expect(aide(page).getByRole('link', { name: 'Retrouver ou ajouter un fournisseur' })).toBeVisible();
-  await expect(aide(page).getByRole('link', { name: 'Ajouter une facture d’achat' })).toHaveCount(0);
-  await aide(page).getByRole('link', { name: 'Rapprocher des articles' }).click();
-  const images = aide(page).locator('img');
+  const onglet = await ouvrirAide(page);
+  await expect(onglet).toHaveURL(/#\/aide\/achats$/);
+  await expect(aide(onglet).getByRole('link', { name: 'Retrouver ou ajouter un fournisseur' })).toBeVisible();
+  await expect(aide(onglet).getByRole('link', { name: 'Ajouter une facture d’achat' })).toHaveCount(0);
+  await aide(onglet).getByRole('link', { name: 'Rapprocher des articles' }).click();
+  const images = aide(onglet).locator('img');
   await expect(images).toHaveCount(3);
   for (let i = 0; i < 3; i += 1) {
     await images.nth(i).scrollIntoViewIfNeeded();
     await expect.poll(() => images.nth(i).evaluate((im) => im.complete && im.naturalWidth > 0)).toBe(true);
   }
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
-  await page.screenshot({ path: `${DOSSIER}article-rapprocher.png`, fullPage: true, animations: 'disabled' });
+  await onglet.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
+  await onglet.screenshot({ path: `${DOSSIER}article-rapprocher.png`, fullPage: true, animations: 'disabled' });
 });
 
 test('aide : « Envoyer un e-mail au fournisseur » et « Brancher la boîte d’envoi » ont leurs étapes et leurs images', async ({ page }) => {
@@ -105,4 +114,31 @@ test('aide : « Envoyer un e-mail au fournisseur » et « Brancher la boîte d�
     }
     await page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: true, animations: 'disabled' });
   }
+});
+
+test('aide autre onglet (30/12/2026) : lien sûr, connecté, l’écran en cours garde sa saisie ; le bouton suit l’écran ; dans l’aide, pas d’onglet de plus', async ({ page }) => {
+  await semerModules(['tresorerie', 'affaires']);
+  await poserFauxTresorerie(page, {});
+  await connecter(page, JEROME, { route: 'tresorerie/tableau' });
+  await expect(bouton(page)).toHaveAttribute('target', '_blank');
+  await expect(bouton(page)).toHaveAttribute('rel', /noopener/);
+  await expect(bouton(page)).toHaveAttribute('aria-label', 'Aide (nouvel onglet)');
+  await expect(bouton(page)).toHaveAttribute('href', /#\/aide\/tresorerie$/);
+  const recherche = page.locator('[data-role="recherche-globale"]');
+  await recherche.fill('brouillon');
+  await page.screenshot({ path: `${DOSSIER}bouton-ecran.png` });
+  const onglet = await ouvrirAide(page);
+  await expect(recherche).toHaveValue('brouillon');
+  expect(await onglet.evaluate(() => window.opener)).toBeNull();
+  await onglet.screenshot({ path: `${DOSSIER}nouvel-onglet.png` });
+  // Dans l'aide : le bouton revient au sommaire, dans le même onglet.
+  await expect(bouton(onglet)).not.toHaveAttribute('target', /./);
+  await bouton(onglet).click();
+  await expect(onglet).toHaveURL(/#\/aide$/);
+  expect(page.context().pages()).toHaveLength(2);
+  await onglet.close();
+  // Un écran sans partie d'aide à lui : le sommaire entier.
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await expect(bouton(page)).toHaveAttribute('href', /#\/aide$/);
+  await expect(bouton(page)).toHaveAttribute('target', '_blank');
 });
