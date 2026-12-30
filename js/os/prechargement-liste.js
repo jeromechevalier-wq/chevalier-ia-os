@@ -1156,6 +1156,7 @@ export const PRECHARGEMENT = {
     'js/modules/tresorerie/logique-reprise.js',
     'js/modules/tresorerie/logique-societes.js',
     'js/modules/tresorerie/logique.js',
+    'js/modules/tresorerie/recherche-mois.js',
     'js/modules/tresorerie/reglages-courriel.js',
     'js/modules/tresorerie/reglages-reprise.js',
     'js/modules/tresorerie/telecharger.js',

@@ -87,6 +87,7 @@ const DEMANDES = {
   tresorerie_lire_copie: {},   // PR 8
   tresorerie_lire_courriel: {},   // PR 9
   tresorerie_apercu_courriel: {},   // PR 9
+  tresorerie_lire_tous_les_mois: {},   // la recherche dans les autres mois
   // T2 : les doublons possibles
   tresorerie_lire_doublons: {},
   tresorerie_lire_historique_global: { du: '2026-12-15', au: '2026-12-15' },   // H1 (17/12/2026) : l'écran « Historique » (tests propres : tresorerie-historique-global-porte.test.js)

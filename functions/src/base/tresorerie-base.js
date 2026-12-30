@@ -11,7 +11,7 @@ import { creerAccesBase, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
-import { construireTableau, MoisHorsPlage, moisValide, VUES, vueCanonique } from './tresorerie-onglets.js';
+import { construireTableau, construireRecherche, MoisHorsPlage, moisValide, VUES, vueCanonique } from './tresorerie-onglets.js';
 import { relireFicheExistante } from './crmsql-base.js';
 import { ECRITURES as ECRITURES_DE_BASE, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { ECRITURES_REPRISE, LECTURES_REPRISE, ACTIONS_REPRISE } from './tresorerie-reprise-porte.js';
@@ -24,9 +24,9 @@ import { JOURS_MAX_HISTORIQUE, LIMITE_DEFAUT, LIMITE_MAX, LIGNES_MAX_HISTORIQUE,
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_lire_doublons', 'tresorerie_lire_historique_global']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_tous_les_mois', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_lire_doublons', 'tresorerie_lire_historique_global']);
 export const ACTIONS_TRESORERIE = Object.freeze([
-  'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
+  'tresorerie_lire_tableau', 'tresorerie_lire_tous_les_mois', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
   'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
@@ -746,6 +746,20 @@ const LECTURES = Object.freeze({
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
       return { ...construireTableau(lignesAvecEcarts(lu.rows, lu.ecarts, lu.memes), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
+    },
+  },
+  // La recherche signale les autres mois (30/12/2026) : tous les onglets en UNE lecture, sans paramètre, avec les notes. Jamais pour l'assistant.
+  tresorerie_lire_tous_les_mois: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      return { aujourdhui, rows: avecNotes((await cx.interroger(SQL_ECHEANCES)).rows, await lireNotes(cx)) };
+    },
+    construire(lu) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
+      return { ok: true, ...construireRecherche(lignesAvecEcarts(lu.rows, [], []), { aujourdhui: lu.aujourdhui }) };
     },
   },
   // La fenêtre « Modifier une facture » : les sociétés et toutes les factures pas encore payées (plus la ligne cliquée, même payée), du plus utile au plus lisible (nom puis échéance).
