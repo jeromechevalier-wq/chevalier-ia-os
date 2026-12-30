@@ -2,6 +2,7 @@
    les MOTS portent le sens (à payer, IMPAYÉ, PAYÉ…), la couleur ne fait qu'accompagner. Ordinateur seulement : pas de version téléphone (la même mise en page, rétrécie).
    Toutes les classes commencent par « tresorerie- » (ou sont rangées sous .page-tresorerie) : rien ne change sur les autres écrans. */
 .page-tresorerie { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+.page-tresorerie[data-ecran='tableau'] { max-width: none; }   /* le tableau prend toute la largeur d'un grand écran, comme les listes des affaires et des devis (30/12/2026) ; les autres pages de la Trésorerie gardent la leur */
 .tresorerie-tete { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--esp-6); }
 .tresorerie-titre { margin: 0; }
 .tresorerie-copie { margin: 0; display: inline-flex; align-items: center; gap: var(--esp-2); color: var(--texte2); font-size: var(--fs-menu); }
