@@ -98,7 +98,7 @@ describe('La note par la porte', () => {
     const t = await p.executer({ action: 'tresorerie_lire_tableau' });
     assert.equal(t.lignes[0].note, null);
     assert.ok(!p.base.journal.some((j) => j.sql === SQL_NOTES), 'la colonne absente n\'est jamais lue');
-    const refus = (e) => e.statut === 503 && e.code === 'note_pas_installee' && /pas encore installée/.test(e.message);
+    const refus = (e) => e.statut === 409 && e.code === 'note_pas_installee' && /pas encore installée/.test(e.message);
     await assert.rejects(corriger(p, { note: 'x' }), refus);
     await assert.rejects(p.executer({ action: 'tresorerie_ajouter_mouvement', sens: 'sortie', avec_qui: { genre: 'organisation', id: U2 }, montant: 10000, echeance: '2026-12-31', note: 'x' }), refus);
     await assert.rejects(p.executer({ action: 'tresorerie_ajouter_ligne', societe_id: U2, numero: 'F-9', date_piece: AUJ, montant: 10000, note: 'x' }), refus);

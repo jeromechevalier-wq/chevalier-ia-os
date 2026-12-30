@@ -142,7 +142,7 @@ const appeler = async (cx, sql, valeurs) => lireResultat((await cx.interroger(sq
 export const MESSAGE_NOTE_PAS_INSTALLEE = 'La note n\'est pas encore installée dans la base de cette maison.';
 /** Le code part en ligne AVANT la migration 252 : sans elle, écrire une note est refusé clairement (rien n'est écrit), tout le reste marche. */
 async function exigerNote(cx) {
-  if ((await cx.interroger(SQL.noteInstallee)).rows[0]?.installee !== true) throw new ErreurPorte(503, 'note_pas_installee', MESSAGE_NOTE_PAS_INSTALLEE);
+  if ((await cx.interroger(SQL.noteInstallee)).rows[0]?.installee !== true) throw new ErreurPorte(409, 'note_pas_installee', MESSAGE_NOTE_PAS_INSTALLEE);
 }
 /** La note d'une ligne tout juste ajoutée : la MÊME « correction » que l'écran, dans la même transaction (aucune signature de la base ne change). Rend les avertissements. */
 const poserNote = async (cx, ligneId, note) => (await appeler(cx, SQL.corriger, [ligneId, JSON.stringify({ note })])).avertissements;
