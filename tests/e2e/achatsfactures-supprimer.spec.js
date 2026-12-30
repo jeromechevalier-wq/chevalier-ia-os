@@ -1,8 +1,9 @@
 // 206 (25/12/2026) : « Supprimer » une facture d'achat avec une trace, puis la remettre. Faux réseau (données inventées) ; base sans 206 = aucun bouton.
+// 251 (29/12/2026) : la poubelle n'est que sur une facture rejetée ; la base refuse les autres.
 // 29/12/2026 (validé) : plus de bouton « Supprimés » sur la liste ; la récupération se fait dans l'écran « Historique », bouton « Remettre » au bout de la ligne.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
-import { poserFauxReseau, FICHE, appelsPorte } from './_faux-reseau-factures.js';
+import { poserFauxReseau, FICHE, appelsPorte, avecRejetees } from './_faux-reseau-factures.js';
 import { quandParis, jourParis } from './_tresorerie-faux.js';
 import { construireHistoriqueAchats } from '../../functions/src/base/historique-achats.js';
 
@@ -17,7 +18,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures/', import.meta.
 async function ouvrir(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.exposeFunction('__historiqueSuppressions', historique);
-  await poserFauxReseau(page, options);
+  await poserFauxReseau(page, { factures: avecRejetees('a1', 'h1'), ...options });
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
@@ -34,6 +35,7 @@ test('SUP-ecran-1 « Supprimer » avec une raison : la ligne part ; l’Historiq
   await expect(poubelles(page).first()).toHaveAttribute('title', 'Supprimer');
   await expect(page.locator('[data-action="menu-facture"]')).toHaveCount(0);
   const avant = await poubelles(page).count();
+  expect(avant).toBe(await page.evaluate(() => window.__faux.factures.filter((f) => f.statut === 'refusee').length));
   await poubelles(page).first().click();
   await expect(page.getByRole('dialog', { name: 'Supprimer la facture ?' })).toBeVisible();
   await page.locator('[data-champ="raison-suppression"]').fill('Essai');
@@ -88,4 +90,19 @@ test('SUP-ecran-4 compte lecteur : la ligne « Facture supprimée » se lit dans
   await page.locator('[data-action="actualiser-historique"]').click();
   await expect(lignesHistorique(page)).toContainText('Facture supprimée');
   await expect(page.locator('[data-action="remettre"]')).toHaveCount(0);
+});
+
+test('SUP-ecran-5 (251) la poubelle seulement sur une facture rejetée ; une page pas à jour : la phrase de la base est dite, rien ne part', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux serveur refuse exprès' });
+  await ouvrir(page, { supprimes: [] });
+  const ids = await page.locator('tr[data-facture]').evaluateAll((l) => l.map((x) => [x.dataset.facture, x.querySelector('[data-action="supprimer-facture"]') !== null]));
+  expect(ids.filter(([, p]) => p).map(([id]) => id).sort()).toEqual(await page.evaluate(() => window.__faux.factures.filter((f) => f.statut === 'refusee').map((f) => f.id).sort()));
+  expect(ids.filter(([, p]) => !p).length).toBeGreaterThan(2);
+  await page.screenshot({ path: `${DOSSIER}supprimer-seulement-rejetee-${info.project.name}.png`, animations: 'disabled' });
+  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a1').statut = 'a_valider'; }); // rejet annulé ailleurs
+  await page.locator('tr[data-facture="a1"] [data-action="supprimer-facture"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(page.getByText('Rejette d’abord cette facture, puis supprime-la.')).toBeVisible();
+  await expect(page.locator('tr[data-facture="a1"]')).toBeVisible();
+  await expect(page.locator('tr[data-facture="a1"] [data-action="supprimer-facture"]')).toHaveCount(0); // la liste est relue
 });

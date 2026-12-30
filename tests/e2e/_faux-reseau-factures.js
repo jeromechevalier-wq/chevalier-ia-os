@@ -13,6 +13,8 @@ export const LIGNES_TABLE = () => {
   lignes.push({ ...modele, id: 'av1', numero: 'AV-1', numero_normalise: 'AV-1', type_document: 'avoir', montant_ht: 16.67, montant_tva: 3.33, montant_ttc: 20, fournisseur: 'Bricolo Dépôt', date_facture: '2026-11-21', extraction: null });
   return lignes;
 };
+/** 251 : on ne supprime qu'une facture rejetée : la même liste, avec ces factures rejetées. */
+export const avecRejetees = (...ids) => LIGNES_TABLE().map((f) => (ids.includes(f.id) ? { ...f, statut: 'refusee', motif_refus: 'Erreur : essai', date_decision: '2026-12-20T09:00:00Z', decide_par: 'alice@exemple.test' } : f));
 export const CHANTIERS = [{ id: 'c1', nom: 'Villa Orvaline' }, { id: 'c2', nom: 'Atelier Lorvan' }];
 export const NB_LIGNES = { a1: 3, a12: 1 };
 
@@ -90,6 +92,7 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/v_achats_supprimes') return faux.supprimes ? liste(faux.supprimes) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/action/supprimer_facture' && faux.supprimes) {
         const f = faux.factures.find((x) => x.id === corps.facture_id);
+        if (f.statut !== 'refusee') return rep({ code: 'rejeter_avant_supprimer', message: 'Rejette d’abord cette facture, puis supprime-la.' }, 409); // 251
         faux.cachees[f.id] = f;
         faux.factures = faux.factures.filter((x) => x.id !== f.id);
         faux.supprimes.unshift({ objet_type: 'facture', objet_id: f.id, supprime_le: '2026-12-25T09:00:00Z', supprime_par: 'alice@exemple.test', raison: corps.raison ?? null,

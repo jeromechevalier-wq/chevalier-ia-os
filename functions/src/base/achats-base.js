@@ -1558,9 +1558,9 @@ export const REFUS_PAS_DE_BL = Object.freeze({
   pas_de_bl_par_la_fiche: [403, MESSAGE_PAS_DE_BL_PAR_ECRAN],
   voie_refusee: [403, MESSAGE_PAS_DE_BL_PAR_ECRAN],
 });
-/** 206 : les refus des quatre gestes « Supprimer » et « Remettre ». */
+/** 206 : les refus des quatre gestes « Supprimer » et « Remettre ». 251 : une facture se rejette d'abord, et revient rejetée. */
 const REFUS_SUPPRESSION = Object.freeze({
-  // Supprimer rejette la facture, remettre annule ce rejet : leurs refus sont dits aussi.
+  // Base sans 251 : supprimer rejette la facture, remettre annule ce rejet : leurs refus sont dits aussi.
   ...REFUS_REJET,
   facture_non_rejetee: [409, 'Cette facture n’est plus rejetée : recharge la page.'],
   decideur_manquant: [403, 'Ce geste demande une personne connue de cet espace.'],
@@ -1569,6 +1569,8 @@ const REFUS_SUPPRESSION = Object.freeze({
   personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
   phrase_invalide: [400, 'La raison fait 200 caractères au plus.'],
   bl_inconnu: [404, 'Ce bon de livraison n’existe pas : recharge la page.'],
+  rejeter_avant_supprimer: [409, 'Rejette d’abord cette facture, puis supprime-la.'], // 251
+  remise_doublon: [409, 'Une autre facture de ce fournisseur, avec le même numéro, compte déjà : celle-ci reste supprimée.'], // 251
 });
 // 208 : les refus des taux et des heures. Aucune phrase ne porte un nom, un taux ni un identifiant ; « chantier terminé » a la sienne ici (celle des factures ne change pas).
 const REFUS_HEURES = Object.freeze({

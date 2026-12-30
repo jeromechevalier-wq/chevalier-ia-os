@@ -710,7 +710,7 @@ try {
       assert.deepEqual([(await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' })).etat], ['doublon']);
       for (let i = 1; i < 60; i += 1) assert.equal((await ajout.ajouter({ appelant, octets: fichier(i), nom: 'f.pdf' })).etat, 'ajoutee');
       await assert.rejects(ajout.ajouter({ appelant, octets: fichier(60), nom: 'f.pdf' }), (e) => e.code === 'trop_d_ajouts');
-      // 250 (décision du 29/12/2026) : le même PDF renvoyé après un rejet fait une facture neuve « à traiter » ; renvoyé encore, il la retrouve. Une facture supprimée est annoncée comme telle.
+      // 250 (décision du 29/12/2026) : le même PDF renvoyé après un rejet fait une facture neuve « à traiter » ; renvoyé encore, il la retrouve. 251 : supprimée (donc rejetée d'abord), pareil ; seule une supprimée d'avant 251, qui garde son numéro, est annoncée comme telle.
       const autre = { voie: 'navigateur', utilisateur: 'paul@exemple.test' };
       const geste = (sql) => admin(`select set_config('app.espace_id', 'esp-x', false), set_config('app.utilisateur', 'paul@exemple.test', false), set_config('app.par_ou', 'ecran', false); set role porte; ${sql}`);
       const rejeter = (f) => geste(`select public.rejeter_facture('${f}', 'erreur', 'Essai de rejet', null, 'a_valider', 'paul@exemple.test', gen_random_uuid()) ->> 'statut'`);
@@ -725,8 +725,17 @@ try {
         vus.push(r.factureId);
       }
       assert.equal(geste(`select statut from public.factures where id = '${vus[0]}'`), 'refusee', 'la rejetée ne bouge pas');
-      geste(`select public.supprimer_facture('${vus.at(-1)}', null, 'paul@exemple.test')`);
-      assert.deepEqual(await envoyer().then((x) => [x.etat, x.factureId, x.supprimee]), ['doublon', vus.at(-1), true], 'supprimée : dite, jamais refaite');
+      const supprimer = (f) => { rejeter(f); geste(`select public.supprimer_facture('${f}', null, 'paul@exemple.test')`); };
+      assert.throws(() => geste(`select public.supprimer_facture('${vus.at(-1)}', null, 'paul@exemple.test')`), /Rejette d'abord/, '251 : à traiter, elle ne se supprime pas');
+      supprimer(vus.at(-1));
+      const neuve = await envoyer();
+      assert.deepEqual([neuve.etat, vus.includes(neuve.factureId)], ['ajoutee', false], '251 : supprimée : une facture neuve');
+      assert.equal(geste(`select statut from public.factures where id = '${neuve.factureId}'`), 'a_valider', '251 : à traiter');
+      vus.push(neuve.factureId);
+      supprimer(neuve.factureId);
+      // Une supprimée d'avant 251 : son numéro est encore gardé (posé ici directement, la base ne sait plus le faire).
+      admin(`begin; alter table public.factures_identite disable trigger user; update public.factures_identite set fournisseur_siren = '123456782', numero_normalise = 'ANCIENNE-251' where id = '${neuve.factureId}'; alter table public.factures_identite enable trigger user; commit`);
+      assert.deepEqual(await envoyer().then((x) => [x.etat, x.factureId, x.supprimee]), ['doublon', vus.at(-1), true], 'supprimée d\'avant 251 : dite, jamais refaite');
     } finally { espace = 'esp-a'; }
   });
 

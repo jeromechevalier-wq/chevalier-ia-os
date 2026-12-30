@@ -290,7 +290,7 @@ export const supprimer_piece_achat = {
   nom: 'supprimer_piece_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `SUPPRIME une facture d'achat ou un bon de livraison, avec une trace (qui, quand, pourquoi). Rien n'est effacé : la pièce disparaît des listes, des totaux, des hausses et des rapprochements ; on la remet avec remettre_piece_achat. Une facture supprimée est d'abord rejetée ; un bon de livraison supprimé perd ses liens validés. Seulement si la personne le demande : montre-lui la pièce et demande son accord avant. ${NON_ANNULABLE}`,
+  description: `SUPPRIME une facture d'achat ou un bon de livraison, avec une trace (qui, quand, pourquoi). Rien n'est effacé : la pièce disparaît des listes, des totaux, des hausses et des rapprochements ; on la remet avec remettre_piece_achat. Une facture ne se supprime que si elle est rejetée (sinon refus : propose d'abord rejeter_facture_achat, avec son motif) ; son numéro redevient libre. Un bon de livraison supprimé perd ses liens validés. Seulement si la personne le demande : montre-lui la pièce et demande son accord avant. ${NON_ANNULABLE}`,
   schema: {
     piece: PIECE,
     id: uuid.describe('Identifiant de la facture, ou du bon de livraison scanné.'),
@@ -304,7 +304,7 @@ export const remettre_piece_achat = {
   nom: 'remettre_piece_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `REMET une facture ou un bon de livraison supprimé (voir lister_supprimes_achat). Une facture revient comme avant la suppression ; les liens d'un bon de livraison sont à valider de nouveau. ${NON_ANNULABLE}`,
+  description: `REMET une facture ou un bon de livraison supprimé (voir lister_supprimes_achat). Une facture revient rejetée, jamais directement comptée (refus si une autre facture du même numéro compte déjà) ; les liens d'un bon de livraison sont à valider de nouveau. ${NON_ANNULABLE}`,
   schema: { piece: PIECE, id: uuid.describe('Identifiant rendu par lister_supprimes_achat.') },
   executer: (contexte) => service(contexte).remettrePiece({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), piece: contexte.args.piece, id: contexte.args.id, reserver: reserver(contexte) }),
 };

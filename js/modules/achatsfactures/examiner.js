@@ -2098,7 +2098,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     demanderComptage();
   }
 
-  // ---- 29/12/2026 : « Supprimer » tout en bas (seulement là où la liste le propose : base qui a les pièces supprimées, compte qui écrit) et « Marquer comme test » en haut (Mode test).
+  // ---- 29/12/2026 : « Supprimer » tout en bas (facture rejetée seulement, 251 ; et seulement là où la liste le propose : base qui a les pièces supprimées, compte qui écrit) et « Marquer comme test » en haut (Mode test).
   const pied = h('div', { dataset: { zone: 'pied-facture' } });
   let suppression = null; // null : pas encore demandé ; true : installée ; false : absente
   function lireSuppression() {
@@ -2109,7 +2109,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       .catch((e) => { suppression = null; console.warn('Facture : suppression non proposée', e?.code ?? e?.message); });
   }
   function majPied() {
-    remplir(pied, suppression && d && lecture === 'ok' && !compteLecteur() ? zoneSuppression({ libelle: MOTS_SUPPRESSION.supprimer, action: 'supprimer-facture', surClic: () => supprimerFacture() }) : null);
+    remplir(pied, suppression && d && lecture === 'ok' && d.f.statut === 'refusee' && !compteLecteur() ? zoneSuppression({ libelle: MOTS_SUPPRESSION.supprimer, action: 'supprimer-facture', surClic: () => supprimerFacture() }) : null);
   }
   async function supprimerFacture() {
     if (occupe || !d) return;

@@ -251,10 +251,12 @@ try {
     const d = () => HAUSSE({ pieces_proposees: [facture], a: ['autre-destinataire@exemple.test'] });
     const geste = (appel) => faire('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', `select pg_temp.entrer('espace-a', '${TITULAIRE}')`, '-c', `select ${appel}`]);
     const [n, envois, lus] = [demandes.length, compter('courriels_envois'), lusReserve.length];
+    geste(`public.rejeter_facture('${facture}', 'erreur', 'Une phrase', null, public.statut_de_facture('${facture}')::text, '${TITULAIRE}')`);   // 251 : on rejette, puis on supprime
     geste(`public.supprimer_facture('${facture}', 'Essai', '${TITULAIRE}')`);
     await refuse(vrai('courriel_envoyer', d()), 'piece_refusee');
     assert.deepEqual([demandes.length, compter('courriels_envois'), lusReserve.length], [n, envois, lus]);
     geste(`public.remettre_facture('${facture}', '${TITULAIRE}')`);
+    geste(`public.annuler_rejet_facture('${facture}', 'Une phrase', '${TITULAIRE}')`);   // 251 : elle revient rejetée
     assert.equal((await vrai('courriel_envoyer', d())).etat, 'parti');
   });
   await essai('18 une adresse ou un objet hors règle : refus avant la base, rien n’est réservé', async () => {

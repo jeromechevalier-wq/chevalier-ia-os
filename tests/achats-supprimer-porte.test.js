@@ -2,6 +2,7 @@
 // Faux `pg` en mémoire, adresses en exemple.test : aucune base réelle. La base fait foi : outils/base/tests/206_supprimer_avec_trace.sql.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE } from '../functions/src/base/achats-base.js';
 import { validerConfiguration, RPC_INTERDITES_N8N, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -75,9 +76,24 @@ describe('206 la porte : les quatre gestes', () => {
 
   test('SUP-S5 refus de la base traduits, y compris ceux du rejet et de son annulation ; jamais le texte de pg', async () => {
     const cas = [['supprimer_facture', 'deja_supprimee', 409], ['remettre_facture', 'pas_supprimee', 409], ['supprimer_facture', 'voie_refusee', 403], ['supprimer_facture', 'personne_obligatoire', 403],
+      ['supprimer_facture', 'rejeter_avant_supprimer', 409], ['remettre_facture', 'remise_doublon', 409], // 251
       ['supprimer_facture', 'a_change', 409], ['remettre_facture', 'facture_non_rejetee', 409], ['supprimer_bl', 'bl_inconnu', 404]];
     for (const [action, detail, statut] of cas) {
       await assert.rejects(porte({ refus: detail }).s.executer(ecran, corpsDe(action)), (e) => e.statut === statut && e.code === detail && !/texte de la base/.test(e.message), `${action} ${detail}`);
+    }
+  });
+});
+
+describe('251 on ne supprime qu’une facture rejetée', () => {
+  test('SUP-R1 les deux refus de la base ont leur phrase simple, à l’écran comme par l’assistant', async () => {
+    const sql = readFileSync(new URL('../outils/base/migrations/251_supprimer_seulement_rejetee.sql', import.meta.url), 'utf8');
+    const cas = [['supprimer_facture', supprimer_piece_achat, 'rejeter_avant_supprimer', 'Rejette d’abord cette facture, puis supprime-la.'],
+      ['remettre_facture', remettre_piece_achat, 'remise_doublon', 'Une autre facture de ce fournisseur, avec le même numéro, compte déjà : celle-ci reste supprimée.']];
+    for (const [action, outil, detail, phrase] of cas) {
+      assert.ok(sql.includes(`detail = '${detail}'`), detail);
+      await assert.rejects(porte({ refus: detail }).s.executer(ecran, corpsDe(action)), (e) => e.code === detail && e.message === phrase, action);
+      const base = fausseBase({ fonctions: FONCTIONS, panne: (q) => { if (/public\."(supprimer|remettre)_/.test(q)) throw refusPg(detail); return null; } });
+      await assert.rejects(outil.executer({ email: EMAIL, args: { piece: 'facture', id: F1 }, achats: () => service({ base }).s, reserverEcriture: async () => {} }), (e) => e.message.includes(phrase), outil.nom);
     }
   });
 });

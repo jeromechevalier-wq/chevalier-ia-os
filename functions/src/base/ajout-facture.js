@@ -9,7 +9,7 @@ import { creerAccesBase, ConfigurationAbsente, ROLES } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { SOURCE_NOM_COURRIER } from './achats-pont-courrier.js';
-import { factureDuMemeFichier } from './facture-meme-fichier.js';
+import { factureDuMemeFichier, SQL_SUPPRIMEE_LIBRE } from './facture-meme-fichier.js';
 import { compterDocumentsDuPdf } from './lecture-courrier.js';
 import { limiteValide } from './lecture-limite.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
@@ -53,7 +53,7 @@ export const REFUS_JOINDRE = Object.freeze({
 const refusJoindre = (code, details = null) => new ErreurPorte(REFUS_JOINDRE[code][0], code, REFUS_JOINDRE[code][1], details);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee, exists (select 1 from public.factures r where r.id = s.facture_id and r.statut = \'refusee\') as rejetee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
+const SQL_EXISTANT = `select s.id, s.facture_id, s.cree_le, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee, (exists (select 1 from public.factures r where r.id = s.facture_id and r.statut = 'refusee') or ${SQL_SUPPRIMEE_LIBRE}) as rejetee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1`;
 const SQL_SAISIE_MAIN = 'select public.factures_saisir_main($1::uuid, $2::numeric, $3::date, $4::uuid, $5::numeric) as r';
 const SQL_AJOUT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ($1, $2, $3, $4, $5) returning id, facture_id';
 
@@ -124,7 +124,7 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
 
   // 206 : une facture supprimée n'est plus dans la vue factures : on le dit, pour proposer de la remettre.
   const doublonDe = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le), ...(s.supprimee === true ? { supprimee: true } : {}) });
-  /** Rend { deja (le scan de la facture qui a déjà ce fichier, ou null), ref (la référence libre pour l'ajouter) }. 250 : une facture REJETÉE ne retient pas son fichier ; supprimée, si. */
+  /** Rend { deja (le scan de la facture qui a déjà ce fichier, ou null), ref (la référence libre pour l'ajouter) }. 250 : une facture REJETÉE ne retient pas son fichier ; 251 : supprimée non plus, si son numéro est libre. */
   const chercheur = (config, empreinte, fichier) => async (cx) => {
     let ref = null;
     for (let n = 0; ; n += 1) {
