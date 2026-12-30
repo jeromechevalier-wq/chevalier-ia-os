@@ -298,7 +298,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       if (courante() !== e) return;
       etat.historique = r.entrees;
       zoneHistorique.replaceChildren(h('summary', {}, `${T.historique} (${r.entrees.length})`), r.entrees.length ? h('ul', { class: 'tresorerie-historique-liste' }, r.entrees.map((x) => h('li', { class: x.defait ? 'defait' : '', dataset: { historique: x.id } },
-        h('span', { class: 'tresorerie-historique-texte' }, `${resumeHistorique(x)}${x.defait ? ` (${T.defait})` : ''}`),
+        h('span', { class: 'tresorerie-historique-texte' }, `${resumeHistorique(x, estEncaissement(e))}${x.defait ? ` (${T.defait})` : ''}`),
         h('small', { class: 'tresorerie-historique-qui' }, `${dateHeure(x.quand)} · ${x.qui ?? ''} ${libellePar(x.par_ou)}`.trim())))) : h('p', { class: 'tresorerie-aide' }, T.historiqueVide));
     } catch { zoneHistorique.replaceChildren(h('summary', {}, T.historique), h('p', { class: 'erreur' }, T.erreurLecture)); }
   }

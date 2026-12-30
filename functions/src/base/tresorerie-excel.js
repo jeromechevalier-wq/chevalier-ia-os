@@ -326,7 +326,7 @@ export const COLONNES_SAUVEGARDE = Object.freeze({
 // Les mots « en clair » de l'historique, écrits ICI pour le fichier (le serveur n'importe pas js/ ; l'écran a son propre résumé d'une ligne, ici chaque changement est écrit en entier).
 export const ACTIONS_EN_CLAIR = Object.freeze({
   creer_societe: 'société créée', modifier_societe: 'société modifiée', creer_ligne: 'ligne créée', corriger: 'ligne corrigée', retirer: 'ligne retirée', remettre: 'ligne remise dans le tableau',
-  regler: 'marquée payée', remettre_a_payer: 'remise à payer', changer_date: 'date de paiement changée', decouper: 'payée en plusieurs fois', redecouper: 'reste redécoupé', urgent: 'marque « urgent »',
+  regler: 'marquée payée', remettre_a_payer: 'remise à payer', changer_date: 'date de paiement changée', decouper: 'réparti en plusieurs échéances', redecouper: 'reste réparti en plusieurs échéances', urgent: 'marque « urgent »',
   delegation: 'délégation (le client paie)', delegation_payee: 'payée par le client', solde: 'solde lu à la banque', repetition: 'dépense récurrente créée', arreter_repetition: 'dépense récurrente arrêtée',
   defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
   fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense récurrente modifiée', generer_ligne: 'ligne créée à l’avance par une dépense récurrente', reprise: 'reprise du classeur',
@@ -404,7 +404,7 @@ function valeurEnClair(cle, v) {
 }
 /**
  * Le JSON « avant » ou « après » d'un changement → « date à payer : 15/01/2027 ; payée : non ». Dates JJ/MM/AAAA, montants en euros, booléens oui / non, une clé inconnue écrite telle quelle.
- * Une liste (une facture payée en plusieurs fois) : « 1) … | 2) … ». Rien : « – ».
+ * Une liste (une facture en plusieurs échéances) : « 1) … | 2) … ». Rien : « – ».
  */
 export function texteChangement(json) {
   if (json === null || json === undefined) return '–';
