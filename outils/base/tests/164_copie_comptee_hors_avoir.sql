@@ -310,6 +310,7 @@ rollback;
 select pg_temp.egal(pg_temp.fonctions(), (select f from sans160), 'CC-7 : base sans 160 : refus, rien n''est installé');
 \ir ../migrations/160_copie_rejetee_ne_compte_plus.sql
 \ir ../migrations/250_rejetee_libere_numero.sql   -- 250 redéfinit une fonction de 160 : à rejouer après elle
+\ir ../migrations/251_supprimer_seulement_rejetee.sql   -- 251 aussi
 \ir ../migrations/167_chantier_suit_liste.sql
 \ir ../migrations/164_copie_comptee_hors_avoir.sql
 select pg_temp.egal(pg_temp.fonctions(), (select f from avant164), 'CC-7 : réinstallée, comme avant');

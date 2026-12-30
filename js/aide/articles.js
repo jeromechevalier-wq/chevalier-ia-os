@@ -166,9 +166,9 @@ export const ARTICLES = Object.freeze([
     id: 'supprimer-une-piece', section: 'achats', module: 'achatsfactures', si: avecSuppression, titre: 'Supprimer une facture ou un bon de livraison',
     intro: 'Rien n’est effacé : la pièce est cachée, avec une trace. Tu peux la remettre.',
     parties: [{ titre: 'Supprimer et remettre', etapes: [
-      ['Pour une facture, clique sur la poubelle au bout de sa ligne. Pour un bon, clique sur **Supprimer** à l’étape **Bons de livraison**.'],
+      ['Une facture se rejette d’abord (**Rejeter la facture**). Ensuite, clique sur la poubelle au bout de sa ligne, ou sur **Supprimer** en bas de sa page. Pour un bon, clique sur **Supprimer** à l’étape **Bons de livraison**.'],
       ['Tu peux dire pourquoi. Confirme avec **Supprimer**.'],
-      ['Pour la faire revenir, ouvre **Historique** (sous « Factures »), choisis la période, puis **Remettre** au bout de la ligne de sa suppression.'],
+      ['Pour la faire revenir, ouvre **Historique** (sous « Factures »), choisis la période, puis **Remettre** au bout de la ligne de sa suppression. Une facture revient **Rejetée**.'],
     ], savoir: 'Si tu ne vois pas **Supprimer**, ce n’est pas encore installé chez toi.' }],
     lies: ['rejeter-une-facture'],
   },

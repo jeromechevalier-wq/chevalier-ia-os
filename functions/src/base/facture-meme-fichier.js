@@ -6,15 +6,17 @@ import { createHash } from 'node:crypto';
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended(\'facture_fichier:\' || coalesce(current_setting(\'app.espace_id\', true), \'\') || \':\' || $1, 0))';
 const SQL_SCAN = 'select s.id, s.facture_id, s.cree_le, not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee from public.factures_scans s where s.fichier_path = any($1::text[]) and s.facture_id is not null order by s.rang limit 1';
 
-// 250 (décision du 29/12/2026) : un PDF renvoyé après un REJET revient comme une nouvelle facture « à traiter ». La facture rejetée ne compte donc plus comme « déjà là ». Une facture supprimée
-// (absente de la vue factures) est toujours annoncée comme telle.
-const SQL_SCAN_SANS_REJETEES = SQL_SCAN.replace(' order by s.rang', ' and not exists (select 1 from public.factures r where r.id = s.facture_id and r.statut = \'refusee\') order by s.rang');
+// 250 (décision du 29/12/2026) : un PDF renvoyé après un REJET revient comme une nouvelle facture « à traiter ». La facture rejetée ne compte donc plus comme « déjà là ».
+// 251 : une facture supprimée (absente de la vue factures) non plus, dès que son numéro est libre. Supprimée avant 251 et numéro encore gardé : toujours annoncée comme supprimée (une fiche neuve
+// rejoindrait la fiche cachée à la lecture du numéro).
+export const SQL_SUPPRIMEE_LIBRE = 'exists (select 1 from public.factures_identite i where i.id = s.facture_id and i.numero_normalise is null and not exists (select 1 from public.factures v where v.id = i.id))';
+const SQL_SCAN_SANS_REJETEES = SQL_SCAN.replace(' order by s.rang', ` and not exists (select 1 from public.factures r where r.id = s.facture_id and r.statut = 'refusee') and not ${SQL_SUPPRIMEE_LIBRE} order by s.rang`);
 
 const signaler = (e) => process.stderr.write(`${JSON.stringify({ severity: 'ERROR', evenement: 'facture_meme_fichier', code: 'stockage_illisible', cause: String(e?.code ?? e?.name ?? 'inconnue').slice(0, 30) })}\n`);
 
 /**
  * Rend { id (du scan), facture_id, cree_le } ou null. Le fichier est désigné par son `contenu`, ou sans lui par `{ taille, empreinte }` (SHA-256 en hexadécimal : la question posée avant l'envoi).
- * `sansRejetees` : une facture rejetée est ignorée (les arrivées : « + Facture », Courrier) ; sans lui, elle est rendue comme les autres (« Joindre le PDF »).
+ * `sansRejetees` : une facture rejetée, ou supprimée dont le numéro est libre, est ignorée (les arrivées : « + Facture », Courrier) ; sans lui, elle est rendue comme les autres (« Joindre le PDF »).
  * Un stockage qui ne sait pas comparer, ou qui ÉCHOUE : null (l'échec est journalisé). Ce contrôle n'empêche jamais « Valider » du Courrier ni « + Facture ».
  */
 export async function factureDuMemeFichier(cx, { stockage, bucket, contenu = null, taille = null, empreinte = null, sansRejetees = false, journal = signaler }) {

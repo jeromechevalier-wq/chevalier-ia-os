@@ -2,7 +2,7 @@
 // Faux réseau (données inventées).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
-import { poserFauxReseau, FICHE, LIGNES_TABLE, appelsPorte } from './_faux-reseau-factures.js';
+import { poserFauxReseau, FICHE, LIGNES_TABLE, appelsPorte, avecRejetees } from './_faux-reseau-factures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/fiches-suppression/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', fullPage: true });
@@ -19,8 +19,8 @@ async function ouvrirPremiere(page, options) {
   return id;
 }
 
-test('SB-9 « Supprimer » tout en bas : confirmation, retour à la liste avec « Annuler » qui la remet', async ({ page }) => {
-  await ouvrirPremiere(page, { supprimes: [] });
+test('SB-9 « Supprimer » tout en bas d’une facture rejetée : confirmation, retour à la liste avec « Annuler » qui la remet', async ({ page }) => {
+  await ouvrirPremiere(page, { supprimes: [], factures: avecRejetees('a1').filter((f) => f.id === 'a1') });
   const bouton = page.locator('.page-examiner [data-action="supprimer-facture"]');
   await expect(bouton).toHaveText('Supprimer');
   await capturer(page, 'facture');
@@ -33,8 +33,18 @@ test('SB-9 « Supprimer » tout en bas : confirmation, retour à la liste avec �
   await expect.poll(async () => (await appelsPorte(page)).map((a) => a.nom).filter((n) => /supprimer|remettre/.test(n))).toEqual(['supprimer_facture', 'remettre_facture']);
 });
 
+for (const id of ['a1', 'h1']) {
+  test(`SB-9 (251) facture pas rejetée (${id}) : pas de bouton « Supprimer »`, async ({ page }) => {
+    await ouvrirPremiere(page, { supprimes: [], factures: LIGNES_TABLE().filter((f) => f.id === id) });
+    await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
+    await page.waitForTimeout(500); // la lecture « suppression installée ? » a répondu
+    await expect(page.locator('[data-action="supprimer-facture"]')).toHaveCount(0);
+    await capturer(page, `facture-pas-rejetee-${id}`);
+  });
+}
+
 test('SB-9 base sans les pièces supprimées : pas de bouton', async ({ page }) => {
-  await ouvrirPremiere(page, {});
+  await ouvrirPremiere(page, { factures: avecRejetees('a1').filter((f) => f.id === 'a1') });
   await expect(page.locator('[data-action="supprimer-facture"]')).toHaveCount(0);
 });
 

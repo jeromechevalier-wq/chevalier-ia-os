@@ -328,7 +328,7 @@ test('P2.19 états conservés : accès non réglé, erreur avec « Réessayer »
   // le chiffre jaune du menu « Factures en cours » suit la liste lue sur cette page
   const chiffre = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"] [data-role="compteur-menu"]');
   await expect(chiffre).toHaveText(/^8/);
-  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a1').statut = 'acceptee'; });
+  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a1').statut = 'acceptee'; window.__faux.factures.find((f) => f.id === 'h1').statut = 'refusee'; }); // 251 : seule une rejetée se supprime
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
   await ligne(page, 'h1').locator('[data-action="supprimer-facture"]').click(); // un geste de la liste : elle est relue
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();

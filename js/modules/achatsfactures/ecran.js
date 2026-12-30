@@ -406,9 +406,9 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   /** Nom lu d'une facture : deux factures du même fournisseur se distinguent par leur numéro et leur date. */
   const nomPrecis = (f) => [nomFournisseurAffiche(f), f.numero ? `n° ${f.numero}` : null, f.date_facture ? `du ${dateFr(f.date_facture)}` : null].filter(Boolean).join(' ');
 
-  /** La poubelle de la ligne, toujours visible (29/12/2026) ; absente quand la suppression n'est pas disponible (pas installée, compte lecteur). */
+  /** La poubelle de la ligne, toujours visible (29/12/2026), sur une facture rejetée seulement (251 : on rejette d'abord) ; absente quand la suppression n'est pas disponible (pas installée, compte lecteur). */
   function boutonSupprimer(f) {
-    if (supprimes === null || compteLecteur()) return null;
+    if (supprimes === null || compteLecteur() || !estRejetee(f)) return null;
     return boutonCorbeille({ nom: nomPrecis(f), action: 'supprimer-facture', disabled: occupe, onclick: () => supprimerLigne(f) });
   }
 

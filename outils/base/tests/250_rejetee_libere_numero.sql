@@ -7,6 +7,8 @@ set statement_timeout = '180s';
 
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
+-- Ce fichier prouve 250 SEULE : 251 (qui change la règle des supprimées, preuve dans tests/251) est retirée ici, puis remise à la fin.
+\ir ../scripts/251-revenir.sql
 \ir ../migrations/250_rejetee_libere_numero.sql
 \ir ../migrations/250_rejetee_libere_numero.sql
 \ir aides.inc
@@ -364,3 +366,4 @@ do $$ begin
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'zy_pas_deux_copies'), 0, '7 : retour arrière : le déclencheur non plus');
 end $$;
 \ir ../migrations/250_rejetee_libere_numero.sql
+\ir ../migrations/251_supprimer_seulement_rejetee.sql

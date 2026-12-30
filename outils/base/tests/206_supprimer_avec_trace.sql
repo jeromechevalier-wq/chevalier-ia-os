@@ -1,11 +1,15 @@
 -- 206 : SUPPRIMER UNE FACTURE OU UN BL, AVEC UNE TRACE. Données INVENTÉES seulement. Chaque message commence par SUP1 à SUP11.
+-- 251 (décision du 29/12/2026) : une facture se rejette d'abord, puis se supprime ; elle revient rejetée. Les gestes et les attentes de ce fichier suivent (preuve de 251 : tests/251).
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 \ir aides_bl.inc
 
 create or replace function pg_temp.statut_de(p text) returns text language sql as $$ select public.statut_de_facture(pg_temp.id(p))::text $$;
-grant execute on function pg_temp.statut_de(text) to public;
+create or replace function pg_temp.rejeter(p_f uuid) returns void language sql as $$
+  select public.rejeter_facture(p_f, 'erreur', 'Une phrase', null, public.statut_de_facture(p_f)::text, 'alice@exemple.test')
+$$;
+grant execute on function pg_temp.statut_de(text), pg_temp.rejeter(uuid) to public;
 select public.preparer_espace('espace-a');
 select public.preparer_espace('espace-b');
 select pg_temp.devant('espace-a');
@@ -20,12 +24,13 @@ begin
   perform pg_temp.bl('b101', '101');
   perform pg_temp.lier('F1', '101', 'b101');
   -- SUP1 : la facture disparaît des vues, rien n'est effacé, la trace dit qui et pourquoi.
+  perform pg_temp.rejeter(v_f);
   r := public.supprimer_facture(v_f, 'Essai', 'alice@exemple.test');
   perform pg_temp.egal(r ->> 'resultat', 'supprimee', 'SUP1 : supprimée');
   perform pg_temp.egal((select count(*)::int from public.factures where id = v_f), 0, 'SUP1 : hors de la vue factures');
   perform pg_temp.egal((select count(*)::int from public.factures_identite where id = v_f), 1, 'SUP1 : la fiche reste en base');
   perform pg_temp.egal((select count(*)::int from public.lignes_facture_lues where facture_id = v_f), 2, 'SUP1 : les lignes lues restent');
-  perform pg_temp.egal((select supprime_par || '|' || raison || '|' || numero || '|' || rejet_pose::text from public.v_achats_supprimes where objet_id = v_f), 'alice@exemple.test|Essai|F1|true', 'SUP1 : la trace');
+  perform pg_temp.egal((select supprime_par || '|' || raison || '|' || numero || '|' || rejet_pose::text from public.v_achats_supprimes where objet_id = v_f), 'alice@exemple.test|Essai|F1|false', 'SUP1 : la trace');
   perform pg_temp.egal(public.statut_de_facture(v_f)::text, 'refusee', 'SUP2 : rejetée, donc hors des totaux');
   perform pg_temp.egal((select count(*)::int from public.v_td_factures where facture_id = v_f), 0, 'SUP2 : hors des chiffres');
   -- SUP3 : le BL qu'elle tenait redevient libre.
@@ -34,12 +39,14 @@ begin
   perform pg_temp.doit_echouer(format('select public.supprimer_facture(%L, null, ''alice@exemple.test'')', v_f), 'deja_supprimee');
   perform pg_temp.doit_echouer(format('select public.annuler_rejet_facture(%L, ''Une phrase'', ''alice@exemple.test'')', v_f), 'facture_supprimee');
   perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, ''numero'', ''F1-bis'', ''erreur_de_lecture'', ''alice@exemple.test'')', v_f), 'facture_supprimee');
-  -- La fiche cachée garde sa clé : le même numéro renvoyé la rejoint (aucune seconde fiche).
-  perform pg_temp.egal((select numero_normalise is not null from public.factures_identite where id = v_f), true, 'SUP4 : la clé reste à la fiche cachée');
+  -- 251 : la fiche cachée ne garde plus sa clé : le même numéro renvoyé fait une facture neuve.
+  perform pg_temp.egal((select numero_normalise is null from public.factures_identite where id = v_f), true, 'SUP4 : la fiche cachée ne garde pas la clé');
 
-  -- SUP5 : remettre : elle revient comme avant (à traiter), son lien avec le BL compte de nouveau.
+  -- SUP5 : remettre : elle revient rejetée (251) ; son rejet annulé, elle est à traiter comme avant et son lien avec le BL compte de nouveau.
   r := public.remettre_facture(v_f, 'alice@exemple.test');
-  perform pg_temp.egal((r ->> 'resultat') || ':' || (r ->> 'retour'), 'remise:a_traiter', 'SUP5 : remise');
+  perform pg_temp.egal((r ->> 'resultat') || ':' || (r ->> 'retour'), 'remise:rejetee', 'SUP5 : remise');
+  perform pg_temp.egal(pg_temp.statut_de('F1'), 'refusee', 'SUP5 : elle revient rejetée');
+  perform public.annuler_rejet_facture(v_f, 'Une phrase', 'alice@exemple.test');
   perform pg_temp.egal(pg_temp.statut_de('F1'), 'a_valider', 'SUP5 : à traiter comme avant');
   perform pg_temp.egal(pg_temp.bon('F1', '101'), 'lie:-:b101', 'SUP5 : le lien compte de nouveau');
   perform pg_temp.doit_echouer(format('select public.remettre_facture(%L, ''alice@exemple.test'')', v_f), 'pas_supprimee');
@@ -83,7 +90,7 @@ begin
   perform set_config('app.par_ou', 'ecran', false);
 end $$;
 
--- SUP10 : « agence choisie » supprimée puis remise : même agence, même chantier ; agence désactivée entre-temps : elle revient « à traiter ».
+-- SUP10 : « agence choisie » rejetée, supprimée, remise, puis son rejet annulé : même agence, même chantier ; agence désactivée entre-temps : elle revient « à traiter ».
 do $$
 declare v_h uuid; v_i uuid; v_ag uuid; v_ch uuid; r jsonb;
 begin
@@ -97,16 +104,20 @@ begin
                                   (select e.ordre from public.v_affectation_endroits e where e.facture_id = v_h and e.question = 'ou' and e.niveau = 'facture' and e.bon_numero is null and e.ligne_id is null),
                                   v_ch, 'alice@exemple.test');
   perform pg_temp.egal((select count(*) > 0 from public.affectations_reparties where facture_id = v_h), true, 'SUP10 : affectée à son chantier, dans la répartition rangée');
+  perform pg_temp.rejeter(v_h);
   perform public.supprimer_facture(v_h, null, 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.v_td_factures where facture_id = v_h), 0, 'SUP10 : supprimée, hors des chiffres');
   perform pg_temp.egal((select count(*)::int from public.v_affectations_reparties_ecarts), 0, 'SUP10 : sans écart');
-  r := public.remettre_facture(v_h, 'alice@exemple.test');
+  perform public.remettre_facture(v_h, 'alice@exemple.test');
+  r := public.annuler_rejet_facture(v_h, 'Une phrase', 'alice@exemple.test');
   perform pg_temp.egal((select count(*) > 0 from public.affectations_reparties where facture_id = v_h), true, 'SUP10 : remise, de retour dans la répartition');
   perform pg_temp.egal((r ->> 'retour') || ':' || pg_temp.statut_de('F3'), 'acceptee:acceptee', 'SUP10 : agence choisie retrouvée');
   perform pg_temp.egal((select etablissement_id = v_ag and chantier_id = v_ch from public.factures where id = v_h), true, 'SUP10 : même agence, même chantier');
+  perform pg_temp.rejeter(v_i);
   perform public.supprimer_facture(v_i, null, 'alice@exemple.test');
   perform public.desactiver_agence(v_ag, 'alice@exemple.test');
-  r := public.remettre_facture(v_i, 'alice@exemple.test');
+  perform public.remettre_facture(v_i, 'alice@exemple.test');
+  r := public.annuler_rejet_facture(v_i, 'Une phrase', 'alice@exemple.test');
   perform pg_temp.egal((r ->> 'retour') || ':' || pg_temp.statut_de('F4'), 'a_traiter:a_valider', 'SUP10 : agence désactivée : à traiter');
 end $$;
 
@@ -134,7 +145,8 @@ end $$;
 set role porte;
 do $$ begin
   perform pg_temp.devant('espace-a', 'ecran');
-  perform public.supprimer_facture(pg_temp.fa('F9', null), null, 'alice@exemple.test');
+  perform pg_temp.rejeter(pg_temp.fa('F9', null));
+  perform public.supprimer_facture(pg_temp.id('F9'), null, 'alice@exemple.test');
 end $$;
 reset role;
 create temp table sup11 as select (select count(*) from public.v_achats_supprimes) as supprimes, (select count(*) from public.achats_suppressions) as trace, (select count(*) from public.factures) as visibles;
@@ -151,3 +163,4 @@ do $$ begin
   perform pg_temp.egal((select count(*) from public.v_achats_supprimes) = (select supprimes from sup11), true, 'SUP11 : rejouer 206 remet les supprimées');
   perform pg_temp.egal(has_function_privilege('porte', 'public.supprimer_facture(uuid, text, text, uuid)', 'execute'), true, 'SUP11 : et le geste');
 end $$;
+\ir ../migrations/251_supprimer_seulement_rejetee.sql

@@ -247,6 +247,7 @@ select pg_temp.semer('esp-b', 'B', 'bob@exemple.test');
       try { await admin.query(sql, v); await admin.query('commit'); } catch (err) { await admin.query('rollback'); throw err; }
     };
     const lireSupprimees = async () => (await service.executer(NAV('alice@exemple.test'), DEMANDE)).entrees.filter((x) => x.source === 'suppression');
+    await geste("select public.rejeter_facture($1, 'erreur', 'Une phrase', null, public.statut_de_facture($1)::text, 'alice@exemple.test')", [f]); // 251 : on rejette, puis on supprime
     await geste("select public.supprimer_facture($1, 'Raison A-esp', 'alice@exemple.test')", [f]);
     const [s] = await lireSupprimees();
     assert.deepEqual([s.action, s.piece, s.facture_id, s.fournisseur, s.motif, s.qui, s.geste, s.defaisable, s.facture_trouvee], ['supprimer', 'facture', f, 'Fournisseur A-esp', 'Raison A-esp', 'alice@exemple.test', 'remettre', true, false]);
