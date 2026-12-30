@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, LIGNES_MAX, LIGNES_EXCEL_MAX, OCTETS_EXCEL_MAX, lireDonneesExcel, fabriquerExcelDepuis,
+  creerServiceTresorerie, SQL_NOTES_INSTALLEES, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, LIGNES_MAX, LIGNES_EXCEL_MAX, OCTETS_EXCEL_MAX, lireDonneesExcel, fabriquerExcelDepuis,
 } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
@@ -44,6 +44,7 @@ function fausseBase({ lignes = [ligne({ montant_signe: '-1000.00' })], resume = 
       if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (erreurSur === sql) { const e = new Error('détail interne 100,00 € Société A'); e.code = '57P01'; throw e; }
       if (sql === SQL_ACCES) return { rows: [{ ouvert }] };
+      if (sql === SQL_NOTES_INSTALLEES) return { rows: [{ installee: false }] };   // 252 pas installée : aucune note
       if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
       if (sql === SQL_ECHEANCES) return { rows: lignes };
       if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: false }] };   // 199 pas installée : aucune alerte
@@ -82,7 +83,7 @@ describe('T-PR7.P1 ce que la porte rend', () => {
     const r = await lire(service());
     const cl = ouvrirFichier(r);
     const dec = cl.feuilles.find((f) => f.nom === 'Décembre 2026');
-    assert.match(cl.texte(dec.chemin), /<c r="D5"[^>]*><v>-1000\.00<\/v><\/c>/);
+    assert.match(cl.texte(dec.chemin), /<c r="E5"[^>]*><v>-1000\.00<\/v><\/c>/);
   });
   test('T-PR7.P1 la réponse ne contient que : ok, nom, mime, contenu, nb_mois', async () => {
     assert.deepEqual(Object.keys(await lire(service())).sort(), ['contenu', 'mime', 'nb_mois', 'nom', 'ok']);

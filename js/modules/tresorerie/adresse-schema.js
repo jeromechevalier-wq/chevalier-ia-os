@@ -11,7 +11,7 @@ export const VALEUR_VIDE = '_vide';
 export const moisValable = (t) => typeof t === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(t);
 
 /** Le paramètre de chaque colonne (l'état de la colonne « ÉTAT + RÉGLÉ LE » s'appelle `etat`). */
-export const PARAM_COLONNE = Object.freeze({ nom: 'nom', numero: 'numero', date: 'date', montant: 'montant', echeance: 'echeance', etatRegle: 'etat', par: 'par' });
+export const PARAM_COLONNE = Object.freeze({ nom: 'nom', numero: 'numero', note: 'note', date: 'date', montant: 'montant', echeance: 'echeance', etatRegle: 'etat', par: 'par' });
 /** Les paramètres de fourchette de chaque colonne qui en a une : { de, a }. */
 export const PARAMS_FOURCHETTE = Object.freeze({ montant: ['montant_min', 'montant_max'], date: ['date_du', 'date_au'], echeance: ['echeance_du', 'echeance_au'], etatRegle: ['regle_du', 'regle_au'] });
 

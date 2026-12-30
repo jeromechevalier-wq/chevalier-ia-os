@@ -64,7 +64,7 @@ describe('H1-5 « Défaire » : une seule règle, la même que la base (migratio
     assert.deepEqual([...ACTIONS_SANS_EFFET_SUR_DEFAIRE], ['defaire', 'date_lue', 'figer_montant']);
     assert.ok(Object.isFrozen(ACTIONS_DEFAISABLES) && Object.isFrozen(ACTIONS_SANS_EFFET_SUR_DEFAIRE));
   });
-  test('H1-5 verrou contre la base : le corps de tresorerie_defaire (083) a les mêmes 8 gestes et saute « defaire » et « date_lue » ; seule la 199 la redéfinit, avec les mêmes gestes', () => {
+  test('H1-5 verrou contre la base : le corps de tresorerie_defaire (083) a les mêmes 8 gestes et saute « defaire » et « date_lue » ; seules la 199 et la 252 la redéfinissent, avec les mêmes gestes', () => {
     const texte = readFileSync(new URL('083_tresorerie_pont.sql', MIGRATIONS), 'utf8');
     const debut = texte.indexOf('create or replace function public.tresorerie_defaire(');
     assert.ok(debut >= 0, 'tresorerie_defaire est dans 083');
@@ -77,7 +77,7 @@ describe('H1-5 « Défaire » : une seule règle, la même que la base (migratio
     assert.ok(corps.includes('x.ligne_id = v_h.ligne_id and x.ordre > v_h.ordre'), '083 cherche un changement PLUS RÉCENT de la MÊME ligne');
     assert.ok(corps.includes('d.annule_id = v_h.id'), '083 refuse une entrée déjà défaite');
     const plusRecentes = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_.*\.sql$/.test(f) && Number(f.slice(0, 3)) > 83);
-    for (const f of plusRecentes.filter((x) => !x.startsWith('199_'))) {
+    for (const f of plusRecentes.filter((x) => !x.startsWith('199_') && !x.startsWith('252_'))) {
       assert.ok(!/function\s+public\.tresorerie_defaire\s*\(/.test(readFileSync(new URL(f, MIGRATIONS), 'utf8')),
         `${f} redéfinit tresorerie_defaire : relire la nouvelle définition et aligner etatsDefaire (functions/src/base/tresorerie-base.js)`);
     }
@@ -91,6 +91,12 @@ describe('H1-5 « Défaire » : une seule règle, la même que la base (migratio
     assert.deepEqual([...actions].sort(), [...ACTIONS_DEFAISABLES].sort());
     assert.ok(corps.includes("x.action not in ('defaire', 'date_lue', 'figer_montant')"), '199 saute les trois');
     assert.ok(corps.includes('x.ligne_id = v_h.ligne_id and x.ordre > v_h.ordre') && corps.includes('d.annule_id = v_h.id'));
+  });
+  test('H1-5 (252) la définition de 252 est celle de 199, avec la seule ligne « note » en plus : mêmes gestes, mêmes refus', () => {
+    const corps = (f) => { const t = readFileSync(new URL(f, MIGRATIONS), 'utf8'); const d = t.indexOf('create or replace function public.tresorerie_defaire('); return t.slice(d, t.indexOf('end $$;', d)); };
+    const sansAjouts = corps('252_tresorerie_note.sql').replace(/\n-- 252 : début[\s\S]*?-- 252 : fin/g, '');
+    const lisse = (x) => x.replace(/\s+/g, ' ');
+    assert.equal(lisse(sansAjouts), lisse(corps('199_tresorerie_montant_paye_fige.sql')));
   });
   test('C6 (199) un montant noté par la routine après le paiement laisse le paiement défaisable', () => {
     const etats = etatsDefaire([{ id: 'h2', action: 'figer_montant', annule_id: null }, { id: 'h1', action: 'regler', annule_id: null }]);

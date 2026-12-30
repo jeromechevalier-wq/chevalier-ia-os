@@ -33,11 +33,12 @@ export function ajoutPret({ choix, creation, montant, echeance }) {
  * Ce qu'on envoie à la porte d’ajout du serveur : `sens` (« sortie » / « entree »), UNE personne en face (`avec_qui` = fiche choisie, ou `nouvelle_fiche` = « + Créer » : nom et type), le montant en centimes
  * entiers et l'échéance. Jamais de société, d'avoir, de numéro, de moyen ni de délégation (retirés de l'ajout). `confirmerDoublon` : seulement après « Créer quand même ».
  */
-export function corpsAjout({ sens, choix, creation, montant, echeance, confirmerDoublon = false }) {
+export function corpsAjout({ sens, choix, creation, montant, echeance, note = '', confirmerDoublon = false }) {
   const enFace = choix
     ? { avec_qui: { genre: choix.genre, id: choix.id } }
     : { nouvelle_fiche: { nom: String(creation.nom).trim(), etiquette_id: creation.etiquetteId, ...(confirmerDoublon ? { confirmer_doublon: true } : {}) } };   // jamais de genre : le serveur le déduit du type
-  return { sens, ...enFace, montant, echeance };
+  const texte = String(note ?? '').trim();
+  return { sens, ...enFace, montant, echeance, ...(texte ? { note: texte } : {}) };   // pas de note : la clé n'est pas envoyée (rien ne change sans la migration 252)
 }
 
 /**

@@ -73,7 +73,7 @@ function ouvrir(octets) {
       if (c.v === null) return null;
       return { nombre: c.v, brut: c };
     };
-    const ligneDe = (numero) => 'ABCDEFGHI'.split('').map((l) => lire(`${l}${numero}`));
+    const ligneDe = (numero) => 'ABCDEFGHIJ'.split('').map((l) => lire(`${l}${numero}`));
     const texte = (ref) => lire(ref)?.texte ?? null;
     const nombre = (ref) => { const x = lire(ref); return x && x.nombre !== undefined ? Number(x.nombre) : null; };
     const derniere = Number(/<dimension ref="A1:[A-Z]+(\d+)"/.exec(brut)?.[1] ?? 0);
@@ -123,15 +123,15 @@ describe('T-PR7.X2 des valeurs, pas de formules', () => {
     for (const e of zip.entrees.filter((x) => x.nom.startsWith('xl/worksheets/'))) assert.ok(!/<f[\s>/]/.test(zip.lire(e.nom).toString('utf8')), `${e.nom} contient une formule`);
     const dec = ouvrir(f.octets).feuille('Décembre 2026');
     const r = rangDe(dec, 'FA-404');
-    const montant = dec.lire(`D${r}`);
+    const montant = dec.lire(`E${r}`);
     assert.ok(montant && montant.nombre !== undefined, 'le montant est un nombre');
-    assert.equal(jourDeSerie(dec.nombre(`E${r}`)), '2026-12-02');   // date d'échéance : une vraie date
-    assert.equal(jourDeSerie(dec.nombre(`G${r}`)), '2026-12-03');   // réglé le : une vraie date
+    assert.equal(jourDeSerie(dec.nombre(`F${r}`)), '2026-12-02');   // date d'échéance : une vraie date
+    assert.equal(jourDeSerie(dec.nombre(`H${r}`)), '2026-12-03');   // réglé le : une vraie date
   });
   test('T-PR7.X2 les montants sont exacts au centime (aucune virgule flottante)', () => {
     const lignes = [ligne({ montant_signe: -1234567, date_echeance: '2026-12-20' }), ligne({ montant_signe: 1, date_echeance: '2026-12-21', sens: 'client' }), ligne({ montant_signe: -5, date_echeance: '2026-12-22' })];
     const dec = ouvrir(fichier(lignes).octets).feuille('Décembre 2026');
-    const valeurs = [5, 6, 7].map((r) => dec.lire(`D${r}`).nombre).sort();
+    const valeurs = [5, 6, 7].map((r) => dec.lire(`E${r}`).nombre).sort();
     assert.deepEqual(valeurs, ['-12345.67', '-0.05', '0.01'].sort());
   });
 });
@@ -149,13 +149,13 @@ describe('T-PR7.X3 cohérence avec le tableau', () => {
       const feuille = x.feuille(`${['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'][Number(m.mois.slice(5)) - 1]} ${m.mois.slice(0, 4)}`);
       tableau.lignes.forEach((l, k) => {
         const r = EN_TETE + 1 + k;
-        assert.equal(feuille.texte(`F${r}`), MOT_ETAT[l.etat], `état, ${m.mois} ligne ${k}`);
+        assert.equal(feuille.texte(`G${r}`), MOT_ETAT[l.etat], `état, ${m.mois} ligne ${k}`);
         assert.equal(feuille.texte(`B${r}`) ?? '–', l.numero === null ? '–' : texteSur(l.numero), `numéro, ${m.mois} ligne ${k}`);
-        assert.equal(l.montant === null ? feuille.texte(`D${r}`) : feuille.lire(`D${r}`).nombre, l.montant === null ? '–' : centimes(l.montant), `montant, ${m.mois} ligne ${k}`);
+        assert.equal(l.montant === null ? feuille.texte(`E${r}`) : feuille.lire(`E${r}`).nombre, l.montant === null ? '–' : centimes(l.montant), `montant, ${m.mois} ligne ${k}`);
         assert.equal(feuille.texte(`A${r}`) ?? '–', l.nom === null ? '–' : texteSur(l.nom));
       });
       const apres = EN_TETE + Math.max(tableau.lignes.length, 1) + 2;   // une ligne vide, puis les trois totaux
-      const valeur = (r) => Math.round(feuille.nombre(`D${r}`) * 100);
+      const valeur = (r) => Math.round(feuille.nombre(`E${r}`) * 100);
       assert.equal(feuille.texte(`A${apres}`), TEXTES.aPayer);
       assert.equal(valeur(apres), tableau.totaux.a_payer, `à payer ${m.mois}`);
       assert.equal(valeur(apres + 1), tableau.totaux.a_recevoir, `à recevoir ${m.mois}`);
@@ -170,11 +170,11 @@ describe('T-PR7.X3 cohérence avec le tableau', () => {
     let r = null;
     for (let k = EN_TETE + 1; k <= dec.derniere; k += 1) if (dec.texte(`A${k}`) === TEXTES.delegation) r = k;
     assert.ok(r, 'la ligne « Délégation » existe');
-    assert.equal(Math.round(dec.nombre(`D${r}`) * 100), 70000, '1 000 € − 300 € = 700 € (la ligne client n\'y est pas)');
+    assert.equal(Math.round(dec.nombre(`E${r}`) * 100), 70000, '1 000 € − 300 € = 700 € (la ligne client n\'y est pas)');
     const seulAvoir = ouvrir(fichier([ligne({ numero: 'D-4', delegation: true, avoir: true, montant_signe: 30000 })]).octets).feuille('Décembre 2026');
     let r2 = null;
     for (let k = EN_TETE + 1; k <= seulAvoir.derniere; k += 1) if (seulAvoir.texte(`A${k}`) === TEXTES.delegation) r2 = k;
-    assert.equal(Math.round(seulAvoir.nombre(`D${r2}`) * 100), -30000, 'un avoir seul : − 300 €, montré tel quel');
+    assert.equal(Math.round(seulAvoir.nombre(`E${r2}`) * 100), -30000, 'un avoir seul : − 300 €, montré tel quel');
   });
   test('T-PR7.X3 une facture impayée de septembre se voit de septembre à décembre, jamais en janvier', () => {
     const x = ouvrir(fichier().octets);
@@ -189,18 +189,19 @@ describe('T-PR7.X3 cohérence avec le tableau', () => {
     const sept = trouver('Septembre 2026');
     const dec = trouver('Décembre 2026');
     assert.ok(sept && dec);
-    assert.equal(sept.f.texte(`F${sept.r}`), 'PAYÉ');
-    assert.match(sept.f.texte(`I${sept.r}`), /payée en déc\./);
-    assert.equal(jourDeSerie(dec.f.nombre(`G${dec.r}`)), '2026-12-05');
+    assert.equal(sept.f.texte(`G${sept.r}`), 'PAYÉ');
+    assert.match(sept.f.texte(`J${sept.r}`), /payée en déc\./);
+    assert.equal(jourDeSerie(dec.f.nombre(`H${dec.r}`)), '2026-12-05');
   });
 });
 
 describe('T-PR7.X4 les colonnes et les couleurs du tableau', () => {
   test('T-PR7.X4 les colonnes du tableau dans l\'ordre, puis REMARQUE ; la société sur chaque ligne', () => {
     // 16/12/2026 : « RÉGLÉ PAR » partout (décision 5 du look façon Excel) : l'écran ET le fichier Excel fabriqué par le serveur (l'écart déclaré par la PR du look est corrigé).
-    assert.deepEqual(COLONNES.slice(0, 8), Object.values(ecran.TEXTES.colonnes).slice(0, 8));
+    assert.deepEqual(COLONNES.slice(0, 9), Object.values(ecran.TEXTES.colonnes).slice(0, 9));
     assert.equal(ecran.TEXTES.colonnes.par, 'RÉGLÉ PAR');
-    assert.equal(COLONNES[7], 'RÉGLÉ PAR');
+    assert.equal(COLONNES[2], 'NOTE');
+    assert.equal(COLONNES[8], 'RÉGLÉ PAR');
     const dec = ouvrir(fichier().octets).feuille('Décembre 2026');
     assert.deepEqual(dec.ligneDe(EN_TETE).map((c) => c?.texte), COLONNES);
     const noms = []; for (let r = EN_TETE + 1; r <= EN_TETE + 12; r += 1) { const t = dec.texte(`A${r}`); if (t) noms.push(t); }
@@ -208,7 +209,7 @@ describe('T-PR7.X4 les colonnes et les couleurs du tableau', () => {
   });
   test('T-PR7.X4 une fonction « filtre automatique » couvre l\'en-tête et les lignes', () => {
     const dec = ouvrir(fichier().octets).feuille('Décembre 2026');
-    assert.match(dec.brut, /<autoFilter ref="A4:I\d+"\/>/);
+    assert.match(dec.brut, /<autoFilter ref="A4:J\d+"\/>/);
   });
   test('T-PR7.X4 les fonds : impayé gris, payé bleu, client vert, délégation bleu soutenu ; l\'impayé est en italique', () => {
     const x = ouvrir(fichier().octets);
@@ -217,7 +218,7 @@ describe('T-PR7.X4 les colonnes et les couleurs du tableau', () => {
     const fonds = [...styles.match(/<fills[\s\S]*<\/fills>/)[0].matchAll(/<fill>([\s\S]*?)<\/fill>/g)].map((m) => /fgColor rgb="(\w+)"/.exec(m[1])?.[1] ?? null);
     const cellXfs = styles.match(/<cellXfs[\s\S]*<\/cellXfs>/)[0];
     const xfs = [...cellXfs.matchAll(/<xf numFmtId="\d+" fontId="(\d+)" fillId="(\d+)"/g)].map((m) => ({ police: Number(m[1]), fond: fonds[Number(m[2])] }));
-    const fondDe = (numero) => xfs[Number(new RegExp(`<c r="F${rangDe(dec, numero)}" s="(\\d+)"`).exec(dec.brut)[1])];
+    const fondDe = (numero) => xfs[Number(new RegExp(`<c r="G${rangDe(dec, numero)}" s="(\\d+)"`).exec(dec.brut)[1])];
     assert.equal(fondDe('FA-101').fond, 'FFD9D9D9');   // impayé : gris
     assert.equal(fondDe('FA-404').fond, 'FFD0E2F3');   // payé : bleu
     assert.equal(fondDe('FC-77').fond, 'FFD9EAD3');    // client : vert
@@ -233,8 +234,9 @@ describe('T-PR7.X5 donnée manquante : « – » et la raison', () => {
     let r = null;
     for (let k = EN_TETE + 1; k <= dec.derniere; k += 1) if (dec.texte(`A${k}`) === 'Société H') r = k;
     assert.ok(r, 'la ligne sans données existe');
-    for (const c of ['B', 'C', 'D', 'E', 'H']) assert.equal(dec.texte(`${c}${r}`), '–', `case ${c}`);
-    const remarque = dec.texte(`I${r}`);
+    assert.equal(dec.texte(`C${r}`) ?? '', '', 'sans note : la case NOTE reste vide');
+    for (const c of ['B', 'D', 'E', 'F', 'I']) assert.equal(dec.texte(`${c}${r}`), '–', `case ${c}`);
+    const remarque = dec.texte(`J${r}`);
     for (const t of [BULLES.numero, BULLES.date, BULLES.montant, BULLES.echeance, BULLES.moyen]) assert.ok(remarque.includes(t), t);
   });
   test('T-PR7.X5 les mots sont ceux de l\'écran (états, moyens, bulles, étiquettes)', () => {
@@ -273,13 +275,13 @@ describe('T-PR7.X5 donnée manquante : « – » et la raison', () => {
   test('T-PR7.X5 une facture des Achats non lue dit « La facture n\'a pas pu être lue »', () => {
     const lignes = [ligne({ origine: 'achats', nom: null, numero: null, date_piece: null, montant_signe: null, date_echeance: '2026-12-20' })];
     const dec = ouvrir(fichier(lignes).octets).feuille('Décembre 2026');
-    assert.ok(dec.texte(`I${EN_TETE + 1}`).includes(BULLES.nonLue));
+    assert.ok(dec.texte(`J${EN_TETE + 1}`).includes(BULLES.nonLue));
     assert.equal(dec.texte(`A${EN_TETE + 1}`), '–');
   });
   test('T-PR7.X5 le montant à confirmer, la date à vérifier, l\'urgence, les parts et le report sont dits en REMARQUE', () => {
     const lignes = [ligne({ numero: 'U-1', urgent: true, a_confirmer: true, date_echeance: '2026-12-22', nb_parts: 3, rang: 2 }), ligne({ numero: 'R-1', date_echeance: '2026-11-10' })];
     const dec = ouvrir(fichier(lignes).octets).feuille('Décembre 2026');
-    const remarques = []; for (let r = EN_TETE + 1; r <= EN_TETE + 3; r += 1) remarques.push(dec.texte(`I${r}`));
+    const remarques = []; for (let r = EN_TETE + 1; r <= EN_TETE + 3; r += 1) remarques.push(dec.texte(`J${r}`));
     const tout = remarques.join(' | ');
     assert.match(tout, /urgent/); assert.match(tout, /montant à confirmer/); assert.match(tout, /2 sur 3/); assert.match(tout, /reportée d’un mois précédent/); assert.match(tout, /à payer dans 7 jours/); assert.match(tout, /35 jours de retard/);
   });
@@ -396,16 +398,16 @@ describe('T-PR7.X5 valeurs illisibles : jamais une case vide sans raison', () =>
     const lignes = [ligne({ nom: 'Société Z', numero: 'FA-900', date_echeance: '2026-12-20', date_piece: 'hier', moyen: 'troc' })];
     const dec = ouvrir(fichier(lignes).octets).feuille('Décembre 2026');
     const r = rangDe(dec, 'FA-900');
-    assert.equal(dec.texte(`C${r}`), 'hier');
-    assert.equal(dec.texte(`H${r}`), 'troc');
-    assert.match(dec.texte(`I${r}`), /Valeur illisible\./);
+    assert.equal(dec.texte(`D${r}`), 'hier');
+    assert.equal(dec.texte(`I${r}`), 'troc');
+    assert.match(dec.texte(`J${r}`), /Valeur illisible\./);
   });
   test('T-PR7.X5 une date illisible qui commence par « = » reste un texte (apostrophe) avec sa raison', () => {
     const lignes = [ligne({ nom: 'Société Z', numero: 'FA-901', date_echeance: '2026-12-20', date_piece: '=1+1' })];
     const dec = ouvrir(fichier(lignes).octets).feuille('Décembre 2026');
     const r = rangDe(dec, 'FA-901');
-    assert.equal(dec.texte(`C${r}`), '\'=1+1');
-    assert.match(dec.texte(`I${r}`), /Valeur illisible\./);
+    assert.equal(dec.texte(`D${r}`), '\'=1+1');
+    assert.match(dec.texte(`J${r}`), /Valeur illisible\./);
   });
 });
 
@@ -430,7 +432,7 @@ describe('T-PR7.X8 cas vides', () => {
     const dec = x.feuille('Décembre 2026');
     assert.equal(dec.texte(`A${EN_TETE + 1}`), TEXTES.aucuneFacture);
     assert.equal(dec.texte(`A${EN_TETE + 3}`), TEXTES.aPayer);
-    assert.equal(Number(dec.lire(`D${EN_TETE + 3}`).nombre), 0);
+    assert.equal(Number(dec.lire(`E${EN_TETE + 3}`).nombre), 0);
     assert.ok(!/<autoFilter/.test(dec.brut), 'pas de filtre sur un tableau vide');
     assert.ok(x.noms.includes(NOM_ONGLET_PREVISION));
     assert.equal(x.feuille('Janvier 2026').texte(`A${EN_TETE + 1}`), TEXTES.aucuneFacture);

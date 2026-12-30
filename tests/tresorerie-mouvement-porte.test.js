@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, REFUS_BASE, SQL_ECHEANCES, SQL_FENETRE_ECHEANCES, SQL_RETIREES, SQL_HISTORIQUE_GLOBAL, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE } from '../functions/src/base/tresorerie-base.js';
+import { creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_NOTES_INSTALLEES, SQL_ACCES, SQL_DOUBLONS_INSTALLES, REFUS_BASE, SQL_ECHEANCES, SQL_FENETRE_ECHEANCES, SQL_RETIREES, SQL_HISTORIQUE_GLOBAL, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, REFUS_MOUVEMENT, MESSAGE_GESTE_NON_PERMIS, traduireRefusMouvement } from '../functions/src/base/tresorerie-ecritures.js';
 import { REFUS_CRMSQL, SQL_FICHE_EXISTANTE } from '../functions/src/base/crmsql-base.js';
 
@@ -45,6 +45,7 @@ function fausseBase({ ouvert = true, reponses = () => null } = {}) {
           if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
           if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
           if (sql === SQL_ACCES) return { rows: [{ ouvert }] };
+          if (sql === SQL_NOTES_INSTALLEES) return { rows: [{ installee: false }] };   // 252 pas installée : aucune note
           if (sql === SQL_DOUBLONS_INSTALLES) return { rows: [{ installee: true }] };
           const r = reponses(sql, valeurs);
           if (r) return r;
@@ -73,7 +74,7 @@ describe('TM.1 la porte : liste fermée, clés permises, voie et personne', () =
   test('TM.1 la liste des actions gagne exactement une action, n\'en perd aucune', () => {
     assert.ok(ACTIONS_TRESORERIE.includes(ACTION) && ACTIONS_ECRITURE.includes(ACTION));
     for (const a of ['tresorerie_ajouter_ligne', 'tresorerie_creer_societe', 'tresorerie_creer_repetition', 'tresorerie_modifier_societe']) assert.ok(ACTIONS_TRESORERIE.includes(a), a);   // les anciennes portes restent
-    assert.deepEqual([...ECRITURES[ACTION].cles].sort(), ['avec_qui', 'delegation', 'echeance', 'montant', 'nouvelle_fiche', 'sens']);
+    assert.deepEqual([...ECRITURES[ACTION].cles].sort(), ['avec_qui', 'delegation', 'echeance', 'montant', 'note', 'nouvelle_fiche', 'sens']);
     assert.ok(Object.isFrozen(ECRITURES));
   });
   test('TM.1 une demande valide : UNE transaction « begin », rôle de la porte, un seul commit, rien d\'autre écrit que par les fonctions de la base', async () => {

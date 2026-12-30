@@ -88,7 +88,7 @@ export function regrouperEcheancier(lignes, estSalaire) {
   const salaires = [];
   for (const l of lignes) (estSalaire(l.echeance_id) ? salaires : autres).push(l);
   const groupees = grouper(salaires, cleEcheancier).map((membres) => ({
-    echeance_id: null, ligne_id: null, nom: NOM_SALAIRES, sens: commun(membres, 'sens'), numero: null, date_piece: null, montant: somme(membres.map((x) => x.montant)),
+    echeance_id: null, ligne_id: null, nom: NOM_SALAIRES, sens: commun(membres, 'sens'), numero: null, note: null, date_piece: null, montant: somme(membres.map((x) => x.montant)),
     echeance: commun(membres, 'echeance'), etat: commun(membres, 'etat'), etiquette: commun(membres, 'etiquette'), regle_le: commun(membres, 'regle_le'), paye_en: commun(membres, 'paye_en'),
     moyen: commun(membres, 'moyen'), rang: 1, nb_parts: membres.length, urgent: unAuMoins(membres, 'urgent'), a_confirmer: unAuMoins(membres, 'a_confirmer'),
     sans_date: unAuMoins(membres, 'sans_date'), sans_montant: unAuMoins(membres, 'sans_montant'), date_a_verifier: unAuMoins(membres, 'date_a_verifier'), report: unAuMoins(membres, 'report'),
@@ -168,7 +168,7 @@ const ecartPaye = (e) => (e ? { paye: euros(e.paye), total: euros(e.total), fact
 const memePayee = (m) => (m ? { role: m.role, autre_ligne_id: m.autre_ligne_id, payee_le: m.payee_le, deux_payees: m.deux_payees === true, report_possible: m.report_possible === true,
   echeance_gardee: m.echeance_gardee, montant: euros(m.montant), moyen: m.moyen } : null);
 const ligneEcheancier = (l) => ({
-  echeance_id: l.echeance_id, ligne_id: l.ligne_id, nom: l.nom, sens: l.sens, numero: l.numero, date_piece: l.date_piece, montant: euros(l.montant), echeance: l.echeance, etat: l.etat,
+  echeance_id: l.echeance_id, ligne_id: l.ligne_id, nom: l.nom, sens: l.sens, numero: l.numero, note: l.note ?? null, date_piece: l.date_piece, montant: euros(l.montant), echeance: l.echeance, etat: l.etat,
   etiquette: etiquette(l.etiquette), regle_le: l.regle_le, paye_en: l.paye_en, moyen: l.moyen, rang: l.rang, nb_parts: l.nb_parts, urgent: l.urgent, a_confirmer: l.a_confirmer,
   sans_date: l.sans_date, sans_montant: l.sans_montant, date_a_verifier: l.date_a_verifier, report: l.report, origine: l.origine, ecart_paye: ecartPaye(l.ecart_paye), meme_payee: memePayee(l.meme_payee),
 });
@@ -178,7 +178,7 @@ export function formerEcheancier(base, demande, estSalaire) {
   const deLaVue = VUES_DU_MOIS.includes(demande.vue) && demande.vue !== 'tout' ? base.lignes.filter((l) => l.boutons.includes(demande.vue)) : base.lignes;
   let lignes = regrouperEcheancier(deLaVue, estSalaire);
   // La même comparaison que toutes les recherches de l'appli (sans accents ni casse, sigles) ; une saisie vide garde tout.
-  if (demande.recherche) lignes = lignes.filter((l) => correspondSaisie(demande.recherche, [l.nom, exact(l.numero)]));
+  if (demande.recherche) lignes = lignes.filter((l) => correspondSaisie(demande.recherche, [l.nom, exact(l.numero), l.note]));
   const { limite, page } = demande;
   const rendues = lignes.slice((page - 1) * limite, page * limite);
   return {

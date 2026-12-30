@@ -118,14 +118,14 @@ test('T-PR7.E3 cohérence : les trois totaux de décembre dans le fichier sont c
   const euros = (c) => espaces((c).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }));
   const bas = 4 + nbLignes + 2;   // 3 lignes de titre + l'en-tête, les lignes, une ligne vide, puis les trois totaux
   expect(dec.texte(`A${bas}`)).toBe('À payer');
-  expect(euros(dec.nombre(`D${bas}`))).toBe(ecran.aPayer);
-  expect(euros(dec.nombre(`D${bas + 1}`))).toBe(ecran.aRecevoir);
-  expect(euros(dec.nombre(`D${bas + 2}`))).toBe(ecran.delegation);
+  expect(euros(dec.nombre(`E${bas}`))).toBe(ecran.aPayer);
+  expect(euros(dec.nombre(`E${bas + 1}`))).toBe(ecran.aRecevoir);
+  expect(euros(dec.nombre(`E${bas + 2}`))).toBe(ecran.delegation);
   expect(dec.derniere).toBe(bas + 2);
   // La ligne de la facture « FA-202 » (1 000 €, urgente) : même état, même montant.
   const mot = espaces(await tout(page).locator('tr[data-echeance]', { hasText: 'FA-202' }).locator('[data-role="mot-etat"]').textContent());
   let trouvee = false;
-  for (let r = 5; r < 5 + nbLignes; r += 1) if (dec.texte(`B${r}`) === 'FA-202') { trouvee = true; expect(dec.texte(`F${r}`)).toBe(mot); expect(dec.nombre(`D${r}`)).toBe(-1000); }
+  for (let r = 5; r < 5 + nbLignes; r += 1) if (dec.texte(`B${r}`) === 'FA-202') { trouvee = true; expect(dec.texte(`G${r}`)).toBe(mot); expect(dec.nombre(`E${r}`)).toBe(-1000); }
   expect(trouvee).toBe(true);
 });
 

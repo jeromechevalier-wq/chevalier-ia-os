@@ -27,11 +27,11 @@ export const lire_echeancier_tresorerie = {
   nom: 'lire_echeancier_tresorerie',
   profils: [...PROFILS_LECTURE_TRESORERIE],
   stricte: true,
-  description: `Lit l'Échéancier de la Trésorerie (l'écran du même nom) : les factures à payer et à encaisser d'un mois ou d'une vue, leurs états, les compteurs et les totaux. vue : tout, a_payer, a_recevoir (le mois demandé) ; a_encaisser_en_retard, en_retard, a_payer_7j, a_encaisser_7j, lettres_30j, sans_date (tous les mois). Les totaux et les compteurs sont ceux de la vue entière, même avec une recherche ; total_lignes compte les lignes trouvées, tronque dit qu'il en reste. ${LECTURE_SEULE}`,
+  description: `Lit l'Échéancier de la Trésorerie (l'écran du même nom) : les factures à payer et à encaisser d'un mois ou d'une vue, leurs états, les compteurs et les totaux. vue : tout, a_payer, a_recevoir (le mois demandé) ; a_encaisser_en_retard, en_retard, a_payer_7j, a_encaisser_7j, lettres_30j, sans_date (tous les mois). Les totaux et les compteurs sont ceux de la vue entière, même avec une recherche ; total_lignes compte les lignes trouvées, tronque dit qu'il en reste. Chaque ligne porte sa « note » (texte libre saisi à l'écran, null sinon). ${LECTURE_SEULE}`,
   schema: {
     mois: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois attendu : AAAA-MM.').optional().describe('Mois AAAA-MM (défaut : le mois courant).'),
     vue: z.enum(['tout', 'a_payer', 'a_recevoir', 'a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'lettres_30j', 'sans_date']).optional().describe('Vue de la barre (défaut : tout).'),
-    recherche: z.string().max(200).optional().describe('Texte cherché dans le nom et le numéro, sans accents ni majuscules.'),
+    recherche: z.string().max(200).optional().describe('Texte cherché dans le nom, le numéro et la note, sans accents ni majuscules.'),
     limite: z.number().int().min(1).max(200).optional().describe('Lignes par page (1 à 200, défaut 100).'),
     page: z.number().int().min(1).max(10000).optional().describe('Numéro de page (1 par défaut).'),
   },

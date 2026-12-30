@@ -57,7 +57,7 @@ async function cacher(page, ...libelles) {
 const trierPar = (page, libelle) => menuTri(page).selectOption({ label: `Trier par : ${libelle}` });
 const ecritures = (page) => page.evaluate(() => window.__appelsPreferences.filter((a) => a.fonction === 'enregistrer_preference_personne'));
 
-test('D1 « Colonnes » est juste après « Filtres » ; sa fenêtre liste les 7 colonnes, FOURN. / CLIENT cochée et grisée « (toujours affichée) »', async ({ page }) => {
+test('D1 « Colonnes » est juste après « Filtres » ; sa fenêtre liste les 8 colonnes, FOURN. / CLIENT cochée et grisée « (toujours affichée) »', async ({ page }) => {
   await ouvrir(page);
   const ordre = await ecran(page).locator('.barre-filtres-ligne').evaluate((ligne) => [...ligne.children].map((e) => e.dataset.action ?? e.querySelector('[data-action]')?.dataset.action ?? e.className));
   expect(ordre.indexOf('colonnes')).toBe(ordre.indexOf('filtres') + 1);
@@ -67,11 +67,11 @@ test('D1 « Colonnes » est juste après « Filtres » ; sa fenêtre liste les 7
   await expect(flecheTri(page)).toHaveAttribute('title', 'Pas de sens pour ce critère');
   await boutonColonnes(page).click();
   const lignes = dialogue(page).locator('.colonnes-ligne');
-  expect(await textes(lignes.locator('label'))).toEqual(['FOURN. / CLIENT (toujours affichée)', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ PAR']);
+  expect(await textes(lignes.locator('label'))).toEqual(['FOURN. / CLIENT (toujours affichée)', 'N° FACTURE', 'NOTE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ PAR']);
   const nom = lignes.first().locator('input');
   await expect(nom).toBeChecked();
   await expect(nom).toBeDisabled();
-  for (let i = 1; i < 7; i += 1) await expect(lignes.nth(i).locator('input')).toBeChecked();   // « aucune colonne masquée » par défaut
+  for (let i = 1; i < 8; i += 1) await expect(lignes.nth(i).locator('input')).toBeChecked();   // « aucune colonne masquée » par défaut
   await capturer(page, 'D1-fenetre-colonnes');
 });
 
@@ -96,7 +96,7 @@ test('D2 décocher RÉGLÉ PAR puis « Appliquer » : la colonne disparaît, les
   const modele = cl.modeleDe(f);
   const texte = (col, rang) => { const c = cellule(modele, col, rang); return c?.t === 'inlineStr' ? /<t[^>]*>([\s\S]*?)<\/t>/.exec(c.is ?? '')?.[1] ?? null : null; };
   const enTetes = [];
-  for (let rang = 1; rang <= 8; rang += 1) for (let col = 1; col <= 9; col += 1) enTetes.push(texte(col, rang));
+  for (let rang = 1; rang <= 8; rang += 1) for (let col = 1; col <= 10; col += 1) enTetes.push(texte(col, rang));
   expect(enTetes).toContain('RÉGLÉ PAR');
   const appels = await page.evaluate(() => window.__appels.filter((a) => a.chemin.includes('exporter_excel')));
   expect(appels.map((a) => a.corps)).toEqual([{}]);
@@ -301,9 +301,9 @@ test('D1 l\'ordre des colonnes : ÉCHÉANCE montée avant DATE change l\'ordre d
   await echeance.locator('[data-action="monter-colonne"]').click();
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   const titres = () => ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.colonne));
-  await expect.poll(titres).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etatRegle', 'par']);
+  await expect.poll(titres).toEqual(['nom', 'numero', 'note', 'echeance', 'date', 'montant', 'etatRegle', 'par']);
   const cases = () => ecran(page).locator('tr[data-echeance]').first().evaluate((tr) => [...tr.cells].filter((c) => getComputedStyle(c).display !== 'none' && c.dataset.role !== 'numero-ligne').map((c) => c.dataset.role));
-  await expect.poll(cases).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etat', 'par']);
+  await expect.poll(cases).toEqual(['nom', 'numero', 'note', 'echeance', 'date', 'montant', 'etat', 'par']);
 });
 
 test('D1 cas vide : une vue sans ligne garde « Colonnes » et « Trier par » utilisables', async ({ page }) => {

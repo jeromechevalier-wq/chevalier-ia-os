@@ -16,9 +16,19 @@ export const CENTIMES_MAX = 999_999_999_999;   // la base refuse 10 000 000 000 
 export const PARTS_MAX = 36;
 
 export class DemandeInvalide extends Error {
-  constructor() { super('demande invalide'); this.name = 'DemandeInvalide'; }
+  constructor(code) { super('demande invalide'); this.name = 'DemandeInvalide'; if (code) this.code = code; }
 }
 const non = () => { throw new DemandeInvalide(); };
+/** La « Note » d'une ligne (migration 252) : 300 caractères au plus, comptés en caractères (un signe « large » compte pour un). */
+export const NOTE_MAX = 300;
+/** Une note d'UNE ligne : sauts de ligne et caractères de contrôle deviennent des espaces, espaces retirés autour ; vide = null ; trop longue = refus « note_trop_longue ». */
+function noteOuNull(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string') return non();
+  const t = v.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
+  if ([...t].length > NOTE_MAX) throw new DemandeInvalide('note_trop_longue');
+  return t === '' ? null : t;
+}
 
 const objet = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const uuid = (v) => (typeof v === 'string' && UUID.test(v) ? v.toLowerCase() : non());
@@ -129,6 +139,13 @@ function lireResultat(rows) {
   return sortie;
 }
 const appeler = async (cx, sql, valeurs) => lireResultat((await cx.interroger(sql, valeurs)).rows);
+export const MESSAGE_NOTE_PAS_INSTALLEE = 'La note n\'est pas encore installée dans la base de cette maison.';
+/** Le code part en ligne AVANT la migration 252 : sans elle, écrire une note est refusé clairement (rien n'est écrit), tout le reste marche. */
+async function exigerNote(cx) {
+  if ((await cx.interroger(SQL.noteInstallee)).rows[0]?.installee !== true) throw new ErreurPorte(503, 'note_pas_installee', MESSAGE_NOTE_PAS_INSTALLEE);
+}
+/** La note d'une ligne tout juste ajoutée : la MÊME « correction » que l'écran, dans la même transaction (aucune signature de la base ne change). Rend les avertissements. */
+const poserNote = async (cx, ligneId, note) => (await appeler(cx, SQL.corriger, [ligneId, JSON.stringify({ note })])).avertissements;
 
 const SQL = Object.freeze({
   regler: 'select public.tresorerie_regler($1::uuid, $2::date, $3::text) as r',
@@ -138,6 +155,8 @@ const SQL = Object.freeze({
   redecouper: 'select public.tresorerie_redecouper_reste($1::uuid, $2::jsonb) as r',
   urgent: 'select public.tresorerie_marquer_urgent($1::uuid, $2::boolean) as r',
   corriger: 'select public.tresorerie_corriger_ligne($1::uuid, $2::jsonb) as r',
+  // Installée = « Corriger » de la base connaît la note (faux aussi après 252-revenir).
+  noteInstallee: "select position('note_trop_longue' in coalesce((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tresorerie_corriger_ligne(uuid,jsonb)')), '')) > 0 as installee",
   delegation: 'select public.tresorerie_delegation($1::uuid, $2::boolean) as r',
   delegationPayee: 'select public.tresorerie_delegation_payee($1::uuid, $2::date) as r',
   retirer: 'select public.tresorerie_retirer_ligne($1::uuid, $2::text) as r',
@@ -193,6 +212,7 @@ function champsCorrection(c) {
     else if (k === 'numero') sortie.numero = texteOuNull(v, 100);
     else if (k === 'societe_id') sortie.societe_id = uuid(v);
     else if (k === 'moyen') sortie.moyen = moyenOuNull(v);
+    else if (k === 'note') sortie.note = noteOuNull(v);
     else if (k === 'avoir' || k === 'urgent' || k === 'a_confirmer') sortie[k] = booleen(v);
     else non();
   }
@@ -289,6 +309,7 @@ export const ECRITURES = Object.freeze({
     executer: async (cx, p) => {
       // D2a : un mouvement du nouveau modèle n'a ni société, ni numéro, ni date de pièce, ni « avoir » : ces corrections sont refusées ICI (le montant, l'échéance et le moyen restent permis).
       if (CHAMPS_REFUSES_SUR_MOUVEMENT.some((k) => Object.hasOwn(p.champs, k)) && await estMouvementNeuf(cx, [p.id])) throw refusGeste();
+      if (Object.hasOwn(p.champs, 'note')) await exigerNote(cx);
       return appeler(cx, SQL.corriger, [p.id, JSON.stringify(p.champs)]);
     },
   },
@@ -391,7 +412,7 @@ export const ECRITURES = Object.freeze({
   // organisation du répertoire) OU `nouvelle_fiche` = { nom, etiquette_id (le type), confirmer_doublon } (créée dans la MÊME transaction : tout ou rien) ; `montant` en centimes ; `echeance` AAAA-MM-JJ
   // (absente : la base refuse `date_obligatoire`) ; `delegation` (décaissement seulement) : posée sur l'échéance créée, dans la même transaction. Rend { id, echeance_id, avertissements }.
   tresorerie_ajouter_mouvement: {
-    cles: ['sens', 'avec_qui', 'nouvelle_fiche', 'montant', 'echeance', 'delegation'],
+    cles: ['sens', 'avec_qui', 'nouvelle_fiche', 'montant', 'echeance', 'delegation', 'note'],
     valider: (d) => {
       const sens = dans(Object.keys(SENS_DE_L_ECRAN), d.sens);
       const present = (v) => v !== undefined && v !== null;
@@ -399,9 +420,10 @@ export const ECRITURES = Object.freeze({
       const delegation = booleenOuDefaut(d.delegation, false);
       if (delegation && sens !== 'sortie') non();
       return { sens, sensBase: SENS_DE_L_ECRAN[sens], avecQui: present(d.avec_qui) ? avecQui(d.avec_qui) : null, nouvelleFiche: present(d.nouvelle_fiche) ? nouvelleFiche(d.nouvelle_fiche) : null,
-        montant: centimes(d.montant), echeance: dateOuNull(d.echeance), delegation };
+        montant: centimes(d.montant), echeance: dateOuNull(d.echeance), delegation, note: noteOuNull(d.note) };
     },
     executer: async (cx, p, { qui } = {}) => {
+      if (p.note !== null) await exigerNote(cx);
       let { genre, id } = p.avecQui ?? { genre: null, id: null };
       if (p.nouvelleFiche) {
         // Le genre se déduit du type (le code de l'étiquette) ; étiquette absente ou archivée : etiquette_introuvable ; étiquette sans code : type_obligatoire (rien n'est écrit).
@@ -419,6 +441,7 @@ export const ECRITURES = Object.freeze({
       if (typeof echeanceId !== 'string') throw new Error('résultat inattendu de la base');
       const avertissements = [...m.avertissements];
       if (p.delegation) avertissements.push(...(await appeler(cx, SQL.delegation, [echeanceId, true])).avertissements);
+      if (p.note !== null) avertissements.push(...await poserNote(cx, m.id, p.note));
       return { id: m.id, echeance_id: echeanceId, avertissements };
     },
     traduire: traduireRefusMouvement,
@@ -426,7 +449,7 @@ export const ECRITURES = Object.freeze({
 
   // « + Facture » : société existante (`societe_id`) OU nouvelle (`societe`: { nom, sens }), famille et marque Salaires, la pièce, et si besoin la dépense qui revient. UNE transaction : tout ou rien.
   tresorerie_ajouter_ligne: {
-    cles: ['societe_id', 'societe', 'famille', 'salaires', 'numero', 'date_piece', 'montant', 'avoir', 'date_echeance', 'moyen', 'urgent', 'repetition'],
+    cles: ['societe_id', 'societe', 'famille', 'salaires', 'numero', 'date_piece', 'montant', 'avoir', 'date_echeance', 'moyen', 'urgent', 'repetition', 'note'],
     valider: (d) => {
       const societeId = uuidOuNull(d.societe_id);
       const nouvelle = d.societe === undefined || d.societe === null ? null : societeNouvelle(d.societe);
@@ -439,11 +462,12 @@ export const ECRITURES = Object.freeze({
       }
       return {
         societeId, nouvelle, famille: d.famille === undefined ? 'normal' : dans(FAMILLES_PERMISES, d.famille), salaires: booleenOuDefaut(d.salaires, false), familleRecue: d.famille !== undefined, salairesRecu: d.salaires !== undefined, numero: texteOuNull(d.numero, 100),
-        datePiece: dateOuNull(d.date_piece), montant: centimesPositifs(d.montant), avoir: booleenOuDefaut(d.avoir, false), dateEcheance, moyen: moyenOuNull(d.moyen), urgent: booleenOuDefaut(d.urgent, false), repetition,
+        datePiece: dateOuNull(d.date_piece), montant: centimesPositifs(d.montant), avoir: booleenOuDefaut(d.avoir, false), dateEcheance, moyen: moyenOuNull(d.moyen), urgent: booleenOuDefaut(d.urgent, false), repetition, note: noteOuNull(d.note),
         // Le cas « famille ou marque Salaires non données » ne touche pas à la fiche d'une société existante.
       };
     },
     executer: async (cx, p) => {
+      if (p.note !== null) await exigerNote(cx);
       const avertissements = [];
       let societeId = p.societeId;
       if (societeId === null) {
@@ -460,6 +484,7 @@ export const ECRITURES = Object.freeze({
       }
       const l = await appeler(cx, SQL.ajouterLigne, [societeId, p.numero, p.datePiece, centimesEnTexte(p.montant), p.avoir, p.dateEcheance, p.moyen, p.urgent]);
       avertissements.push(...l.avertissements);
+      if (p.note !== null) avertissements.push(...await poserNote(cx, l.id, p.note));
       let creees = 0;
       if (p.repetition) {
         // La ligne est déjà saisie : la dépense qui revient en part (jour, montant, moyen et avoir pris sur la ligne) et ses lignes à venir se créent aussitôt, sans doublon de la première.
