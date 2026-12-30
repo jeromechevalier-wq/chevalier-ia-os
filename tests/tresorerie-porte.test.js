@@ -9,7 +9,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente,
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_MEME_PAYEE_INSTALLEE, SQL_MEME_PAYEE, SQL_ECHEANCES, MESSAGES_TRESORERIE, enCentimes, ligneBrute, LIGNES_MAX,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_NOTES_INSTALLEES, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_MEME_PAYEE_INSTALLEE, SQL_MEME_PAYEE, SQL_ECHEANCES, MESSAGES_TRESORERIE, enCentimes, ligneBrute, LIGNES_MAX,
 } from '../functions/src/base/tresorerie-base.js';
 
 const ESPACE = 'espace-essai';
@@ -47,6 +47,7 @@ function fausseBase({ lignes = [ligne()], ecarts = null, memes = null, ouvert = 
         if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
         if (erreur && erreur !== 'connexion' && sql === SQL_ACCES) { const e = new Error('détail interne 100,00 € Société A'); e.code = erreur; throw e; }
         if (sql === SQL_ACCES) return { rows: [{ ouvert }] };
+        if (sql === SQL_NOTES_INSTALLEES) return { rows: [{ installee: false }] };   // 252 pas installée : aucune note
         if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
         if (sql === SQL_ECHEANCES) return { rows: lignes };
         if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: ecarts !== null }] };   // 199 : `ecarts` nul = pas installée

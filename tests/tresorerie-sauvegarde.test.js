@@ -12,7 +12,7 @@ import { colVersNum } from '../functions/src/excel-commun/formules.js';
 import { cellule } from '../functions/src/excel-commun/feuille.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import {
-  enCentimes, creerServiceTresorerie, lireDonneesSauvegarde, complementsDepuis, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, SQL_SAUVEGARDE_INSTALLEE, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE,
+  enCentimes, creerServiceTresorerie, lireDonneesSauvegarde, complementsDepuis, SQL_NOTES_INSTALLEES, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, SQL_SAUVEGARDE_INSTALLEE, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE,
   SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES, SQL_RETIREES, SQL_HISTORIQUE, SAUVEGARDE_MAX, MESSAGES_TRESORERIE, SAUVEGARDE_REGLES_ATTENDUES, fabriquerExcelDepuis,
 } from '../functions/src/base/tresorerie-base.js';
 import {
@@ -37,7 +37,8 @@ const PREVISION = () => construirePrevision({ aujourdhui: AUJ, resume: RESUME, s
 // Recalculée le 16/12/2026 (PR « Trésorerie A ») pour UN seul changement voulu : les mots de l'onglet Prévision suivent l'écran, « Encaissé depuis cette saisie » et « Encore à encaisser
 // d'ici la fin du mois » (test T-PR7.X5 : mêmes mots qu'à l'écran) (ancienne : 1c49d904…9353).
 // Recalculée le 16/12/2026 (PR « Trésorerie E ») pour les seuls mots : « à encaisser », « ENCAISSÉ », onglet « Solde à venir » (ancienne : f498219f…7759).
-const EMPREINTE_REFERENCE_16_12 = '1d1e245a9101a3320db59e48c5cb11d89f7b3f88367a8216315499563d557237';
+// Recalculée le 30/12/2026 pour UN seul changement voulu : la colonne « NOTE » après « N° FACTURE » (migration 252) (ancienne : 1d1e245a…7237).
+const EMPREINTE_REFERENCE_16_12 = 'e2a7e9afe00a85b47ec22cf2c28f28388ed3626df5a476cd9694aa26ac507524';
 
 // Les lignes brutes de la base (dates et montants en texte, comme les rend `pg`) pour les cinq lectures.
 const BRUT = () => ({
@@ -105,11 +106,11 @@ describe('T1.X1 le classeur complet', () => {
     assert.equal(o.feuille('Retirées').texte('A6'), '\'@Société piège');
     const r = o.feuille('Retirées');
     assert.equal(r.texte('A5'), 'Société A');
-    assert.equal(r.nombre('D5'), -100);
-    assert.equal(jourDeSerie(r.nombre('E5')), '2026-12-10');
-    assert.equal(r.texte('F5'), 'doublon');
-    assert.equal(r.texte('G6'), 'oui');
-    assert.equal(r.texte('D6'), '–', 'montant absent : « – », jamais une case vide');
+    assert.equal(r.nombre('E5'), -100);
+    assert.equal(jourDeSerie(r.nombre('F5')), '2026-12-10');
+    assert.equal(r.texte('G5'), 'doublon');
+    assert.equal(r.texte('H6'), 'oui');
+    assert.equal(r.texte('E6'), '–', 'montant absent : « – », jamais une case vide');
   });
   test('T1.X1 chaque onglet : titre, colonnes, lignes (sociétés et dépenses rangées par nom, archivées comprises)', () => {
     const o = ouvrir(complet().octets);
@@ -276,6 +277,7 @@ function fausseBase({ regles = SAUVEGARDE_REGLES_ATTENDUES } = {}) {
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (sql === SQL_ACCES) return { rows: [{ ouvert: true }] };
+      if (sql === SQL_NOTES_INSTALLEES) return { rows: [{ installee: false }] };   // 252 pas installée : aucune note
       if (sql === SQL_SAUVEGARDE_INSTALLEE) return { rows: [{ n: regles }] };
       if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui: AUJ }] };
       if (sql === SQL_ECHEANCES) return { rows: [{ ...L(1), montant_signe: '-100.00' }] };
@@ -301,7 +303,7 @@ describe('T1.X6 lireDonneesSauvegarde', () => {
     await exporter(p, { complet: true });
     assert.equal(debut(p.base), 'begin isolation level repeatable read read only');
     assert.equal(p.base.journal.filter((q) => q.startsWith('begin')).length, 1);
-    assert.deepEqual(p.base.metier(), [SQL_SAUVEGARDE_INSTALLEE, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE,
+    assert.deepEqual(p.base.metier(), [SQL_SAUVEGARDE_INSTALLEE, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_NOTES_INSTALLEES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE,
       SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE, SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES]);
   });
   for (const regles of [0, 2, 4, 5, 7]) {
@@ -344,7 +346,7 @@ describe('T1.X7 `complet` booléen strict', () => {
       const r = await exporter(p, corps);
       assert.equal(r.nom, '2026-12-15 tresorerie.xlsx');
       assert.equal(ouvrir(Buffer.from(r.contenu, 'base64')).noms.at(-1), 'Solde à venir');
-      assert.deepEqual(p.base.metier(), [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE]);
+      assert.deepEqual(p.base.metier(), [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_NOTES_INSTALLEES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE]);
     });
   }
   for (const v of ['true', 1, null, 0, 'oui', {}, []]) {

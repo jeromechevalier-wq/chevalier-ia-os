@@ -30,6 +30,15 @@ export const ligneChamp = (libelle, ...contenu) => h('label', { class: 'tresorer
 /** L'étoile d'un champ obligatoire (17/12/2026), expliquée par la ligne « * obligatoire » en bas de la fenêtre. */
 const etoile = () => h('span', { class: 'tresorerie-etoile', dataset: { role: 'etoile' } }, ' *');
 const rangee = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ' }, h('span', { class: 'tresorerie-champ-libelle' }, libelle), ...contenu);
+/** La « Note » (migration 252) : un petit champ d'UNE ligne et son compteur « n / 300 ». `surSaisie` reçoit le texte tapé. */
+export const NOTE_MAX = 300;
+export function champNote(valeur, surSaisie, libelle, poser = ligneChamp) {
+  const compteur = h('small', { class: 'tresorerie-note-compteur', dataset: { role: 'compteur-note' } });
+  const majCompteur = (t) => { compteur.textContent = `${[...t].length} / ${NOTE_MAX}`; };
+  majCompteur(valeur);
+  const entree = h('input', { type: 'text', class: 'champ', maxlength: NOTE_MAX, value: valeur, 'aria-label': libelle, dataset: { role: 'saisie-note' }, oninput: (ev) => { majCompteur(ev.target.value); surSaisie(ev.target.value); } });
+  return h('div', { class: 'tresorerie-note-saisie' }, poser(libelle, champEcrire(entree)), compteur);
+}
 export const choix = (options, valeur, vide = null) => [...(vide ? [h('option', { value: '' }, vide)] : []), ...options.map((o) => h('option', { value: o.valeur, selected: o.valeur === valeur }, o.libelle))];
 
 /** Dit les avertissements de la base (jamais bloquants) puis rend ce qui a été fait. */
@@ -104,7 +113,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     etat.moyen = e?.moyen ?? '';
     etat.raison = '';
     etat.nombre = e && e.nb_parts > 1 ? Math.min(12, Math.max(2, partsRestantes(e))) : 2;
-    etat.champs = e ? { montant: e.montant_piece ?? e.montant, numero: e.numero ?? '', date_piece: e.date_piece ?? '', date_echeance: e.date_echeance ?? '', moyen: e.moyen ?? '', avoir: e.avoir } : {};
+    etat.champs = e ? { montant: e.montant_piece ?? e.montant, numero: e.numero ?? '', date_piece: e.date_piece ?? '', date_echeance: e.date_echeance ?? '', moyen: e.moyen ?? '', avoir: e.avoir, note: e.note ?? '' } : {};
     lirePartsDefaut();
   };
   initialiserChamps();
@@ -135,6 +144,9 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const liste = [];
     if (!achats && Number.isInteger(c.montant) && c.montant !== (e.montant_piece ?? e.montant)) liste.push(['montant', c.montant, `montant ${eurosTexte(c.montant)}`]);
     if (!achats && !saisi && (c.numero ?? '') !== (e.numero ?? '') && c.numero !== '') liste.push(['numero', c.numero, `numéro ${c.numero}`]);
+    // La note : sur toute ligne (des Achats, saisie, payée, en plusieurs parts) ; la vider envoie null.
+    const note = (c.note ?? '').trim();
+    if (note !== (e.note ?? '')) liste.push(['note', note === '' ? null : note, note === '' ? 'note effacée' : `note « ${note} »`]);
     if (!achats && !saisi && c.date_piece && c.date_piece !== e.date_piece) liste.push(['date_piece', c.date_piece, `date de la facture ${dateCourte(c.date_piece)}`]);
     if (!achats && !saisi && c.avoir !== e.avoir) liste.push(['avoir', c.avoir, c.avoir ? 'avoir' : 'plus un avoir']);
     if (!e.solde && c.date_echeance && c.date_echeance !== e.date_echeance && e.nb_parts <= 1) liste.push(['date_echeance', c.date_echeance, `échéance ${dateCourte(c.date_echeance)}`]);
@@ -210,6 +222,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   };
   const apercuFacture = (e) => h('dl', { class: 'tresorerie-apercu', dataset: { role: 'apercu' } },
     ...montantsDeLApercu(e),
+    ...(e.note ? [h('dt', {}, T.note), h('dd', { dataset: { role: 'note-apercu' } }, e.note)] : []),
     h('dt', {}, 'Facture du'), h('dd', {}, e.date_piece ? dateCourte(e.date_piece) : valeurManquante(bulleManquante(e, 'date'), 'Date')),
     h('dt', {}, 'À payer le'), h('dd', {}, e.date_echeance ? dateCourte(e.date_echeance) : valeurManquante(BULLES.echeance, 'Échéance')),
     h('dt', {}, 'Payée par'), h('dd', {}, e.moyen ? libelleMoyen(e.moyen) : valeurManquante(BULLES.moyen, 'Moyen')));
@@ -268,6 +281,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
       rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: c.montantTape ?? (Number.isInteger(c.montant) ? eurosChamp(c.montant) : ''), dataset: { role: 'saisie-montant' } }))))),
       saisi ? null : rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
+      champNote(c.note ?? '', (v) => { c.note = v; majPhrase(); majBouton(); }, T.note, rangee),
       saisi ? null : rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
       e.nb_parts > 1 || e.solde ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
       e.solde ? null : rangee(T.moyen, champEcrire(saisir('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, c.moyen ?? '', T.sansMoyen))))),
@@ -385,7 +399,7 @@ export function boutonAjouter({ donnees, surFait }) {
 export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', avecQui = null }) {
   const entree = sens === 'entree';
   const titre = entree ? T.titreEncaissement : T.titreDecaissement;
-  const f = { montant: null, echeance: '', nomConfirme: null };   // nomConfirme : le nom pour lequel « Créer quand même » a été cliqué
+  const f = { montant: null, echeance: '', note: '', nomConfirme: null };   // nomConfirme : le nom pour lequel « Créer quand même » a été cliqué
   let majBouton = () => {};
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const donneesQui = avecQui ?? creerDonneesAvecQui();
@@ -395,14 +409,14 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', 
   const caseEcheance = saisie('echeance', h('input', { type: 'date', class: 'champ', 'aria-required': 'true', dataset: { role: 'saisie-echeance' } }));
   racine.append(
     h('section', { class: 'tresorerie-question' }, h('h3', {}, caseQui.libelle, etoile()), caseQui.element),
-    h('section', { class: 'tresorerie-question' }, ligneChamp([TA.montant, etoile()], caseMontant), ligneChamp([TA.echeance, etoile()], caseEcheance)),
+    h('section', { class: 'tresorerie-question' }, ligneChamp([TA.montant, etoile()], caseMontant), ligneChamp([TA.echeance, etoile()], caseEcheance), champNote('', (v) => { f.note = v; }, T.note)),
     h('p', { class: 'tresorerie-aide tresorerie-obligatoire', dataset: { role: 'obligatoire' } }, T.obligatoire));
 
   const pret = () => ajoutPret({ choix: caseQui.etat.choix, creation: caseQui.etat.creation, montant: f.montant, echeance: f.echeance });
   let inconnu = false;   // la réponse d'un envoi s'est perdue : on ne sait pas si c'est enregistré
   async function executer() {
     const { choix: ch, creation } = caseQui.etat;
-    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, confirmerDoublon: creation?.nom.trim() === f.nomConfirme }));
+    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, note: f.note, confirmerDoublon: creation?.nom.trim() === f.nomConfirme }));
   }
   // Un refus de nom déjà pris : la ligne « Une fiche porte déjà ce nom » avec ses deux boutons (rien n'est écrit) ; une réponse perdue : le tableau est relu et la fenêtre reste ouverte.
   const messageErreur = (e) => {
@@ -438,6 +452,7 @@ export async function ouvrirRetirees({ donnees, surFait }) {
           h('div', { class: 'tresorerie-retiree-texte' }, h('strong', {}, l.nom ?? valeurManquante(BULLES.nom, 'Société')), ' ', l.numero ?? valeurManquante(BULLES.numero, 'N° de facture'), ', ', l.date_piece ? `du ${dateCourte(l.date_piece)}` : valeurManquante(bulleManquante({ origine: l.origine }, 'date'), 'Date de la facture'),
             h('span', { class: 'tresorerie-retiree-montant' }, m ?? valeurManquante(bulleManquante({ origine: l.origine }, 'montant'), 'Montant'))),
           h('small', { class: 'tresorerie-aide' }, l.auto ? T.retireeAuto : (l.raison ?? '')),
+          l.note ? h('small', { class: 'tresorerie-aide', dataset: { role: 'note-retiree' } }, `${T.note} : ${l.note}`) : null,
           h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-label': [`${T.remettreLigne} :`, l.nom, l.numero, l.date_piece ? `du ${dateCourte(l.date_piece)}` : null, m].filter(Boolean).join(' '), dataset: { role: 'remettre' }, onclick: async () => {
             erreur.hidden = true;
             try { const res = await donnees.remettre(l.ligne_id); modifie = true; direAvertissements(res); await charger(); } catch (e) { erreur.textContent = messageEcriture(e); erreur.hidden = false; }

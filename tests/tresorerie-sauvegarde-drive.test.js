@@ -11,7 +11,7 @@ import { validerConfiguration, ConfigurationAbsente } from '../functions/src/bas
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import {
-  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, SQL_COPIE, SQL_SAUVEGARDE_INSTALLEE, LECTURES_SAUVEGARDE, CODES_ECHEC_COPIE,
+  creerServiceTresorerie, SQL_NOTES_INSTALLEES, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, SQL_COPIE, SQL_SAUVEGARDE_INSTALLEE, LECTURES_SAUVEGARDE, CODES_ECHEC_COPIE,
 } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import { SQL_ENTRER_COPIE, SQL_NOTER_COPIE, SQL_REMISE, MESSAGE_ALERTE_COPIE_ECHEC, ligneDeJournalCopie } from '../functions/src/base/tresorerie-copie.js';
@@ -61,6 +61,7 @@ function fausseBase({ aujourdhui = '2026-12-15', installees = 6, erreurSur = nul
         if (/^(begin|commit|rollback|set local role|savepoint|release savepoint)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
         if (erreurSur === sql) { if (erreur) throw erreur; const e = new Error('détail interne 100,00 € Société A'); e.code = '57P01'; throw e; }
         if (sql === SQL_ENTRER_COPIE || sql === SQL_ACCES) return { rows: [{ qui: 'x', ouvert: true }] };
+        if (sql === SQL_NOTES_INSTALLEES) return { rows: [{ installee: false }] };   // 252 pas installée : aucune note
         if (sql === SQL_SAUVEGARDE_INSTALLEE) return { rows: [{ n: installees }] };
         if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
         if (sql === SQL_ECHEANCES) return { rows: [ligne(1), ligne(2, { nom: 'Société B', montant_signe: '-100.00' })] };

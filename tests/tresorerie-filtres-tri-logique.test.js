@@ -137,7 +137,7 @@ describe('A14 Trésorerie : totaux des lignes affichées', () => {
 describe('D2 « Trier par » : options, aller-retour avec l\'état du tri, sous-titre', async () => {
   const { OPTIONS_TRI, CRITERE_CLASSEUR, critereDuTri, triDuCritere, texteTrie } = await import('../js/modules/tresorerie/logique.js');
   test('D5 les options : « Ordre du classeur » d\'abord (sans sens), puis une par colonne filtrable, « Réglé le » juste après « État »', () => {
-    assert.deepEqual(OPTIONS_TRI.map((o) => o.libelle), ['Ordre du classeur', 'Fourn. / client', 'N° facture', 'Date', 'Montant TTC', 'Échéance', 'État', 'Réglé le', 'Réglé par']);
+    assert.deepEqual(OPTIONS_TRI.map((o) => o.libelle), ['Ordre du classeur', 'Fourn. / client', 'N° facture', 'Note', 'Date', 'Montant TTC', 'Échéance', 'État', 'Réglé le', 'Réglé par']);
     assert.equal(OPTIONS_TRI[0].sansSens, true);
     assert.ok(OPTIONS_TRI.slice(1).every((o) => o.sens === 'asc' && !o.sansSens));
   });

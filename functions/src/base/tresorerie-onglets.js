@@ -188,7 +188,7 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
     sens: l.sens ?? null,   // « fournisseur » ou « client » : pas affiché à l'écran, sert au total des délégations (seules les lignes fournisseur y comptent)
     nom: typeof l.nom === 'string' && l.nom.trim() !== '' ? l.nom : null,
     premiere_de_societe: false,
-    numero: l.numero ?? null, date_piece: l.date_piece ?? null, montant: Number.isInteger(l.montant_signe) ? l.montant_signe : null,
+    numero: l.numero ?? null, note: l.note ?? null, date_piece: l.date_piece ?? null, montant: Number.isInteger(l.montant_signe) ? l.montant_signe : null,
     echeance: q.dateEch,
     etiquette: etiquetteDe(l, q, aujourdhui),
     etat,

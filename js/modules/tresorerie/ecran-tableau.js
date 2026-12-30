@@ -51,12 +51,14 @@ export { TEXTES_AJOUTER, TEXTE_ATTENTE_BASE };
  * `etatRegle` : ÉTAT et RÉGLÉ LE réunis (écran) ; `etat` et `regleLe` : les deux colonnes séparées (impression seulement).
  */
 // Les pourcentages des colonnes montrées à l'écran font 100 % : la place en plus d'un grand écran va à ces colonnes, jamais à la colonne des noms (largeur fixe) ni aux numéros.
-const LARGEURS = Object.freeze({ nom: '170px', numero: '18%', date: '11%', montant: '14%', echeance: '22%', etatRegle: '22%', etat: '14%', regleLe: '8%', par: '13%' });
+const LARGEURS = Object.freeze({ nom: '170px', numero: '14%', note: '15.5%', date: '9.5%', montant: '13%', echeance: '19%', etatRegle: '18%', etat: '14%', regleLe: '8%', par: '11%' });
 /** Largeur minimale lisible de chaque colonne, en pixels : au-dessous, le cadre défile en travers (la colonne des noms et les numéros restent figés à gauche). */
-const MINIMUMS = Object.freeze({ nom: 170, numero: 120, date: 76, montant: 104, echeance: 150, etatRegle: 140, etat: 110, regleLe: 76, par: 76 });
+const MINIMUMS = Object.freeze({ nom: 170, numero: 120, note: 90, date: 76, montant: 104, echeance: 150, etatRegle: 140, etat: 110, regleLe: 76, par: 76 });
 /** 199 : quand l'onglet montre une alerte « montant payé différent de la facture », la colonne du montant s'élargit pour que la phrase se lise (dessin du 24/12). Sans alerte : rien ne change. */
 const MINIMUM_MONTANT_AVEC_ECART = 188;   // au-delà, la somme des minimums dépasse la feuille d'un écran de 1280 et elle défile en travers
-const LARGEURS_AVEC_ECART = Object.freeze({ ...LARGEURS, numero: '13%', date: '10%', montant: '28%', echeance: '17%', etatRegle: '19%' });   // toujours 100 % avec « PAR » : la feuille ne s'élargit pas
+// Avec un écart, la colonne MONTANT est large : les voisines cèdent un peu pour que la « Note » tienne sans défilement en travers à 1280.
+const MINIMUMS_AVEC_ECART = Object.freeze({ ...MINIMUMS, numero: 90, note: 60, echeance: 136 });
+const LARGEURS_AVEC_ECART = Object.freeze({ ...LARGEURS, numero: '11%', note: '11%', date: '9%', montant: '27%', echeance: '15%', etatRegle: '17%', par: '10%' });   // toujours 100 % avec « PAR » : la feuille ne s'élargit pas
 /** Marge gardée sous la fenêtre de la feuille (pixels) quand sa hauteur est calculée pour que les onglets et la barre d'état restent visibles. Hauteur minimale du cadre : quelques lignes. */
 const MARGE_BAS = 16;
 /** PR D2 : le premier dessin attend les colonnes choisies au plus ce temps (millisecondes) ; au-delà, colonnes par défaut puis redessin quand elles arrivent. */
@@ -335,6 +337,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // PR D2 : les cases de chaque colonne, posées dans l'ordre des colonnes affichées (« Colonnes ») ; ÉTAT (colonne réunie) apporte aussi ses deux cases « impression seulement ».
   const CELLULES = {
     nom: celluleNom, numero: celluleNumero,
+    // La note (migration 252) : une ligne, coupée par « … », le texte entier au survol ; sans note, la case reste vide.
+    note: (l) => h('td', { class: 'tresorerie-note', title: l.note || null, dataset: { libelle: TEXTES.colonnes.note, role: 'note' } }, l.note ?? ''),
     date: (l) => h('td', { dataset: { libelle: TEXTES.colonnes.date, role: 'date' } }, l.date_piece ? dateCourte(l.date_piece) : valeurManquante(bulleManquante(l, 'date'), TEXTES.colonnes.date)),
     montant: celluleMontant, echeance: celluleEcheance, etatRegle: (l) => [celluleEtat(l), ...cellulesImpression(l)],
     par: (l) => h('td', { dataset: { libelle: TEXTES.colonnes.par, role: 'par' } }, l.moyen ? libelleMoyen(l.moyen) : valeurManquante(BULLES.moyen, TEXTES.colonnes.par)),
@@ -383,7 +387,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (vide && !filtreActif) return zoneFeuille(null, vide);   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et ses ▾) : on peut toujours retirer le filtre.
     const avecEcart = reponse.lignes.some((l) => l.ecart_paye);
-    const ecran = (id) => ({ id, largeur: (avecEcart ? LARGEURS_AVEC_ECART : LARGEURS)[id], min: id === 'montant' && avecEcart ? MINIMUM_MONTANT_AVEC_ECART : MINIMUMS[id], th: enteteColonne(DEF_COLONNE[id]) });
+    const ecran = (id) => ({ id, largeur: (avecEcart ? LARGEURS_AVEC_ECART : LARGEURS)[id], min: avecEcart ? (id === 'montant' ? MINIMUM_MONTANT_AVEC_ECART : MINIMUMS_AVEC_ECART[id]) : MINIMUMS[id], th: enteteColonne(DEF_COLONNE[id]) });
     // PR D2 : seulement les colonnes affichées, dans l'ordre choisi. Une colonne cachée l'est aussi à l'impression (ÉTAT cachée = ÉTAT et RÉGLÉ LE cachées) ; l'export Excel (serveur) les garde.
     const ids = colonnesAffichees();
     const colonnes = ids.flatMap((id) => (id !== 'etatRegle' ? [ecran(id)] : [{ ...ecran('etatRegle'), impression: 'jamais' },

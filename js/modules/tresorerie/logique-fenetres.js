@@ -53,6 +53,7 @@ export const TEXTES_FENETRES = Object.freeze({
   erreurLecture: 'Impossible de lire les factures. Réessaie dans un instant.',
   avoir: 'C’est un avoir (une somme qu’on nous rend ou qu’on rend)',
   numero: 'N° de facture',
+  note: 'Note',
   dateFacture: 'Date de la facture',
   montant: 'Montant TTC',
   aPayerLe: 'À payer le',
@@ -238,7 +239,7 @@ export function dateHeure(texte) {
 }
 const champ = (o, k) => (o && typeof o === 'object' ? o[k] : undefined);
 const dateOuTiret = (d) => (typeof d === 'string' && d ? dateCourte(d) : 'sans date');
-const NOMS_CHAMPS = Object.freeze({ montant_ttc: 'montant', numero: 'numéro', date_piece: 'date de la facture', societe_id: 'société', avoir: 'avoir', date_echeance: 'échéance', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer' });
+const NOMS_CHAMPS = Object.freeze({ note: 'note', montant_ttc: 'montant', numero: 'numéro', date_piece: 'date de la facture', societe_id: 'société', avoir: 'avoir', date_echeance: 'échéance', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer' });
 const CHAMPS_ECHEANCE = Object.freeze({ date_echeance: 'date_saisie', moyen: 'moyen' });
 /** L'ancienne valeur d'un champ corrigé : `avant` = { ligne: {…}, echeances: [{ date_saisie, moyen }] } (migration 082) ; sinon undefined. */
 function avantCorrige(avant, k) {

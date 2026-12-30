@@ -20,7 +20,7 @@ const MOIS_LONGS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juil
 const MOIS_ABREGES = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 export const MOT_ETAT = Object.freeze({ a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à encaisser', recu: 'ENCAISSÉ', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION' });
 export const LIBELLES_MOYENS = Object.freeze({ virement: 'VIR', prelevement: 'PREL', cb: 'CB', cheque: 'CHQ', traite: 'TRAITE', non_renseigne: 'non renseigné' });
-export const COLONNES = Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ LE', 'RÉGLÉ PAR', 'REMARQUE']);   // « RÉGLÉ PAR » comme l'écran (16/12/2026, décision 5 du look façon Excel)
+export const COLONNES = Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'NOTE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ LE', 'RÉGLÉ PAR', 'REMARQUE']);   // « RÉGLÉ PAR » comme l'écran (16/12/2026, décision 5 du look façon Excel)
 export const BULLES = Object.freeze({
   echeance: 'Pas de date de paiement. Ajoute-la avec « Changer la date ».',
   numero: 'Numéro de facture non renseigné.',
@@ -227,7 +227,7 @@ function ongletMois(m, { st, aujourdhui }) {
     const t = st.xf({ police, fond, bord: true });
     const manquant = (v) => (v ? cTexte(v, t) : cTexte('–', st.xf({ police, fond, bord: true, aligner: 'center' })));
     lignes.push([
-      manquant(l.nom), manquant(l.numero),
+      manquant(l.nom), manquant(l.numero), cTexte(l.note ?? '', st.xf({ police, fond, bord: true, retour: true })),
       l.date_piece ? cDate(l.date_piece, st.xf({ police, fond, bord: true, format: 'date', aligner: 'left' })) : manquant(null),
       l.montant === null ? manquant(null) : cMontant(l.montant, st.xf({ police, fond, bord: true, format: 'montant' })),
       l.echeance ? cDate(l.echeance, st.xf({ police, fond, bord: true, format: 'date', aligner: 'left' })) : manquant(null),
@@ -242,8 +242,8 @@ function ongletMois(m, { st, aujourdhui }) {
   lignes.push([]);
   const etiquette = st.xf({ police: 'gras' });
   const total = st.xf({ police: 'gras', fond: 'calcule', bord: true, format: 'solde' });
-  for (const [libelle, valeur] of [[TEXTES.aPayer, m.totaux.a_payer], [TEXTES.aRecevoir, m.totaux.a_recevoir], [TEXTES.delegation, m.totaux.delegation]]) lignes.push([cTexte(libelle, etiquette), null, null, cMontant(valeur, total)]);
-  return { nom: libelleMois(m.mois), xml: (actif) => feuilleXml({ lignes, largeurs: [30, 16, 11, 15, 12, 14, 11, 14, 60], gel: 4, filtre: m.lignes.length ? { premiere: 4, derniere } : null, actif }) };
+  for (const [libelle, valeur] of [[TEXTES.aPayer, m.totaux.a_payer], [TEXTES.aRecevoir, m.totaux.a_recevoir], [TEXTES.delegation, m.totaux.delegation]]) lignes.push([cTexte(libelle, etiquette), null, null, null, cMontant(valeur, total)]);
+  return { nom: libelleMois(m.mois), xml: (actif) => feuilleXml({ lignes, largeurs: [30, 16, 30, 11, 15, 12, 14, 11, 14, 60], gel: 4, filtre: m.lignes.length ? { premiere: 4, derniere } : null, actif }) };
 }
 
 // ————— L'onglet « Solde à venir » (ex-« Prévision ») —————
@@ -317,7 +317,7 @@ export const TEXTES_SAUVEGARDE = Object.freeze({
   oui: 'oui', non: 'non', vide_valeur: 'vide',
 });
 export const COLONNES_SAUVEGARDE = Object.freeze({
-  retirees: Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'RETIRÉE LE', 'RAISON', 'RETIRÉE AUTOMATIQUEMENT']),
+  retirees: Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'NOTE', 'DATE', 'MONTANT TTC', 'RETIRÉE LE', 'RAISON', 'RETIRÉE AUTOMATIQUEMENT']),
   historique: Object.freeze(['QUAND', 'QUI', 'PAR OÙ', 'ACTION', 'SOCIÉTÉ', 'N° FACTURE', 'AVANT', 'APRÈS']),
   societes: Object.freeze(['SOCIÉTÉ', 'SENS', 'SALAIRES', 'FOURNISSEUR DES ACHATS', 'ARCHIVÉE LE']),
   repetitions: Object.freeze(['SOCIÉTÉ', 'SENS', 'REVIENT', 'JOUR', 'MONTANT', 'PROCHAIN MONTANT', 'MOYEN', 'AVOIR', 'PROCHAINE LIGNE LE', 'ARRÊTÉE LE', 'ARCHIVÉE LE']),
@@ -345,7 +345,7 @@ export function parOuEnClair(p) {
 }
 export const actionEnClair = (a) => (a && Object.hasOwn(ACTIONS_EN_CLAIR, a) ? ACTIONS_EN_CLAIR[a] : String(a ?? ''));
 export const NOMS_CHAMPS_EN_CLAIR = Object.freeze({
-  montant_ttc: 'montant', montant: 'montant', montant_prochain: 'prochain montant', montant_piece: 'montant de la facture', numero: 'numéro', date_piece: 'date de la facture',
+  note: 'note', montant_ttc: 'montant', montant: 'montant', montant_prochain: 'prochain montant', montant_piece: 'montant de la facture', numero: 'numéro', date_piece: 'date de la facture',
   societe: 'société', nom: 'nom', sens: 'sens', salaires: 'salaires', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
   date_lue: 'date lue', regle_le: 'payée le', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer', delegation: 'délégation', delegation_payee_le: 'payée par le client le',
   commentaire_retrait: 'raison du retrait', retrait_auto: 'retirée automatiquement', pont_fige: 'figée par une personne', periodicite: 'revient', jour: 'jour', prochaine_le: 'prochaine ligne le',
@@ -446,8 +446,8 @@ function ongletsSauvegarde(c, ctx) {
   const b = (cle) => (c?.[cle] && Array.isArray(c[cle].lignes) ? c[cle] : blocVide());
   const trie = (cle, tri) => { const x = b(cle); return { ...x, lignes: [...x.lignes].sort(tri) }; };
   return [
-    ongletSauvegarde('retirees', b('retirees'), { ...ctx, largeurs: [30, 16, 11, 15, 12, 40, 14],
-      cases: (l, o) => [o.texte(l.nom), o.texte(l.numero), o.date(l.date_piece), o.montant(l.montant), o.date(l.retiree_le), o.long(l.raison), o.ouiNon(l.auto)] }),
+    ongletSauvegarde('retirees', b('retirees'), { ...ctx, largeurs: [30, 16, 30, 11, 15, 12, 40, 14],
+      cases: (l, o) => [o.texte(l.nom), o.texte(l.numero), o.long(l.note), o.date(l.date_piece), o.montant(l.montant), o.date(l.retiree_le), o.long(l.raison), o.ouiNon(l.auto)] }),
     ongletSauvegarde('historique', b('historique'), { ...ctx, largeurs: [17, 26, 15, 26, 26, 16, 50, 50],
       cases: (l, o) => [o.texte(quandLong(l.quand) || l.quand), o.texte(l.qui), o.texte(parOuEnClair(l.par_ou)), o.texte(actionEnClair(l.action)), o.texte(l.societe), o.texte(l.numero),
         o.long(texteChangement(l.avant)), o.long(texteChangement(l.apres))] }),

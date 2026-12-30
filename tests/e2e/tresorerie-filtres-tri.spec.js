@@ -72,12 +72,12 @@ const memePlace = (avant, apres, geste) => {
   expect(apres.page, `la page ne défile pas après ${geste}`).toBe(false);
 };
 
-test('A14-1 un bouton carré ▾ dans CHAQUE en-tête de l\'écran (7 colonnes), même aspect que celui de RÉGLÉ PAR ; la fenêtre texte s\'ouvre sous le titre avec tri A→Z / Z→A, recherche, valeurs à cocher avec leur nombre, « Tout sélectionner », « (sans nom) », « Effacer ce filtre » et « OK »', async ({ page }) => {
+test('A14-1 un bouton carré ▾ dans CHAQUE en-tête de l\'écran (8 colonnes), même aspect que celui de RÉGLÉ PAR ; la fenêtre texte s\'ouvre sous le titre avec tri A→Z / Z→A, recherche, valeurs à cocher avec leur nombre, « Tout sélectionner », « (sans nom) », « Effacer ce filtre » et « OK »', async ({ page }) => {
   await ouvrir(page);
-  const ids = ['nom', 'numero', 'date', 'montant', 'echeance', 'etatRegle', 'par'];
+  const ids = ['nom', 'numero', 'note', 'date', 'montant', 'echeance', 'etatRegle', 'par'];
   for (const id of ids) await expect(bouton(page, id)).toBeVisible();
   const tailles = await page.locator('thead .feuille-excel-filtre:visible').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
-  expect(tailles).toHaveLength(7);
+  expect(tailles).toHaveLength(8);
   expect(new Set(tailles).size, 'tous les ▾ ont la taille de celui de RÉGLÉ PAR').toBe(1);
   await ouvrirFenetre(page, 'nom');
   const th = await page.locator('th[data-colonne="nom"]').boundingBox();

@@ -105,7 +105,7 @@ export function fenetreDe(lignes, aujourdhui) {
     echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.societe_id === null ? null : (l.nom ? `s-${l.nom}` : null), origine: l.origine, nom: l.nom, sens: l.sens, famille: l.famille, salaires: false, numero: l.numero, date_piece: l.date_piece,
     montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : lignes.filter((x) => x.ligne_id === l.ligne_id).reduce((somme, x) => somme + Math.abs(x.montant_signe ?? 0), 0), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
     date_saisie: l.date_saisie, date_echeance: l.date_echeance, regle_le: l.regle_le, moyen: l.moyen, delegation: l.delegation, delegation_payee_le: l.delegation_payee_le, urgent: l.urgent, a_confirmer: l.a_confirmer,
-    rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null,
+    rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null, note: l.note ?? null,
     // D2c : le type de la fiche (lecture seule dans « Modifier une facture ») ; le serveur dit pourquoi il manque (ancien modèle = une société, sinon la fiche n'a pas de type).
     type: l.type ?? null, type_raison: l.type ? null : (l.societe_id === null ? 'sans_type' : 'ancien_modele'),
     // 199 : une ligne payée en écart (`ecart_paye` posé par l'essai) : comme le serveur, l'écart et le montant noté au paiement.

@@ -57,6 +57,7 @@ export const MESSAGES_TRESORERIE = Object.freeze({
   tresorerie_droit_refuse: 'Cet écran est réservé aux personnes autorisées.',
   porte_non_branchee: 'La base n\'est pas encore branchée.',
   demande_invalide: 'Demande invalide.',
+  note_trop_longue: 'La note est trop longue : raccourcis-la.',
   confirmation_obligatoire: 'La phrase de confirmation n\'est pas la bonne : recopie-la exactement.',
   action_inconnue: 'Action inconnue.',
   trop_de_lignes: 'Le tableau est trop gros pour s\'afficher en entier.',
@@ -91,6 +92,7 @@ export const REFUS_BASE = Object.freeze({
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
   champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
   champ_inconnu: [400, 'Rien à corriger.'],
+  note_trop_longue: [400, 'La note est trop longue : raccourcis-la.'],
   copie_limite: [429, 'Trop de remises du fichier aujourd’hui.'],   // PR 8 : la borne de remises par jour
   copie_invalide: [400, 'Résultat de copie invalide.'],   // PR 8 : la copie de nuit (service du robot, tresorerie-copie.js)
   date_lue_figee: [409, 'La date lue sur la facture ne se remplace pas : la nouvelle date s\'écrit à côté.'],
@@ -176,6 +178,19 @@ export function memePayeeParLigne(rows) {
   return par;
 }
 
+// 252 : la « Note » d'une ligne est lue À PART (la vue des échéances ne change pas), dans la MÊME transaction. Colonne absente (migration pas installée) : aucune note, aucune erreur.
+export const SQL_NOTES_INSTALLEES = "select exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.tresorerie_lignes') and a.attname = 'note' and not a.attisdropped) as installee";
+export const SQL_NOTES = 'select id::text as ligne_id, note from public.tresorerie_lignes where note is not null';
+export async function lireNotes(cx) {
+  if ((await cx.interroger(SQL_NOTES_INSTALLEES)).rows[0]?.installee !== true) return [];
+  return (await cx.interroger(SQL_NOTES)).rows;
+}
+/** Les lignes brutes, chacune recollée à la note de sa ligne (les parts d'une ligne découpée montrent la même). */
+export function avecNotes(rows, notes) {
+  const parLigne = new Map((notes ?? []).map((r) => [r.ligne_id, r.note]));
+  return rows.map((r) => (parLigne.has(r?.ligne_id) ? { ...r, note: parLigne.get(r.ligne_id) } : r));
+}
+
 /** Les lignes brutes, chacune avec l'écart de sa ligne s'il y en a un (seules les échéances PAYÉES l'affichent) et son couple « même facture » s'il y en a un. */
 function lignesAvecEcarts(rows, ecarts, memes) {
   const parLigne = ecartsParLigne(ecarts);
@@ -205,7 +220,7 @@ export function ligneBrute(r) {
     numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant_signe: enCentimes(r.montant_signe), avoir: r.avoir === true,
     date_lue: texteOuNull(r.date_lue), date_saisie: texteOuNull(r.date_saisie), date_echeance: texteOuNull(r.date_echeance),
     regle_le: texteOuNull(r.regle_le), moyen: texteOuNull(r.moyen), delegation: r.delegation === true, delegation_payee_le: texteOuNull(r.delegation_payee_le),
-    urgent: r.urgent === true, a_confirmer: r.a_confirmer === true, rang: Number(r.rang) || 1, nb_parts: Number(r.nb_parts) || 1,
+    urgent: r.urgent === true, a_confirmer: r.a_confirmer === true, rang: Number(r.rang) || 1, nb_parts: Number(r.nb_parts) || 1, note: texteOuNull(r.note),
   };
 }
 
@@ -346,7 +361,7 @@ export function echeanceDeFenetre(r) {
     numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: enCentimes(r.montant), montant_piece: enCentimes(r.montant_piece), montant_signe: enCentimes(r.montant_signe), avoir: r.avoir === true,
     date_lue: texteOuNull(r.date_lue), date_saisie: texteOuNull(r.date_saisie), date_echeance: texteOuNull(r.date_echeance), regle_le: texteOuNull(r.regle_le), moyen: texteOuNull(r.moyen),
     delegation: r.delegation === true, delegation_payee_le: texteOuNull(r.delegation_payee_le), urgent: r.urgent === true, a_confirmer: r.a_confirmer === true,
-    rang: Number(r.rang) || 1, nb_parts: Number(r.nb_parts) || 1, sans_montant: r.sans_montant === true, solde: r.est_solde === true,
+    rang: Number(r.rang) || 1, nb_parts: Number(r.nb_parts) || 1, sans_montant: r.sans_montant === true, solde: r.est_solde === true, note: texteOuNull(r.note),
   };
 }
 
@@ -444,7 +459,7 @@ export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as s
 // l'onglet le dit en première ligne (« Seulement les 5 000 … les plus récentes »), jamais une coupe silencieuse. Du plus récent au plus ancien : au-delà de la borne, on garde les plus récents.
 export const SAUVEGARDE_MAX = Object.freeze({ retirees: 5_000, historique: 5_000, societes: 5_000, repetitions: 5_000, soldes: 5_000 });
 const PARIS = (col, forme) => `to_char(${col} at time zone 'Europe/Paris', '${forme}')`;
-export const SQL_SAUVEGARDE_RETIREES = `select ${NOM_EN_FACE} as nom, coalesce(l.numero, f.numero) as numero, coalesce(l.date_piece, f.date_facture)::text as date_piece, `
+export const SQL_SAUVEGARDE_RETIREES = `select l.id::text as ligne_id, ${NOM_EN_FACE} as nom, coalesce(l.numero, f.numero) as numero, coalesce(l.date_piece, f.date_facture)::text as date_piece, `
   + `coalesce(l.montant_ttc, f.montant_ttc)::text as montant, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, `
   + `l.commentaire_retrait, l.retrait_auto, ${PARIS('l.archive_le', 'YYYY-MM-DD')} as retiree_le `
   + `from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id ${JOINTURES_EN_FACE}`
@@ -486,13 +501,15 @@ export const LECTURES_SAUVEGARDE = Object.freeze([
  */
 export async function lireDonneesExcel(cx) {
   const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
-  const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
+  const echeances = (await cx.interroger(SQL_ECHEANCES)).rows;
+  const notes = await lireNotes(cx);
+  const rows = avecNotes(echeances, notes);
   const resume = (await cx.interroger(SQL_PREVISION)).rows[0] ?? null;
   const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
   const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
   const ecarts = await lireEcartsPayes(cx);
   const memes = await lireMemePayee(cx);
-  return { aujourdhui, rows, resume, semaines, lignes, ecarts, memes };
+  return { aujourdhui, rows, resume, semaines, lignes, ecarts, memes, notes };
 }
 
 /**
@@ -505,6 +522,7 @@ export async function lireDonneesSauvegarde(cx) {
   const lu = await lireDonneesExcel(cx);
   const complements = {};
   for (const [cle, sql] of LECTURES_SAUVEGARDE) complements[cle] = (await cx.interroger(sql)).rows;
+  complements.retirees = avecNotes(complements.retirees, lu.notes);
   return { ...lu, complements };
 }
 
@@ -517,7 +535,7 @@ export function complementsDepuis(c) {
     retirees: borne((c.retirees ?? []).map((r) => {
       const montant = enCentimes(r.montant);
       return { nom: texteOuNull(r.nom), numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: montant === null ? null : (Number(r.signe) === 1 ? 1 : -1) * Math.abs(montant),
-        retiree_le: texteOuNull(r.retiree_le), raison: texteOuNull(r.commentaire_retrait), auto: vrai(r.retrait_auto) };
+        retiree_le: texteOuNull(r.retiree_le), raison: texteOuNull(r.commentaire_retrait), auto: vrai(r.retrait_auto), note: texteOuNull(r.note) };
     }), m.retirees),
     historique: borne((c.historique ?? []).map((r) => ({ quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), action: texteOuNull(r.action),
       societe: texteOuNull(r.societe), numero: texteOuNull(r.numero), avant: r.avant ?? null, apres: r.apres ?? null })), m.historique),
@@ -710,7 +728,7 @@ const LECTURES = Object.freeze({
     },
     async lire(cx) {
       const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
-      const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
+      const rows = avecNotes((await cx.interroger(SQL_ECHEANCES)).rows, await lireNotes(cx));
       // PR 8 : la date de la dernière copie de nuit, dans la MÊME transaction (le titre du tableau et la section « Sauvegarde » disent la même chose). Si la vue n'est pas encore installée, ou ne répond pas :
       // le tableau reste servi (point de reprise, aucune erreur) et la copie vaut `null` = « pas lue » (le titre dit « – », jamais « jamais faite » à tort).
       let copie = null;
@@ -737,7 +755,7 @@ const LECTURES = Object.freeze({
     async lire(cx, p) {
       const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
       const societes = (await cx.interroger(SQL_SOCIETES)).rows;
-      const rows = (await cx.interroger(SQL_FENETRE_ECHEANCES, [p.echeanceId])).rows;
+      const rows = avecNotes((await cx.interroger(SQL_FENETRE_ECHEANCES, [p.echeanceId])).rows, await lireNotes(cx));
       const ids = [...new Set(rows.map((r) => r.ligne_id).filter((x) => typeof x === 'string'))];
       const types = new Map((ids.length ? (await cx.interroger(SQL_TYPES_DES_LIGNES, [ids])).rows : []).map((r) => [r.ligne_id, r]));
       return { aujourdhui, societes, rows, types, ecarts: await lireEcartsPayes(cx), memes: await lireMemePayee(cx) };
@@ -780,12 +798,12 @@ const LECTURES = Object.freeze({
   tresorerie_lire_retirees: {
     cles: [],
     valider: () => ({}),
-    lire: async (cx) => (await cx.interroger(SQL_RETIREES)).rows,
+    lire: async (cx) => avecNotes((await cx.interroger(SQL_RETIREES)).rows, await lireNotes(cx)),
     construire: (rows) => ({
       ok: true, tronque: rows.length > 500,
       lignes: rows.slice(0, 500).map((r) => ({
         ligne_id: r.ligne_id, nom: texteOuNull(r.nom), numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: enCentimes(r.montant),
-        signe: Number(r.signe) === 1 ? 1 : -1, origine: texteOuNull(r.origine), raison: texteOuNull(r.commentaire_retrait), auto: r.retrait_auto === true, retiree_le: texteOuNull(r.retiree_le),
+        signe: Number(r.signe) === 1 ? 1 : -1, origine: texteOuNull(r.origine), raison: texteOuNull(r.commentaire_retrait), auto: r.retrait_auto === true, retiree_le: texteOuNull(r.retiree_le), note: texteOuNull(r.note),
       })),
     }),
   },
@@ -857,7 +875,7 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     if (!autorise) refuser(refus(403, 'tresorerie_droit_refuse'));
     // 3. La FORME de la demande (avant la base).
     let params;
-    try { params = ecriture ? ecriture.valider(d) : lecture.valider(d); } catch (e) { refuser(e instanceof DemandeInvalide ? refus(400, e.code === 'confirmation_obligatoire' ? 'confirmation_obligatoire' : 'demande_invalide') : refus(500, 'erreur_base')); }
+    try { params = ecriture ? ecriture.valider(d) : lecture.valider(d); } catch (e) { refuser(e instanceof DemandeInvalide ? refus(400, ['confirmation_obligatoire', 'note_trop_longue'].includes(e.code) ? e.code : 'demande_invalide') : refus(500, 'erreur_base')); }
 
     let config;
     try { config = await lireConfiguration(); } catch { refuser(refus(503, 'porte_non_branchee')); }

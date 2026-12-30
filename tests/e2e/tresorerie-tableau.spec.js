@@ -111,7 +111,7 @@ test('T-PR3.26 tableau : colonnes et ordre, mots et couleurs des états (IMPAYÉ
   await ouvrir(page);
   // 16/12 : la case du coin (au-dessus des numéros de ligne), ÉTAT et RÉGLÉ LE réunis à l'écran, « RÉGLÉ PAR ».
   const colonnes = await page.locator('thead th:visible').allInnerTexts();
-  expect(colonnes.map((c) => c.trim())).toEqual(['', 'FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ PAR']);
+  expect(colonnes.map((c) => c.trim())).toEqual(['', 'FOURN. / CLIENT', 'N° FACTURE', 'NOTE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ PAR']);
   expect((await noms(page)).slice(0, 3)).toEqual(['FA-505', 'FA-101', 'FA-202']);   // alphabétique (société A : échéance du 15/09 puis du 30/09, puis société B), l'ordre est celui du serveur
   const impaye = ligneDe(page, 'FA-101');
   await expect(impaye.locator('[data-role="mot-etat"]')).toHaveText('IMPAYÉ');
@@ -319,7 +319,7 @@ test('T-PR3.31 filtre PAR : un filtre qui vide la liste garde l\'en-tête du tab
   await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'TRAITE' }).locator('input').check();
   await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await expect(page.locator('[data-etat="vide"]')).toContainText('Rien ici.');
-  await expect(page.locator('thead th:visible')).toHaveCount(8);
+  await expect(page.locator('thead th:visible')).toHaveCount(9);
   await expect(page.locator('[data-role="entonnoir"]')).toBeVisible();
 });
 

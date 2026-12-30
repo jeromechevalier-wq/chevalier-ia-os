@@ -374,8 +374,8 @@ test('A.1 thème sombre : les cases du tableau des mois sont blanches et le text
   await expect(page.locator('tr[data-etat="a_payer"] [data-role="montant"]').first(), 'les montants restent à droite').toHaveCSS('text-align', 'right');
   const hauteurs = (await casesDeLaFeuille(page)).filter((x) => x.tag === 'TD' && x.ligne === 'a_payer').map((x) => x.hauteur);
   expect(Math.min(...hauteurs), 'ligne serrée (une ligne de texte)').toBeLessThanOrEqual(30);
-  // Le colgroup donne les largeurs : 16/12, les numéros de ligne + 7 colonnes à l'écran + ÉTAT et RÉGLÉ LE séparés (impression seulement) = 10.
-  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(10);
+  // Le colgroup donne les largeurs : 16/12, les numéros de ligne + 8 colonnes à l'écran (dont NOTE) + ÉTAT et RÉGLÉ LE séparés (impression seulement) = 11.
+  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(11);
   await capturerFeuille(page, 'A1-tableau-decembre-sombre');
   await page.locator('button[data-mois="2026-09"]').click();
   await expect(page.locator('tr[data-etat="impaye"]').first()).toBeVisible();

@@ -149,12 +149,12 @@ export function sousTitre({ vue, vues = null, base = [], affichees = [], filtre 
 }
 
 /**
- * La recherche « Rechercher une ligne » (dans la vue affichée seulement) : la société, le n° de facture, le montant (« 100 », « 100,00 », « 1 000,5 » : même valeur, sans signe) et les dates
+ * La recherche « Rechercher une ligne » (dans la vue affichée seulement) : la société, le n° de facture, la note, le montant (« 100 », « 100,00 », « 1 000,5 » : même valeur, sans signe) et les dates
  * (« 30/09 », « 30/09/26 » : date de la facture ou de l'échéance). Saisie vide : toutes les lignes. Logique pure.
  */
 export function ligneCorrespond(ligne, saisie) {
   if (!cleNom(saisie)) return true;
-  if ([ligne.nom, exact(ligne.numero)].some((t) => correspondSaisie(saisie, [t], { phrase: true }))) return true;
+  if ([ligne.nom, exact(ligne.numero), ligne.note].some((t) => correspondSaisie(saisie, [t], { phrase: true }))) return true;
   const chiffre = String(saisie).replace(/[\s\u00a0\u202f]/g, '').replace(/€$/, '');
   const m = /^[+-]?(\d+)(?:[,.](\d{1,2}))?$/.exec(chiffre);
   if (m && Number.isInteger(ligne.montant)) {
@@ -191,7 +191,7 @@ export const TEXTES = Object.freeze({
   retirerFiltre: 'Retirer le filtre',
   urgent: 'urgent',
   complet: 'complet',
-  colonnes: { nom: 'FOURN. / CLIENT', numero: 'N° FACTURE', date: 'DATE', montant: 'MONTANT TTC', echeance: 'ÉCHÉANCE', etat: 'ÉTAT', regleLe: 'RÉGLÉ LE', par: 'RÉGLÉ PAR' },
+  colonnes: { nom: 'FOURN. / CLIENT', numero: 'N° FACTURE', note: 'NOTE', date: 'DATE', montant: 'MONTANT TTC', echeance: 'ÉCHÉANCE', etat: 'ÉTAT', regleLe: 'RÉGLÉ LE', par: 'RÉGLÉ PAR' },
 });
 
 /** La légende des couleurs des lignes (au-dessus de la feuille) : le MOT dit le sens, la pastille de couleur l'accompagne. `etat` : la classe d'état dont la pastille prend le fond. */
@@ -370,6 +370,7 @@ export const texteVide = (filtreActif) => (filtreActif ? TEXTES.rienIci : TEXTES
 export const COLONNES_FILTRE = Object.freeze([
   { id: 'nom', libelle: TEXTES.colonnes.nom, court: 'Fourn. / client', genre: 'texte', valeur: (l) => l.nom || null, cle: cleNom, vide: '(sans nom)' },   // « Société A » et « société a » : une seule case
   { id: 'numero', libelle: TEXTES.colonnes.numero, court: 'N° facture', genre: 'texte', valeur: (l) => l.numero || null, vide: '(sans numéro)' },
+  { id: 'note', libelle: TEXTES.colonnes.note, court: 'Note', genre: 'texte', valeur: (l) => l.note || null, vide: '(sans note)' },
   { id: 'date', libelle: TEXTES.colonnes.date, court: 'Date', genre: 'date', valeur: (l) => l.date_piece || null, affiche: dateCourte, vide: '(sans date)' },
   { id: 'montant', libelle: TEXTES.colonnes.montant, court: 'Montant TTC', genre: 'montant', valeur: (l) => (Number.isInteger(l.montant) ? l.montant : null), affiche: (c) => (c === 0 ? '0,00' : montantCase(c)), vide: '(sans montant)' },   // « entre -150,00 et 0,00 », jamais « +0,00 »
   { id: 'echeance', libelle: TEXTES.colonnes.echeance, court: 'Échéance', genre: 'date', valeur: (l) => l.echeance || null, affiche: dateCourte, vide: '(sans date)' },
