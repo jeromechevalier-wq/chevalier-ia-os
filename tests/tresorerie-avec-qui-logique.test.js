@@ -132,6 +132,12 @@ describe('TM.3 prêt à enregistrer et corps envoyé', () => {
     const c = corpsAjout({ sens: 'sortie', choix, montant: 5, echeance: '2027-01-01' });
     for (const k of ['societe', 'societe_id', 'avoir', 'numero', 'date_piece', 'moyen', 'repetition', 'delegation', 'nouvelle_fiche']) assert.ok(!(k in c), k);
   });
+  test('(spec 2) « + Nouveau » : N° et date de facture envoyés seulement s\'ils sont remplis', () => {
+    const base = { sens: 'sortie', choix: { genre: 'organisation', id: 'o1' }, montant: 5, echeance: '2027-01-01' };
+    assert.ok(!['numero', 'date_piece'].some((cle) => Object.hasOwn(corpsAjout({ ...base, numero: '  ', datePiece: '' }), cle)));
+    const plein = corpsAjout({ ...base, numero: ' F-9 ', datePiece: '2026-12-01' });
+    assert.deepEqual([plein.numero, plein.date_piece], ['F-9', '2026-12-01']);
+  });
   test('TM.3 les mots suivent le sens : Bénéficiaire (décaissement), Payeur (encaissement)', () => {
     assert.equal(libelleAvecQui('sortie'), 'Bénéficiaire');
     assert.equal(libelleAvecQui('entree'), 'Payeur');
@@ -168,25 +174,26 @@ describe('TM.5 le mouvement saisi à la main (dessins 15 et 16)', () => {
     assert.equal(estMouvementSaisi({ origine: 'saisie' }), false);   // sans la clé « societe_id », la ligne n'est pas jugée
     assert.equal(estMouvementSaisi(null), false);
   });
-  test('TM.5 la bulle du numéro et de la date dit « saisi à la main, sans facture » ; les autres cases gardent la leur', () => {
-    assert.equal(bulleManquante(saisi, 'numero'), BULLES.saisieMain);
-    assert.equal(bulleManquante(saisi, 'date'), BULLES.saisieMain);
-    assert.match(BULLES.saisieMain, /saisi à la main, sans facture/);
+  test('TM.5 (spec 1) la bulle du numéro et de la date d\'un mouvement saisi est la bulle ordinaire ; les autres cases gardent la leur', () => {
+    assert.equal(bulleManquante(saisi, 'numero'), BULLES.numero);
+    assert.equal(bulleManquante(saisi, 'date'), BULLES.date);
     assert.equal(bulleManquante(saisi, 'montant'), BULLES.montant);
     assert.equal(bulleManquante({ ...saisi, societe_id: 's1' }, 'numero'), BULLES.numero);
     assert.equal(bulleManquante({ origine: 'achats', societe_id: null }, 'numero'), BULLES.nonLue);
   });
   test('TM.5 les gestes barrés, dans l\'ordre du dessin 15 ; « Changer de payeur » pour un encaissement ; aucun hors mouvement saisi', () => {
-    assert.deepEqual(gestesBarres(saisi), ['Changer de bénéficiaire', 'Avoir', 'N° / date de facture', 'Dépense récurrente', 'Relier']);
+    assert.deepEqual(gestesBarres(saisi), ['Changer de bénéficiaire', 'Avoir', 'Dépense récurrente', 'Relier']);
     assert.equal(gestesBarres({ ...saisi, montant_signe: 100 })[0], 'Changer de payeur');
     assert.deepEqual(gestesBarres({ ...saisi, societe_id: 's1' }), []);
   });
-  test('TM.5 « Corriger une erreur » devient « Corriger le montant, l\'échéance ou le moyen » sur un mouvement saisi, et reste ailleurs', () => {
+  test('TM.5 (spec 1) le geste s\'appelle « Corriger une erreur » sur un mouvement saisi comme ailleurs', () => {
     const libelle = (e) => actionsPossibles(e).find((a) => a.id === 'corriger').libelle;
-    assert.equal(libelle({ ...saisi, solde: false, nb_parts: 1 }), 'Corriger le montant, l’échéance ou le moyen');
+    assert.equal(libelle({ ...saisi, solde: false, nb_parts: 1 }), 'Corriger une erreur');
     assert.equal(libelle({ ...saisi, societe_id: 's1', solde: false, nb_parts: 1 }), 'Corriger une erreur');
   });
-  test('TM.5 la phrase de confirmation d\'un mouvement saisi ne parle ni de facture ni de numéro', () => {
+  test('TM.5 (spec 1) la phrase de confirmation d\'un mouvement saisi donne le numéro quand il y en a un ; sans numéro, ni « facture » ni « sans numéro »', () => {
+    const [avec] = phraseConfirmation({ ...saisi, avoir: false, numero: 'F-9', montant: 10000, nb_parts: 1, solde: false }, 'retirer', { raison: 'essai' });
+    assert.match(avec[0], /Fiche A, mouvement saisi à la main, facture F-9, /);
     const [l1] = phraseConfirmation({ ...saisi, avoir: false, numero: null, montant: 10000, nb_parts: 1, solde: false }, 'retirer', { raison: 'essai' });
     const texte = l1.map((m) => (typeof m === 'string' ? m : (m.fort ?? m.barre ?? ''))).join('');
     assert.match(texte, /Fiche A, mouvement saisi à la main, /);
@@ -216,7 +223,7 @@ describe('TM.6 verrous', () => {
     assert.equal(TEXTES_AJOUT.echeance, 'Échéance');
     const fenetres = readFileSync(join(RACINE, 'js/modules/tresorerie/fenetres.js'), 'utf8');
     const ajout = fenetres.slice(fenetres.indexOf('export async function ouvrirFenetreAjouter'), fenetres.indexOf('// ————— Lignes retirées'));
-    assert.doesNotMatch(ajout, /revient|delegation|délégation|societe|numero|date_piece|avoir|moyen/i);
+    assert.doesNotMatch(ajout, /revient|delegation|délégation|societe|avoir|moyen/i);   // le N° et la date de facture y sont, facultatifs (30/12/2026)
   });
   test('TM.6 aucun fichier du module n\'écrit dans le répertoire ni n\'appelle une écriture n8n', () => {
     for (const f of readdirSync(join(RACINE, 'js/modules/tresorerie')).filter((x) => x.endsWith('.js'))) {

@@ -92,7 +92,7 @@ describe('122 : le fichier de la migration', () => {
     const serveur = ['functions/src/base/tresorerie-base.js', 'functions/src/base/tresorerie-ecritures.js'];
     const ecransD2b = ['js/modules/tresorerie/logique-fenetres.js'];   // seul le fichier des textes et des noms de portes cite la fonction (ACTIONS_ECRITURE) ; les autres fichiers de D2b passent par ce nom
     const basenomsEssais = ['base-tresorerie-modele.test.js', '122_tresorerie_modele_neuf.sql', '122_tresorerie_modele_neuf.sql', '122-revenir.sql', 'tester-tresorerie-rejeu.mjs', '82_tresorerie.sql', '83_tresorerie_pont.sql',
-      'tresorerie-base.js', 'tresorerie-ecritures.js', 'tresorerie-mouvement-porte.test.js', 'tresorerie-fenetres-porte.test.js', 'tresorerie-porte.test.js', 'tester-tresorerie-ecriture.mjs', 'tester-tresorerie-prevision.mjs'];
+      'tresorerie-base.js', 'tresorerie-ecritures.js', 'tresorerie-mouvement-porte.test.js', 'tresorerie-fenetres-porte.test.js', 'tresorerie-porte.test.js', 'tester-tresorerie-ecriture.mjs', 'tester-tresorerie-prevision.mjs', '252_tresorerie_note.sql'];   // 252 : son essai crée un mouvement pour lui saisir N° et date (30/12/2026)
     const nomsDeBase = [...basenomsEssais, 'tresorerie-ajout.spec.js', '_tresorerie-faux.js', 'tresorerie-avec-qui-logique.test.js', 'tresorerie-note.test.js', 'tresorerie-barre.spec.js', 'tresorerie-solde-a-venir.spec.js'];
     const permis = (rel) => serveur.includes(rel) || ecransD2b.includes(rel)
       || ((rel.startsWith('tests/') || rel.startsWith('outils/base/')) && nomsDeBase.includes(rel.split('/').at(-1)))

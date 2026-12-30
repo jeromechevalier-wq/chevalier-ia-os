@@ -388,15 +388,27 @@ try {
     assert.equal((await lire("select count(*)::int as n from public.crmsql_personnes where nom = 'Fiche D'"))[0].n, 1);
   });
   await verifier('TM.14a les clés interdites (qui, espace, par_ou, voie) et inconnues sont refusées AVANT la base', async () => {
-    for (const k of ['qui', 'espace', 'espace_id', 'par_ou', 'voie', 'societe_id', 'numero']) {
+    for (const k of ['qui', 'espace', 'espace_id', 'par_ou', 'voie', 'societe_id', 'avoir']) {
       const v0 = await nbLignes();
       await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 100, echeance: plus(1), [k]: 'x' }), (e) => e.statut === 400 && e.code === 'demande_invalide', k);
       assert.equal(await nbLignes(), v0);
     }
+    // N° et date de facture sont des clés permises (30/12/2026), mais leur forme reste contrôlée avant la base.
+    const lignesAvant = await nbLignes();
+    for (const mal of [{ numero: 12 }, { numero: 'x'.repeat(101) }, { date_piece: '2026-02-30' }]) {
+      await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 100, echeance: plus(1), ...mal }), (e) => e.statut === 400 && e.code === 'demande_invalide', JSON.stringify(mal));
+    }
+    assert.equal(await nbLignes(), lignesAvant);
     await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'societe', id: orgA }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400);
     await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 10.5, echeance: plus(1) }), (e) => e.statut === 400);
     await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: -100, echeance: plus(1) }), (e) => e.statut === 400);
     await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 100, echeance: '2026-02-30' }), (e) => e.statut === 400);
+  });
+  const pieceDe = async (id) => (await lire('select numero, date_piece::text as d from public.tresorerie_lignes where id = $1', [id]))[0];
+  await verifier('TM.14a « + Créer » avec N° et date de facture : écrits sur le mouvement, dans la même transaction', async () => {
+    const r = await M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 100, echeance: plus(1), numero: ' F-900 ', date_piece: '2026-12-01' });
+    assert.deepEqual(await pieceDe(r.id), { numero: 'F-900', d: '2026-12-01' });
+    assert.deepEqual(await histo(r.id), ['creer_ligne', 'corriger']);
   });
   await verifier('TM.14e deux espaces : une fiche (ou un fournisseur) de l\'autre espace = fiche_introuvable, rien d\'écrit ; une « + Créer » dans l\'autre espace y reste (même nom permis)', async () => {
     const l0 = await nbLignes();
@@ -485,13 +497,21 @@ try {
     await A('tresorerie_remettre_ligne', { ligne_id: ligne });
     assert.equal((await ligneUrgent()).retiree, false, `${nom} remettre`);
     assert.ok((await A('tresorerie_lire_historique', { ligne_id: ligne })).entrees.length >= 10);
-    // refusés PAR LE SERVICE (aucune ligne ne change) : personne en face, avoir, numéro, date de pièce, relier
-    const avant = JSON.stringify(await fiche());
-    for (const champs of [{ societe_id: '11111111-1111-4111-8111-111111111111' }, { avoir: true }, { numero: 'F-1' }, { date_piece: '2026-12-01' }, { montant: 500, numero: 'F-2' }]) {
+    // N° et date de facture (PERMIS depuis le 30/12/2026) : posés, vidés, puis « Défaire » remet les valeurs.
+    const piece = async () => (await lire('select numero, date_piece::text as d from public.tresorerie_lignes where id = $1', [ligne]))[0];
+    await A('tresorerie_corriger_ligne', { ligne_id: ligne, champs: { numero: 'F-1', date_piece: '2026-12-01' } });
+    assert.deepEqual(await piece(), { numero: 'F-1', d: '2026-12-01' }, `${nom} corriger numéro et date`);
+    await A('tresorerie_corriger_ligne', { ligne_id: ligne, champs: { numero: null, date_piece: null } });
+    assert.deepEqual(await piece(), { numero: null, d: null }, `${nom} vider numéro et date`);
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });
+    assert.deepEqual(await piece(), { numero: 'F-1', d: '2026-12-01' }, `${nom} défaire vider`);
+    // refusés PAR LE SERVICE (aucune ligne ne change) : personne en face, avoir (même avec un numéro permis à côté), relier
+    const avant = JSON.stringify([await fiche(), await piece()]);
+    for (const champs of [{ societe_id: '11111111-1111-4111-8111-111111111111' }, { avoir: true }, { avoir: true, numero: 'F-2' }, { societe_id: '11111111-1111-4111-8111-111111111111', date_piece: '2026-12-03' }]) {
       await assert.rejects(A('tresorerie_corriger_ligne', { ligne_id: ligne, champs }), (e) => e.statut === 409 && e.code === 'geste_non_permis' && /pas encore possible sur ce mouvement/.test(e.message), `${nom} ${JSON.stringify(champs)}`);
     }
     await assert.rejects(A('tresorerie_relier', { ligne_achats_id: ligne, ligne_autre_id: '22222222-2222-4222-8222-222222222222' }), (e) => e.statut === 409 && e.code === 'geste_non_permis', `${nom} relier`);
-    assert.equal(JSON.stringify(await fiche()), avant, `${nom} : rien n'a changé`);
+    assert.equal(JSON.stringify([await fiche(), await piece()]), avant, `${nom} : rien n'a changé`);
     return ligne;
   };
   const lignesGestes = {};

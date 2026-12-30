@@ -122,8 +122,8 @@ function creerLaFiche(cx, f, genre, qui) {
 }
 /** Vrai si l'une de ces lignes est du nouveau modèle (elle porte un sens). Lu dans la transaction, AVANT d'appeler la fonction de la base. */
 const estMouvementNeuf = async (cx, ids) => (await cx.interroger(SQL.lignesNeuves, [ids])).rows[0]?.nouveau === true;
-/** Les champs d'une correction qui n'ont pas de sens pour un mouvement du nouveau modèle (personne en face, avoir, pièce) : refusés par le service. */
-const CHAMPS_REFUSES_SUR_MOUVEMENT = Object.freeze(['societe_id', 'avoir', 'numero', 'date_piece']);
+/** Les champs d'une correction qui n'ont pas de sens pour un mouvement du nouveau modèle (société, avoir) : refusés par le service. Le N° et la date de facture s'y saisissent (30/12/2026). */
+const CHAMPS_REFUSES_SUR_MOUVEMENT = Object.freeze(['societe_id', 'avoir']);
 
 // La « Famille » d'une société n'est plus montrée (25/12/2026) : la base avertit encore à la fusion (migration 084), l'avertissement s'arrête ici.
 const AVERTISSEMENTS_CACHES = new Set(['famille_differente']);
@@ -144,8 +144,8 @@ export const MESSAGE_NOTE_PAS_INSTALLEE = 'La note n\'est pas encore installée 
 async function exigerNote(cx) {
   if ((await cx.interroger(SQL.noteInstallee)).rows[0]?.installee !== true) throw new ErreurPorte(409, 'note_pas_installee', MESSAGE_NOTE_PAS_INSTALLEE);
 }
-/** La note d'une ligne tout juste ajoutée : la MÊME « correction » que l'écran, dans la même transaction (aucune signature de la base ne change). Rend les avertissements. */
-const poserNote = async (cx, ligneId, note) => (await appeler(cx, SQL.corriger, [ligneId, JSON.stringify({ note })])).avertissements;
+/** Ce qu'on complète sur une ligne tout juste ajoutée (note ; N° et date de facture) : la MÊME « correction » que l'écran, dans la même transaction (aucune signature de la base ne change). Rend les avertissements. */
+const completer = async (cx, ligneId, champs) => (await appeler(cx, SQL.corriger, [ligneId, JSON.stringify(champs)])).avertissements;
 
 const SQL = Object.freeze({
   regler: 'select public.tresorerie_regler($1::uuid, $2::date, $3::text) as r',
@@ -307,7 +307,7 @@ export const ECRITURES = Object.freeze({
     cles: ['ligne_id', 'champs'],
     valider: (d) => ({ id: uuid(d.ligne_id), champs: champsCorrection(d.champs) }),
     executer: async (cx, p) => {
-      // D2a : un mouvement du nouveau modèle n'a ni société, ni numéro, ni date de pièce, ni « avoir » : ces corrections sont refusées ICI (le montant, l'échéance et le moyen restent permis).
+      // D2a : un mouvement du nouveau modèle n'a ni société ni « avoir » : ces corrections sont refusées ICI (le montant, l'échéance, le moyen, le N° et la date de facture sont permis).
       if (CHAMPS_REFUSES_SUR_MOUVEMENT.some((k) => Object.hasOwn(p.champs, k)) && await estMouvementNeuf(cx, [p.id])) throw refusGeste();
       if (Object.hasOwn(p.champs, 'note')) await exigerNote(cx);
       return appeler(cx, SQL.corriger, [p.id, JSON.stringify(p.champs)]);
@@ -410,9 +410,9 @@ export const ECRITURES = Object.freeze({
 
   // D2a : « Ajouter un décaissement / un encaissement » (nouveau modèle de T1). `sens` : 'sortie' (l'argent sort) | 'entree' ; la personne en face : `avec_qui` = { genre, id } (fournisseur des Achats, personne ou
   // organisation du répertoire) OU `nouvelle_fiche` = { nom, etiquette_id (le type), confirmer_doublon } (créée dans la MÊME transaction : tout ou rien) ; `montant` en centimes ; `echeance` AAAA-MM-JJ
-  // (absente : la base refuse `date_obligatoire`) ; `delegation` (décaissement seulement) : posée sur l'échéance créée, dans la même transaction. Rend { id, echeance_id, avertissements }.
+  // (absente : la base refuse `date_obligatoire`) ; `delegation` (décaissement seulement) : posée sur l'échéance créée, dans la même transaction. `numero`, `date_piece`, `note` : facultatifs, posés ensemble par UNE correction. Rend { id, echeance_id, avertissements }.
   tresorerie_ajouter_mouvement: {
-    cles: ['sens', 'avec_qui', 'nouvelle_fiche', 'montant', 'echeance', 'delegation', 'note'],
+    cles: ['sens', 'avec_qui', 'nouvelle_fiche', 'montant', 'echeance', 'delegation', 'numero', 'date_piece', 'note'],
     valider: (d) => {
       const sens = dans(Object.keys(SENS_DE_L_ECRAN), d.sens);
       const present = (v) => v !== undefined && v !== null;
@@ -420,7 +420,7 @@ export const ECRITURES = Object.freeze({
       const delegation = booleenOuDefaut(d.delegation, false);
       if (delegation && sens !== 'sortie') non();
       return { sens, sensBase: SENS_DE_L_ECRAN[sens], avecQui: present(d.avec_qui) ? avecQui(d.avec_qui) : null, nouvelleFiche: present(d.nouvelle_fiche) ? nouvelleFiche(d.nouvelle_fiche) : null,
-        montant: centimes(d.montant), echeance: dateOuNull(d.echeance), delegation, note: noteOuNull(d.note) };
+        montant: centimes(d.montant), echeance: dateOuNull(d.echeance), delegation, numero: texteOuNull(d.numero, 100), datePiece: dateOuNull(d.date_piece), note: noteOuNull(d.note) };
     },
     executer: async (cx, p, { qui } = {}) => {
       if (p.note !== null) await exigerNote(cx);
@@ -441,7 +441,8 @@ export const ECRITURES = Object.freeze({
       if (typeof echeanceId !== 'string') throw new Error('résultat inattendu de la base');
       const avertissements = [...m.avertissements];
       if (p.delegation) avertissements.push(...(await appeler(cx, SQL.delegation, [echeanceId, true])).avertissements);
-      if (p.note !== null) avertissements.push(...await poserNote(cx, m.id, p.note));
+      const complement = Object.fromEntries([['numero', p.numero], ['date_piece', p.datePiece], ['note', p.note]].filter(([, v]) => v !== null));   // seulement les clés remplies
+      if (Object.keys(complement).length) avertissements.push(...await completer(cx, m.id, complement));
       return { id: m.id, echeance_id: echeanceId, avertissements };
     },
     traduire: traduireRefusMouvement,
@@ -484,7 +485,7 @@ export const ECRITURES = Object.freeze({
       }
       const l = await appeler(cx, SQL.ajouterLigne, [societeId, p.numero, p.datePiece, centimesEnTexte(p.montant), p.avoir, p.dateEcheance, p.moyen, p.urgent]);
       avertissements.push(...l.avertissements);
-      if (p.note !== null) avertissements.push(...await poserNote(cx, l.id, p.note));
+      if (p.note !== null) avertissements.push(...await completer(cx, l.id, { note: p.note }));
       let creees = 0;
       if (p.repetition) {
         // La ligne est déjà saisie : la dépense qui revient en part (jour, montant, moyen et avoir pris sur la ligne) et ses lignes à venir se créent aussitôt, sans doublon de la première.
